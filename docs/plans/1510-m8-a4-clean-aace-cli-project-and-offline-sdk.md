@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1510
-status: drafting
+status: execution_done
 feature_name: "M8 A4 · 净仓 AACE 产品 CLI、脱 project.rs 工程模型与离线 SDK/方言包候选"
 author: [Antigravity]
 created_at: 2026-12-27
@@ -12,7 +12,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-lang/auto-ac, auto-av, auto-a2r, auto-host-runtime]
-current_step: 0
+current_step: 4
 total_steps: 6
 ---
 
@@ -93,11 +93,16 @@ python3 -B scripts/test_m8_sdk_package.py
 python3 -B scripts/aace-module-dependencies.py --check --check-m8-isolation
 ```
 
-- V-01 / AC-01：`--ace-impl=auto` 在仓外消费目录通过 `check`、`run`（`aav`）、`build`（`aac` 静态 ELF64 实跑）、`emit-rust`（`aa2r` 离线 `cargo build --offline --locked` 实跑）与 `gen-frontend`（方言插件重生成），收据实证 `race_invocations=0`、`project_rs_invocations=0`。
-- V-02 / AC-02：离线 SDK 通过 `m8_isolation_audit.py`（0 手写语法机、0 RACE、0 符号链接、0 绝对路径），并通过 v1→v2 升级与坏 v2 自动回退 v1 复跑验证。
-- V-03 / AC-03：缺件、清单摘要篡改、错目标 `EM_X86_64`、RACE 缓存目录混用均 fail-closed 拒绝且零启动 RACE；默认省略 `--ace-impl` 走 RACE 且 `aace_invocations=0`。
-- V-04 / AC-04：`auto-host-runtime` 守卫 L04 + `--check-m8-isolation` 全绿，`test_m8_sdk_package.py` `<= 10.000s` 全绿。
-- 状态：全部待执行（`drafting`）。
+- V-01 / AC-01：**PASS** — 仓外重定位消费目录 `$P/consumer` 实跑 5 项核心工作流（真实多模块工程 `main.at` + `util.at`）：
+  - `check`：`verdict = "clean"`（`hir_bytes = 2540`），非法工程返回结构化 `diagnostics`（`bind.unresolved`），`race_invocations = 0`、`project_rs_invocations = 0`；
+  - `run`：`aac` → `s.abc`（`743 B`）→ 纯 Auto `aav` 静态 ELF64 执行，`aav_status = "OK"`、`aav_result = "i32:42"`、`aav_steps = 52`、`aav_live_allocs = 0`、`race_invocations = 0`、`project_rs_invocations = 0`；
+  - `build`：`aac` → `s.abc` → `ace-aac-bridge.exe` → `ld.lld` 产出独立静态 ARM64 ELF64（`4,712 B`，`EM_AARCH64`，0 `PT_INTERP`/0 `PT_DYNAMIC`），实跑退出码 `42`，`race_invocations = 0`、`project_rs_invocations = 0`；
+  - `emit-rust`：`aac` 验证 HIR → 纯数据格式映射 → 纯 Auto `aa2r` 静态 ELF64 发射 4 文件零外部依赖 Rust 工程（`Cargo.toml`, `src/{aa2r_rt,main,util}.rs`）→ `CARGO_NET_OFFLINE=true cargo build --offline` 实跑退出码 `0`、输出 `value:42`，`race_invocations = 0`、`project_rs_invocations = 0`；
+  - `gen-frontend`：纯 Auto `auto-parser-auto.elf` 离线重生成 `aac`（5/5 模块与 SDK 锁版逐字节一致，`combined_sha256 = 0bd89cc1bad89d70…`）与方言 `age-component`（5/5 模块，`combined_sha256 = 886f8e4a2536e99c…`），`race_invocations = 0`、`project_rs_invocations = 0`。
+- V-02 / AC-02：**PASS** — 离线 SDK `$P/sdk-v1`（`sdk_digest = 2d33ca91844c6757880b4a3da26598b2d65101c4aa275ea4fafca555bf127bf7`，5 工具 + 5 生成式前端 + 58 stdlib + 2 ARM64 静态运行库 + 1 语法源）通过 `m8_isolation_audit.py --audit-closure`（`files=73, symlinks=0, violations=0`）；升级 `v1 → v2`（`v2_sdk_digest = 973952f2709f02e2…`，独立 `cache_key`）通过；篡改 `v2` `bin/aav` 被 `aace.sdk/digest-mismatch` 拒控（`race_invocations=0, aace_invocations=0`）并自动回退 `v1` 复跑得 `i32:42`。
+- V-03 / AC-03：**PASS** — 全部 5 项负控（缺件 `aace.sdk/missing-file`、清单摘要篡改 `aace.sdk/digest-mismatch`、错目标 `EM_X86_64` 归档 `aace.sdk/wrong-target`、RACE 缓存冲突 `aace.cache/race-collision`、非法 `AUTO_ACE_IMPL` `ace.impl/unknown`）均在执行前 fail-closed 拒绝（`rc=2`, `race_invocations=0`）；省略 `--ace-impl` 走 RACE 默认且 `origin=default_omitted, sdk_probed=false, race_invocations=1, aace_invocations=0`。
+- V-04 / AC-04：**PASS** — `cargo test --offline --locked -p auto-host-runtime --lib aace_cli`（5 passed / 0 failed, `0.01s`）、`test_m8_sdk_package.py`（9 passed / 0 failed, `0.018s <= 10.000s`）、`aace-module-dependencies.py --check --check-m8-isolation`（`pass`, `auto-host-runtime=67 .rs (0 forbidden), violations=0`）与 `test_m8_isolation_audit.py`（`3.474s`）全绿；`crates/auto-host-runtime/src/host_runtime/time_shims.rs` 零改动。
+- 状态：`execution_done`（待独立复审 `T-05`）。
 
 ## 7. 验收标准
 
@@ -108,16 +113,17 @@ python3 -B scripts/aace-module-dependencies.py --check --check-m8-isolation
 
 ## 8. 执行步骤
 
-- [ ] T-01 · work · 依 `PLAN-1507` 清单与 `PLAN-1508` 生成式全主体工件，定稿 `m8.aace-sdk/1` 与 `AaceCacheNamespace` 契约。
-- [ ] T-02 · work · 在 `crates/auto-host-runtime/src/aace_cli.rs` 实现中性清单、缓存隔离校验与单测（严守 L04，零触碰 `time_shims.rs`）。
-- [ ] T-03 · work · 实现 `crates/auto-lang-ace-host/examples/m8-aace-cli.rs`（`check`/`run`/`build`/`emit-rust`/`gen-frontend` 显式 AACE 路由与默认 RACE 隔离）。
-- [ ] T-04 · work · 实现 `scripts/m8_sdk_package.py`、`scripts/test_m8_sdk_package.py` 与 `docs/guides/m8-aace-cli-and-sdk.md`，完成 Spark 仓外重定位消费、方言重建与升级回退实测，提交至专树 `plan-1510-dev`（worktree `~/.codex/worktrees/plan-1510`）。
+- [x] T-01 · work · 依 `PLAN-1507` 清单与 `PLAN-1508` 生成式全主体工件，定稿 `m8.aace-sdk/1` 与 `AaceCacheNamespace` 契约。
+- [x] T-02 · work · 在 `crates/auto-host-runtime/src/aace_cli.rs` 实现中性清单、缓存隔离校验与单测（严守 L04，零触碰 `time_shims.rs`）。
+- [x] T-03 · work · 实现 `crates/auto-lang-ace-host/examples/m8-aace-cli.rs`（`check`/`run`/`build`/`emit-rust`/`gen-frontend` 显式 AACE 路由与默认 RACE 隔离）。
+- [x] T-04 · work · 实现 `scripts/m8_sdk_package.py`、`scripts/test_m8_sdk_package.py` 与 `docs/guides/m8-aace-cli-and-sdk.md`，完成 Spark 仓外重定位消费、方言重建与升级回退实测，提交至专树 `plan-1510-dev`（worktree `~/.codex/worktrees/plan-1510`）。
 - [ ] T-05 · review · 独立复审在仓外目录复跑 SDK 消费、升级回退、全部负控与依赖门禁，记录 `docs/reviews/plan-1510.md`。
 - [ ] T-06 · merge · 跑受影响固定组并集、合入 `master`、落 `SD-1510-01`、同步路线图、发布报告并归档清理。
 
 ## 9. 复审记录
 
 - 2026-12-27 · stage: new · PLAN-1510 r1 · outcome: pass · next: 等待用户确认 M8 首批四案并在 `PLAN-1507`/`PLAN-1508` 就绪后进入 work（semantic baseline: `auto-lang@ec0e41fe15` / `v0.6-M7`, [M8 专项路线图](../design/strategy/v06-m8-delivery-roadmap.md#batch1)）。
+- 2026-12-27 · stage: work · PLAN-1510 r1 · outcome: execution_done · next: `T-05` 独立复审（`plan-1510-dev`, worktree `~/.codex/worktrees/plan-1510`; 实测 5 命令全通、SDK 隔离审计 `files=73, symlinks=0, violations=0`、v1→v2 升级与坏 v2 回退 v1 全通、5 负控与默认 RACE 零 AACE 调用全通、`time_shims.rs` 零触碰）。
 
 ## 10. 待澄清事项
 

@@ -8,6 +8,7 @@ pub use auto_diagnostics::error;
 pub use auto_diagnostics::error::{AutoError, AutoResult};
 
 pub mod a2r_std;
+pub mod aace_cli;
 pub mod ace_client;
 pub mod ace_config;
 pub mod ace_daemon;

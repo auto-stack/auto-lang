@@ -1,0 +1,2444 @@
+//! PLAN-1510 (M8 A4): standalone explicit AACE candidate product CLI (`m8-aace-cli`).
+//!
+//! Architecture & strict isolation:
+//! - Parses `--ace-impl=rust|auto` once via `auto_host_runtime::parse_ace_impl_with_env`.
+//!   * Omitted defaults to `rust` (RACE), with ZERO SDK probing and ZERO AACE invocations.
+//!   * Unknown/empty/duplicate/conflicting values fail closed before launching anything.
+//! - When `--ace-impl=auto` (or `AUTO_ACE_IMPL=auto`):
+//!   * Validates `--sdk-root` via `auto_host_runtime::aace_cli::validate_sdk_manifest`
+//!     and derives a RACE-disjoint `AaceCacheNamespace` BEFORE launching any tool.
+//!   * NEVER calls `auto_lang_ace_host::install()`, `auto_lang_ace_host::project`,
+//!     `ace_core`, `ace_av`, `ace_a2x_rust`, `ace_lowering`, `ace_source_query`,
+//!     `ace_source_cte`, or `ace_frontend_autoparser`.
+//!   * Directly dispatches pure-Auto SDK tools (`aac1053-compile.exe`, `aav`,
+//!     `ace-aac-bridge.exe` + `ld.lld`, `aa2r`, `auto-parser-auto.elf`) for all 5
+//!     product workflows: `check`, `run`, `build`, `emit-rust`, and `gen-frontend`.
+//!   * Emits structured JSON receipts proving `race_invocations = 0` and
+//!     `project_rs_invocations = 0`.
+
+use std::collections::BTreeMap;
+use std::env;
+use std::fs;
+use std::io::Write as _;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::Instant;
+
+use auto_host_runtime::aace_cli::{
+    blake3_hash_bytes, sha256_bytes_hex, sha256_file_hex, validate_sdk_manifest,
+    verify_elf64_aarch64_bytes, AaceCacheNamespace, AaceCliCommand, AaceCliError,
+    ValidatedAaceSdk, AACE_TARGET_TRIPLE_SPARK_ARM64,
+};
+use auto_host_runtime::{
+    check_ace_project, packages_capabilities, parse_ace_impl_with_env, AceCheckOutcome,
+    AceCheckRequest, AceEngineChoice, AceImplChoice, AceImplOrigin, AceModuleSpec, ACE_IMPL_ENV,
+};
+use serde::{Deserialize, Serialize};
+
+const EXIT_OK: i32 = 0;
+const EXIT_DIAGNOSTICS: i32 = 1;
+const EXIT_REJECTED: i32 = 2;
+const EXIT_FAILED: i32 = 3;
+
+static WORK_SEQ: AtomicU64 = AtomicU64::new(0);
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct ErrorRecord {
+    code: String,
+    message: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct DiagRecord {
+    code: String,
+    location: String,
+    stage: String,
+    message: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct CliReceipt {
+    schema: String,
+    ok: bool,
+    ace_impl: Option<AceImplChoice>,
+    origin: Option<AceImplOrigin>,
+    command: Option<String>,
+    sdk_probed: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    sdk_version: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    sdk_digest: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    cache_key: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    cache_dir: Option<String>,
+    race_invocations: u64,
+    project_rs_invocations: u64,
+    aace_invocations: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    verdict: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    diagnostics: Vec<DiagRecord>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    tool_sha256: Option<BTreeMap<String, String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    hir_bytes: Option<usize>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    hir_sha256: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    abc_bytes: Option<usize>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    abc_sha256: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    aav_status: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    aav_result: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    aav_steps: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    aav_live_allocs: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    elf_path: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    elf_bytes: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    elf_sha256: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    elf_static_aarch64: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    verify_run_exit_code: Option<i32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    verify_run_stdout: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    verify_run_result: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    out_dir: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    aa2r_status: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    rust_files: Option<Vec<String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    cargo_build_ok: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    run_exit_code: Option<i32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    run_stdout: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    profile: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    modules: Option<BTreeMap<String, String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    combined_sha256: Option<String>,
+    elapsed_ms: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    error: Option<ErrorRecord>,
+}
+
+impl CliReceipt {
+    fn base(
+        ace_impl: Option<AceImplChoice>,
+        origin: Option<AceImplOrigin>,
+        command: Option<String>,
+        started: Instant,
+    ) -> Self {
+        CliReceipt {
+            schema: "m8.aace-cli-receipt/1".to_string(),
+            ok: false,
+            ace_impl,
+            origin,
+            command,
+            sdk_probed: false,
+            sdk_version: None,
+            sdk_digest: None,
+            cache_key: None,
+            cache_dir: None,
+            race_invocations: 0,
+            project_rs_invocations: 0,
+            aace_invocations: 0,
+            verdict: None,
+            diagnostics: Vec::new(),
+            tool_sha256: None,
+            hir_bytes: None,
+            hir_sha256: None,
+            abc_bytes: None,
+            abc_sha256: None,
+            aav_status: None,
+            aav_result: None,
+            aav_steps: None,
+            aav_live_allocs: None,
+            elf_path: None,
+            elf_bytes: None,
+            elf_sha256: None,
+            elf_static_aarch64: None,
+            verify_run_exit_code: None,
+            verify_run_stdout: None,
+            verify_run_result: None,
+            out_dir: None,
+            aa2r_status: None,
+            rust_files: None,
+            cargo_build_ok: None,
+            run_exit_code: None,
+            run_stdout: None,
+            profile: None,
+            modules: None,
+            combined_sha256: None,
+            elapsed_ms: started.elapsed().as_millis() as u64,
+            error: None,
+        }
+    }
+
+    fn emit(&mut self, started: Instant, code: i32) -> i32 {
+        self.elapsed_ms = started.elapsed().as_millis() as u64;
+        if let Ok(text) = serde_json::to_string_pretty(self) {
+            println!("{text}");
+        }
+        code
+    }
+}
+
+fn new_scratch_dir(base: &Path, tag: &str) -> Result<PathBuf, AaceCliError> {
+    let seq = WORK_SEQ.fetch_add(1, Ordering::Relaxed);
+    let dir = base.join(format!("m8cli_{tag}_{}_{seq}", std::process::id()));
+    fs::create_dir_all(&dir).map_err(|e| {
+        AaceCliError::new(
+            "aace.io/mkdir",
+            format!("create scratch dir {}: {e}", dir.display()),
+        )
+    })?;
+    Ok(dir)
+}
+
+// ---------------------------------------------------------------------------
+// Project source discovery & AAC pure-Auto compiler invocation
+// ---------------------------------------------------------------------------
+
+struct DiscoveredProject {
+    inventory: String,
+    files: Vec<(String, String)>,
+}
+
+fn discover_project_at_files(
+    project_dir: &Path,
+    entry: &str,
+) -> Result<DiscoveredProject, AaceCliError> {
+    if !project_dir.is_dir() {
+        return Err(AaceCliError::new(
+            "aace.project/missing",
+            format!("project directory does not exist: {}", project_dir.display()),
+        ));
+    }
+    let mut files: Vec<(String, String)> = Vec::new();
+    let entries = fs::read_dir(project_dir).map_err(|e| {
+        AaceCliError::new(
+            "aace.project/io",
+            format!("read project dir {}: {e}", project_dir.display()),
+        )
+    })?;
+    for item in entries {
+        let item = item.map_err(|e| AaceCliError::new("aace.project/io", e.to_string()))?;
+        let p = item.path();
+        if p.is_file() && p.extension().and_then(|s| s.to_str()) == Some("at") {
+            let name = item.file_name().to_string_lossy().into_owned();
+            let content = fs::read_to_string(&p).map_err(|e| {
+                AaceCliError::new("aace.project/io", format!("read {}: {e}", p.display()))
+            })?;
+            files.push((name, content));
+        }
+    }
+    let entry_file = if entry.ends_with(".at") {
+        entry.to_string()
+    } else {
+        format!("{entry}.at")
+    };
+    if files.is_empty() {
+        return Err(AaceCliError::new(
+            "aace.project/empty",
+            format!("no `.at` files found in {}", project_dir.display()),
+        ));
+    }
+    if !files.iter().any(|(n, _)| n == &entry_file) {
+        return Err(AaceCliError::new(
+            "aace.project/missing-entry",
+            format!("entry `{entry_file}` not found in {}", project_dir.display()),
+        ));
+    }
+    files.sort_by(|a, b| {
+        let a_is = a.0 == entry_file;
+        let b_is = b.0 == entry_file;
+        b_is.cmp(&a_is).then_with(|| a.0.cmp(&b.0))
+    });
+    let mut inv: Vec<String> = files
+        .iter()
+        .map(|(n, _)| n.trim_end_matches(".at").to_string())
+        .collect();
+    // Optional std/ subdirectory inside user project
+    let std_dir = project_dir.join("std");
+    if std_dir.is_dir() {
+        let mut std_names = Vec::new();
+        if let Ok(rd) = fs::read_dir(&std_dir) {
+            for item in rd.flatten() {
+                let p = item.path();
+                if p.is_file() && p.extension().and_then(|s| s.to_str()) == Some("at") {
+                    let stem = p.file_stem().unwrap_or_default().to_string_lossy();
+                    std_names.push(format!("std/{stem}"));
+                }
+            }
+        }
+        std_names.sort();
+        inv.extend(std_names);
+    }
+    Ok(DiscoveredProject {
+        inventory: inv.join("\n"),
+        files,
+    })
+}
+
+fn parse_aac_error_line(report: &str) -> DiagRecord {
+    let line = report.lines().next().unwrap_or(report).trim();
+    let rest = line.strip_prefix("ERROR ").unwrap_or(line);
+    let mut parts = rest.splitn(4, ' ');
+    let code = parts.next().unwrap_or("aac.error").to_string();
+    let mod_id = parts.next().unwrap_or("0");
+    let span = parts.next().unwrap_or("0..0");
+    let tail = parts.next().unwrap_or("").trim();
+    let (stage, msg) = if let Some((st, m)) = tail.split_once(' ') {
+        (st.to_string(), m.to_string())
+    } else {
+        ("semantic".to_string(), tail.to_string())
+    };
+    DiagRecord {
+        code,
+        location: format!("module={mod_id} span={span}"),
+        stage,
+        message: if msg.is_empty() { line.to_string() } else { msg },
+    }
+}
+
+fn run_aac_compile(
+    sdk: &ValidatedAaceSdk,
+    project_dir: &Path,
+    package: &str,
+    inventory: &str,
+    hir_mode: &str,
+    report_out: &Path,
+    abc_out: Option<&Path>,
+) -> Result<String, AaceCliError> {
+    let mut cmd = Command::new(&sdk.aac_path);
+    cmd.env_clear()
+        .current_dir(project_dir)
+        .env("A2X_RT_BUDGET", "2199023255552")
+        .env("AAC1047_STEPS", "200000000")
+        .env("AAC1047_PROJECT", project_dir)
+        .env("AAC1047_PACKAGE", package)
+        .env("AAC1047_SYS_TARGET", "Linux")
+        .env("AAC1047_INVENTORY", inventory)
+        .env("AAC1047_OUTPUT", report_out)
+        .env("AAC1047_TYPED", "1")
+        .env("AAC1047_HIR", hir_mode);
+    if let Some(abc) = abc_out {
+        cmd.env("AAC1055_ABC", abc);
+    }
+    let out = cmd.output().map_err(|e| {
+        AaceCliError::new(
+            "aace.aac/spawn",
+            format!("spawn SDK aac {}: {e}", sdk.aac_path.display()),
+        )
+    })?;
+    if !out.status.success() {
+        return Err(AaceCliError::new(
+            "aace.aac/exit",
+            format!(
+                "SDK aac exited with {:?}: stderr={}",
+                out.status.code(),
+                String::from_utf8_lossy(&out.stderr).trim()
+            ),
+        ));
+    }
+    fs::read_to_string(report_out).map_err(|e| {
+        AaceCliError::new(
+            "aace.aac/report",
+            format!("read AAC report {}: {e}", report_out.display()),
+        )
+    })
+}
+
+// ---------------------------------------------------------------------------
+// Direct AQ01/AR01 wire client to SDK `ace-aac-bridge.exe` (ZERO RACE crates!)
+// ---------------------------------------------------------------------------
+
+#[derive(Serialize)]
+struct BridgeDomains {
+    build: String,
+    host: String,
+    target: String,
+    abi: String,
+    execution: String,
+}
+
+#[derive(Serialize)]
+struct BridgeInputIdentity {
+    source: [u8; 32],
+    grammar: [u8; 32],
+    passes: [u8; 32],
+    stdlib: [u8; 32],
+    dependencies: [u8; 32],
+}
+
+#[derive(Serialize)]
+struct BridgeOptions {
+    remaining_ms: u32,
+    #[serde(skip_serializing_if = "is_zero_u64")]
+    lang_nonce: u64,
+}
+
+fn is_zero_u64(v: &u64) -> bool {
+    *v == 0
+}
+
+#[derive(Serialize)]
+struct BridgeRequest {
+    id: [u8; 16],
+    mode: String,
+    domains: BridgeDomains,
+    inputs: BridgeInputIdentity,
+    owner: String,
+    mir_schema: String,
+    options: BridgeOptions,
+    capabilities: Vec<String>,
+    globals: Vec<serde_json::Value>,
+    initializers: Vec<u32>,
+}
+
+#[derive(Deserialize, Debug)]
+struct BridgeObjectMeta {
+    symbol: String,
+    len: u32,
+    hash: [u8; 32],
+}
+
+#[derive(Deserialize, Debug)]
+#[serde(tag = "status", rename_all = "snake_case")]
+enum BridgeOutcome {
+    Objects {
+        #[allow(dead_code)]
+        entry: String,
+        units: Vec<BridgeObjectMeta>,
+        wrapper: BridgeObjectMeta,
+        runtime: String,
+    },
+    Failure {
+        error: serde_json::Value,
+    },
+    Value {
+        #[allow(dead_code)]
+        value: serde_json::Value,
+    },
+}
+
+#[derive(Deserialize, Debug)]
+struct BridgeResponse {
+    #[allow(dead_code)]
+    id: [u8; 16],
+    #[allow(dead_code)]
+    request_hash: [u8; 32],
+    outcome: BridgeOutcome,
+}
+
+fn route_abc_header(abc: &[u8]) -> Result<(&'static str, &'static str, &'static str, &'static str), AaceCliError> {
+    if abc.len() < 8 {
+        return Err(AaceCliError::new("aace.abc/short", "ABC payload < 8 bytes"));
+    }
+    let profile = u16::from_le_bytes([abc[6], abc[7]]);
+    // (mir_schema, mode, abi, execution)
+    match profile {
+        1 => Ok((
+            "auto.mir.av-probe/1",
+            "native_objects",
+            "aapcs64/priv-i32-bool-v1",
+            "native-object",
+        )),
+        2 => Ok((
+            "auto.mir.av-data/1",
+            "native_objects",
+            "aapcs64/priv-i32-bool-v1",
+            "native-object",
+        )),
+        3 => Ok((
+            "auto.mir.av-owned/1",
+            "native_objects",
+            "aapcs64/priv-i32-bool-v1",
+            "native-object",
+        )),
+        4 => Ok((
+            "auto.mir.av-collections/1",
+            "native_hosted_collections",
+            "mn.collections.cell/3",
+            "native-hosted-collections",
+        )),
+        6 => Ok((
+            "auto.mir.av-closures/1",
+            "native_hosted_collections",
+            "mn.collections.cell/3",
+            "native-hosted-collections",
+        )),
+        7 => Ok((
+            "auto.mir.av-entry-unit/1",
+            "native_objects",
+            "aapcs64/priv-i32-bool-v1",
+            "native-object",
+        )),
+        other => Err(AaceCliError::new(
+            "aace.abc/unsupported-profile",
+            format!("unsupported ABC profile id {other} for native build"),
+        )),
+    }
+}
+
+fn aq01_body_hash(metadata: &[u8], payload: &[u8]) -> [u8; 32] {
+    let mut buf = Vec::with_capacity(8 + metadata.len() + payload.len());
+    buf.extend_from_slice(&(metadata.len() as u32).to_le_bytes());
+    buf.extend_from_slice(&(payload.len() as u32).to_le_bytes());
+    buf.extend_from_slice(metadata);
+    buf.extend_from_slice(payload);
+    blake3_hash_bytes(&buf)
+}
+
+fn invoke_sdk_bridge(
+    sdk: &ValidatedAaceSdk,
+    abc: &[u8],
+    package: &str,
+) -> Result<(Vec<(String, Vec<u8>)>, Vec<u8>, String), AaceCliError> {
+    let (mir_schema, mode, abi, execution) = route_abc_header(abc)?;
+    let abc_hash = blake3_hash_bytes(abc);
+    let sdk_hash = blake3_hash_bytes(sdk.manifest.sdk_digest.as_bytes());
+    let mut id = [0u8; 16];
+    id.copy_from_slice(&abc_hash[..16]);
+    let lang_nonce = u64::from_le_bytes(abc_hash[0..8].try_into().unwrap()) | 1u64;
+
+    let req = BridgeRequest {
+        id,
+        mode: mode.to_string(),
+        domains: BridgeDomains {
+            build: AACE_TARGET_TRIPLE_SPARK_ARM64.to_string(),
+            host: AACE_TARGET_TRIPLE_SPARK_ARM64.to_string(),
+            target: AACE_TARGET_TRIPLE_SPARK_ARM64.to_string(),
+            abi: abi.to_string(),
+            execution: execution.to_string(),
+        },
+        inputs: BridgeInputIdentity {
+            source: abc_hash,
+            grammar: blake3_hash_bytes(sdk.manifest.frontend_digest.as_bytes()),
+            passes: blake3_hash_bytes(sdk.manifest.tools.aac.sha256.as_bytes()),
+            stdlib: blake3_hash_bytes(sdk.manifest.stdlib_digest.as_bytes()),
+            dependencies: sdk_hash,
+        },
+        owner: format!("{package}.main"),
+        mir_schema: mir_schema.to_string(),
+        options: BridgeOptions {
+            remaining_ms: 30_000,
+            lang_nonce,
+        },
+        capabilities: Vec::new(),
+        globals: Vec::new(),
+        initializers: Vec::new(),
+    };
+
+    let meta_bytes = serde_json::to_vec(&req)
+        .map_err(|e| AaceCliError::new("aace.bridge/encode", e.to_string()))?;
+    let hash = aq01_body_hash(&meta_bytes, abc);
+
+    let mut frame = Vec::with_capacity(44 + meta_bytes.len() + abc.len());
+    frame.extend_from_slice(b"AQ01");
+    frame.extend_from_slice(&(meta_bytes.len() as u32).to_le_bytes());
+    frame.extend_from_slice(&(abc.len() as u32).to_le_bytes());
+    frame.extend_from_slice(&hash);
+    frame.extend_from_slice(&meta_bytes);
+    frame.extend_from_slice(abc);
+
+    let mut child = Command::new(&sdk.bridge_path)
+        .arg("--worker")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|e| {
+            AaceCliError::new(
+                "aace.bridge/spawn",
+                format!("spawn SDK bridge {}: {e}", sdk.bridge_path.display()),
+            )
+        })?;
+    if let Some(mut stdin) = child.stdin.take() {
+        stdin
+            .write_all(&frame)
+            .map_err(|e| AaceCliError::new("aace.bridge/write", e.to_string()))?;
+    }
+    let output = child
+        .wait_with_output()
+        .map_err(|e| AaceCliError::new("aace.bridge/wait", e.to_string()))?;
+    if !output.status.success() {
+        return Err(AaceCliError::new(
+            "aace.bridge/failed",
+            format!(
+                "bridge exited {:?}: {}",
+                output.status.code(),
+                String::from_utf8_lossy(&output.stderr).trim()
+            ),
+        ));
+    }
+    let resp = &output.stdout;
+    if resp.len() < 44 || &resp[0..4] != b"AR01" {
+        return Err(AaceCliError::new(
+            "aace.bridge/bad-frame",
+            format!("invalid AR01 response ({} bytes)", resp.len()),
+        ));
+    }
+    let r_meta_len = u32::from_le_bytes(resp[4..8].try_into().unwrap()) as usize;
+    let r_pay_len = u32::from_le_bytes(resp[8..12].try_into().unwrap()) as usize;
+    if 44 + r_meta_len + r_pay_len != resp.len() {
+        return Err(AaceCliError::new(
+            "aace.bridge/bad-frame",
+            "AR01 frame length mismatch",
+        ));
+    }
+    let r_meta = &resp[44..44 + r_meta_len];
+    let r_pay = &resp[44 + r_meta_len..];
+    let r_hash = aq01_body_hash(r_meta, r_pay);
+    if &resp[12..44] != r_hash.as_slice() {
+        return Err(AaceCliError::new(
+            "aace.bridge/bad-checksum",
+            "AR01 frame checksum mismatch",
+        ));
+    }
+    let parsed: BridgeResponse = serde_json::from_slice(r_meta)
+        .map_err(|e| AaceCliError::new("aace.bridge/decode", e.to_string()))?;
+    match parsed.outcome {
+        BridgeOutcome::Objects {
+            units,
+            wrapper,
+            runtime,
+            ..
+        } => {
+            let mut rem = r_pay;
+            let mut out_units = Vec::with_capacity(units.len());
+            for u in units {
+                let len = u.len as usize;
+                if rem.len() < len {
+                    return Err(AaceCliError::new(
+                        "aace.bridge/truncated",
+                        "truncated unit object bytes",
+                    ));
+                }
+                let (obj, rest) = rem.split_at(len);
+                if blake3_hash_bytes(obj) != u.hash {
+                    return Err(AaceCliError::new(
+                        "aace.bridge/object-hash",
+                        format!("object `{}` blake3 mismatch", u.symbol),
+                    ));
+                }
+                out_units.push((u.symbol, obj.to_vec()));
+                rem = rest;
+            }
+            if rem.len() != wrapper.len as usize || blake3_hash_bytes(rem) != wrapper.hash {
+                return Err(AaceCliError::new(
+                    "aace.bridge/wrapper-hash",
+                    "wrapper object digest mismatch",
+                ));
+            }
+            Ok((out_units, rem.to_vec(), runtime))
+        }
+        BridgeOutcome::Failure { error } => Err(AaceCliError::new(
+            "aace.bridge/rejected",
+            format!("bridge failure: {error}"),
+        )),
+        BridgeOutcome::Value { .. } => Err(AaceCliError::new(
+            "aace.bridge/unexpected",
+            "bridge returned Value instead of Objects",
+        )),
+    }
+}
+
+fn locate_lld(explicit: Option<&Path>) -> Result<PathBuf, AaceCliError> {
+    if let Some(p) = explicit {
+        if p.is_file() {
+            return Ok(p.to_path_buf());
+        }
+        return Err(AaceCliError::new(
+            "aace.link/missing-linker",
+            format!("explicit linker missing: {}", p.display()),
+        ));
+    }
+    if let Some(p) = env::var_os("ACE_LINUX_ELF_LINKER") {
+        let pb = PathBuf::from(p);
+        if pb.is_file() {
+            return Ok(pb);
+        }
+    }
+    if let Ok(out) = Command::new("rustc").args(["--print", "sysroot"]).output() {
+        if out.status.success() {
+            let sr = PathBuf::from(String::from_utf8_lossy(&out.stdout).trim());
+            let cand = sr.join("lib/rustlib/aarch64-unknown-linux-gnu/bin/gcc-ld/ld.lld");
+            if cand.is_file() {
+                return Ok(cand);
+            }
+        }
+    }
+    Err(AaceCliError::new(
+        "aace.link/missing-linker",
+        "cannot locate GNU ld.lld (set --linker or ACE_LINUX_ELF_LINKER)",
+    ))
+}
+
+fn link_static_aarch64_elf(
+    lld: &Path,
+    stage_dir: &Path,
+    units: &[(String, Vec<u8>)],
+    wrapper: &[u8],
+    runtime_kind: &str,
+    sdk: &ValidatedAaceSdk,
+    out_elf: &Path,
+) -> Result<(), AaceCliError> {
+    let mut obj_paths = Vec::with_capacity(units.len() + 1);
+    let wrap_path = stage_dir.join("00-ac_start.o");
+    fs::write(&wrap_path, wrapper).map_err(|e| AaceCliError::new("aace.link/io", e.to_string()))?;
+    obj_paths.push(wrap_path);
+    for (idx, (sym, bytes)) in units.iter().enumerate() {
+        let safe: String = sym
+            .chars()
+            .map(|c| if c.is_ascii_alphanumeric() || c == '_' { c } else { '_' })
+            .collect();
+        let p = stage_dir.join(format!("{:02}-{safe}.o", idx + 1));
+        fs::write(&p, bytes).map_err(|e| AaceCliError::new("aace.link/io", e.to_string()))?;
+        obj_paths.push(p);
+    }
+    if let Some(parent) = out_elf.parent() {
+        fs::create_dir_all(parent).map_err(|e| AaceCliError::new("aace.link/io", e.to_string()))?;
+    }
+    let mut cmd = Command::new(lld);
+    cmd.arg("--entry=_start")
+        .arg("-static")
+        .arg("--build-id=none");
+    if runtime_kind != "none" {
+        cmd.arg("--gc-sections");
+    }
+    cmd.arg("-o").arg(out_elf).args(&obj_paths);
+    if runtime_kind == "collections" {
+        cmd.arg(&sdk.collections_runtime_path);
+    }
+    let out = cmd.output().map_err(|e| {
+        AaceCliError::new("aace.link/spawn", format!("spawn ld.lld {}: {e}", lld.display()))
+    })?;
+    if !out.status.success() {
+        return Err(AaceCliError::new(
+            "aace.link/failed",
+            format!(
+                "ld.lld exited {:?}: {}",
+                out.status.code(),
+                String::from_utf8_lossy(&out.stderr).trim()
+            ),
+        ));
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = fs::set_permissions(out_elf, fs::Permissions::from_mode(0o755));
+    }
+    Ok(())
+}
+
+// ---------------------------------------------------------------------------
+// Pure data format projection: AAC verified `hir(...)` -> `aa2r.checked-hir/1`
+// (ZERO RACE crates, ZERO Rust codegen — pure structural projection!)
+// ---------------------------------------------------------------------------
+
+fn extract_quoted_field(line: &str, key: &str) -> Option<String> {
+    let needle = format!("{key}: \"");
+    let start = line.find(&needle)? + needle.len();
+    let rest = &line[start..];
+    let end = rest.find('"')?;
+    Some(rest[..end].to_string())
+}
+
+fn extract_bare_field(line: &str, key: &str) -> Option<String> {
+    let needle = format!("{key}: ");
+    let start = line.find(&needle)? + needle.len();
+    let rest = line[start..].trim_start();
+    let end = rest
+        .find(|c: char| matches!(c, ';' | '}' | ',' | ' ' | '\t'))
+        .unwrap_or(rest.len());
+    Some(rest[..end].to_string())
+}
+
+fn extract_quoted_list(line: &str, key: &str) -> Vec<String> {
+    let needle = format!("{key}: [");
+    let Some(start) = line.find(&needle) else {
+        return Vec::new();
+    };
+    let rest = &line[start + needle.len()..];
+    let Some(end) = rest.find(']') else {
+        return Vec::new();
+    };
+    let inner = &rest[..end];
+    let mut out = Vec::new();
+    let mut cur = inner;
+    while let Some(q1) = cur.find('"') {
+        let after = &cur[q1 + 1..];
+        let Some(q2) = after.find('"') else { break };
+        out.push(after[..q2].to_string());
+        cur = &after[q2 + 1..];
+    }
+    out
+}
+
+fn project_aac_verified_hir_to_aa2r(hir_text: &str, package: &str) -> Result<String, AaceCliError> {
+    if !hir_text.trim_start().starts_with("hir(") {
+        return Err(AaceCliError::new(
+            "aace.hir/not-verified",
+            "expected verified AAC `hir(...)` output before aa2r projection",
+        ));
+    }
+
+    // Pass 1: collect types, declarations, and bodies
+    let mut type_id_map: BTreeMap<String, usize> = BTreeMap::new();
+    let mut type_lines: Vec<String> = Vec::new();
+    let mut fn_ret_map: BTreeMap<String, usize> = BTreeMap::new();
+
+    let mut mod_names: Vec<String> = vec!["main".to_string()];
+    let mut mod_ids: BTreeMap<String, usize> = BTreeMap::new();
+    mod_ids.insert("main".to_string(), 0);
+
+    struct DefRec {
+        did: usize,
+        mid: usize,
+        clean_name: String,
+        fn_tid: usize,
+        ret_tid: usize,
+        body_sym: String,
+    }
+    let mut def_id_map: BTreeMap<String, usize> = BTreeMap::new();
+    let mut defs: Vec<DefRec> = Vec::new();
+    let mut entry_did: Option<usize> = None;
+
+    struct RawBody {
+        sym: String,
+        owner_sym: String,
+        entry_blk_sym: String,
+        locals: Vec<String>,
+        places: Vec<String>,
+        exprs: Vec<String>,
+        blocks: Vec<String>,
+    }
+    let mut bodies: Vec<RawBody> = Vec::new();
+    let mut cur_body: Option<RawBody> = None;
+
+    for raw_line in hir_text.lines() {
+        let line = raw_line.trim();
+        if line.starts_with("type ") {
+            let mut toks = line.split_whitespace();
+            let _kw = toks.next();
+            let sym = toks.next().unwrap_or("").to_string();
+            let kind = toks.next().unwrap_or("");
+            let tid = type_lines.len();
+            type_id_map.insert(sym.clone(), tid);
+            match kind {
+                "i8" | "u8" | "i32" | "u32" | "i64" | "u64" | "f32" | "f64" | "bool" | "char"
+                | "str" | "Str" | "unit" => {
+                    type_lines.push(format!("TYPE\t{tid}\t{kind}\n"));
+                }
+                "function" => {
+                    let params = extract_quoted_list(line, "params");
+                    let res_sym = extract_quoted_field(line, "result").ok_or_else(|| {
+                        AaceCliError::new("aace.hir/parse", format!("missing fn result: {line}"))
+                    })?;
+                    let ret_tid = *type_id_map.get(&res_sym).ok_or_else(|| {
+                        AaceCliError::new(
+                            "aace.hir/parse",
+                            format!("unknown result type `{res_sym}`"),
+                        )
+                    })?;
+                    fn_ret_map.insert(sym, ret_tid);
+                    type_lines.push(format!("TYPE\t{tid}\tfn\t{}\t{ret_tid}\n", params.len()));
+                }
+                other => {
+                    return Err(AaceCliError::new(
+                        "aace.hir/unsupported-type",
+                        format!("unsupported HIR type kind `{other}` in `{line}`"),
+                    ));
+                }
+            }
+        } else if line.starts_with("function ") {
+            let mut toks = line.split_whitespace();
+            let _kw = toks.next();
+            let dsym = toks.next().unwrap_or("").to_string();
+            let tsym = toks.next().unwrap_or("").to_string();
+            let full_name = extract_quoted_field(line, "name").ok_or_else(|| {
+                AaceCliError::new("aace.hir/parse", format!("missing fn name: {line}"))
+            })?;
+            let body_sym = extract_quoted_field(line, "body").ok_or_else(|| {
+                AaceCliError::new("aace.hir/parse", format!("missing fn body: {line}"))
+            })?;
+            let fn_tid = *type_id_map.get(&tsym).ok_or_else(|| {
+                AaceCliError::new("aace.hir/parse", format!("unknown fn type `{tsym}`"))
+            })?;
+            let ret_tid = *fn_ret_map.get(&tsym).ok_or_else(|| {
+                AaceCliError::new("aace.hir/parse", format!("missing fn ret for `{tsym}`"))
+            })?;
+            let (mid, clean_name) = if let Some(rest) = full_name.strip_prefix(&format!("{package}.")) {
+                if let Some((mname, fname)) = rest.rsplit_once('.') {
+                    let m_clean = mname.replace('.', "_");
+                    let mid = if let Some(&id) = mod_ids.get(&m_clean) {
+                        id
+                    } else {
+                        let id = mod_names.len();
+                        mod_names.push(m_clean.clone());
+                        mod_ids.insert(m_clean, id);
+                        id
+                    };
+                    (mid, fname.to_string())
+                } else {
+                    (0, rest.to_string())
+                }
+            } else if let Some((mname, fname)) = full_name.rsplit_once('.') {
+                let m_clean = mname.replace('.', "_");
+                let mid = if let Some(&id) = mod_ids.get(&m_clean) {
+                    id
+                } else {
+                    let id = mod_names.len();
+                    mod_names.push(m_clean.clone());
+                    mod_ids.insert(m_clean, id);
+                    id
+                };
+                (mid, fname.to_string())
+            } else {
+                (0, full_name.clone())
+            };
+            let did = defs.len();
+            if mid == 0 && clean_name == "main" {
+                entry_did = Some(did);
+            }
+            def_id_map.insert(dsym, did);
+            defs.push(DefRec {
+                did,
+                mid,
+                clean_name,
+                fn_tid,
+                ret_tid,
+                body_sym,
+            });
+        } else if line.starts_with("body ") {
+            if let Some(prev) = cur_body.take() {
+                bodies.push(prev);
+            }
+            let mut toks = line.split_whitespace();
+            let _kw = toks.next();
+            let bsym = toks.next().unwrap_or("").to_string();
+            let owner_sym = extract_quoted_field(line, "owner").ok_or_else(|| {
+                AaceCliError::new("aace.hir/parse", format!("missing body owner: {line}"))
+            })?;
+            let entry_blk_sym = extract_quoted_field(line, "entry").ok_or_else(|| {
+                AaceCliError::new("aace.hir/parse", format!("missing body entry: {line}"))
+            })?;
+            cur_body = Some(RawBody {
+                sym: bsym,
+                owner_sym,
+                entry_blk_sym,
+                locals: Vec::new(),
+                places: Vec::new(),
+                exprs: Vec::new(),
+                blocks: Vec::new(),
+            });
+        } else if let Some(ref mut b) = cur_body {
+            if line.starts_with("local ") {
+                b.locals.push(line.to_string());
+            } else if line.starts_with("place ") {
+                b.places.push(line.to_string());
+            } else if line.starts_with("expr ") {
+                b.exprs.push(line.to_string());
+            } else if line.starts_with("block ") {
+                b.blocks.push(line.to_string());
+            }
+        }
+    }
+    if let Some(prev) = cur_body.take() {
+        bodies.push(prev);
+    }
+
+    let entry_did = entry_did.ok_or_else(|| {
+        AaceCliError::new("aace.hir/no-main", "no `main` function found in verified HIR")
+    })?;
+
+    let mut body_sym_to_id: BTreeMap<String, usize> = BTreeMap::new();
+    for (bid, b) in bodies.iter().enumerate() {
+        body_sym_to_id.insert(b.sym.clone(), bid);
+    }
+
+    let mut out = String::new();
+    out.push_str("AA2R_HIR\t1\n");
+    out.push_str("SCHEMA\tauto.hir.checked/1\n");
+    out.push_str("STATUS\tchecked\n");
+    out.push_str(&format!("PACKAGE\t{package}\n"));
+    out.push_str(&format!("ENTRY\t{entry_did}\n"));
+    for (mid, mname) in mod_names.iter().enumerate() {
+        out.push_str(&format!("MODULE\t{mid}\t{mname}\n"));
+    }
+    for tl in &type_lines {
+        out.push_str(tl);
+    }
+    for d in &defs {
+        let bid = *body_sym_to_id.get(&d.body_sym).ok_or_else(|| {
+            AaceCliError::new("aace.hir/parse", format!("missing body `{}`", d.body_sym))
+        })?;
+        out.push_str(&format!(
+            "DEF\t{}\tfn\t{}\t{}\t{}\t{}\t{bid}\n",
+            d.did, d.mid, d.clean_name, d.fn_tid, d.ret_tid
+        ));
+    }
+
+    for (bid, b) in bodies.iter().enumerate() {
+        let owner_did = *def_id_map.get(&b.owner_sym).ok_or_else(|| {
+            AaceCliError::new("aace.hir/parse", format!("unknown owner `{}`", b.owner_sym))
+        })?;
+
+        // Build local/place/expr/block/loop symbol tables for this body
+        let mut local_map: BTreeMap<String, usize> = BTreeMap::new();
+        let mut local_lines = Vec::new();
+        for (lid, line) in b.locals.iter().enumerate() {
+            let mut toks = line.split_whitespace();
+            let _kw = toks.next();
+            let lsym = toks.next().unwrap_or("").to_string();
+            let tsym = toks.next().unwrap_or("").to_string();
+            let ltid = *type_id_map.get(&tsym).ok_or_else(|| {
+                AaceCliError::new("aace.hir/parse", format!("unknown local type `{tsym}`"))
+            })?;
+            let lname = extract_quoted_field(line, "name").unwrap_or_else(|| format!("__tmp_{lid}"));
+            let role = extract_bare_field(line, "role").unwrap_or_else(|| "binding".to_string());
+            let pidx: i64 = extract_bare_field(line, "index")
+                .and_then(|v| v.trim_end_matches("u32").parse::<i64>().ok())
+                .unwrap_or(-1);
+            let mutable = extract_bare_field(line, "mutable").as_deref() == Some("true");
+            let flags = if mutable { 1 } else { 0 };
+            local_map.insert(lsym, lid);
+            local_lines.push(format!("LOCAL\t{lid}\t{ltid}\t{role}\t{pidx}\t{flags}\t{lname}\n"));
+        }
+
+        let mut place_map: BTreeMap<String, usize> = BTreeMap::new();
+        let mut place_lines = Vec::new();
+        for (pid, line) in b.places.iter().enumerate() {
+            let mut toks = line.split_whitespace();
+            let _kw = toks.next();
+            let psym = toks.next().unwrap_or("").to_string();
+            let lsym = extract_quoted_field(line, "local").ok_or_else(|| {
+                AaceCliError::new("aace.hir/parse", format!("missing place local: {line}"))
+            })?;
+            let tsym = extract_quoted_field(line, "type").ok_or_else(|| {
+                AaceCliError::new("aace.hir/parse", format!("missing place type: {line}"))
+            })?;
+            let lid = *local_map.get(&lsym).ok_or_else(|| {
+                AaceCliError::new("aace.hir/parse", format!("unknown place local `{lsym}`"))
+            })?;
+            let ptid = *type_id_map.get(&tsym).ok_or_else(|| {
+                AaceCliError::new("aace.hir/parse", format!("unknown place type `{tsym}`"))
+            })?;
+            let pmut = if extract_bare_field(line, "access").as_deref() == Some("mutable") {
+                1
+            } else {
+                0
+            };
+            place_map.insert(psym, pid);
+            place_lines.push(format!("PLACE\t{pid}\t{lid}\t{ptid}\t{pmut}\t-\n"));
+        }
+
+        // Pre-register all expr symbols (expressions may reference earlier/later IDs)
+        let mut expr_map: BTreeMap<String, usize> = BTreeMap::new();
+        for (eid, line) in b.exprs.iter().enumerate() {
+            let mut toks = line.split_whitespace();
+            let _kw = toks.next();
+            let esym = toks.next().unwrap_or("").to_string();
+            expr_map.insert(esym, eid);
+        }
+        let mut expr_lines = Vec::new();
+        for (eid, line) in b.exprs.iter().enumerate() {
+            let mut toks = line.split_whitespace();
+            let _kw = toks.next();
+            let _esym = toks.next();
+            let kind = toks.next().unwrap_or("");
+            let tsym = extract_quoted_field(line, "type").ok_or_else(|| {
+                AaceCliError::new("aace.hir/parse", format!("missing expr type: {line}"))
+            })?;
+            let etid = *type_id_map.get(&tsym).ok_or_else(|| {
+                AaceCliError::new("aace.hir/parse", format!("unknown expr type `{tsym}`"))
+            })?;
+            let (op, a1, a2, a3, pay): (&str, i64, i64, i64, String) = match kind {
+                "constant" => {
+                    let raw_val = extract_bare_field(line, "value").ok_or_else(|| {
+                        AaceCliError::new("aace.hir/parse", format!("missing constant value: {line}"))
+                    })?;
+                    if raw_val == "true" || raw_val == "false" {
+                        ("const_bool", if raw_val == "true" { 1 } else { 0 }, 0, 0, "-".into())
+                    } else if let Some(num_s) = raw_val.strip_suffix("i32") {
+                        let v: i64 = num_s.parse().map_err(|_| {
+                            AaceCliError::new("aace.hir/parse", format!("bad i32 const `{raw_val}`"))
+                        })?;
+                        ("const_i32", v, 0, 0, "-".into())
+                    } else {
+                        ("const_num", 0, 0, 0, raw_val)
+                    }
+                }
+                "read_local" => {
+                    let lsym = extract_quoted_field(line, "local").ok_or_else(|| {
+                        AaceCliError::new("aace.hir/parse", format!("missing read_local: {line}"))
+                    })?;
+                    let lid = *local_map.get(&lsym).ok_or_else(|| {
+                        AaceCliError::new("aace.hir/parse", format!("unknown local `{lsym}`"))
+                    })?;
+                    ("read_local", lid as i64, 0, 0, "-".into())
+                }
+                "binary" => {
+                    let op_s = extract_bare_field(line, "op").ok_or_else(|| {
+                        AaceCliError::new("aace.hir/parse", format!("missing binary op: {line}"))
+                    })?;
+                    let lhs_s = extract_quoted_field(line, "lhs").ok_or_else(|| {
+                        AaceCliError::new("aace.hir/parse", format!("missing binary lhs: {line}"))
+                    })?;
+                    let rhs_s = extract_quoted_field(line, "rhs").ok_or_else(|| {
+                        AaceCliError::new("aace.hir/parse", format!("missing binary rhs: {line}"))
+                    })?;
+                    let lhs = *expr_map.get(&lhs_s).ok_or_else(|| {
+                        AaceCliError::new("aace.hir/parse", format!("unknown lhs `{lhs_s}`"))
+                    })?;
+                    let rhs = *expr_map.get(&rhs_s).ok_or_else(|| {
+                        AaceCliError::new("aace.hir/parse", format!("unknown rhs `{rhs_s}`"))
+                    })?;
+                    let ovf = if line.contains("overflow: trap") { 1 } else { 0 };
+                    ("binary", lhs as i64, rhs as i64, ovf, op_s)
+                }
+                "unary" => {
+                    let op_s = extract_bare_field(line, "op").ok_or_else(|| {
+                        AaceCliError::new("aace.hir/parse", format!("missing unary op: {line}"))
+                    })?;
+                    let opnd_s = extract_quoted_field(line, "operand").ok_or_else(|| {
+                        AaceCliError::new("aace.hir/parse", format!("missing unary operand: {line}"))
+                    })?;
+                    let opnd = *expr_map.get(&opnd_s).ok_or_else(|| {
+                        AaceCliError::new("aace.hir/parse", format!("unknown operand `{opnd_s}`"))
+                    })?;
+                    ("unary", opnd as i64, 0, 0, op_s)
+                }
+                "call" => {
+                    let callee_s = extract_quoted_field(line, "callee").ok_or_else(|| {
+                        AaceCliError::new("aace.hir/parse", format!("missing call callee: {line}"))
+                    })?;
+                    let callee = *def_id_map.get(&callee_s).ok_or_else(|| {
+                        AaceCliError::new("aace.hir/parse", format!("unknown callee `{callee_s}`"))
+                    })?;
+                    let args_syms = extract_quoted_list(line, "eval_args");
+                    let payload = if args_syms.is_empty() {
+                        "-".to_string()
+                    } else {
+                        let mut eids = Vec::with_capacity(args_syms.len());
+                        for asym in &args_syms {
+                            let aeid = *expr_map.get(asym).ok_or_else(|| {
+                                AaceCliError::new("aace.hir/parse", format!("unknown call arg `{asym}`"))
+                            })?;
+                            eids.push(aeid.to_string());
+                        }
+                        let bi: Vec<String> = (0..eids.len()).map(|i| format!("{i}:{i}")).collect();
+                        format!("{}|{}", eids.join(","), bi.join(","))
+                    };
+                    ("call", callee as i64, args_syms.len() as i64, 0, payload)
+                }
+                other => {
+                    return Err(AaceCliError::new(
+                        "aace.hir/unsupported-expr",
+                        format!("unsupported HIR expr kind `{other}` in `{line}`"),
+                    ));
+                }
+            };
+            expr_lines.push(format!("EXPR\t{eid}\t{etid}\t{op}\t{a1}\t{a2}\t{a3}\t{pay}\n"));
+        }
+
+        // Pre-register block symbols and scan loop IDs
+        let mut blk_map: BTreeMap<String, usize> = BTreeMap::new();
+        let mut loop_map: BTreeMap<String, usize> = BTreeMap::new();
+        for (blkid, line) in b.blocks.iter().enumerate() {
+            let mut toks = line.split_whitespace();
+            let _kw = toks.next();
+            let ksym = toks.next().unwrap_or("").to_string();
+            blk_map.insert(ksym, blkid);
+            // Collect loop(id: "q...")
+            let mut rest = line.as_str();
+            while let Some(pos) = rest.find("loop(id: \"") {
+                let after = &rest[pos + "loop(id: \"".len()..];
+                if let Some(end) = after.find('"') {
+                    let qsym = after[..end].to_string();
+                    if !loop_map.contains_key(&qsym) {
+                        let lid = loop_map.len();
+                        loop_map.insert(qsym, lid);
+                    }
+                    rest = &after[end + 1..];
+                } else {
+                    break;
+                }
+            }
+        }
+        let entry_blkid = *blk_map.get(&b.entry_blk_sym).ok_or_else(|| {
+            AaceCliError::new("aace.hir/parse", format!("unknown entry block `{}`", b.entry_blk_sym))
+        })?;
+
+        let mut block_lines = Vec::new();
+        for (blkid, line) in b.blocks.iter().enumerate() {
+            let brace = line.find('{').ok_or_else(|| {
+                AaceCliError::new("aace.hir/parse", format!("malformed block: {line}"))
+            })?;
+            let rbrace = line.rfind('}').ok_or_else(|| {
+                AaceCliError::new("aace.hir/parse", format!("malformed block: {line}"))
+            })?;
+            let inner = &line[brace + 1..rbrace];
+            let mut stmts_out: Vec<String> = Vec::new();
+            for chunk in inner.split("{}") {
+                let stmt = chunk.trim();
+                if stmt.is_empty() {
+                    continue;
+                }
+                if stmt.starts_with("let(") {
+                    let lsym = extract_quoted_field(stmt, "local").ok_or_else(|| {
+                        AaceCliError::new("aace.hir/parse", format!("bad let: {stmt}"))
+                    })?;
+                    let vsym = extract_quoted_field(stmt, "value").ok_or_else(|| {
+                        AaceCliError::new("aace.hir/parse", format!("bad let value: {stmt}"))
+                    })?;
+                    let lid = *local_map.get(&lsym).ok_or_else(|| {
+                        AaceCliError::new("aace.hir/parse", format!("unknown local `{lsym}`"))
+                    })?;
+                    let eid = *expr_map.get(&vsym).ok_or_else(|| {
+                        AaceCliError::new("aace.hir/parse", format!("unknown expr `{vsym}`"))
+                    })?;
+                    stmts_out.push(format!("STMT\tlet\t{lid}\t{eid}\t0\n"));
+                } else if stmt.starts_with("assign(") {
+                    let psym = extract_quoted_field(stmt, "place").ok_or_else(|| {
+                        AaceCliError::new("aace.hir/parse", format!("bad assign: {stmt}"))
+                    })?;
+                    let vsym = extract_quoted_field(stmt, "value").ok_or_else(|| {
+                        AaceCliError::new("aace.hir/parse", format!("bad assign value: {stmt}"))
+                    })?;
+                    let pid = *place_map.get(&psym).ok_or_else(|| {
+                        AaceCliError::new("aace.hir/parse", format!("unknown place `{psym}`"))
+                    })?;
+                    let eid = *expr_map.get(&vsym).ok_or_else(|| {
+                        AaceCliError::new("aace.hir/parse", format!("unknown expr `{vsym}`"))
+                    })?;
+                    stmts_out.push(format!("STMT\tassign\t{pid}\t{eid}\t0\n"));
+                } else if stmt.starts_with("eval(") {
+                    let vsym = extract_quoted_field(stmt, "value").ok_or_else(|| {
+                        AaceCliError::new("aace.hir/parse", format!("bad eval: {stmt}"))
+                    })?;
+                    let eid = *expr_map.get(&vsym).ok_or_else(|| {
+                        AaceCliError::new("aace.hir/parse", format!("unknown expr `{vsym}`"))
+                    })?;
+                    stmts_out.push(format!("STMT\teval\t{eid}\t0\t0\n"));
+                } else if stmt.starts_with("return(") {
+                    let vsym = extract_quoted_field(stmt, "value").ok_or_else(|| {
+                        AaceCliError::new("aace.hir/parse", format!("bad return: {stmt}"))
+                    })?;
+                    let eid = *expr_map.get(&vsym).ok_or_else(|| {
+                        AaceCliError::new("aace.hir/parse", format!("unknown expr `{vsym}`"))
+                    })?;
+                    stmts_out.push(format!("STMT\treturn\t{eid}\t0\t0\n"));
+                } else if stmt.starts_with("if(") {
+                    let csym = extract_quoted_field(stmt, "cond").ok_or_else(|| {
+                        AaceCliError::new("aace.hir/parse", format!("bad if cond: {stmt}"))
+                    })?;
+                    let tsym = extract_quoted_field(stmt, "then").ok_or_else(|| {
+                        AaceCliError::new("aace.hir/parse", format!("bad if then: {stmt}"))
+                    })?;
+                    let ceid = *expr_map.get(&csym).ok_or_else(|| {
+                        AaceCliError::new("aace.hir/parse", format!("unknown cond `{csym}`"))
+                    })?;
+                    let tblk = *blk_map.get(&tsym).ok_or_else(|| {
+                        AaceCliError::new("aace.hir/parse", format!("unknown then `{tsym}`"))
+                    })?;
+                    let eblk: i64 = match extract_quoted_field(stmt, "else") {
+                        Some(esym) => *blk_map.get(&esym).ok_or_else(|| {
+                            AaceCliError::new("aace.hir/parse", format!("unknown else `{esym}`"))
+                        })? as i64,
+                        None => -1,
+                    };
+                    stmts_out.push(format!("STMT\tif\t{ceid}\t{tblk}\t{eblk}\n"));
+                } else if stmt.starts_with("loop(") {
+                    let qsym = extract_quoted_field(stmt, "id").ok_or_else(|| {
+                        AaceCliError::new("aace.hir/parse", format!("bad loop id: {stmt}"))
+                    })?;
+                    let bsym = extract_quoted_field(stmt, "body").ok_or_else(|| {
+                        AaceCliError::new("aace.hir/parse", format!("bad loop body: {stmt}"))
+                    })?;
+                    let qid = *loop_map.get(&qsym).ok_or_else(|| {
+                        AaceCliError::new("aace.hir/parse", format!("unknown loop `{qsym}`"))
+                    })?;
+                    let bblk = *blk_map.get(&bsym).ok_or_else(|| {
+                        AaceCliError::new("aace.hir/parse", format!("unknown loop body `{bsym}`"))
+                    })?;
+                    stmts_out.push(format!("STMT\tloop\t{qid}\t{bblk}\t0\n"));
+                } else if stmt.starts_with("break(") {
+                    let qsym = extract_quoted_field(stmt, "target").ok_or_else(|| {
+                        AaceCliError::new("aace.hir/parse", format!("bad break target: {stmt}"))
+                    })?;
+                    let qid = *loop_map.get(&qsym).ok_or_else(|| {
+                        AaceCliError::new("aace.hir/parse", format!("unknown break `{qsym}`"))
+                    })?;
+                    stmts_out.push(format!("STMT\tbreak\t{qid}\t0\t0\n"));
+                } else if stmt.starts_with("continue(") {
+                    let qsym = extract_quoted_field(stmt, "target").ok_or_else(|| {
+                        AaceCliError::new("aace.hir/parse", format!("bad continue target: {stmt}"))
+                    })?;
+                    let qid = *loop_map.get(&qsym).ok_or_else(|| {
+                        AaceCliError::new("aace.hir/parse", format!("unknown continue `{qsym}`"))
+                    })?;
+                    stmts_out.push(format!("STMT\tcontinue\t{qid}\t0\t0\n"));
+                } else {
+                    return Err(AaceCliError::new(
+                        "aace.hir/unsupported-stmt",
+                        format!("unsupported HIR stmt `{stmt}`"),
+                    ));
+                }
+            }
+            block_lines.push(format!("BLOCK\t{blkid}\t{}\n", stmts_out.len()));
+            block_lines.extend(stmts_out);
+        }
+
+        out.push_str(&format!(
+            "BODY\t{bid}\t{owner_did}\t{entry_blkid}\t{}\t{}\t{}\t{}\t{}\n",
+            local_lines.len(),
+            place_lines.len(),
+            expr_lines.len(),
+            b.blocks.len(),
+            loop_map.len()
+        ));
+        for l in local_lines {
+            out.push_str(&l);
+        }
+        for p in place_lines {
+            out.push_str(&p);
+        }
+        for e in expr_lines {
+            out.push_str(&e);
+        }
+        for bl in block_lines {
+            out.push_str(&bl);
+        }
+    }
+
+    out.push_str(&format!("END\t{}\t{}\n", defs.len(), type_lines.len()));
+    Ok(out)
+}
+
+// ---------------------------------------------------------------------------
+// RACE default path (`--ace-impl=rust` or omitted): ZERO SDK probing, ZERO AACE
+// ---------------------------------------------------------------------------
+
+fn run_race_default(
+    origin: AceImplOrigin,
+    cmd: AaceCliCommand,
+    project_dir: Option<&Path>,
+    package: &str,
+    entry: &str,
+    started: Instant,
+) -> i32 {
+    let mut rec = CliReceipt::base(
+        Some(AceImplChoice::Rust),
+        Some(origin),
+        Some(cmd.as_str().to_string()),
+        started,
+    );
+    rec.sdk_probed = false;
+    rec.aace_invocations = 0;
+
+    if cmd != AaceCliCommand::Check {
+        rec.error = Some(ErrorRecord {
+            code: "race.cli/unsupported-subcommand".to_string(),
+            message: format!(
+                "default RACE path in m8-aace-cli serves `check`; pass explicit `--ace-impl=auto` for AACE `{cmd}`"
+            ),
+        });
+        return rec.emit(started, EXIT_REJECTED);
+    }
+
+    let proj = match project_dir {
+        Some(dir) => match discover_project_at_files(dir, entry) {
+            Ok(p) => p,
+            Err(e) => {
+                rec.error = Some(ErrorRecord {
+                    code: e.code,
+                    message: e.message,
+                });
+                return rec.emit(started, EXIT_REJECTED);
+            }
+        },
+        None => DiscoveredProject {
+            inventory: "main\nutil".to_string(),
+            files: vec![
+                (
+                    "main.at".to_string(),
+                    "use app.util.answer\nfn main() int { return answer() }\n".to_string(),
+                ),
+                (
+                    "util.at".to_string(),
+                    "pub fn answer() int { return 42 }\n".to_string(),
+                ),
+            ],
+        },
+    };
+
+    if let Err(e) = auto_lang_ace_host::install() {
+        rec.error = Some(ErrorRecord {
+            code: "race.host/install".to_string(),
+            message: e,
+        });
+        return rec.emit(started, EXIT_FAILED);
+    }
+
+    let module_ids: Vec<String> = proj
+        .files
+        .iter()
+        .map(|(n, _)| n.trim_end_matches(".at").to_string())
+        .collect();
+    let specs: Vec<AceModuleSpec<'_>> = proj
+        .files
+        .iter()
+        .zip(module_ids.iter())
+        .map(|((_, src), id)| AceModuleSpec {
+            package,
+            version: "1.0.0",
+            id: id.as_str(),
+            source: src.as_str(),
+        })
+        .collect();
+    let entry_stem = entry.trim_end_matches(".at");
+    let entry_module = format!("{package}::{entry_stem}");
+    let caps = packages_capabilities();
+    let req = AceCheckRequest::new(&specs, &entry_module, &caps);
+    rec.race_invocations = 1;
+    let report = check_ace_project(AceEngineChoice::AceAV, &req);
+    match report.outcome {
+        AceCheckOutcome::Clean => {
+            rec.ok = true;
+            rec.verdict = Some("clean".to_string());
+            rec.emit(started, EXIT_OK)
+        }
+        AceCheckOutcome::Diagnostics(diags) => {
+            rec.ok = false;
+            rec.verdict = Some("diagnostics".to_string());
+            rec.diagnostics = diags
+                .into_iter()
+                .map(|d| DiagRecord {
+                    code: d.code,
+                    location: d.module,
+                    stage: d.stage,
+                    message: d.message,
+                })
+                .collect();
+            rec.emit(started, EXIT_DIAGNOSTICS)
+        }
+        AceCheckOutcome::Cancelled => {
+            rec.ok = false;
+            rec.error = Some(ErrorRecord {
+                code: "race.host/cancelled".to_string(),
+                message: "RACE project check cancelled".to_string(),
+            });
+            rec.emit(started, EXIT_FAILED)
+        }
+        AceCheckOutcome::ResourceDenied { kind, message } => {
+            rec.ok = false;
+            rec.error = Some(ErrorRecord {
+                code: format!("race.host/resource-{kind}"),
+                message,
+            });
+            rec.emit(started, EXIT_FAILED)
+        }
+        AceCheckOutcome::Denied { code, message } => {
+            rec.ok = false;
+            rec.error = Some(ErrorRecord { code, message });
+            rec.emit(started, EXIT_REJECTED)
+        }
+        AceCheckOutcome::HostFailure { code, message } => {
+            rec.ok = false;
+            rec.error = Some(ErrorRecord { code, message });
+            rec.emit(started, EXIT_FAILED)
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Explicit AACE clean-closure path (`--ace-impl=auto`): ZERO RACE, ZERO project.rs
+// ---------------------------------------------------------------------------
+
+struct CliOpts {
+    sdk_root: Option<PathBuf>,
+    cache_dir: Option<PathBuf>,
+    race_cache_dir: Option<PathBuf>,
+    project_dir: Option<PathBuf>,
+    package: String,
+    entry: String,
+    fuel: u64,
+    out_file: Option<PathBuf>,
+    out_dir: Option<PathBuf>,
+    linker: Option<PathBuf>,
+    verify_run: bool,
+    cargo_build_and_run: bool,
+    profile: String,
+    grammar: Option<PathBuf>,
+    overlay: Option<PathBuf>,
+}
+
+fn run_aace_clean(origin: AceImplOrigin, cmd: AaceCliCommand, opts: CliOpts, started: Instant) -> i32 {
+    let mut rec = CliReceipt::base(
+        Some(AceImplChoice::Auto),
+        Some(origin),
+        Some(cmd.as_str().to_string()),
+        started,
+    );
+    rec.race_invocations = 0;
+    rec.project_rs_invocations = 0;
+
+    let Some(sdk_root) = opts.sdk_root.as_deref() else {
+        rec.error = Some(ErrorRecord {
+            code: "aace.cli/missing-sdk-root".to_string(),
+            message: "`--ace-impl=auto` requires explicit `--sdk-root <dir>`".to_string(),
+        });
+        return rec.emit(started, EXIT_REJECTED);
+    };
+
+    rec.sdk_probed = true;
+    let sdk = match validate_sdk_manifest(sdk_root) {
+        Ok(s) => s,
+        Err(e) => {
+            rec.error = Some(ErrorRecord {
+                code: e.code,
+                message: e.message,
+            });
+            return rec.emit(started, EXIT_REJECTED);
+        }
+    };
+
+    let cache_root = opts
+        .cache_dir
+        .clone()
+        .unwrap_or_else(|| env::temp_dir().join("m8-aace-cli-cache"));
+    let cache_ns =
+        match AaceCacheNamespace::derive(&cache_root, opts.race_cache_dir.as_deref(), &sdk.manifest)
+        {
+            Ok(ns) => ns,
+            Err(e) => {
+                rec.error = Some(ErrorRecord {
+                    code: e.code,
+                    message: e.message,
+                });
+                return rec.emit(started, EXIT_REJECTED);
+            }
+        };
+    if let Err(e) = fs::create_dir_all(&cache_ns.cache_dir) {
+        rec.error = Some(ErrorRecord {
+            code: "aace.cache/io".to_string(),
+            message: format!("create cache dir {}: {e}", cache_ns.cache_dir.display()),
+        });
+        return rec.emit(started, EXIT_FAILED);
+    }
+
+    rec.sdk_version = Some(sdk.manifest.sdk_version.clone());
+    rec.sdk_digest = Some(sdk.manifest.sdk_digest.clone());
+    rec.cache_key = Some(cache_ns.cache_key.clone());
+    rec.cache_dir = Some(cache_ns.cache_dir.display().to_string());
+
+    let mut tools_map = BTreeMap::new();
+    tools_map.insert("aac".to_string(), sdk.manifest.tools.aac.sha256.clone());
+    tools_map.insert(
+        "ace_aac_bridge".to_string(),
+        sdk.manifest.tools.ace_aac_bridge.sha256.clone(),
+    );
+    tools_map.insert("aav".to_string(), sdk.manifest.tools.aav.sha256.clone());
+    tools_map.insert("aa2r".to_string(), sdk.manifest.tools.aa2r.sha256.clone());
+    tools_map.insert(
+        "auto_parser_auto".to_string(),
+        sdk.manifest.tools.auto_parser_auto.sha256.clone(),
+    );
+    rec.tool_sha256 = Some(tools_map);
+
+    let work = match new_scratch_dir(&cache_ns.cache_dir, cmd.as_str()) {
+        Ok(w) => w,
+        Err(e) => {
+            rec.error = Some(ErrorRecord {
+                code: e.code,
+                message: e.message,
+            });
+            return rec.emit(started, EXIT_FAILED);
+        }
+    };
+
+    match cmd {
+        AaceCliCommand::Check => {
+            let Some(proj_dir) = opts.project_dir.as_deref() else {
+                rec.error = Some(ErrorRecord {
+                    code: "aace.cli/missing-project".to_string(),
+                    message: "`check` requires `--project <dir>`".to_string(),
+                });
+                return rec.emit(started, EXIT_REJECTED);
+            };
+            let proj = match discover_project_at_files(proj_dir, &opts.entry) {
+                Ok(p) => p,
+                Err(e) => {
+                    rec.error = Some(ErrorRecord {
+                        code: e.code,
+                        message: e.message,
+                    });
+                    return rec.emit(started, EXIT_REJECTED);
+                }
+            };
+            let report_path = work.join("check-report.txt");
+            rec.aace_invocations += 1;
+            let report = match run_aac_compile(
+                &sdk,
+                proj_dir,
+                &opts.package,
+                &proj.inventory,
+                "verify",
+                &report_path,
+                None,
+            ) {
+                Ok(r) => r,
+                Err(e) => {
+                    rec.error = Some(ErrorRecord {
+                        code: e.code,
+                        message: e.message,
+                    });
+                    return rec.emit(started, EXIT_FAILED);
+                }
+            };
+            if report.trim_start().starts_with("hir(") {
+                rec.ok = true;
+                rec.verdict = Some("clean".to_string());
+                rec.hir_bytes = Some(report.len());
+                rec.hir_sha256 = Some(sha256_bytes_hex(report.as_bytes()));
+                rec.emit(started, EXIT_OK)
+            } else {
+                rec.ok = false;
+                rec.verdict = Some("diagnostics".to_string());
+                rec.diagnostics.push(parse_aac_error_line(&report));
+                rec.emit(started, EXIT_DIAGNOSTICS)
+            }
+        }
+        AaceCliCommand::Run => {
+            let Some(proj_dir) = opts.project_dir.as_deref() else {
+                rec.error = Some(ErrorRecord {
+                    code: "aace.cli/missing-project".to_string(),
+                    message: "`run` requires `--project <dir>`".to_string(),
+                });
+                return rec.emit(started, EXIT_REJECTED);
+            };
+            let proj = match discover_project_at_files(proj_dir, &opts.entry) {
+                Ok(p) => p,
+                Err(e) => {
+                    rec.error = Some(ErrorRecord {
+                        code: e.code,
+                        message: e.message,
+                    });
+                    return rec.emit(started, EXIT_REJECTED);
+                }
+            };
+            let report_path = work.join("run-compile.txt");
+            let abc_path = work.join("s.abc");
+            rec.aace_invocations += 1;
+            let report = match run_aac_compile(
+                &sdk,
+                proj_dir,
+                &opts.package,
+                &proj.inventory,
+                "mir",
+                &report_path,
+                Some(&abc_path),
+            ) {
+                Ok(r) => r,
+                Err(e) => {
+                    rec.error = Some(ErrorRecord {
+                        code: e.code,
+                        message: e.message,
+                    });
+                    return rec.emit(started, EXIT_FAILED);
+                }
+            };
+            if report.trim_start().starts_with("ERROR ") {
+                rec.ok = false;
+                rec.verdict = Some("diagnostics".to_string());
+                rec.diagnostics.push(parse_aac_error_line(&report));
+                return rec.emit(started, EXIT_DIAGNOSTICS);
+            }
+            let abc_bytes = match fs::read(&abc_path) {
+                Ok(b) => b,
+                Err(e) => {
+                    rec.error = Some(ErrorRecord {
+                        code: "aace.aac/missing-abc".to_string(),
+                        message: format!("expected ABC at {}: {e}", abc_path.display()),
+                    });
+                    return rec.emit(started, EXIT_FAILED);
+                }
+            };
+            rec.abc_bytes = Some(abc_bytes.len());
+            rec.abc_sha256 = Some(sha256_bytes_hex(&abc_bytes));
+
+            rec.aace_invocations += 1;
+            let aav_out = match Command::new(&sdk.aav_path)
+                .env_clear()
+                .arg(&abc_path)
+                .arg("-")
+                .arg(opts.fuel.to_string())
+                .output()
+            {
+                Ok(o) => o,
+                Err(e) => {
+                    rec.error = Some(ErrorRecord {
+                        code: "aace.aav/spawn".to_string(),
+                        message: format!("spawn SDK aav: {e}"),
+                    });
+                    return rec.emit(started, EXIT_FAILED);
+                }
+            };
+            let stdout = String::from_utf8_lossy(&aav_out.stdout).to_string();
+            let stderr = String::from_utf8_lossy(&aav_out.stderr).to_string();
+            let mut kv = BTreeMap::<String, String>::new();
+            for line in stdout.lines() {
+                if let Some((k, v)) = line.split_once('=') {
+                    kv.insert(k.to_string(), v.to_string());
+                }
+            }
+            for leak_key in ["live", "bytes", "invalid", "arena_live", "arena_invalid"] {
+                let prefix = format!("MN-COLL {leak_key}=");
+                if let Some(val) = stderr.lines().find_map(|l| l.strip_prefix(&prefix)) {
+                    if val.trim() != "0" {
+                        rec.error = Some(ErrorRecord {
+                            code: "aace.aav/runtime-leak".to_string(),
+                            message: format!("aav runtime leak {leak_key}={val}"),
+                        });
+                        return rec.emit(started, EXIT_FAILED);
+                    }
+                }
+            }
+            let status = kv.get("STATUS").cloned().unwrap_or_default();
+            let result = kv.get("RESULT").cloned().unwrap_or_default();
+            let steps = kv.get("STEPS").and_then(|v| v.parse::<u64>().ok()).unwrap_or(0);
+            let live = kv
+                .get("LIVE_ALLOCS")
+                .and_then(|v| v.parse::<u64>().ok())
+                .unwrap_or(0);
+            rec.aav_status = Some(status.clone());
+            rec.aav_result = Some(result);
+            rec.aav_steps = Some(steps);
+            rec.aav_live_allocs = Some(live);
+            if aav_out.status.success() && status == "OK" && live == 0 {
+                rec.ok = true;
+                rec.verdict = Some("ok".to_string());
+                rec.emit(started, EXIT_OK)
+            } else {
+                rec.ok = false;
+                rec.error = Some(ErrorRecord {
+                    code: "aace.aav/exec-failed".to_string(),
+                    message: format!(
+                        "aav exit={:?} status={status} code={}",
+                        aav_out.status.code(),
+                        kv.get("CODE").cloned().unwrap_or_default()
+                    ),
+                });
+                rec.emit(started, EXIT_FAILED)
+            }
+        }
+        AaceCliCommand::Build => {
+            let Some(proj_dir) = opts.project_dir.as_deref() else {
+                rec.error = Some(ErrorRecord {
+                    code: "aace.cli/missing-project".to_string(),
+                    message: "`build` requires `--project <dir>`".to_string(),
+                });
+                return rec.emit(started, EXIT_REJECTED);
+            };
+            let out_elf = opts
+                .out_file
+                .clone()
+                .unwrap_or_else(|| work.join("aace-app.elf"));
+            let proj = match discover_project_at_files(proj_dir, &opts.entry) {
+                Ok(p) => p,
+                Err(e) => {
+                    rec.error = Some(ErrorRecord {
+                        code: e.code,
+                        message: e.message,
+                    });
+                    return rec.emit(started, EXIT_REJECTED);
+                }
+            };
+            let report_path = work.join("build-compile.txt");
+            let abc_path = work.join("s.abc");
+            rec.aace_invocations += 1;
+            let report = match run_aac_compile(
+                &sdk,
+                proj_dir,
+                &opts.package,
+                &proj.inventory,
+                "mir",
+                &report_path,
+                Some(&abc_path),
+            ) {
+                Ok(r) => r,
+                Err(e) => {
+                    rec.error = Some(ErrorRecord {
+                        code: e.code,
+                        message: e.message,
+                    });
+                    return rec.emit(started, EXIT_FAILED);
+                }
+            };
+            if report.trim_start().starts_with("ERROR ") {
+                rec.ok = false;
+                rec.verdict = Some("diagnostics".to_string());
+                rec.diagnostics.push(parse_aac_error_line(&report));
+                return rec.emit(started, EXIT_DIAGNOSTICS);
+            }
+            let abc_bytes = match fs::read(&abc_path) {
+                Ok(b) => b,
+                Err(e) => {
+                    rec.error = Some(ErrorRecord {
+                        code: "aace.aac/missing-abc".to_string(),
+                        message: e.to_string(),
+                    });
+                    return rec.emit(started, EXIT_FAILED);
+                }
+            };
+            rec.abc_bytes = Some(abc_bytes.len());
+            rec.abc_sha256 = Some(sha256_bytes_hex(&abc_bytes));
+
+            rec.aace_invocations += 1;
+            let (units, wrapper, runtime_kind) = match invoke_sdk_bridge(&sdk, &abc_bytes, &opts.package) {
+                Ok(v) => v,
+                Err(e) => {
+                    rec.error = Some(ErrorRecord {
+                        code: e.code,
+                        message: e.message,
+                    });
+                    return rec.emit(started, EXIT_FAILED);
+                }
+            };
+            let lld = match locate_lld(opts.linker.as_deref()) {
+                Ok(l) => l,
+                Err(e) => {
+                    rec.error = Some(ErrorRecord {
+                        code: e.code,
+                        message: e.message,
+                    });
+                    return rec.emit(started, EXIT_FAILED);
+                }
+            };
+            let stage_dir = work.join("link-objs");
+            let _ = fs::create_dir_all(&stage_dir);
+            if let Err(e) = link_static_aarch64_elf(
+                &lld,
+                &stage_dir,
+                &units,
+                &wrapper,
+                &runtime_kind,
+                &sdk,
+                &out_elf,
+            ) {
+                rec.error = Some(ErrorRecord {
+                    code: e.code,
+                    message: e.message,
+                });
+                return rec.emit(started, EXIT_FAILED);
+            }
+            let elf_bytes = match fs::read(&out_elf) {
+                Ok(b) => b,
+                Err(e) => {
+                    rec.error = Some(ErrorRecord {
+                        code: "aace.link/io".to_string(),
+                        message: e.to_string(),
+                    });
+                    return rec.emit(started, EXIT_FAILED);
+                }
+            };
+            if let Err(e) = verify_elf64_aarch64_bytes(&elf_bytes, true, "output.elf") {
+                rec.error = Some(ErrorRecord {
+                    code: e.code,
+                    message: e.message,
+                });
+                return rec.emit(started, EXIT_FAILED);
+            }
+            rec.elf_path = Some(out_elf.display().to_string());
+            rec.elf_bytes = Some(elf_bytes.len() as u64);
+            rec.elf_sha256 = Some(sha256_bytes_hex(&elf_bytes));
+            rec.elf_static_aarch64 = Some(true);
+
+            if opts.verify_run {
+                match Command::new(&out_elf).env_clear().output() {
+                    Ok(ro) => {
+                        rec.verify_run_exit_code = ro.status.code();
+                        let out_s = String::from_utf8_lossy(&ro.stdout).trim().to_string();
+                        let err_s = String::from_utf8_lossy(&ro.stderr).trim().to_string();
+                        let combined = if !out_s.is_empty() { out_s } else { err_s };
+                        // Parse authenticated MN-LANG / MN-RESULT value or fall back to exit code
+                        let mut parsed_val = ro.status.code().map(i64::from);
+                        for line in combined.lines() {
+                            if let Some(rest) = line.strip_prefix("MN-RESULT ") {
+                                if let Some(val_tok) = rest.split_whitespace().last() {
+                                    if let Ok(v) = val_tok.parse::<i64>() {
+                                        parsed_val = Some(v);
+                                    }
+                                }
+                            } else if let Some(rest) = line.strip_prefix("RESULT=") {
+                                if let Ok(v) = rest.trim().parse::<i64>() {
+                                    parsed_val = Some(v);
+                                }
+                            } else if let Some(rest) = line.strip_prefix("value:") {
+                                if let Ok(v) = rest.trim().parse::<i64>() {
+                                    parsed_val = Some(v);
+                                }
+                            }
+                        }
+                        if !combined.is_empty() {
+                            rec.verify_run_stdout = Some(combined);
+                        }
+                        rec.verify_run_result = parsed_val;
+                    }
+                    Err(e) => {
+                        rec.error = Some(ErrorRecord {
+                            code: "aace.build/exec-failed".to_string(),
+                            message: format!("execute built ELF {}: {e}", out_elf.display()),
+                        });
+                        return rec.emit(started, EXIT_FAILED);
+                    }
+                }
+            }
+            rec.ok = true;
+            rec.verdict = Some("built".to_string());
+            rec.emit(started, EXIT_OK)
+        }
+        AaceCliCommand::EmitRust => {
+            let Some(proj_dir) = opts.project_dir.as_deref() else {
+                rec.error = Some(ErrorRecord {
+                    code: "aace.cli/missing-project".to_string(),
+                    message: "`emit-rust` requires `--project <dir>`".to_string(),
+                });
+                return rec.emit(started, EXIT_REJECTED);
+            };
+            let out_dir = opts
+                .out_dir
+                .clone()
+                .unwrap_or_else(|| work.join("rust-project"));
+            let proj = match discover_project_at_files(proj_dir, &opts.entry) {
+                Ok(p) => p,
+                Err(e) => {
+                    rec.error = Some(ErrorRecord {
+                        code: e.code,
+                        message: e.message,
+                    });
+                    return rec.emit(started, EXIT_REJECTED);
+                }
+            };
+            let report_path = work.join("emit-rust-verify.hir");
+            rec.aace_invocations += 1;
+            let report = match run_aac_compile(
+                &sdk,
+                proj_dir,
+                &opts.package,
+                &proj.inventory,
+                "verify",
+                &report_path,
+                None,
+            ) {
+                Ok(r) => r,
+                Err(e) => {
+                    rec.error = Some(ErrorRecord {
+                        code: e.code,
+                        message: e.message,
+                    });
+                    return rec.emit(started, EXIT_FAILED);
+                }
+            };
+            if report.trim_start().starts_with("ERROR ") {
+                rec.ok = false;
+                rec.verdict = Some("diagnostics".to_string());
+                rec.diagnostics.push(parse_aac_error_line(&report));
+                return rec.emit(started, EXIT_DIAGNOSTICS);
+            }
+            let aa2r_hir = match project_aac_verified_hir_to_aa2r(&report, &opts.package) {
+                Ok(h) => h,
+                Err(e) => {
+                    rec.error = Some(ErrorRecord {
+                        code: e.code,
+                        message: e.message,
+                    });
+                    return rec.emit(started, EXIT_FAILED);
+                }
+            };
+            let hir_file = work.join("project.aa2r.hir");
+            if let Err(e) = fs::write(&hir_file, &aa2r_hir) {
+                rec.error = Some(ErrorRecord {
+                    code: "aace.aa2r/io".to_string(),
+                    message: e.to_string(),
+                });
+                return rec.emit(started, EXIT_FAILED);
+            }
+            rec.hir_bytes = Some(aa2r_hir.len());
+            rec.hir_sha256 = Some(sha256_bytes_hex(aa2r_hir.as_bytes()));
+            let _ = fs::create_dir_all(&out_dir);
+
+            rec.aace_invocations += 1;
+            let aa2r_out = match Command::new(&sdk.aa2r_path)
+                .env_clear()
+                .arg("emit")
+                .arg(&hir_file)
+                .arg(&out_dir)
+                .output()
+            {
+                Ok(o) => o,
+                Err(e) => {
+                    rec.error = Some(ErrorRecord {
+                        code: "aace.aa2r/spawn".to_string(),
+                        message: format!("spawn SDK aa2r: {e}"),
+                    });
+                    return rec.emit(started, EXIT_FAILED);
+                }
+            };
+            let aa2r_stdout = String::from_utf8_lossy(&aa2r_out.stdout).trim().to_string();
+            let aa2r_stderr = String::from_utf8_lossy(&aa2r_out.stderr).trim().to_string();
+            if !aa2r_out.status.success() || !aa2r_stdout.starts_with("OK ") {
+                rec.error = Some(ErrorRecord {
+                    code: "aace.aa2r/emit-failed".to_string(),
+                    message: format!("aa2r exit={:?} stdout={aa2r_stdout} stderr={aa2r_stderr}", aa2r_out.status.code()),
+                });
+                return rec.emit(started, EXIT_FAILED);
+            }
+            rec.aa2r_status = Some(aa2r_stdout);
+            rec.out_dir = Some(out_dir.display().to_string());
+
+            let mut rust_files = Vec::new();
+            for rel in ["Cargo.toml", "src/main.rs"] {
+                if out_dir.join(rel).is_file() {
+                    rust_files.push(rel.to_string());
+                }
+            }
+            if let Ok(rd) = fs::read_dir(out_dir.join("src")) {
+                for item in rd.flatten() {
+                    let name = item.file_name().to_string_lossy().into_owned();
+                    let rel = format!("src/{name}");
+                    if name.ends_with(".rs") && !rust_files.contains(&rel) {
+                        rust_files.push(rel);
+                    }
+                }
+            }
+            rust_files.sort();
+            rec.rust_files = Some(rust_files);
+
+            if opts.cargo_build_and_run {
+                let build_out = match Command::new("cargo")
+                    .current_dir(&out_dir)
+                    .env("CARGO_NET_OFFLINE", "true")
+                    .env("RUSTC_WRAPPER", "")
+                    .args(["build", "--offline"])
+                    .output()
+                {
+                    Ok(o) => o,
+                    Err(e) => {
+                        rec.error = Some(ErrorRecord {
+                            code: "aace.aa2r/cargo-spawn".to_string(),
+                            message: e.to_string(),
+                        });
+                        return rec.emit(started, EXIT_FAILED);
+                    }
+                };
+                if !build_out.status.success() {
+                    rec.cargo_build_ok = Some(false);
+                    rec.error = Some(ErrorRecord {
+                        code: "aace.aa2r/cargo-build-failed".to_string(),
+                        message: String::from_utf8_lossy(&build_out.stderr).trim().to_string(),
+                    });
+                    return rec.emit(started, EXIT_FAILED);
+                }
+                rec.cargo_build_ok = Some(true);
+                // Locate built binary inside target/debug/
+                let bin_name = format!("auto_{}", opts.package);
+                let mut bin_path = out_dir.join("target/debug").join(&bin_name);
+                if !bin_path.is_file() {
+                    // Fallback: read package name from Cargo.toml
+                    if let Ok(toml) = fs::read_to_string(out_dir.join("Cargo.toml")) {
+                        if let Some(pkg_line) = toml.lines().find(|l| l.starts_with("name = \"")) {
+                            let pname = pkg_line
+                                .trim_start_matches("name = \"")
+                                .trim_end_matches('"');
+                            let cand = out_dir.join("target/debug").join(pname);
+                            if cand.is_file() {
+                                bin_path = cand;
+                            }
+                        }
+                    }
+                }
+                match Command::new(&bin_path).env_clear().output() {
+                    Ok(ro) => {
+                        rec.run_exit_code = ro.status.code();
+                        rec.run_stdout =
+                            Some(String::from_utf8_lossy(&ro.stdout).trim().to_string());
+                    }
+                    Err(e) => {
+                        rec.error = Some(ErrorRecord {
+                            code: "aace.aa2r/run-failed".to_string(),
+                            message: format!("run {}: {e}", bin_path.display()),
+                        });
+                        return rec.emit(started, EXIT_FAILED);
+                    }
+                }
+            }
+
+            rec.ok = true;
+            rec.verdict = Some("emitted".to_string());
+            rec.emit(started, EXIT_OK)
+        }
+        AaceCliCommand::GenFrontend => {
+            let out_dir = opts
+                .out_dir
+                .clone()
+                .unwrap_or_else(|| work.join("generated-frontend"));
+            let grammar_path = match opts.grammar.clone() {
+                Some(g) => g,
+                None => sdk.sdk_root.join("grammars/auto-source.at"),
+            };
+            let grammar_src = match fs::read_to_string(&grammar_path) {
+                Ok(s) => s,
+                Err(e) => {
+                    rec.error = Some(ErrorRecord {
+                        code: "aace.gen-frontend/missing-grammar".to_string(),
+                        message: format!("read grammar {}: {e}", grammar_path.display()),
+                    });
+                    return rec.emit(started, EXIT_REJECTED);
+                }
+            };
+            let mut req_text = format!("PROFILE:{}\n---GRAMMAR---\n{}", opts.profile, grammar_src);
+            if let Some(ov_path) = opts.overlay.as_deref() {
+                let ov_src = match fs::read_to_string(ov_path) {
+                    Ok(s) => s,
+                    Err(e) => {
+                        rec.error = Some(ErrorRecord {
+                            code: "aace.gen-frontend/missing-overlay".to_string(),
+                            message: format!("read overlay {}: {e}", ov_path.display()),
+                        });
+                        return rec.emit(started, EXIT_REJECTED);
+                    }
+                };
+                if !req_text.ends_with('\n') {
+                    req_text.push('\n');
+                }
+                req_text.push_str("---OVERLAY---\n");
+                req_text.push_str(&ov_src);
+            }
+            let req_file = work.join("apa-req.txt");
+            let resp_file = work.join("apa-resp.txt");
+            if let Err(e) = fs::write(&req_file, &req_text) {
+                rec.error = Some(ErrorRecord {
+                    code: "aace.gen-frontend/io".to_string(),
+                    message: e.to_string(),
+                });
+                return rec.emit(started, EXIT_FAILED);
+            }
+            rec.aace_invocations += 1;
+            let apa_out = match Command::new(&sdk.auto_parser_auto_path)
+                .env_clear()
+                .env("APA_MODE", "emit")
+                .env("APA_INPUT", &req_file)
+                .env("APA_OUTPUT", &resp_file)
+                .output()
+            {
+                Ok(o) => o,
+                Err(e) => {
+                    rec.error = Some(ErrorRecord {
+                        code: "aace.gen-frontend/spawn".to_string(),
+                        message: format!("spawn auto-parser-auto: {e}"),
+                    });
+                    return rec.emit(started, EXIT_FAILED);
+                }
+            };
+            if !apa_out.status.success() {
+                rec.error = Some(ErrorRecord {
+                    code: "aace.gen-frontend/failed".to_string(),
+                    message: format!(
+                        "auto-parser-auto exit={:?}: {}",
+                        apa_out.status.code(),
+                        String::from_utf8_lossy(&apa_out.stderr).trim()
+                    ),
+                });
+                return rec.emit(started, EXIT_FAILED);
+            }
+            let resp_text = match fs::read_to_string(&resp_file) {
+                Ok(s) => s,
+                Err(e) => {
+                    rec.error = Some(ErrorRecord {
+                        code: "aace.gen-frontend/io".to_string(),
+                        message: format!("read apa response: {e}"),
+                    });
+                    return rec.emit(started, EXIT_FAILED);
+                }
+            };
+            if let Err(e) = fs::create_dir_all(&out_dir) {
+                rec.error = Some(ErrorRecord {
+                    code: "aace.gen-frontend/io".to_string(),
+                    message: e.to_string(),
+                });
+                return rec.emit(started, EXIT_FAILED);
+            }
+
+            // Parse `=== MODULE <name> ===` sections
+            let mut modules_written: BTreeMap<String, String> = BTreeMap::new();
+            let mut cur_name: Option<String> = None;
+            let mut cur_buf = String::new();
+            let flush_mod = |name_opt: &mut Option<String>,
+                             buf: &mut String,
+                             out_dir: &Path,
+                             map: &mut BTreeMap<String, String>|
+             -> Result<(), AaceCliError> {
+                if let Some(mname) = name_opt.take() {
+                    let target = out_dir.join(&mname);
+                    fs::write(&target, buf.as_bytes()).map_err(|e| {
+                        AaceCliError::new("aace.gen-frontend/io", format!("write {mname}: {e}"))
+                    })?;
+                    let (sha, _) = sha256_file_hex(&target)?;
+                    map.insert(mname, sha);
+                    buf.clear();
+                }
+                Ok(())
+            };
+            for line in resp_text.split_inclusive('\n') {
+                let trimmed = line.trim();
+                if let Some(rest) = trimmed.strip_prefix("=== MODULE ") {
+                    if let Some(mname) = rest.strip_suffix(" ===") {
+                        if let Err(e) =
+                            flush_mod(&mut cur_name, &mut cur_buf, &out_dir, &mut modules_written)
+                        {
+                            rec.error = Some(ErrorRecord {
+                                code: e.code,
+                                message: e.message,
+                            });
+                            return rec.emit(started, EXIT_FAILED);
+                        }
+                        cur_name = Some(mname.trim().to_string());
+                        continue;
+                    }
+                }
+                if trimmed.starts_with("=== END MODULE ") && trimmed.ends_with(" ===") {
+                    if let Err(e) =
+                        flush_mod(&mut cur_name, &mut cur_buf, &out_dir, &mut modules_written)
+                    {
+                        rec.error = Some(ErrorRecord {
+                            code: e.code,
+                            message: e.message,
+                        });
+                        return rec.emit(started, EXIT_FAILED);
+                    }
+                    continue;
+                }
+                if cur_name.is_some() {
+                    cur_buf.push_str(line);
+                }
+            }
+            if let Err(e) = flush_mod(&mut cur_name, &mut cur_buf, &out_dir, &mut modules_written) {
+                rec.error = Some(ErrorRecord {
+                    code: e.code,
+                    message: e.message,
+                });
+                return rec.emit(started, EXIT_FAILED);
+            }
+
+            if modules_written.len() != 5 {
+                rec.error = Some(ErrorRecord {
+                    code: "aace.gen-frontend/incomplete".to_string(),
+                    message: format!(
+                        "expected 5 generated frontend modules, got {} (raw prefix: {:?})",
+                        modules_written.len(),
+                        &resp_text[..resp_text.len().min(120)]
+                    ),
+                });
+                return rec.emit(started, EXIT_FAILED);
+            }
+
+            let mut agg = String::new();
+            for (k, v) in &modules_written {
+                agg.push_str(&format!("{k}\t{v}\n"));
+            }
+            rec.profile = Some(opts.profile);
+            rec.out_dir = Some(out_dir.display().to_string());
+            rec.modules = Some(modules_written);
+            rec.combined_sha256 = Some(sha256_bytes_hex(agg.as_bytes()));
+            rec.ok = true;
+            rec.verdict = Some("generated".to_string());
+            rec.emit(started, EXIT_OK)
+        }
+    }
+}
+
+fn main() {
+    let started = Instant::now();
+    let raw_args: Vec<String> = env::args().skip(1).collect();
+    let env_impl = env::var(ACE_IMPL_ENV).ok();
+
+    let (selection, rest) = match parse_ace_impl_with_env(&raw_args, env_impl.as_deref()) {
+        Ok(v) => v,
+        Err(e) => {
+            let mut rec = CliReceipt::base(None, None, None, started);
+            rec.error = Some(ErrorRecord {
+                code: e.code,
+                message: e.message,
+            });
+            std::process::exit(rec.emit(started, EXIT_REJECTED));
+        }
+    };
+
+    let mut opts = CliOpts {
+        sdk_root: None,
+        cache_dir: None,
+        race_cache_dir: None,
+        project_dir: None,
+        package: "app".to_string(),
+        entry: "main.at".to_string(),
+        fuel: 1_000_000,
+        out_file: None,
+        out_dir: None,
+        linker: None,
+        verify_run: false,
+        cargo_build_and_run: false,
+        profile: "aac".to_string(),
+        grammar: None,
+        overlay: None,
+    };
+
+    let mut command_str: Option<String> = None;
+    let mut i = 0usize;
+    while i < rest.len() {
+        let arg = rest[i].as_str();
+        match arg {
+            "--sdk-root" => {
+                opts.sdk_root = rest.get(i + 1).map(PathBuf::from);
+                i += 2;
+            }
+            "--cache-dir" => {
+                opts.cache_dir = rest.get(i + 1).map(PathBuf::from);
+                i += 2;
+            }
+            "--race-cache-dir" => {
+                opts.race_cache_dir = rest.get(i + 1).map(PathBuf::from);
+                i += 2;
+            }
+            "--project" => {
+                opts.project_dir = rest.get(i + 1).map(PathBuf::from);
+                i += 2;
+            }
+            "--package" => {
+                if let Some(v) = rest.get(i + 1) {
+                    opts.package = v.clone();
+                }
+                i += 2;
+            }
+            "--entry" => {
+                if let Some(v) = rest.get(i + 1) {
+                    opts.entry = v.clone();
+                }
+                i += 2;
+            }
+            "--fuel" => {
+                if let Some(v) = rest.get(i + 1).and_then(|s| s.parse::<u64>().ok()) {
+                    opts.fuel = v;
+                }
+                i += 2;
+            }
+            "--out" => {
+                opts.out_file = rest.get(i + 1).map(PathBuf::from);
+                i += 2;
+            }
+            "--out-dir" => {
+                opts.out_dir = rest.get(i + 1).map(PathBuf::from);
+                i += 2;
+            }
+            "--linker" => {
+                opts.linker = rest.get(i + 1).map(PathBuf::from);
+                i += 2;
+            }
+            "--verify-run" => {
+                opts.verify_run = true;
+                i += 1;
+            }
+            "--cargo-build-and-run" => {
+                opts.cargo_build_and_run = true;
+                i += 1;
+            }
+            "--profile" => {
+                if let Some(v) = rest.get(i + 1) {
+                    opts.profile = v.clone();
+                }
+                i += 2;
+            }
+            "--grammar" => {
+                opts.grammar = rest.get(i + 1).map(PathBuf::from);
+                i += 2;
+            }
+            "--overlay" => {
+                opts.overlay = rest.get(i + 1).map(PathBuf::from);
+                i += 2;
+            }
+            other if !other.starts_with("--") && command_str.is_none() => {
+                command_str = Some(other.to_string());
+                i += 1;
+            }
+            other => {
+                let mut rec = CliReceipt::base(
+                    Some(selection.choice),
+                    Some(selection.origin),
+                    command_str,
+                    started,
+                );
+                rec.error = Some(ErrorRecord {
+                    code: "aace.cli/unknown-arg".to_string(),
+                    message: format!("unknown argument `{other}`"),
+                });
+                std::process::exit(rec.emit(started, EXIT_REJECTED));
+            }
+        }
+    }
+
+    let Some(cmd_raw) = command_str else {
+        let mut rec = CliReceipt::base(Some(selection.choice), Some(selection.origin), None, started);
+        rec.error = Some(ErrorRecord {
+            code: "aace.cli/missing-command".to_string(),
+            message: "expected subcommand: `check`, `run`, `build`, `emit-rust`, or `gen-frontend`"
+                .to_string(),
+        });
+        std::process::exit(rec.emit(started, EXIT_REJECTED));
+    };
+
+    let cmd = match AaceCliCommand::parse(&cmd_raw) {
+        Ok(c) => c,
+        Err(e) => {
+            let mut rec = CliReceipt::base(
+                Some(selection.choice),
+                Some(selection.origin),
+                Some(cmd_raw),
+                started,
+            );
+            rec.error = Some(ErrorRecord {
+                code: e.code,
+                message: e.message,
+            });
+            std::process::exit(rec.emit(started, EXIT_REJECTED));
+        }
+    };
+
+    let code = match selection.choice {
+        AceImplChoice::Rust => run_race_default(
+            selection.origin,
+            cmd,
+            opts.project_dir.as_deref(),
+            &opts.package,
+            &opts.entry,
+            started,
+        ),
+        AceImplChoice::Auto => run_aace_clean(selection.origin, cmd, opts, started),
+    };
+    std::process::exit(code);
+}
