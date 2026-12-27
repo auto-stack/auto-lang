@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1507
-status: reviewed
+status: archived
 feature_name: "M8 A1 · M8 净仓基线、脱 RACE 依赖隔离门禁与三路恢复台账"
 author: [Antigravity]
 created_at: 2026-12-27
@@ -12,7 +12,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-lang/auto-ac, auto-av, auto-a2r]
-current_step: 5
+current_step: 6
 total_steps: 6
 ---
 
@@ -111,7 +111,7 @@ python3 -B scripts/test_m7_c3_joint_verify.py
 - [x] T-03 · work · 编写 `scripts/test_m8_isolation_audit.py`（正例 + 5 类注入负控，`<= 10.000s`）并在 Spark ARM64 实跑全部检查。
 - [x] T-04 · work · 编写 `docs/guides/m8-candidate-inventory.md`，同步全部实测哈希、差距表与复验命令，提交至专树 `plan-1507-dev`（worktree `~/.codex/worktrees/plan-1507`）。
 - [x] T-05 · review · 独立复审复跑基线冻结、5 类负控与依赖门禁，记录 `docs/reviews/plan-1507.md`。
-- [ ] T-06 · merge · 合入 `master`、更新 [M8 专项路线图](../design/strategy/v06-m8-delivery-roadmap.md)、发布报告、归档并清理专树。
+- [x] T-06 · merge · 合入 `master`、更新 [M8 专项路线图](../design/strategy/v06-m8-delivery-roadmap.md)、发布报告、归档并清理专树。（已合入 `master`，报告 [plan-1507.md](../reports/plan-1507.md)）
 
 ## 9. 复审记录
 
