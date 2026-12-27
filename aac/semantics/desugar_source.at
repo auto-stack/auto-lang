@@ -5,6 +5,7 @@
 
 use app.desugar_gen.desugar_generators
 use app.desugar_sched.desugar_scheduler
+use app.desugar_sched.sched_capture_unsupported_error
 use app.paged.paged_get
 use app.paged.paged_len
 use app.paged.paged_new
@@ -3237,26 +3238,21 @@ fn module_has_fixed_arr_violation(pg List<int>, ast List<List<int>>, links List<
                                     if (a0 >= 0) {
                                         let atxt = span_text(src, start_of(ast, a0), end_of(ast, a0))
                                         let has_mv = str_contains(atxt.clone(), ".move")
-                                        let ua = unwrap_atom_node(pg, ast, links, first_child(links, a0))
-                                        let direct_ec = count_array_lit_elems(pg, ast, links, ua)
-                                        if (direct_ec >= 0 && !has_mv) { return true }
-                                        if (has_mv) {
-                                            // Check if pushing a dynamic list variable or wrong-length array literal
-                                            var ar = a0 + 1
-                                            for (ar < row_count(ast) && start_of(ast, ar) < end_of(ast, a0)) {
-                                                let ark = kind(pg, ast, ar)
-                                                if (ark == "array-lit" || ark == "auto-array-lit" || ark == "empty-array-lit" || ark == "cfg-empty-array-lit") {
-                                                    let ec2 = count_array_lit_elems(pg, ast, links, ar)
-                                                    if (ec2 >= 0 && ec2 != want_len) { return true }
-                                                    break
-                                                }
-                                                if (ark == "ident") {
-                                                    let inm = spelling(src, ast, ar)
-                                                    if (str_contains(dyn_vars.clone(), "|" + inm + "|")) { return true }
-                                                    break
-                                                }
-                                                ar = ar + 1
+                                        var ar = a0 + 1
+                                        for (ar < row_count(ast) && start_of(ast, ar) < end_of(ast, a0)) {
+                                            let ark = kind(pg, ast, ar)
+                                            if (ark == "array-lit" || ark == "auto-array-lit" || ark == "empty-array-lit" || ark == "cfg-empty-array-lit") {
+                                                if (!has_mv) { return true }
+                                                let ec2 = count_array_lit_elems(pg, ast, links, ar)
+                                                if (ec2 >= 0 && ec2 != want_len) { return true }
+                                                break
                                             }
+                                            if (ark == "ident") {
+                                                let inm = spelling(src, ast, ar)
+                                                if (str_contains(dyn_vars.clone(), "|" + inm + "|")) { return true }
+                                                break
+                                            }
+                                            ar = ar + 1
                                         }
                                     }
                                 }
@@ -3831,6 +3827,7 @@ fn rewrite_slice_uses(pg List<int>, ast List<List<int>>, links List<List<int>>, 
 
 fn desugar_array_and_slice_mod(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, edits List<List<int>>, arena List<List<int>>, mod_extras List<List<int>>, extras_arena List<List<int>>, sid int, seq_box List<int>, fuel List<int>, deadline i64) int {
     let skip_fixed = module_has_fixed_arr_violation(pg, ast, links, src, sid)
+    if (skip_fixed) { return 1 }
     var sblob = paged_new()
     var slice_fn_names = List<int>.new()
     var slice_fn_pidx = List<int>.new()
@@ -4744,6 +4741,37 @@ fn hoist_one_local_closure(pg List<int>, ast List<List<int>>, links List<List<in
     return 0
 }
 
+fn has_escaping_borrow_closure(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, fn_row int, cl_row int) bool {
+    let hi = end_of(ast, fn_row)
+    var r = fn_row + 1
+    for (r < row_count(ast) && start_of(ast, r) < hi) {
+        let rk = kind(pg, ast, r)
+        if (rk == "let-stmt" || rk == "var-stmt") {
+            let nm = child_with_role(pg, ast, links, r, "name")
+            let val = child_with_role(pg, ast, links, r, "value")
+            if (nm >= 0 && val >= 0 && r != cl_row) {
+                let uv = unwrap_lambda_node(pg, ast, links, val)
+                if (uv >= 0 && !kind_is(pg, ast, uv, "lambda-expr")) {
+                    var ty_s = ""
+                    let tn = decl_ty_child(pg, ast, links, r)
+                    if (tn >= 0) { ty_s = span_text(src, start_of(ast, tn), end_of(ast, tn)) }
+                    else { ty_s = guess_expr_type_text(pg, ast, links, src, val) }
+                    if (ty_s == "Str" || ty_s == "str" || (ty_s.len() >= 5 && ty_s.slice(0, 5) == "List<")) {
+                        let vnm = spelling(src, ast, nm)
+                        var sr = cl_row + 1
+                        for (sr < row_count(ast) && start_of(ast, sr) < end_of(ast, cl_row)) {
+                            if (kind_is(pg, ast, sr, "ident") && spelling(src, ast, sr) == vnm) { return true }
+                            sr = sr + 1
+                        }
+                    }
+                }
+            }
+        }
+        r = r + 1
+    }
+    return false
+}
+
 fn desugar_local_closures_fn(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, edits List<List<int>>, arena List<List<int>>, mod_extras List<List<int>>, extras_arena List<List<int>>, fn_row int, sid int, fuel List<int>, deadline i64) int {
     let hi = end_of(ast, fn_row)
     var cl_rows = paged_new()
@@ -4761,8 +4789,14 @@ fn desugar_local_closures_fn(pg List<int>, ast List<List<int>>, links List<List<
                     }
                     let nm = child_with_role(pg, ast, links, r, "name")
                     let lp = child_with_role(pg, ast, links, uv, "params")
-                    if (nm >= 0 && lp < 0 && closure_is_direct_call_only(pg, ast, links, src, fn_row, r, spelling(src, ast, nm))) {
-                        paged_push(cl_rows, r)
+                    if (nm >= 0 && lp < 0) {
+                        if (closure_is_direct_call_only(pg, ast, links, src, fn_row, r, spelling(src, ast, nm))) {
+                            paged_push(cl_rows, r)
+                        } else {
+                            if (has_escaping_borrow_closure(pg, ast, links, src, fn_row, r)) {
+                                return sched_capture_unsupported_error()
+                            }
+                        }
                     }
                 }
             }
@@ -4832,6 +4866,7 @@ pub fn run_pre_desugar_pass(pg List<int>, ast List<List<int>>, links List<List<i
     if (fg != 0) { return fg }
     if (paged_len(edits) > 0) { return 0 }
     let arr_s = desugar_array_and_slice(pg, ast, links, src, edits, arena, mod_extras, extras_arena, fuel, deadline)
+    if (arr_s == 1) { return 0 }
     if (arr_s != 0) { return arr_s }
     if (paged_len(edits) > 0 || paged_len(mod_extras) > 0) { return 0 }
     let da = desugar_default_args(pg, ast, links, src, edits, arena, fuel, deadline)
@@ -6970,7 +7005,8 @@ fn desugar_script_classify_tail(pg List<int>, ast List<List<int>>, links List<Li
                         let elems_m = child_with_kind(pg, ast, links, ulast, "array-elems")
                         if (elems_m >= 0) {
                             ret_flags.set(1, 1)
-                            var fmt_s = "\"[\""
+                            ret_flags.set(6, 1)
+                            var fmt_s = "return \"[\""
                             var em = first_child(links, elems_m)
                             var ei_m = 0
                             for (em >= 0) {
@@ -7137,7 +7173,7 @@ fn desugar_script_entry_wrap(pg List<int>, ast List<List<int>>, links List<List<
     let lk = kind(pg, ast, last_inner)
     var ret_flags = List<int>.new()
     var rfi = 0
-    for (rfi < 6) {
+    for (rfi < 7) {
         ret_flags.push(0)
         rfi = rfi + 1
     }
@@ -7178,7 +7214,7 @@ fn desugar_script_entry_wrap(pg List<int>, ast List<List<int>>, links List<List<
     if (add_to_str) { tail_brace = ".to(Str)" + tail_brace }
     insert_edit(edits, end_of(ast, last_stmt), end_of(ast, last_stmt), push_bytes(arena, tail_brace.clone()), tail_brace.len(), fuel, deadline)
     if (!is_void && !has_cond_arr) {
-        if (lk == "expr-stmt") {
+        if (lk == "expr-stmt" && ret_flags.get(6) == 0) {
             let ret_pre = "return "
             insert_edit(edits, start_of(ast, last_inner), start_of(ast, last_inner), push_bytes(arena, ret_pre.clone()), ret_pre.len(), fuel, deadline)
         }

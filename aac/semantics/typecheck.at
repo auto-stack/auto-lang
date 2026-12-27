@@ -2359,7 +2359,7 @@ fn derive(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<Lis
             var inner = first_child(links, body)
             if (inner < 0) { return 0 }
             let inner_kind = kind(pg, ast, inner)
-            if (inner_kind == "expr" || inner_kind == "unary-expr" || inner_kind == "postfix-expr" || inner_kind == "atom-expr" || inner_kind == "condition-expr") { inner = first_child(links, inner) }
+            if (inner_kind == "expr" || inner_kind == "postfix-expr" || inner_kind == "atom-expr" || inner_kind == "condition-expr" || (inner_kind == "unary-expr" && first_child(links, inner) >= 0 && next_sibling(links, first_child(links, inner)) < 0)) { inner = first_child(links, inner) }
             body_lane = paged_get(facts, inner)
         } else {
             // A block body: the lambda's lane is its return statement's
