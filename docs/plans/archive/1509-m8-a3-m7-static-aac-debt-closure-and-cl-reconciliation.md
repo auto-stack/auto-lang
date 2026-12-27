@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1509
-status: reviewed
+status: archived
 feature_name: "M8 A3 · M7 静态 AAC 语言债务清零（D-M7-B2-01..05 与 while/CL 边界终裁）"
 author: [Antigravity]
 created_at: 2026-12-27
@@ -12,7 +12,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-lang/auto-ac, auto-av, auto-a2r]
-current_step: 5
+current_step: 6
 total_steps: 6
 ---
 
@@ -116,7 +116,7 @@ python3 -B scripts/fixed-tests.py run ace-aac-gen1 ace-aac-bridge ace-spark-av a
 - [x] T-03 · work · 修复 `D-M7-B2-03`（跨模块 `~Iter` 变体列表/泛型记录元素）、`D-M7-B2-04`（跨模块泛型记录模板方法/多与继承 spec 约束）与 `while` 残差，完成 `27+1` 边界行复核。
 - [x] T-04 · work · 在 Spark ARM64 实跑全量 `gen1_cl_matrix_replay`（`reused = 0`）、1338、AMP、AAV/AA2R 差分与受影响固定组，更新 `KNOWN-DEBT-AND-RISKS.md`，提交至专树 `plan-1509-dev`（worktree `~/.codex/worktrees/plan-1509`）。
 - [x] T-05 · review · 独立复审复跑全量 CL（`reused = 0`）、8 条债务关闭核验与 0 误接受检查，记录 `docs/reviews/plan-1509.md`。
-- [ ] T-06 · merge · 跑冻结受影响固定组并集、合入 `master`、落 `SD-1509-01`、同步路线图、发布报告并归档清理。
+- [x] T-06 · merge · 跑冻结受影响固定组并集、合入 `master`、落 `SD-1509-01`、同步路线图、发布报告并归档清理。（已合入 `master`，报告 [plan-1509.md](../reports/plan-1509.md)）
 
 ## 9. 复审记录
 

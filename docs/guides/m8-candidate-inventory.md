@@ -47,8 +47,8 @@
 | `aac/semantics/typecheck.at` 对 `gx_crypto.at` 单处 `Str == str` 边界 | 起点阻碍 AAC 原生直编 → **已关闭**（`PLAN-1508` 1 行精准修复 + `auto-parser@58dfaa8437`，实证 `Gen1==Gen2==Gen3` 纯 AAC 直编 `auto-parser-auto.elf` `2,437,048 B` 0 字节差） | **PLAN-1508** (`M8-A2` ✅ 已关闭) |
 | `crates/ace-frontend-autoparser` 过渡桥引用面 | **`10` 文件 / `184` 处命中**（含 `crates/core/Cargo.toml` 默认 feature `5` 处、`crates/core/src/source/cst/project.rs` `149` 处及 5 份波次测试）；中性门面 `crates/auto-host-runtime` = **`0`** | AACE 净仓零引用（**PLAN-1507** 门禁 + **PLAN-1510**） |
 | `crates/auto-lang-ace-host/src/project.rs`（`631` 行 / `23,938` B / `6f1ec561af44…`） | 仓内 **`4` 文件 / `5` 处引用**（`debug.rs:39`、`lib.rs:58,718`、`project_script.rs:22`、`tests/p984_embed.rs:32`）；中性门面 `crates/auto-host-runtime` = **`0`** | 显式 AACE CLI/SDK 零引用（**PLAN-1510** + Batch 2） |
-| `D-M7-B2-01..05` 静态 AAC 语义/HIR 债务 | **`8` 条**：`D-M7-B2-01`（1）、`D-M7-B2-02`（1）、`D-M7-B2-03`（2）、`D-M7-B2-04`（3）、`D-M7-B2-05`（1） | **PLAN-1509** (`M8-A3`) |
-| 冻结手写语法 `while` 阻塞与 CL 边界终裁 | **`3` 条 `while`** + `27` 诊断码映射 + `1` `entry-script` 终裁（诚实保留 `67 AC-SCOPE-PYTHON`、`9 D-1144-01 DynValue`、`2` 域外探针） | **PLAN-1508** + **PLAN-1509** |
+| `D-M7-B2-01..05` 静态 AAC 语义/HIR 债务 | 起点 **`8` 条**（`D-M7-B2-01`、`D-M7-B2-02`、`D-M7-B2-03`、`D-M7-B2-04`、`D-M7-B2-05`）→ **已清零 `0 / 8`**（`PLAN-1509` 全部 8 条转为真实 `PASS`，`KNOWN-DEBT-AND-RISKS.md` 已标 `CLOSED`） | **PLAN-1509** (`M8-A3` ✅ 已关闭) |
+| 冻结手写语法 `while` 阻塞与 CL 边界终裁 | 起点 **`3` 条 `while`** → **已清零 `0 / 3`**（全量 752 行 CL 达 **`646 PASS / 4 FAIL / 102 named_gap / 0 adapter_error`**，0 误接受；`27` `M8-DIAG-TAXONOMY` + `1` `M8-COMPETING-ENTRIES` 精确五元组终裁，诚实保留 `67 AC-SCOPE-PYTHON`、`9 D-1144-01 DynValue`、`2` 域外探针） | **PLAN-1508** + **PLAN-1509** (`M8-A3` ✅ 已关闭) |
 | 外仓断言与产品钩子对账 | `auto-ui` `ui290_v01`（PLAN-1482 前移拒控断言对齐）与 `CS-34`、`CS-35`、`CS-36`、`CS-37`（`SVC-13` 产品运行钩子） | **M8-B1**（`ui290_v01`）+ **M8-B3**（`CS-34..37`） |
 
 ---
