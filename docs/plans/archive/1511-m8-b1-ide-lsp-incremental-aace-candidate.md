@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1511
-status: reviewed
+status: archived
 feature_name: "M8 B1 · IDE/LSP 与增量编辑 AACE 净仓候选（M5PS/1、auto-ape、只读 auto-ui auto-lsp 与 ui290_v01 核验）"
 author: [Antigravity]
 created_at: 2026-12-27
@@ -12,7 +12,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-lang/auto-ape, auto-host-runtime, auto-ui/auto-lsp]
-current_step: 5
+current_step: 6
 total_steps: 6
 ---
 
@@ -89,7 +89,7 @@ python3 -B scripts/aace-module-dependencies.py --check --check-m8-isolation
 - [x] T-03 · work · 在 Spark Linux ARM64 实跑 `m8_b1_lsp_verify.py --run --out "$P/m8-b1"`，取证全部语言仓与只读 `auto-ui` `auto-lsp` + `ui290_v01` 实测结果。
 - [x] T-04 · work · 编写 `docs/guides/m8-ide-lsp-candidate.md`，复核 `test_m8_b1_lsp_verify.py` 与 `--check-m8-isolation`，提交至专树 `plan-1511-dev`（worktree `~/.codex/worktrees/plan-1511`）。
 - [x] T-05 · review · 独立复审复跑脚本与负控并确认 `leftover_worktrees=0`、`auto-ui` 零触碰，记录 `docs/reviews/plan-1511.md`。
-- [ ] T-06 · merge · 合入 `master`、落 `SD-1511-01`、同步路线图、发布报告并归档清理。
+- [x] T-06 · merge · 合入 `master`、落 `SD-1511-01`、同步路线图、发布报告并归档清理。（已合入 `master`，报告 [plan-1511.md](../reports/plan-1511.md)）
 
 ## 9. 复审记录
 

@@ -49,7 +49,7 @@
 | `crates/auto-lang-ace-host/src/project.rs`（`631` 行 / `23,938` B / `6f1ec561af44…`） | 仓内 **`4` 文件 / `5` 处引用**（`debug.rs:39`、`lib.rs:58,718`、`project_script.rs:22`、`tests/p984_embed.rs:32`）；中性门面 `crates/auto-host-runtime` = **`0`** | 显式 AACE CLI/SDK 零引用（**PLAN-1510** + Batch 2） |
 | `D-M7-B2-01..05` 静态 AAC 语义/HIR 债务 | 起点 **`8` 条**（`D-M7-B2-01`、`D-M7-B2-02`、`D-M7-B2-03`、`D-M7-B2-04`、`D-M7-B2-05`）→ **已清零 `0 / 8`**（`PLAN-1509` 全部 8 条转为真实 `PASS`，`KNOWN-DEBT-AND-RISKS.md` 已标 `CLOSED`） | **PLAN-1509** (`M8-A3` ✅ 已关闭) |
 | 冻结手写语法 `while` 阻塞与 CL 边界终裁 | 起点 **`3` 条 `while`** → **已清零 `0 / 3`**（全量 752 行 CL 达 **`646 PASS / 4 FAIL / 102 named_gap / 0 adapter_error`**，0 误接受；`27` `M8-DIAG-TAXONOMY` + `1` `M8-COMPETING-ENTRIES` 精确五元组终裁，诚实保留 `67 AC-SCOPE-PYTHON`、`9 D-1144-01 DynValue`、`2` 域外探针） | **PLAN-1508** + **PLAN-1509** (`M8-A3` ✅ 已关闭) |
-| 外仓断言与产品钩子对账 | `auto-ui` `ui290_v01`（PLAN-1482 前移拒控断言对齐，留 **M8-B1**）；`CS-34`、`CS-35`、`CS-36`、`CS-37`（`SVC-13` 产品运行钩子）已完成 **PLAN-1513 (`M8-B3` ✅)** 只读跨仓实盘对账（见 [m8-install-upgrade-and-hooks.md](m8-install-upgrade-and-hooks.md)，保持默认 RACE 至 M8.5-E） | **M8-B1**（`ui290_v01`）+ **PLAN-1513** (`M8-B3` ✅ 已对账) |
+| 外仓断言与产品钩子对账 | `auto-ui` `ui290_v01`（PLAN-1482 前移拒控断言差额）已完成 **PLAN-1511 (`M8-B1` ✅)** 精确核验登记（见 [m8-ide-lsp-candidate.md](m8-ide-lsp-candidate.md)，待 `auto-ui` 合并后由 M8.5 改旧断言）；`CS-34`、`CS-35`、`CS-36`、`CS-37`（`SVC-13` 产品运行钩子）已完成 **PLAN-1513 (`M8-B3` ✅)** 只读跨仓实盘对账（见 [m8-install-upgrade-and-hooks.md](m8-install-upgrade-and-hooks.md)，保持默认 RACE 至 M8.5-E） | **PLAN-1511** (`M8-B1` ✅ 已核验) + **PLAN-1513** (`M8-B3` ✅ 已对账) |
 
 ---
 
