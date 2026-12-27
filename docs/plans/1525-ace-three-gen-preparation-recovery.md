@@ -1,53 +1,94 @@
 ---
 plan_id: PLAN-1525
-status: drafting               # drafting → executing → execution_done → reviewed → archived
+status: drafting
 feature_name: ace-three-gen-preparation-recovery
-author: []
+author: [Codex]
 created_at: 2026-12-28
 updated_at: 2026-12-28
-
-# /auto-plan:review 逐项核过 §5 的 SD-* 后定稿（无契约变化则保持为空）：
+plan_revision: 1
+priority: P0
+depends_on: [PLAN-1504, PLAN-1508, PLAN-1509]
 supersedes_spec_components: []
 new_spec_components: []
-touched_goals: []             # 引用 docs/specs/goals.md 的 GOAL-NNN
-
-affects: []                   # 受影响的 specs 路径，如 [auto-lang/vm]
+touched_goals: []
+affects: [auto-ac/aac-certification]
 current_step: 0
-total_steps: 0
+total_steps: 6
 ---
 
-# [PLAN-1525] ace-three-gen-preparation-recovery
+# [PLAN-1525] 恢复 M8 主线的三代制备与固定组验证
 
 ## 0. 变更摘要
 
+1483 合流核验发现已交付的三代测试前置与 M8 生产者不兼容。另案恢复固定组在干净 Spark 专树独立运行的能力。修复合回后由 1483 在原树重制并复审受影响部分。待用户确认。
+
 ## 1. 目标
+
+在不改变生成器准入、语料分母、父门、产品行为和认证标准的前提下，使显式制备可从空目录开始，四项日常测试能凭同版证据区分真实候选、过期件和错误件。
 
 ## 2. 架构方案
 
+保持 prepare_m7_c1_three_gen 显式生成证据、gen-next 独占创建子目录、m7_c1_three_gen_certification 只读消费、aac-cert 独立裁决。只在制备器和测试中匹配实际生产协议并增加反例。消费时不得隐式构建。
+
 ## 3. 技术栈
 
+DGX Spark Linux ARM64，Cargo 锁版，release 自举工具、runtime-release、直接 AAC 生成器，dev/test 日常验证。新建 lang-1525 独立组，auto-down 兄弟树与只读 auto-parser@58dfaa8437e86ce0dab69cc2ab81883684975d03。所有临时物仅放其已登记的 plan-artifacts/plan-1525。
+
 ## 4. 需求分析与背景调查
-（承接哪条路线或已接受 Design；调用方今天能依赖什么：引用 docs/specs/overview.md 与相关 module Spec；
-缺 Spec 时记明并核源码、测试与调用者）
+
+[总览](../specs/overview.md) · [认证 §7～9](../specs/auto-ac/aac-certification.md) · [Design 78 §4～5](../design/78-v06-aace-and-product-architecture.md) · [M8 路线](../design/strategy/v06-m8-delivery-roadmap.md) · [M7 签收](../guides/m7-bootstrap-signoff-checklist.md) · [M8 签收](../guides/m8-candidate-signoff-checklist.md) · [1508](../reports/plan-1508.md) · [1509](../reports/plan-1509.md)
+
+- master@997217a845 与 1483@5432d9b49c 的下述三个文件无差异。scripts/test-groups.toml 的 ace-aac-gen1 包含四项三代日常测试，必须先有真实 m7-c1-receipt.json。1508 的分步生成器验证和 1509 的单代 CL 不能替代本案三代复验。
+- tests/aac-gen1/examples/prepare_m7_c1_three_gen.rs:801 预建 generator/genN 目录。src/bin/gen-next.rs:1014、1313 委托独占 create_dir。用同版 release Gen1 和锁版解析器在隔离空子目录复现 --build-generator，0.130 s 返回 1、gen-next.output、os error 17，目录为空。制备器重用分支读取 binary_sha256，实际 m8.a2.generator-direct-aac-build/1 写 elf_sha256。仅删 mkdir 仍不能安全重入。
+- tests/aac-gen1/tests/m7_c1_three_gen_certification.rs:470、646 仍写死 M7 的通过、失败、具名缺口为 635、31、86。1509 的 M8 单代实测为 646、4、102。先独立验每行的归属、实际路径与三代等价，拒绝用运行时结果为自身设预期。
 
 ## 5. 详细设计
 
-### 规范增量
-（每项已交付的契约变化一行，用稳定 SD-* ID；无契约变化时在此写明原因，表中不留占位行。
-Design/Roadmap 状态更新单列在上方正文，不要求合成 Spec 增量）
+1. 全新输出仅预建父目录。有效重入按实际 schema、构建路径、目标、锁版源码、当代父编译器、Bridge、ELF 大小与实际摘要、静态审计及无回落标志校验。不可只信 JSON。残缺、过期、非空冲突、跨代错件均明确拒绝。保留现场，调用者可指定新根重制。禁止覆盖未知目录，禁止给收据补写别名。
+2. 在相同工具和完整预算下，独立运行 Gen1/Gen2/Gen3，冻结 47 文件 821 行、752 required 与 69 无配对。对照 1509 逐行核新过 11 条及历史失败转具名缺口的明细，三代均应为 646 通过、4 失败、102 具名缺口、0 适配错误，包含原 67 Python 缺口。缺任一证据或分布变化须调查，禁止放宽成范围或按产物自适应。实际不符回报具名阻断。保留 144 编译期负控、AMP、1338 与三代 ELF/ABC 固定点。
+3. 仅在上述前提通过后同步 V03、V04 的版本化测试预期和负控。真实 646/752 仍须 exit 3、cert.cl-incomplete 并核精确分子分母。保持既有未闭项、检查、原始签收历史与默认 RACE 不变。不修改产品 Worker、链接、运行时、自举路径、预算或任何 1483 候选。
 
-| delta_id | add/modify/retire | target | before/after | rationale | acceptance IDs |
-|---|---|---|---|---|---|
+### 规范增量
+
+无。历史 M7 结果仍有效。仅修复调用者与现行 M8 合同的衔接，不改交付规范。报告列出实测与历史的差异，更新在途阻断记录。
 
 ## 6. 测试设计
 
+以下均待在本案新树执行，记录分段时长、首败、条件排除与恢复。按 1504、1508 及 1509 入口制备，不继承外部候选、切片、实验或恢复变量。
+
+~~~bash
+set -eu
+export AUTO_PARSER_DIR="$(realpath ../auto-parser)" AUTO_PLAN_ARTIFACTS="$P" M7_C1_DIR="$P/m7-c1" TMPDIR="$P/tmp"
+mkdir -p "$TMPDIR"
+cargo run --offline --locked -p ace-aac-gen1-conformance --example prepare_m7_c1_three_gen -- --out "$M7_C1_DIR"
+cargo test --offline --locked -p ace-aac-gen1-conformance --test m7_c1_three_gen_certification -- --test-threads=1
+python3 -B scripts/fixed-tests.py ace-aac-gen1 --prepare-only --debug-tools --out "$P/prepared"
+cargo t ace-aac-gen1 --run-prepared "$P/prepared/prepared.json" --out "$P/validated"
+~~~
+
+- V-01 先复现独占冲突。新根运行后同根重入并核三份实件。副本反转锁版、父编译器、编译路径、摘要、篡改一字节、未知非空子目录与丢件，逐例核拒绝与原始文件完整。新增快速测试每例含清理 ≤10 s，长制备独立计时。
+- V-02 重跑三代全语料、前端五模块与语法变异、搬移执行、AMP 与 1338。保留三代逐行对账、所有父门负控。总量不变但调换两行状态仍须识别。三代未完整重放时不出通过结论。
+
 ## 7. 验收标准
-（每条用稳定 AC-* ID，并标明由 work、review 还是 merge 核验）
+
+- AC-01 · work　V-01 冷制备、有效重入和全部无效输入符合，错误输入 0 写穿、0 误复用。
+- AC-02 · work　V-02 三代编译器与 Boot 按既有固定点要求逐字节核验，五模块 0 差异，每代 821 行完整、752 必需、0 复用、0 适配错误，冻结分布及逐行判定一致。AMP 57+26、1338 共 21 项保持。真实不完整候选父门拒绝。
+- AC-03 · review　独立重查原始证据、计数来源、代码、反转与未验项，重放正负控，确认未改认证边界及无遗漏。
+- AC-04 · merge　冻结并集及四项三代测试通过，复核子收据与原排除，归档、守卫清理，交回 1483 重制。不得用 1525 材料替其他计划充验。
 
 ## 8. 执行步骤
-（原子任务：精确文件路径 + 确切操作 + 验证命令；每步完成后追加 [✅ 已完成] 一行证据）
+
+- [ ] T-01 work · 获确认后从 master 建独立组，冻结身份、语料及负控，复现并登记首错。
+- [ ] T-02 work · 接 T-01，修复制备器独占调用与重入，执行 V-01，核 AC-01。
+- [ ] T-03 work · 接 T-02，三代实跑并核 M8 逐项期望，保留所有拒绝，执行 V-02。
+- [ ] T-04 work · 接 T-03，跑目标组核 AC-02，记录所用制备路径、摘要与量化结果。
+- [ ] T-05 review · 独立审查 AC-01～03，记录规范影响，未通过则原树修复后再审。
+- [ ] T-06 merge · 接 T-05 通过，冻结组核 AC-04，合回 master、报告、归档、清理和批次检查。
 
 ## 9. 复审记录
-（本次计划的结果、数字、限制与来源写在这里，不写入 current-state Spec）
+
+stage: new · PLAN-1525 r1 · Spark 取号 a47ab315f0 · outcome: pass（起草） · next: 用户确认 §0～8 后 work。1483 的原审批未覆盖独立三代认证工具修复。
 
 ## 10. 待澄清事项
+
+由用户确认是否优先插入此独立修复。无权豁免固定组、改写历史签收或改变产品认证门。
