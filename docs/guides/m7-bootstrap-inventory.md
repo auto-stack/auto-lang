@@ -140,7 +140,7 @@
 |---|---|---|
 | **共享生成式前端 + AAC** | `SVC-01`（离线前端装配/缓存）、`SVC-03`（F/T 查询）、`SVC-04`（CT 授权调度）、`SVC-05`（本地桥与 CT 域）、`SVC-06`（Direct AC 静态 ELF64 发射链接）、`SVC-08`（Gen1 外部准入与实链）、`SVC-10`（零 CRT 异步与取消）、`SVC-12`（AAPCS64 聚合与批量） | 8/8 已于 [m6-service-signoff-checklist.md](m6-service-signoff-checklist.md) 签收；`M7-A2`（1497 ✅）跑通 Spark 零字节差三代 ELF64；`M7-B1`（1500 ✅，`4cdff0a4d1`/`72abdcaee8` + `auto-parser@216385f974`）交付 10 模块纯 Auto 文法编译器与五模块发射器（40/40 与 Rust 逐字节一致），关闭 `D-M4-1454-LOCKED-PROFILE-SUBSET`、`D-M4-1455-AUTOPARSER-1436-EOF` 与 `age-h0` 诊断差额，将 AACE 默认前端切至生成式五模块并隔离 4 份手写文件；**`M7-B2`（1501 ✅，`87187dbd61`/`fdae6f76f8`/`ecca812cbd`）清零全部 6 项 Spark 桥/Worker 车道（`adapter_error` `407 → 0`）、关闭 `D-1375-02`（`fmod`/`fmodf`），Gen1 单代全量 CL 达 `635 PASS / 31 FAIL / 86 named_gap (67 Python + 19 non-Python) / 0 adapter_error`（0 误接受、1338 21/21、AMP 57/57 全绿，42 条边界与 `D-M7-B2-01..05` 8 条债务已具名登记，三代 CL 交 `M7-C1`）** |
 | **AAV（`aav/`）** | `SVC-02`（长驻诊断会话）、`SVC-04`（CT 授权）、`SVC-05`（CT 域隔离）、`SVC-07`（AV 执行核与既有视图基准）、`SVC-09`（进程内派发与四源诊断）、`SVC-10`（回调租约与取消）、`SVC-14`（`auto-ui` 三宿主采用协议） | 7/7 已签收；`M7-A3`（1498 ✅）建纯 Auto ABC 核心执行器，**`M7-B3`（1502 ✅，7 文件 7,662 行，`e124aedafc`/`8f121a9b08`）已完成浮点/全域 `u64`/闭包/异常/全局/AGE 多实例受检事件并实现纯 Auto AAV 接管 AAC CTE 执行路径（`cte.foreign-forbidden` 零外调隔离，0 禁用 Rust 解释符号）** |
-| **AA2R（`aa2r/`）** | `SVC-01`（受检前端输入）、`SVC-11`（A2R 外部桥、RAII 与换目录离线装配）、`SVC-12`（AAPCS64 绑定）、关联 `SVC-13`（默认 RACE 隔离） | 3/3 已签收；`M7-A4`（1499 ✅）建纯 Auto HIR→Rust 核心发射器，**`M7-B4`（1503 ✅，5 文件 6,090 行，`6ac109b3c0`/`e2b797c5fc`）已补齐完整语言/闭包/借用切片/异常/全局/hosted `platform.*`/M6 FFI RAII（`created=6, drops=6, live=0`）/AGE 多实例发射，并首次完成纯 Auto `aa2r/` 自身 16 文件离线 Rust 自译与 gen1==gen2 逐字节固定点（`aa2r` `3,261,312 B`、0 禁用 Rust 转译符号、零手改生成源码）**；`M7-C2` 扩展至全 AACE 四合一闭包无 Auto 二进制离线恢复 |
+| **AA2R（`aa2r/`）** | `SVC-01`（受检前端输入）、`SVC-11`（A2R 外部桥、RAII 与换目录离线装配）、`SVC-12`（AAPCS64 绑定）、关联 `SVC-13`（默认 RACE 隔离） | 3/3 已签收；`M7-A4`（1499 ✅）建核心发射器、`M7-B4`（1503 ✅）补齐完整语言/FFI/AGE/16 文件自译；**`M7-C2`（1505 ✅，5 文件 6,726 行，`80bc122270`/`a5f1b4ea85`）已升级流式大闭包发射与 `std::process::Command`，用静态 ELF64 `aa2r`（`3,391,640 B`，0 禁用符号）产出全 AACE 四组件 120 文件零外部依赖、零手写 RACE、零手改 `.rs` 离线 Rust 快照（`aa2r` 16 + `aav` 14 + `auto-parser-auto` 18 + `aac` 72），并在最小 `PATH` 零 Auto 二进制隔离目录经 `CARGO_NET_OFFLINE=true cargo build --offline --locked --release`（`53.72s`）恢复并完成四向逐字节/行为自证（5/5 前端重生成逐字节一致 + 120/120 `gen1==gen2` 逐字节一致 + AAV/AAC 行为等价）** |
 
 ---
 
@@ -158,7 +158,7 @@
 | `source_baseline` | `auto_lang_commit=0546e27070620bd1666ce4854d1b07bcd01dc9fb`、`cargo_lock_sha256=bc95528dd5016c3ac8e8f6f448b34fdd688511bf1d9de48a4f1932917b22e784`、`auto_parser_commit=1f0973b43a43837f3229ef71b751ac5a1a14ff1c` |
 | `compilers` | `gen0`（`prepare-gen1` SHA-256 `f8fb9d1b09f80426...`）、`gen1_debug`（`direct-ac`/`cranelift`，`compile_exe_sha256=08926f7037f314b0...`）、`gen1_release`（`a2r`/`rustc-llvm`，`compile_exe_sha256=0177f42288f9a4fa...`），共享源指纹 BLAKE3 `86b844fc5727a59e...` |
 | `seed_provenance` | `policy="dual-path-bootstrap"`, `default_product_impl="RACE"`, `aace_activation="explicit-opt-in"`, `aace_dev_readonly=true` |
-| `aa2r_recovery_snapshot` | **`state="not_yet_generated"`**、**`owner="M7-C2"`**（待 `M7-C2` 产出零 Auto 二进制、零手写 RACE 离线 Rust 快照工程后更新为 `generated` → `verified`） |
+| `aa2r_recovery_snapshot` | 基线起点 `state="not_yet_generated"`（`owner="M7-C2"`）；**现已于 `PLAN-1505`（`M7-C2` ✅，`a5f1b4ea85`）推进至 `state="verified"`**（四组件 120 文件零外依离线快照 `Cargo.lock` `e37fb7ea8a1e3fca…`，零 Auto 种子 `cargo build --offline --locked --release` 四向自证通过，待 `M7-C3` 写入最终发布版双清单） |
 
 ### 5.2 目标清单 `m7.target-manifest/1`（`$P/run/target-manifest.json`）
 

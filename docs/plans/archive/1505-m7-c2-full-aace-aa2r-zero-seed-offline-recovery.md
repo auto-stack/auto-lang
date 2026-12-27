@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1505
-status: executing
+status: archived
 feature_name: "M7 C2 · AA2R 全闭包自译与无 Auto 种子离线 Rust 源码恢复"
 author: [Antigravity]
 created_at: 2026-12-27
@@ -12,7 +12,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-lang/auto-a2r]
-current_step: 1
+current_step: 6
 total_steps: 6
 ---
 
@@ -96,16 +96,17 @@ Spark Linux ARM64（`aarch64-unknown-linux-gnu`）、纯 Auto（`aa2r/`、`aav/`
 
 ## 8. 执行步骤
 
-- [ ] T-01 work · 收口 `PLAN-1503` §7 3 条观察项，升级 `aa2r/core/` 支持大型多组件闭包发射与 `std::process::Command` 宿主桥接。
-- [ ] T-02 work · 新增显式制备工具 `crates/a2x-rust/examples/prepare_m7_aa2r_closure.rs`，实跑全 AACE 四组件转译、仓外零 Auto 种子 `cargo build --offline --locked --release` 恢复与四向自证。
-- [ ] T-03 work · 新增快速零隐式构建测试 `crates/a2x-rust/tests/m7_aa2r_full_closure_recovery.rs`（5 项 `--exact <= 10.000s`，空制备目录 fail-closed）。
-- [ ] T-04 work · 跑通 `m7_aa2r_core_diff`（14/14）、`m7_aa2r_full_diff`（10/10）、`m7_aa2r_full_closure_recovery`（5/5）、`ace-spark-a2r`、`aace-module-dependencies.py --check` 与 `rustfmt --check`，提交专树 `plan-1505-dev`（`.wt/lang-1505`）。
-- [ ] T-05 review · 同树独立复审纯 Auto 源码、离线快照零外依/零 RACE 审计、独立无种子重建与四向自证，提交 `docs/reviews/plan-1505.md`。
-- [ ] T-06 merge · 变基跑通冻结固定组（`ace-spark-a2r`），合回 `master`，沉淀 `SD-01`，发布报告并归档清理。
+- [x] T-01 work · 收口 `PLAN-1503` §7 3 条观察项，升级 `aa2r/core/` 支持大型多组件闭包发射与 `std::process::Command` 宿主桥接。
+- [x] T-02 work · 新增显式制备工具 `crates/a2x-rust/examples/prepare_m7_aa2r_closure.rs`，实跑全 AACE 四组件转译、仓外零 Auto 种子 `cargo build --offline --locked --release` 恢复与四向自证。
+- [x] T-03 work · 新增快速零隐式构建测试 `crates/a2x-rust/tests/m7_aa2r_full_closure_recovery.rs`（5 项 `--exact <= 10.000s`，空制备目录 fail-closed）。
+- [x] T-04 work · 跑通 `m7_aa2r_core_diff`（14/14）、`m7_aa2r_full_diff`（10/10）、`m7_aa2r_full_closure_recovery`（5/5）、`ace-spark-a2r`、`aace-module-dependencies.py --check` 与 `rustfmt --check`，提交专树 `plan-1505-dev`（`.wt/lang-1505`）。
+- [x] T-05 review · 同树独立复审纯 Auto 源码、离线快照零外依/零 RACE 审计、独立无种子重建与四向自证，提交 `docs/reviews/plan-1505.md`。
+- [x] T-06 merge · 变基跑通冻结固定组（`ace-spark-a2r`），合回 `master`，沉淀 `SD-01`，发布报告并归档清理。
 
 ## 9. 复审记录
 
 - `stage: new` · `PLAN-1505 r1` · `outcome: pass` · `next: work`（Batch 2 4/4 已归档，立即与 `PLAN-1504` 并行启动）。
+- `stage: final` · `round: 1` · `PLAN-1505 r1` · `outcome: pass` · `reviewed_commit: 80bc122270`（复审 `a5f1b4ea85`）：独立审定静态 ELF64 `aa2r`（`3,391,640 B`，0 禁用符号）与四组件 120 文件零外依/零 RACE 快照，在最小 `PATH` 零 Auto 二进制离线目录 `cargo build --offline --locked --release`（`53.72s`）100% 复现 4 二进制并完成四向逐字节/行为自证，全部 29 项日测与 `ace-spark-a2r` 全绿；已合入 `master`、沉淀 `SD-01`、发布报告并归档清理。
 
 ## 10. 待澄清事项
 

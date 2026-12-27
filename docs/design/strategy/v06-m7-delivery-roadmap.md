@@ -46,7 +46,7 @@
 ## 4. 第三批 · 双路径自举认证与 M7 Spark 联合签收（已正式取号 `PLAN-1504`～`1506`）
 
 1. **`M7-C1` · [PLAN-1504 生成器 + 生成式前端 + AAC 全闭环三代固定点认证](../../plans/1504-m7-c1-three-gen-generator-frontend-aac-certification.md)**（`executing`）：每代用刚生成的编译器链路重建 `auto-parser-auto`、重读同份语法源重生成五模块（验证 Gen1/Gen2/Gen3 逐字节一致与单字节篡改检出）、达成 Compiler/Boot 零字节差三代固定点并实跑三代全量 CL（逐行 0 差异）/CS/AMP/1338，通过扩展 `aac-cert` 独立父门。
-2. **`M7-C2` · [PLAN-1505 AA2R 全闭包自译与无 Auto 种子离线 Rust 源码恢复](../../plans/1505-m7-c2-full-aace-aa2r-zero-seed-offline-recovery.md)**（`executing`）：AA2R 转译自身 + `aav/` + `auto-parser-auto` + 共享生成式前端/`aac/` 编译器核生成零外部依赖离线 Rust 快照工作区；在零 Auto 二进制、零手写 RACE 隔离目录中用 `cargo build --offline --locked --release` 重建出四组件原生二进制并完成四向逐字节/行为自证（禁止手改生成源码）。
+2. **`M7-C2` · [PLAN-1505 AA2R 全闭包自译与无 Auto 种子离线 Rust 源码恢复](../../plans/archive/1505-m7-c2-full-aace-aa2r-zero-seed-offline-recovery.md)**（✅ 已归档，[报告](../../reports/plan-1505.md) · [复审](../../reviews/plan-1505.md)）：纯 Auto `aa2r/`（5 文件 6,726 行，静态 ELF64 `3,391,640 B`，0 禁用符号）转译四组件全闭包共 **120 文件**（`aa2r` 16 + `aav` 14 + `auto-parser-auto` 18 + `aac` 72）为零外部依赖离线 Rust 快照；在最小 `PATH` 零 Auto 二进制、零 RACE 目录经 `CARGO_NET_OFFLINE=true cargo build --offline --locked --release`（`53.72s`）重建并通过四向自证（5/5 前端重生成逐字节一致 + 120/120 `gen1==gen2` 逐字节一致 + AAV/AAC 行为等价，29/29 日测与 `ace-spark-a2r` 全绿）。
 3. **`M7-C3` · [PLAN-1506 无手写语法机干净重建、性能对照与 M7 联合签收 (`v0.6-M7`)](../../plans/1506-m7-c3-clean-rebuild-perf-dual-manifests-and-m7-signoff.md)**（`drafting`，待 `1504`/`1505` 归档）：从隔离构建闭包彻底剔除 4 份手写语法机与旧表（保留主仓源码供 RACE 对照），清缓存干净重建并重放全语言/工程/性能（`debug` vs `release`）与故障恢复，发布最终宿主/目标双清单与 M7 统一签收清单交给 M8，更新总路线、Design 78 与 `Parser-022`，单实例里程碑 `fixed-tests.py all` 对账并在本地打标 `v0.6-M7`。
 
 **交接界线**　M7 保留 RACE 作参考、保持产品默认 RACE 与 `aace-dev` 只读；脱 RACE 净仓与产品全能力候选归 **M8**，Windows/Aunix 跨端回签、产品默认切换与旧主体物理清理归 **M8.5**。
