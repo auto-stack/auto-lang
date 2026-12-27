@@ -29,6 +29,29 @@ def _ordered_mir(trace, direct):
     return digest.hexdigest()
 
 
+def _live(trace):
+    # Only the disassembly proxy is restricted to retained definitions.
+    # All emitted functions still contribute to the ordered MIR/ISA proof.
+    if "link_graph_error" in trace:
+        raise ValueError(trace["link_graph_error"])
+    rows = trace["functions"]
+    graph = trace["link_graph"]
+    edges = {r["symbol"]: e for r, e in zip(rows, graph["edges"], strict=True)}
+    if len(edges) != len(rows) or not graph["roots"]:
+        raise ValueError("duplicate unit or missing link roots")
+    if any(dst not in edges for refs in [graph["roots"], *edges.values()] for dst in refs):
+        raise ValueError("unknown ac8 relocation target")
+    live = set()
+    stack = list(graph["roots"])
+    while stack:
+        symbol = stack.pop()
+        if symbol not in live:
+            live.add(symbol)
+            stack.extend(edges[symbol])
+    return ([r for r in rows if r["symbol"] in live],
+            [r["symbol"] for r in rows if r["symbol"] not in live])
+
+
 def _ranges(elf, rows):
     # Gen1 links in unit order. Collect *all* ac8 definitions so an extra
     # function, a missing suffix or a duplicate cannot hide in a filtered set.
@@ -105,6 +128,9 @@ def audit(trace: dict, direct: dict, elf: Path) -> dict:
     if elf.stat().st_size != direct["elf_bytes"]:
         raise ValueError("unexpected Gen1 ELF size")
     rows = trace["functions"]
-    ranges = _ranges(elf, rows)
+    live, removed = _live(trace)
+    ranges = _ranges(elf, live)
     return dict(mir=mir, units=len(rows), object_bytes=sum(f["object_bytes"] for f in rows),
-                code_bytes=sum(end - start for start, end in ranges), **_proxy(elf, ranges))
+                code_bytes=sum(f["code_bytes"] for f in rows), linked_units=len(live),
+                linked_code_bytes=sum(end - start for start, end in ranges),
+                gc_symbols=removed, **_proxy(elf, ranges))

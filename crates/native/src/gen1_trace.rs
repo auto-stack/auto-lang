@@ -29,6 +29,10 @@ struct Run {
     #[serde(skip_serializing_if = "Option::is_none")]
     mir_error: Option<String>,
     functions: Vec<Function>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    link_graph: Option<LinkGraph>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    link_graph_error: Option<String>,
     #[serde(skip)]
     stack: Vec<(&'static str, u64)>,
 }
@@ -380,8 +384,70 @@ pub(crate) fn code(ctx: &cranelift_codegen::Context) {
     });
 }
 
+// Each Gen1 object defines one ac8 function. Inspect the actual relocations
+// passed to LLD, not the declarations (which may include unused imports).
+#[derive(Serialize)]
+struct LinkGraph {
+    roots: Vec<String>,
+    edges: Vec<Vec<String>>,
+}
+
+fn unit_refs(bytes: &[u8], unit: Option<&Function>) -> Result<Vec<String>, String> {
+    use cranelift_object::object::{File, Object, ObjectSection, ObjectSymbol, RelocationTarget};
+    let file = File::parse(bytes).map_err(|e| e.to_string())?;
+    let mut expected = unit.map(|f| (f.symbol.as_str(), f.code_bytes as u64));
+    for symbol in file.symbols().filter(|s| s.is_definition()) {
+        let name = symbol.name().map_err(|e| e.to_string())?;
+        if name.starts_with("ac8.") && expected.take() != Some((name, symbol.size())) {
+            return Err(format!("unexpected unit definition: {name}"));
+        }
+    }
+    if let Some((name, _)) = expected {
+        return Err(format!("missing unit definition: {name}"));
+    }
+    let mut refs = Vec::new();
+    for section in file.sections() {
+        for (_, relocation) in section.relocations() {
+            if let RelocationTarget::Symbol(idx) = relocation.target() {
+                let symbol = file.symbol_by_index(idx).map_err(|e| e.to_string())?;
+                let name = symbol.name().map_err(|e| e.to_string())?;
+                if name.starts_with("ac8.") {
+                    refs.push(name.to_owned());
+                }
+            }
+        }
+    }
+    refs.sort_unstable();
+    refs.dedup();
+    Ok(refs)
+}
+
+fn link_graph(
+    objects: &[ObjectInput],
+    wrapper: &[u8],
+    functions: &[Function],
+) -> Result<LinkGraph, String> {
+    let mut roots = unit_refs(wrapper, None)?;
+    let mut edges = Vec::new();
+    for (i, obj) in objects.iter().enumerate() {
+        if let Some(f) = functions.get(i) {
+            if blake3::hash(&obj.bytes).to_hex().as_str() != f.object_blake3 {
+                return Err(format!("object mismatch at {i}"));
+            }
+            edges.push(unit_refs(&obj.bytes, Some(f))?);
+        } else {
+            roots.extend(unit_refs(&obj.bytes, None)?);
+        }
+    }
+    Ok(LinkGraph { roots, edges })
+}
+
 pub(crate) fn objects(objects: &[ObjectInput], wrapper: &[u8], units: &[MirModule]) {
     record(|r| {
+        match link_graph(objects, wrapper, &r.functions) {
+            Ok(graph) => r.link_graph = Some(graph),
+            Err(error) => r.link_graph_error = Some(error),
+        }
         let bytes: usize = objects.iter().map(|o| o.bytes.len()).sum();
         let mir: usize = units.iter().map(MirModule::heap_estimate).sum();
         r.add("objects", objects.len());

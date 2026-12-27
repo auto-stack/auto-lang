@@ -8,7 +8,7 @@ from collections import defaultdict
 from pathlib import Path
 
 from cycle import sha
-from unit_checks import _ordered_mir
+from unit_checks import _ordered_mir, _live, _ranges
 from configs import ARMS, CASES, CHECKS, events, identity, inputs, invariant, tools, verify
 from meter import validate
 from summary import RESOURCE, measurements, observation, project_samples, require, stats
@@ -62,6 +62,17 @@ def bind_controls(root, proof):
             trace = read(path / "native.json")
             require(_ordered_mir(trace, direct) == ref["units"]["mir"]
                     == proof["arms"]["A"][version]["units"]["mir"], "MIR/ISA join differs")
+            # Pre-M8 controls have no relocation graph and require every unit.
+            u = ref["units"]
+            if "linked_units" in u or "link_graph" in trace or "link_graph_error" in trace:
+                live, removed = _live(trace)
+                require(len(live) == u["linked_units"] and removed == u["gc_symbols"]
+                        and sum(f["code_bytes"] for f in live) == u["linked_code_bytes"]
+                        and sum(f["code_bytes"] for f in trace["functions"]) == u["code_bytes"],
+                        "link graph accounting differs")
+            else:
+                live = trace["functions"]
+            _ranges(path / "debug" / "aac1053-compile.exe", live)
             snapshots = path / "semantic.json"
             data = read(snapshots)
             require(sha(snapshots) == row["semantic_sha256"]
@@ -350,6 +361,17 @@ def self_test():
     result = selection(values, noise)
     require(not result["development"] and result["break_even_cold"] is None, "noise/guard test")
     require(paired([1, 3, 5], [2, 1, 9])["delta"] == [3, 1, 4, -2, 4], "pair order")
+    rows = [{"symbol": s} for s in ("a", "b", "c", "d")]
+    trace = {"functions": rows, "link_graph": {"roots": ["a"], "edges": [
+        ["c"], ["d"], ["a"], ["b"]]}}
+    require(_live(trace) == ([rows[0], rows[2]], ["b", "d"]), "link reachability/order")
+    trace["link_graph"]["edges"][1].append("unknown")
+    try:
+        _live(trace)
+    except ValueError as err:
+        require("unknown ac8" in str(err), "unexpected link error")
+    else:
+        raise AssertionError("accepted unknown relocation from discarded function")
     print("configuration gates OK")
 
 
