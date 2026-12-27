@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1512
-status: execution_done
+status: reviewed
 feature_name: "M8 B2 · UI/AGE 宿主与 Spark 代表应用 AACE 候选复验（Counter/Notes/Explorer/Launcher/AutoTerm/Settings）"
 author: [Antigravity]
 created_at: 2026-12-27
@@ -12,7 +12,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-lang/auto-ac, auto-av, auto-a2r, auto-ui, auto-os]
-current_step: 4
+current_step: 5
 total_steps: 6
 ---
 
@@ -94,13 +94,14 @@ python3 -B scripts/aace-module-dependencies.py --check --check-m8-isolation
 - [x] T-02 · work · 实现 `scripts/m8_b2_apps_host_verify.py` 与 `scripts/test_m8_b2_apps_host_verify.py`（零隐式构建负控自测 `<= 10.000s`）。
 - [x] T-03 · work · 在 Spark Linux ARM64 实跑 `m8_b2_apps_host_verify.py --run --out "$P/m8-b2"`，取证全部宿主与 6 款应用三端实测收据。
 - [x] T-04 · work · 编写 `docs/guides/m8-ui-host-and-apps-candidate.md`，复核 `test_m8_b2_apps_host_verify.py` 与 `--check-m8-isolation`，提交至专树 `plan-1512-dev`（worktree `~/.codex/worktrees/plan-1512`）。
-- [ ] T-05 · review · 独立复审复跑脚本与负控，核查 `leftover_worktrees=0` 与外仓零修改，记录 `docs/reviews/plan-1512.md`。
+- [x] T-05 · review · 独立复审复跑脚本与负控，核查 `leftover_worktrees=0` 与外仓零修改，记录 `docs/reviews/plan-1512.md`。
 - [ ] T-06 · merge · 合入 `master`、落 `SD-1512-01`、同步路线图、发布报告并归档清理。
 
 ## 9. 复审记录
 
 - 2026-12-27 · stage: new · PLAN-1512 r1 · outcome: pass · next: work（semantic baseline: `auto-lang@f9608acf78`, Batch 1 4/4 archived, authorized by user `/goal` + `启动实施`）。
 - 2026-12-27 · stage: work · PLAN-1512 r1 · outcome: execution_done · next: review（Spark ARM64 全量三阶段实跑 `b2-apps-host-report.json` `all_passed=true` `655.801s`：Stage 1 37/37 PASS、Stage 2 `auto-ui@7628a783` UI-295/296 1,345 PASS & `leftover_worktrees=0`、`lingering_processes=0`、Stage 3 6/6 代表应用 `aac`/`aav`/`aa2r` 三端等价 & `race_invocations=0`、`project_rs_invocations=0`；`test_m8_b2_apps_host_verify.py` 9/9 PASS `<= 10.000s`、`aace-module-dependencies.py --check --check-m8-isolation` PASS）。
+- 2026-12-27 · stage: review · PLAN-1512 r1 · outcome: pass · next: merge（`reviewed_commit: c1623692521e2ef603a071aa8cb0ec83fe69decc`；独立隔离目录 `$HOME/autostack/plan-artifacts/plan-1512/review-r1` 复跑 `b2-apps-host-report.json` `all_passed=true` `355.593s`：Stage 1 37/37、Stage 2 `auto-ui@7628a783` 1,345 PASS & `leftover_worktrees=0`、`lingering_processes=0`、Stage 3 6/6 三端等价且 `hir`/`abc`/`elf` SHA-256 逐位一致 & `race_invocations=0`、`project_rs_invocations=0`；`test_m8_b2_apps_host_verify.py` 9/9 `0.001s`、`--check-m8-isolation` PASS；严格 4 文件写面、外仓零修改；详评见 [docs/reviews/plan-1512.md](../reviews/plan-1512.md)）。
 
 ## 10. 待澄清事项
 
