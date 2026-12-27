@@ -186,6 +186,26 @@ Spark ARM64，专树 5432d9b49c（后继 54b7c11631 仅复审文档）。锁 aut
 
 整命令 1887.307 s、rc=1。制备器预建 generator/gen1，gen-next --build-generator 在 0.12 s 拒绝独占创建，gen-next.output / File exists (os error 17)。单独以空子目录复现 rc=1、0.130 s，无写入。与 master 的制备器、gen-next、四例源码逐文件一致，未修改认证或补写收据。三代生成器、全量 CL、AMP/1338 及后续父门未完成，无 m7-c1-receipt.json。见 D-1483-01 和 PLAN-1525 r1 草案 e722d97299。四项日常认证未运行，固定组不可签收。
 
+### T-06 · 冻结组及可独立验证范围（2026-12-28）
+
+以 54b7c11631（审定 5432d9b49c，后继仅补审文档）为冻结候选。构建和执行前检查全机占用，无竞争任务。下述时间均为秒，Cargo 发现、清理在整命令内，未独立计时。
+
+| 范围 | 执行结果 | 制备或重建 | 运行 | 整命令 |
+|---|---|---:|---:|---:|
+| §6 运行库、调试工具、release 例程 | 全部成功 | 0.143 / 4.239 / 1.076 | — | 5.458 |
+| 正式 debug、release 强冷 | 指纹、生成前端、编译器摘要各与补审前一致 | 36.381 / 66.642 | — | 103.023 |
+| debug Spark+HIR、事件 | 5+4、12 通过，事件过滤 146 | 4.66 / 4.87 | 52.05+12.25 / 17.00 | 69.021 / 21.932 |
+| release 同上 | 5+4、12 通过，事件过滤 146 | 0.12 / 0.17 | 46.77+5.10 / 0.60 | 52.033 / 0.808 |
+| Native ARM64、另重放 runtime | 77 通过、21 忽略、10 过滤，另 3 通过、9 过滤 | 0.12 / 0.11 | 1.84 / 0.49 | 1.911 / 0.645 |
+| Gen1 lib、bins、certification、gen1 | 74 通过、13 忽略，三代四项未运行 | 0.10 | 12.16 | 12.343 |
+| m4-generated-replay 八包 | 8/8 制备成功 | 26.987 + 113.075 | — | 140.062 |
+| ace-aac-bridge | 12/12 通过 | 两组合计 1.762 | 0.190 | 1.080 |
+| ace-aac-frontend | 155/155 通过，3 条件排除 | 同上 | 189.290 | 190.100 |
+
+- cargo t --list、四组 --select-only 分别 0.290、0.084。四次 nextest 调用，scripts/fixed-tests.py ace-native ace-aac-gen1 ace-aac-bridge ace-aac-frontend --prepare-only --debug-tools 制备 121.833、rc=2。trace-runtime-build.log 显示已编译，Linux 生成 target/runtime-dev/libace_trace_runtime.a，toolchains.json 仍要 ace_trace_runtime.lib，报 prepared tool artifact missing。无伪造或豁免。另三组工具制备成功 2.907，三代收据缺失，未启动三组联合执行。
+- 按 1449、1482 的 Spark 路径，`cargo test --offline --locked -p ace-native --lib --test spark_async_port_1479 --test spark_elf_1391 --test spark_object_1390 --test spark_runtime_1404 -- --test-threads=1 --skip audit1027_utf_02`，再对 spark_runtime_1404 加 `--ignored project_entry collection_ownership collection_error_cleanup --test-threads=1`。Gen1 按 1508 的 `cargo test --offline --locked -p ace-aac-gen1-conformance --lib --bins --test certification --test gen1 -- --test-threads=1` 验可执行目标。
+- 公开 release、M4_GENERATED_REPLAY_ROOT=$P/generated-replay，显式准备 generated 与 native-handwritten 的 scalar、auto，以及 native-generated 的 scalar、auto、age-h0、age-component。独立制备两组并执行 `cargo t ace-aac-bridge ace-aac-frontend --run-prepared "$P/prepared-two/prepared.json" --out "$P/validated-two"`，整 191.488，driver 191.219，两组执行与制备来源 e5a3635f78c2 一致，child_validation 均有效，not_run=0。前端按原条件排除 v03_handwritten_delimiter_records_native、v01_handwritten_control_native_parity_two_file、v03_generated_project_native_prepared_driver。以上保留真实分母，互相有覆盖，不合算成四组通过数。
+
 ## 8. 执行步骤
 
 确认且 1482 合回后从已验 `master` 建 `$HOME/autostack/.wt/lang-1483/auto-lang`（`plan-1483-dev`），登记 `P=$HOME/autostack/plan-artifacts/plan-1483`。主检出只作簿记，按任务号同步可用跟踪器。
