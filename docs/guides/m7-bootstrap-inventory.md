@@ -112,15 +112,15 @@
 | **`aa2r/`** | 纯 Auto Rust 转译器（`M7-A4 / PLAN-1499`） | **`0`** | **`0`** | `0` | `e3b0c44298fc1c14` | 已纳 `aace-module-dependencies.py` 守卫 |
 | **`auto-parser/bootstrap/auto-parser-auto/`** | 只读纯 Auto 生成器原型（`auto-parser@1f0973b4`） | **`3`**（含同级 `stage-a-auto-bundle.at` 共 `4`） | **`2,379`**（含 bundle 共 `2,449`） | `90,533`（含 bundle `93,173`） | `9ea73e98868ea007` | 只读基线：`auto_parser_auto.at` (1,072行)、`direct_reader.at` (297行)、`overlay_reader.at` (1,010行) |
 
-### 3.2 待 M7 隔离的 4 份手写语法机文件（`M7-B1` 隔离、`M7-C3` 从 AACE 闭包移除，保留供 RACE 对照）
+### 3.2 已由 `PLAN-1500` 隔离的 4 份手写语法机文件（`M7-B1` ✅ 已从 AACE 默认闭包隔离、`M7-C3` 从 `gen1` 闭包移除，盘上源码保留供 RACE 对照）
 
 | 文件路径 | 行数 | 字节数 | SHA-256 |
 |---|---:|---:|---|
 | `aac/syntax/syntax_program.at` | `1,849` | `53,369` | `73dcd19160d78f16aa9c0fee6c390f116a69f6b204dd06d720ebb5bbe02b20bd` |
 | `aac/syntax/syntax_lexer.at` | `901` | `27,295` | `1b34ab8318f1202896c895ec12986dbf8950177fa004abea9727fa69806e29fe` |
-| `aac/syntax/syntax_parse.at` | `2,940` | `106,754` | `c96923ad2e152b24a83ef14f62051f585f09b4a2ca5eaa7e247f63d02bf758bb` |
+| `aac/syntax/syntax_parse.at` | `2,944` | `107,278` | `fc08f468f364fec3058406c075fe142fb2eec8dad9f5131a3d08d10c33b08697` |
 | `aac/syntax/syntax_grammar_data.at` | `2,775` | `390,518` | `50aba80ebff248e5f49d2edfa44e37b80c91c4a080c40162ac820d13a9a9eae6` |
-| **合计（占 `aac/syntax/` `76.2%` 行数）** | **`8,465`** | **`577,936`** | 聚合 `f815cafc286e19ab74f5d9a001196e9eee7d565ad1e9c1afcb2029a36bfc7086` |
+| **合计（`PLAN-1497` 校准后现行盘上，零改动保留供 RACE）** | **`8,469`** | **`578,460`** | 已通过 `m4_profiles::assert_strict_handwritten_isolation` 与 `semantic_modules()` 严格隔离 |
 
 ### 3.3 零 RACE 回落静态守卫规则（`scripts/aace-module-dependencies.py`）
 
@@ -138,7 +138,7 @@
 
 | M7 主体组件 | 消费的已签收 M6 服务（Spark ARM64） | M7 消费方式与边界 |
 |---|---|---|
-| **共享生成式前端 + AAC** | `SVC-01`（离线前端装配/缓存）、`SVC-03`（F/T 查询）、`SVC-04`（CT 授权调度）、`SVC-05`（本地桥与 CT 域）、`SVC-06`（Direct AC 静态 ELF64 发射链接）、`SVC-08`（Gen1 外部准入与实链）、`SVC-10`（零 CRT 异步与取消）、`SVC-12`（AAPCS64 聚合与批量） | 8/8 已于 [m6-service-signoff-checklist.md](m6-service-signoff-checklist.md) 签收；`M7-A2`（1497）建三代 ELF64 骨架、`M7-B1` 切生成式前端、`M7-B2` 开放 Spark Bridge `NativeCollections`/`NativeHostedCollections` 并清零 685 条原生 CL |
+| **共享生成式前端 + AAC** | `SVC-01`（离线前端装配/缓存）、`SVC-03`（F/T 查询）、`SVC-04`（CT 授权调度）、`SVC-05`（本地桥与 CT 域）、`SVC-06`（Direct AC 静态 ELF64 发射链接）、`SVC-08`（Gen1 外部准入与实链）、`SVC-10`（零 CRT 异步与取消）、`SVC-12`（AAPCS64 聚合与批量） | 8/8 已于 [m6-service-signoff-checklist.md](m6-service-signoff-checklist.md) 签收；`M7-A2`（1497 ✅）跑通 Spark 零字节差三代 ELF64；**`M7-B1`（1500 ✅，`4cdff0a4d1`/`72abdcaee8` + `auto-parser@216385f974`）已交付 10 模块纯 Auto 文法编译器与五模块发射器（8 配置 + 4 Overlay 共 40/40 模块 4.27 MB 与 Rust 逐字节一致），关闭 `D-M4-1454-LOCKED-PROFILE-SUBSET`、`D-M4-1455-AUTOPARSER-1436-EOF` 与 `age-h0` 诊断差额，将 AACE 默认前端（`semantic_modules()` / `prepare-native`）切至生成式五模块（`generated-auto-av`）并严格隔离 4 份手写语法文件（缺件/篡改/错版本 fail-closed，零静默回落）**；`M7-B2` 开放 Spark Bridge 并推进 685 原生 CL 清零 |
 | **AAV（`aav/`）** | `SVC-02`（长驻诊断会话）、`SVC-04`（CT 授权）、`SVC-05`（CT 域隔离）、`SVC-07`（AV 执行核与既有视图基准）、`SVC-09`（进程内派发与四源诊断）、`SVC-10`（回调租约与取消）、`SVC-14`（`auto-ui` 三宿主采用协议） | 7/7 已签收；`M7-A3`（1498 ✅）建纯 Auto ABC 核心执行器，**`M7-B3`（1502 ✅，7 文件 7,662 行，`e124aedafc`/`8f121a9b08`）已完成浮点/全域 `u64`/闭包/异常/全局/AGE 多实例受检事件并实现纯 Auto AAV 接管 AAC CTE 执行路径（`cte.foreign-forbidden` 零外调隔离，0 禁用 Rust 解释符号）** |
 | **AA2R（`aa2r/`）** | `SVC-01`（受检前端输入）、`SVC-11`（A2R 外部桥、RAII 与换目录离线装配）、`SVC-12`（AAPCS64 绑定）、关联 `SVC-13`（默认 RACE 隔离） | 3/3 已签收；`M7-A4`（1499 ✅）建纯 Auto HIR→Rust 核心发射器，**`M7-B4`（1503 ✅，5 文件 6,090 行，`6ac109b3c0`/`e2b797c5fc`）已补齐完整语言/闭包/借用切片/异常/全局/hosted `platform.*`/M6 FFI RAII（`created=6, drops=6, live=0`）/AGE 多实例发射，并首次完成纯 Auto `aa2r/` 自身 16 文件离线 Rust 自译与 gen1==gen2 逐字节固定点（`aa2r` `3,261,312 B`、0 禁用 Rust 转译符号、零手改生成源码）**；`M7-C2` 扩展至全 AACE 四合一闭包无 Auto 二进制离线恢复 |
 

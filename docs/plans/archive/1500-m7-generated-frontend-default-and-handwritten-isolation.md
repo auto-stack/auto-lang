@@ -1,10 +1,10 @@
 ---
 plan_id: PLAN-1500
-status: executing
+status: archived
 feature_name: "M7 B1 · 生成式前端设为 AACE 默认与手写语法机隔离（对接 Parser-022）"
 author: [Antigravity]
 created_at: 2026-12-26
-updated_at: 2026-12-26
+updated_at: 2026-12-27
 plan_revision: 1
 priority: P0
 depends_on: [PLAN-1496]
@@ -12,7 +12,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-lang/auto-ac, auto-parser]
-current_step: 1
+current_step: 6
 total_steps: 6
 ---
 
@@ -68,16 +68,18 @@ Spark Linux ARM64（`aarch64-unknown-linux-gnu`）、Auto 语言、`auto-parser/
 
 ## 8. 执行步骤
 
-- [ ] T-01 work · 审计 `auto-parser/bootstrap/auto-parser-auto/` 与 `aac/syntax/` 装配入口，锁定跨仓版本与隔离边界。
-- [ ] T-02 work · 补齐纯 Auto 完整语法源直读与五模块发射并实测 8 配置 + 4 Overlay。
-- [ ] T-03 work · 在 `auto-lang` 切换生成式前端为 AACE 默认、严格隔离 4 份手写文件并关闭 `D-M4-1454`/`1455`/`age-h0`。
-- [ ] T-04 work · 跑通隔离负控、`ace-aac-frontend`、`ace-aac-incremental` 与 `aace-module-dependencies.py --check`，提交专树。
-- [ ] T-05 review · 独立复审纯 Auto 直读生成、隔离负控与固定组结果，提交 `docs/reviews/plan-1500.md`。
-- [ ] T-06 merge · 变基跑通冻结固定组并集，合回 `master`，沉淀 SD-01，发布报告并归档清理。
+- [x] T-01 work · 审计 `auto-parser/bootstrap/auto-parser-auto/` 与 `aac/syntax/` 装配入口，锁定跨仓版本与隔离边界。
+- [x] T-02 work · 补齐纯 Auto 完整语法源直读与五模块发射并实测 8 配置 + 4 Overlay。
+- [x] T-03 work · 在 `auto-lang` 切换生成式前端为 AACE 默认、严格隔离 4 份手写文件并关闭 `D-M4-1454`/`1455`/`age-h0`。
+- [x] T-04 work · 跑通隔离负控、`ace-aac-frontend`、`ace-aac-incremental` 与 `aace-module-dependencies.py --check`，提交专树。
+- [x] T-05 review · 独立复审纯 Auto 直读生成、隔离负控与固定组结果，提交 `docs/reviews/plan-1500.md`。
+- [x] T-06 merge · 变基跑通冻结固定组并集，合回 `master`，沉淀 SD-01，发布报告并归档清理。
 
 ## 9. 复审记录
 
 - `stage: new` · `PLAN-1500 r1` · `outcome: pass` · `next: work`。
+- `stage: final` · `round: 1` · `PLAN-1500 r1` · `outcome: needs_fix`（`5b14c9a96f`）：指出纯 Auto 仅发桩模块（F-01）、真实默认入口未切换（F-02）与日常测试冷缓存隐式构建（F-03），退回定向修复。
+- `stage: final` · `round: 2` · `PLAN-1500 r1` · `outcome: pass` · `reviewed_commit: c626bcc0c3`（变基 `4cdff0a4d1`，协同 `auto-parser@216385f974`，复审 `168ca8cf68` 变基 `72abdcaee8`）：10 模块纯 Auto 生成器 40/40 文件（4.27 MB）与 Rust 逐字节一致并实跑关闭 `D-M4-1455`/`age-h0`/`D-M4-1454`，`semantic_modules()` 已切生成式默认并强制零手写隔离，零隐式构建，全部单测与固定组通过；已合入 `master`、沉淀 SD-01、发布报告并归档清理。
 
 ## 10. 待澄清事项
 
