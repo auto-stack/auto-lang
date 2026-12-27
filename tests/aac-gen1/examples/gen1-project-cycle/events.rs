@@ -168,7 +168,7 @@ fn measure(scenario: &str, files: Sources<'_>, probes: &str, expect: Option<i32>
             vec![Value::I32(0); expected[0].len()]
         );
         for (state, arg) in expected.iter().zip([7, 5]) {
-            let (out, _) = ace_av_core::execute_program_entry_at(
+            let (out, trace) = ace_av_core::execute_program_entry_at(
                 &snapshot,
                 &handler,
                 &ace_av_core::ExecLimits::default(),
@@ -178,6 +178,11 @@ fn measure(scenario: &str, files: Sources<'_>, probes: &str, expect: Option<i32>
             assert!(
                 matches!(out, ExecOutcome::Success { .. }),
                 "{scenario}: {out:?}"
+            );
+            assert_eq!(trace.frames_remaining, 0, "{scenario}");
+            assert!(
+                trace.arena.as_ref().is_none_or(|arena| arena.live() == 0),
+                "{scenario}"
             );
             let want: Vec<_> = state.iter().copied().map(Value::I32).collect();
             assert_eq!(snapshot.global_cells(), want, "{scenario}");
@@ -197,6 +202,11 @@ fn measure(scenario: &str, files: Sources<'_>, probes: &str, expect: Option<i32>
     sample["compile_ns"] = json!(child_ns);
     sample["project_io_compile_ns"] = json!(project_ns);
     sample["report_blake3"] = json!(blake3::hash(raw.as_bytes()).to_string());
+    // The original report includes the full ABC hex row. Keep it out of
+    // timed output, which already carries both byte counts and digests.
+    if env::var("ACE_GEN1_EVENTS_SNAPSHOT").as_deref() == Ok("1") {
+        sample["report"] = Json::String(raw);
+    }
     Ok(sample)
 }
 

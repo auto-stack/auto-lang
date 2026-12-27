@@ -1,5 +1,6 @@
 """Spark-only preparation/consumer reversals. Reuse gen1-cycle's meter and workload."""
 import json
+import re
 import subprocess
 import time
 from pathlib import Path
@@ -130,6 +131,79 @@ def event_controls(suite, Sample, require, cache, b, replaced):
     warm.finish()
 
 
+def _consumer_probe(source, env, require, *, restored=None):
+    """Reach both readers directly, including the actual Worker after launch."""
+    start = time.monotonic_ns()
+    nonce = f"guard-{start}"
+    folder = Path(env["AAC1053_GEN1_DIR"])
+    request = dict(schema="gen1worker/1", prep_dir=str(folder), source_path=str(source),
+                   nonce=nonce, mode="debug", observe=["channel"], budget_ms=5000)
+    proc = subprocess.run([folder / "gen1-worker.exe"], env=dict(env, ACE_GEN1_CYCLE_NONCE=nonce),
+                          input=json.dumps(request) + "\n", capture_output=True, text=True,
+                          timeout=8, check=True)
+    reply, timing = json.loads(proc.stdout), json.loads(proc.stderr)
+    require(reply["schema"] == request["schema"] and timing["schema"] == "gen1-cycle-worker/1"
+            and reply["nonce"] == timing["nonce"] == nonce, "wrong Worker reply or trace")
+    outcome = reply["outcome"]
+    event = subprocess.run([CYCLE, "event-admission"], env=env, text=True,
+                           capture_output=True, timeout=8)
+    if restored is None:
+        require(outcome["kind"] == "failure" and outcome["code"] == "gen1.preparation"
+                and timing["stages_ns"]["compile"] is None, "Worker executed rejected artifact")
+        require(event.returncode == 1 and not event.stdout and "event admission:" in event.stderr,
+                "event admission accepted wrong directory")
+    else:
+        require(outcome["kind"] == "exit" and outcome["code"] == outcome["channel"]["payload"] == 14
+                and outcome["channel"]["observable"] is True and timing["stages_ns"]["compile"] > 0
+                and outcome["evidence"]["compiler_blake3"] == restored["compiler_digest"],
+                f"restored Worker failed: {outcome}")
+        require(event.returncode == 0 and not event.stdout, f"restored event failed: {event.stderr}")
+    return dict(outcome=outcome, timing=timing, event_rc=event.returncode,
+                event_stderr=event.stderr, wall_ns=time.monotonic_ns() - start)
+
+
+def config_guards(checks, left, right, cache, require):
+    """Exercise a prepared pair outside the timed trials. Leave both inputs intact."""
+    require(left.receipt["key"] != right.receipt["key"] and left.env[PIN] != right.env[PIN],
+            "expected distinct experimental identities")
+    checks.call("reopen", [CYCLE, "reopen-experiment", checks.dir / "same",
+                           left.dest, left.env[PIN], right.dest, right.env[PIN]])
+    source = checks.dir / "main.at"
+    source.write_text("fn main() int { return 2 + 12 }\n")
+    probes = checks.row["pin_guards"] = []
+    for target, other in ((right, left), (left, right)):
+        rejected = _consumer_probe(source, target.env | {PIN: other.env[PIN]}, require)
+        error = "experiment expectation mismatch"
+        require(rejected["outcome"]["detail"] == error and
+                f"event admission: {error}" in rejected["event_stderr"],
+                f"wrong PIN refusal: {rejected}")
+        restored = _consumer_probe(source, target.env, require, restored=target.receipt)
+        probes.append(dict(target=target.receipt["key"], wrong=other.receipt["key"],
+                           rejected=rejected, restored=restored))
+
+    # The injected ISA is always none + backtracking, even for the B/S pair.
+    isa = right.receipt["native_config"]["isa"]
+    opt, alloc = isa["opt_level"], isa["regalloc_algorithm"]
+    if opt != "none":
+        detail = f"opt_level: expected {opt}, actual none"
+    else:
+        require(alloc != "backtracking", "first-unit injection would be ineffective")
+        detail = f"regalloc_algorithm: expected {alloc}, actual backtracking"
+    dest, isolated = checks.dir / "mismatch-first", cache / "mismatch-first"
+    require(not dest.exists() and not isolated.exists(), "stale injection output")
+    producer = right.receipt.get("produced_by", right.receipt)
+    trace = producer["generation_details"]["direct_ac"]["stage_trace"]
+    # The readback stores ac8.<owner>.<unit>, while the diagnostic names the unit.
+    unit = trace["isa_readback"]["symbols"][0].split(".", 2)[2]
+    error = f"[emit] mn.admit.isa: unit `{unit}`: index=0 {detail}"
+    output = checks.call("mismatch-first", [CYCLE, "prepare-experiment", opt, alloc,
+                                            "mismatch-first", isolated, dest],
+                         reject=re.escape(error))
+    require(not output and not dest.exists() and not isolated.exists()
+            and not any(checks.dir.glob(".round.staging-*")), "failed injection published")
+    checks.row["first_unit_error"] = (checks.dir / "mismatch-first.stderr").read_text().strip()
+
+
 def campaign(suite, Sample, require):
     root = suite.root
     cache = root / "identity-cache"
@@ -223,25 +297,10 @@ def campaign(suite, Sample, require):
                                  a.dest, a.env[PIN], b.dest, b.env[PIN]])
     source = checks.dir / "main.at"
     source.write_text("fn main() int { return 2 + 12 }\n")
-    request = json.dumps(dict(schema="gen1worker/1", prep_dir=str(b.dest),
-                              source_path=str(source), nonce="guard", mode="debug",
-                              observe=["channel"], budget_ms=5000)) + "\n"
 
     def refuse(env):
-        folder = Path(env["AAC1053_GEN1_DIR"])
-        req = dict(json.loads(request), prep_dir=str(folder))
-        proc = subprocess.run([folder / "gen1-worker.exe"], env=dict(env, ACE_GEN1_CYCLE_NONCE="guard"),
-                              input=json.dumps(req) + "\n", capture_output=True, text=True, timeout=8, check=True)
-        reply, timing = json.loads(proc.stdout), json.loads(proc.stderr)
-        require(reply["outcome"]["code"] == "gen1.preparation" and reply["nonce"] == "guard"
-                and timing["nonce"] == "guard" and timing["stages_ns"]["compile"] is None,
-                "Worker executed rejected artifact")
-        # Invoke the independent event reader, not the outer driver alone.
-        rejected = subprocess.run([CYCLE, "event-admission"], env=env, text=True,
-                                  capture_output=True, timeout=8)
-        require(rejected.returncode == 1 and "event admission:" in rejected.stderr,
-                "event admission accepted wrong directory")
-        checks.row.setdefault("refusals", []).append(reply["outcome"]["detail"])
+        probe = _consumer_probe(source, env, require)
+        checks.row.setdefault("refusals", []).append(probe["outcome"]["detail"])
 
     refuse(dict(b.env, **{PIN: a.env[PIN]}))
     refuse({k: v for k, v in b.env.items() if k != PIN})

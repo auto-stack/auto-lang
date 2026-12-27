@@ -6,6 +6,7 @@ use crate::link_driver::ObjectInput;
 use ace_av_core::mir::MirModule;
 use cranelift_codegen::{isa::TargetIsa, timing};
 use serde::Serialize;
+use sha2::{Digest, Sha256};
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
 use std::fs::File;
@@ -25,6 +26,8 @@ struct Run {
     counts: BTreeMap<&'static str, u64>,
     isa: Option<serde_json::Value>,
     radix_digit_mir: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    mir_error: Option<String>,
     functions: Vec<Function>,
     #[serde(skip)]
     stack: Vec<(&'static str, u64)>,
@@ -38,6 +41,7 @@ struct Function {
     object_bytes: usize,
     object_blake3: String,
     code_bytes: usize,
+    mir_blake3: String,
     mir_estimate_bytes: usize,
     clif_ns: u64,
     define_function_ns: u64,
@@ -45,6 +49,19 @@ struct Function {
 }
 
 impl Run {
+    // Cross-check the complete ordered join in the external reader. ISA and
+    // object bytes legitimately differ between trials of the same MIR.
+    fn ordered_mir_sha256(&self) -> String {
+        let mut h = Sha256::new();
+        h.update(b"gen1-ordered-mir/1");
+        for f in &self.functions {
+            h.update((f.symbol.len() as u64).to_le_bytes());
+            h.update(f.symbol.as_bytes());
+            h.update(f.mir_blake3.as_bytes());
+        }
+        format!("{:x}", h.finalize())
+    }
+
     fn add(&mut self, key: &'static str, n: usize) {
         *self.counts.entry(key).or_default() += n as u64;
     }
@@ -172,6 +189,7 @@ pub(crate) fn build<T>(
         pid: u32,
         run_id: Option<String>,
         success: bool,
+        ordered_mir_sha256: String,
         #[serde(flatten)]
         run: Run,
     }
@@ -180,6 +198,7 @@ pub(crate) fn build<T>(
         pid: std::process::id(),
         run_id: std::env::var("ACE_GEN1_RUN_ID").ok(),
         success: result.is_ok(),
+        ordered_mir_sha256: run.ordered_mir_sha256(),
         run,
     };
     // A sidecar write error cannot change a committed ELF or mask a
@@ -268,23 +287,72 @@ pub(crate) fn pruned(input: &[MirModule], kept: &[MirModule]) {
     });
 }
 
+// The closures path verifies this exact single-function unit during admission
+// and again at emission. ABC includes the snapshot and source map, but leaves
+// owner scopes, slot names and program globals/init outside its wire format.
+// Bind those fields in order, independently of the ISA or the output object.
+fn unit_mir_blake3(unit: &MirModule) -> Result<String, String> {
+    let [f] = unit.funcs.as_slice() else {
+        return Err("expected one MIR function".into());
+    };
+    let wire = ace_av_core::abc::encode_abc(unit).map_err(|e| format!("{e:?}"))?;
+    let envelope = serde_json::to_vec(&(
+        &unit.profile,
+        unit.entry_kind.map(|k| k.as_str()),
+        &unit.owner.schema,
+        &unit.owner.module,
+        &f.owner.schema,
+        &f.owner.module,
+        f.slots.iter().map(|s| &s.name).collect::<Vec<_>>(),
+        unit.globals
+            .iter()
+            .map(|g| (&g.name, g.ty, g.mutable))
+            .collect::<Vec<_>>(),
+        &unit.init,
+    ))
+    .map_err(|e| e.to_string())?;
+    let mut h = blake3::Hasher::new();
+    h.update(b"gen1-unit-mir/1");
+    h.update(&(envelope.len() as u64).to_le_bytes());
+    h.update(&envelope);
+    for page in &wire.pages {
+        h.update(page);
+    }
+    Ok(h.finalize().to_hex().to_string())
+}
+
 pub(crate) fn begin_function(index: usize, unit: &MirModule) {
     record(|r| {
         let f = &unit.funcs[0];
+        let start = Instant::now();
+        let mir_blake3 = unit_mir_blake3(unit).unwrap_or_else(|error| {
+            // Reject the observation without changing the compiler outcome.
+            r.mir_error
+                .get_or_insert_with(|| format!("unit {index} ({}): {error}", f.name));
+            String::new()
+        });
+        r.record("mir_digest", start.elapsed(), 0);
         if f.name == "radix_digit" || f.name.ends_with("_radix_digit") {
             // A source snapshot or span change alone must not count as a
             // body edit. Hash a private, position-free copy of the unit.
             let mut copy = unit.clone();
             copy.funcs[0].source_snapshot = 0;
             copy.funcs[0].spans.clear();
-            r.radix_digit_mir = ace_av_core::abc::encode_abc(&copy)
-                .ok()
-                .map(|wire| blake3::hash(&wire.to_flat()).to_hex().to_string());
+            match ace_av_core::abc::encode_abc(&copy) {
+                Ok(wire) => {
+                    r.radix_digit_mir = Some(blake3::hash(&wire.to_flat()).to_hex().to_string())
+                }
+                Err(error) => {
+                    r.mir_error
+                        .get_or_insert_with(|| format!("unit {index} (radix_digit): {error:?}"));
+                }
+            }
             r.add("radix_digit_units", 1);
         }
         r.functions.push(Function {
             index,
             name: f.name.clone(),
+            mir_blake3,
             mir_estimate_bytes: unit.heap_estimate(),
             ..Function::default()
         });
@@ -359,11 +427,14 @@ mod tests {
         let original = measure(43, 7);
         let n = original.counts["units"];
         assert_eq!(n, 2);
+        assert_eq!(original.mir_error, None);
+        assert!(original.functions.iter().all(|f| f.mir_blake3.len() == 64));
         assert_eq!(original.counts["radix_digit_units"], 1);
         assert_eq!(original.counts["isa_mismatches"], 0);
         for name in [
             "def_scan",
             "unit_lower",
+            "mir_digest",
             "define_function",
             "compile",
             "vcode_lower",
@@ -372,9 +443,15 @@ mod tests {
         ] {
             assert_eq!(original.stages[name].calls, n, "{name}");
         }
+        let snapshot = measure(43, 8);
+        let edit = measure(42, 7);
+        let digest = original.ordered_mir_sha256();
+        assert_eq!(digest, measure(43, 7).ordered_mir_sha256());
+        assert_ne!(digest, snapshot.ordered_mir_sha256());
+        assert_ne!(digest, edit.ordered_mir_sha256());
         assert!(original.radix_digit_mir.is_some());
-        assert_eq!(original.radix_digit_mir, measure(43, 8).radix_digit_mir);
-        assert_ne!(original.radix_digit_mir, measure(42, 7).radix_digit_mir);
+        assert_eq!(original.radix_digit_mir, snapshot.radix_digit_mir);
+        assert_ne!(original.radix_digit_mir, edit.radix_digit_mir);
     }
 
     #[test]

@@ -10,26 +10,23 @@ type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
 pub fn prepare(args: &[String]) -> Result<()> {
     let [opt, algorithm, action, cache, out] = args else {
-        return Err("expected OPT REGALLOC <normal|cold|mismatch> CACHE OUT".into());
+        return Err("expected OPT REGALLOC <normal|cold|mismatch|mismatch-first> CACHE OUT".into());
     };
-    if !matches!(action.as_str(), "normal" | "cold" | "mismatch") {
-        return Err("unknown build action".into());
-    }
+    let mismatch = match action.as_str() {
+        "normal" | "cold" => None,
+        "mismatch" => Some(1),
+        "mismatch-first" => Some(0),
+        _ => return Err("unknown build action".into()),
+    };
     let options = gen1::PrepareOptions {
         output_dir: PathBuf::from(out),
-        cache_dir: (action != "mismatch").then(|| PathBuf::from(cache)),
+        cache_dir: mismatch.is_none().then(|| PathBuf::from(cache)),
         mode: Some(gen1::Gen1Mode::Debug),
         cold: action != "normal",
         incremental_env: None,
     };
     let runtime = PathBuf::from(env::var_os("ACE_AAC_COLLECTIONS_LIB").ok_or("no runtime")?);
-    let (r, pin) = gen1::prepare_experiment(
-        &options,
-        &runtime,
-        opt,
-        algorithm,
-        (action == "mismatch").then_some(1),
-    )?;
+    let (r, pin) = gen1::prepare_experiment(&options, &runtime, opt, algorithm, mismatch)?;
     println!(
         "{}",
         json!({"pin":pin,"key":r.key,"hit":r.cache_hit,"fingerprint":gen1::compile_fingerprint().to_hex().as_str()})

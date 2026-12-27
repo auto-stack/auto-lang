@@ -140,14 +140,20 @@ class Sample:
         return out
 
     def rebuild(self, edited):
-        self.call("cargo-preparer", CARGO + ["--release", "--bin", "prepare-gen1",
-                                           "--example", "gen1-observe"])
+        examples = ["--example", "gen1-observe"]
+        tools = [PREP, OBS, Path(self.env[WORKER])]
+        if self.suite.configs:
+            # Both children include the edited language sources. The Python
+            # driver has already replaced its original Rust launcher via exec.
+            examples.extend(["--example", "gen1-cycle", "--example", "gen1-project-cycle"])
+            tools.extend([OBS.with_name("gen1-cycle"), PROJECT])
+        self.call("cargo-preparer", CARGO + ["--release", "--bin", "prepare-gen1", *examples])
         self.call("cargo-worker", CARGO + ["--bin", "gen1-worker"])
         self.call("strip-worker", ["objcopy", "--strip-debug", "target/debug/gen1-worker",
                                    self.env[WORKER]])
         fp = json.loads(self.call("identity", [OBS, "fingerprint"]))["fingerprint"]
         require((fp != self.suite.original) == edited, "stale embedded source")
-        self.row["tools_sha256"] = {str(p): sha(p) for p in (PREP, OBS, Path(self.env[WORKER]))}
+        self.row["tools_sha256"] = {str(p): sha(p) for p in tools}
         return fp
 
     def bind(self, dest):
@@ -164,6 +170,10 @@ class Sample:
         self.call("prepare", [PREP, "--mode", self.mode, "--cache-dir", cache,
                               *(["--cold"] if cold else []), dest], extra)
         self.bind(dest)
+        self.check_preparation(hit, cold, detail, fingerprint)
+
+    def check_preparation(self, hit, cold, detail, fingerprint):
+        trace = self.dir / "native.json"
         r = self.receipt
         require(r["cache_hit"] == hit and r["forced_cold"] == cold and
                 r["fingerprint"] == (fingerprint or self.suite.original), "cache/source mismatch")
@@ -195,17 +205,18 @@ class Sample:
         else:
             require(not trace.exists(), "unexpected sidecar")
 
-    def observe(self, case, kind="worker", trace=False):
+    def observe(self, case, kind="worker", trace=False, prefix=""):
         args = [OBS, kind, case] + (["--trace"] if trace else [])
-        result = json.loads(self.call(f"{kind}-{case}", args))
+        result = json.loads(self.call(f"{prefix}{kind}-{case}", args))
         check_observation(result, self.receipt, kind, case, trace)
         self.row["observations"].append(result)
         if case.isdigit():
             digest = self.suite.abc.setdefault(case, result["abc_blake3"])
             require(result["abc_blake3"] == digest, "Worker/AV ABC mismatch")
 
-    def project(self, lane):
-        result = json.loads(self.call(lane, [PROJECT, self.dir / (lane + "-project"), lane]))
+    def project(self, lane, prefix="", extra=None):
+        name = prefix + lane
+        result = json.loads(self.call(name, [PROJECT, self.dir / (name + "-project"), lane], extra))
         require(result["schema"] == "gen1-project-cycle/1" and result["lane"] == lane and
                 len(result["samples"]) == (8 if lane == "events" else 11), "missing cohort")
         if lane == "events":
@@ -234,6 +245,7 @@ class Sample:
 class Suite:
     def __init__(self, args):
         self.root, self.original = args.root, args.fingerprint
+        self.configs = args.suite == "configs"
         self.tag = uuid.uuid4().hex
         self.commit = read("git", "rev-parse", "HEAD")
         self.abc = {}
@@ -260,12 +272,15 @@ class Suite:
         tool.call("strip-bridge", ["objcopy", "--strip-debug", "target/debug/ace-aac-bridge",
                                    self.env[BRIDGE]])
         tool.rebuild(False)
+        self.build_tools = tool.row["tools_sha256"]
         tool.finish()
         shutil.copy2(OBS, self.root / "old-observe")
         shutil.copy2(PREP, self.root / "old-preparer")
         tools = [PREP, OBS, PROJECT, Path("target/debug/abc-av-run"), Path("Cargo.lock")]
         tools.extend(Path(self.env[k]) for k in (WORKER, BRIDGE, "ACE_LINUX_ELF_LINKER",
                                                 "ACE_AAC_COLLECTIONS_LIB", "ACE_LINUX_TEXT_OBJECT"))
+        if self.configs:
+            tools.append(OBS.with_name("gen1-cycle"))
         manifest = dict(schema="gen1-cycle/1", commit=self.commit, tag=self.tag,
                         rustc=read("rustc", "-vV"), cargo=read("cargo", "-V"),
                         cpu=read("lscpu", "-p=CPU,CORE,SOCKET,NODE,MAXMHZ,MINMHZ"),
@@ -280,6 +295,8 @@ class Suite:
                         worker_deadline_ms=6000, producer="Spark AArch64", groups=["A", "B"],
                         files_sha256={str(p): sha(p) for p in [*tools, NUM, DRIVER]},
                         edit=EDIT.decode(), function_cache=None, project_cache=None)
+        if self.configs:
+            manifest.update(pair=args.pair, groups=list(args.pair or ""), round=args.round)
         (self.root / "manifest.json").write_text(json.dumps(manifest, indent=2))
 
     @contextmanager
@@ -496,15 +513,24 @@ class Suite:
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("fingerprint")
-    parser.add_argument("--suite", required=True, choices=["baseline", "identity"])
+    parser.add_argument("--suite", required=True, choices=["baseline", "identity", "configs"])
     parser.add_argument("--root", required=True, type=Path)
     parser.add_argument("--phase", choices=["all", "controls", "batches", "edits"], default="all")
     parser.add_argument("--mode", choices=["debug", "release"])
-    parser.add_argument("--round", type=int, choices=range(1, 6))
+    parser.add_argument("--round", type=int, choices=range(1, 11))
+    parser.add_argument("--pair", choices=["AB", "AC", "BS"])
+    parser.add_argument("--control", type=Path, help="completed configs control root for a timed pair")
     args = parser.parse_args()
     if args.suite == "identity" and (args.round or args.phase != "all" or args.mode):
         parser.error("identity requires the entire debug experiment")
-    if args.round and (args.phase not in ("batches", "edits") or (args.phase == "batches" and args.round > 3)):
+    if args.suite == "configs":
+        timed = args.phase in ("batches", "edits")
+        if (args.mode or (timed and not (args.pair and args.round and args.control))
+                or (not timed and (args.pair or args.round or args.control))
+                or (args.phase == "batches" and args.round > 6)):
+            parser.error("configs: all/controls or --control ROOT --pair PAIR --phase batches/edits --round N")
+    elif args.pair or args.control or (args.round and (args.phase not in ("batches", "edits")
+            or args.round > (3 if args.phase == "batches" else 5))):
         parser.error("select batches 1..3 or edits 1..5")
     repo = Path.cwd()
     branch = re.fullmatch(r"plan-(\d+)-dev", read("git", "branch", "--show-current"))
@@ -528,7 +554,10 @@ def main():
     modes = [args.mode] if args.mode else ["debug", "release"]
     try:
         suite = Suite(args)
-        if args.suite == "identity":
+        if suite.configs:
+            from configs import campaign
+            campaign(suite, args)
+        elif args.suite == "identity":
             from identity import campaign
             campaign(suite, Sample, require)
         elif args.phase in ("all", "controls"):

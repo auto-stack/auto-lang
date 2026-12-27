@@ -4,6 +4,10 @@
 //! gen1-observe fingerprint
 //! gen1-observe compile CASE
 //! gen1-observe worker CASE [--trace]
+//! gen1-observe snapshot CASE       (pinned Spark experiment only)
+//! gen1-observe compare FILE_A FILE_X
+#[path = "gen1-cycle/semantic.rs"]
+mod semantic;
 use ace_aac_gen1_conformance::{self as gen1, mode_diff, preparation_cache as cache};
 use ace_av_core::contract::{self, ExecOutcome, TrapKind, Value as AvValue};
 use auto_tool_execution::{
@@ -26,7 +30,7 @@ type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 enum Expected {
     Value(i32, &'static str),
     Refused(&'static str),
-    DivideByZero,
+    Trap(TrapKind, &'static str),
 }
 
 // 1449 spark_gen1 goldens, plus the two remaining batch cases frozen
@@ -74,7 +78,11 @@ fn fixture(case: &str) -> Result<(String, Expected)> {
             "missing_name",
             Refused("ERROR bind.unresolved.marker 0 23..35"),
         ),
-        "trap" => ("42 / 0", DivideByZero),
+        "trap" => ("42 / 0", Trap(TrapKind::DivByZero, "mn.trap.div-zero")),
+        "overflow" => (
+            "2147483647 + 1",
+            Trap(TrapKind::IntOverflow, "mn.trap.add-overflow"),
+        ),
         _ => return Err(format!("unknown case {case}").into()),
     };
     Ok((
@@ -90,7 +98,7 @@ fn check_report(report: &str, expected: &Expected, abc: Option<u64>) -> Result<(
         {
             Ok(())
         }
-        (Expected::Value(..) | Expected::DivideByZero, Some(n))
+        (Expected::Value(..) | Expected::Trap(..), Some(n))
             if n > 0 && report == format!("MIR aac.base-mir/1 {n}") =>
         {
             Ok(())
@@ -102,7 +110,7 @@ fn check_report(report: &str, expected: &Expected, abc: Option<u64>) -> Result<(
     }
 }
 
-fn verify_av(bytes: &[u8], expected: &Expected) -> Result<Option<i32>> {
+fn verify_av(bytes: &[u8], expected: &Expected) -> Result<(ExecOutcome, ace_av_core::ExecTrace)> {
     let decoded = ace_av_core::decode_abc(bytes).map_err(|e| format!("decode: {e:?}"))?;
     let schema = match decoded.module.profile.as_str() {
         contract::AV_DATA_PROFILE => contract::MIR_DATA_SCHEMA,
@@ -116,7 +124,10 @@ fn verify_av(bytes: &[u8], expected: &Expected) -> Result<Option<i32>> {
         module: "app.main".into(),
     };
     let checked = ace_av_core::verify_abc(decoded, &scope).map_err(|e| format!("verify: {e:?}"))?;
-    let (outcome, _) = ace_av_core::execute(&checked, &Default::default(), &Default::default());
+    let (outcome, trace) = ace_av_core::execute(&checked, &Default::default(), &Default::default());
+    if trace.frames_remaining != 0 || trace.arena.as_ref().is_some_and(|a| a.live() != 0) {
+        return Err("AV execution leaked frames or owned buffers".into());
+    }
     match (&outcome, expected) {
         (
             ExecOutcome::Success {
@@ -124,14 +135,10 @@ fn verify_av(bytes: &[u8], expected: &Expected) -> Result<Option<i32>> {
                 ..
             },
             Expected::Value(want, _),
-        ) if value == want => Ok(Some(*value)),
-        (
-            ExecOutcome::Trap {
-                kind: TrapKind::DivByZero,
-                ..
-            },
-            Expected::DivideByZero,
-        ) => Ok(None),
+        ) if value == want => Ok((outcome, trace)),
+        (ExecOutcome::Trap { kind, .. }, Expected::Trap(want, _)) if kind == want => {
+            Ok((outcome, trace))
+        }
         _ => Err(format!("AV returned {outcome:?}, expected {expected:?}").into()),
     }
 }
@@ -188,7 +195,13 @@ fn compile(exe: &Path, input: &Path, expected: &Expected) -> Result<Value> {
             }
         }
         let start = Instant::now();
-        let value = verify_av(&bytes, expected)?;
+        let value = match verify_av(&bytes, expected)?.0 {
+            ExecOutcome::Success {
+                value: AvValue::I32(n),
+                ..
+            } => Some(n),
+            _ => None,
+        };
         row["stages_ns"]["av"] = json!(ns(start));
         row["value"] = json!(value);
         row["outcome"] = json!(if value.is_some() { "exit" } else { "trap" });
@@ -243,6 +256,13 @@ fn checked_stages(trace: &Value, expected: &Expected, wall: u64) -> Result<Value
     Ok(stages)
 }
 
+#[derive(PartialEq)]
+enum WorkerTrace {
+    Off,
+    Timing,
+    Snapshot,
+}
+
 fn worker(
     exe: &Path,
     input: &Path,
@@ -250,8 +270,9 @@ fn worker(
     mode: gen1::Gen1Mode,
     compiler: &cache::CompileManifest,
     tools: &cache::ToolsManifest,
-    trace: bool,
+    probe: WorkerTrace,
 ) -> Result<Value> {
+    let trace = probe != WorkerTrace::Off;
     let dir = input.parent().ok_or("missing scratch parent")?;
     let nonce = format!("{:016x}", RandomState::new().hash_one(dir));
     let req = json!({"schema":"gen1worker/1","nonce":nonce, "mode":mode.as_str(),
@@ -262,6 +283,11 @@ fn worker(
     spec.stdin_data = Some(format!("{req}\n").into_bytes());
     spec.env.push(("TMPDIR".into(), dir.as_os_str().into()));
     spec.env_remove.push("ACE_GEN1_CYCLE_NONCE".into());
+    spec.env_remove.push("ACE_GEN1_CYCLE_SNAPSHOT".into());
+    if probe == WorkerTrace::Snapshot {
+        spec.env
+            .push(("ACE_GEN1_CYCLE_SNAPSHOT".into(), "1".into()));
+    }
     if trace {
         spec.env
             .push(("ACE_GEN1_CYCLE_NONCE".into(), nonce.as_str().into()));
@@ -335,10 +361,10 @@ fn worker(
             )?;
             "refused"
         }
-        Expected::DivideByZero
+        Expected::Trap(_, reason)
             if outcome["kind"] == "failure"
                 && outcome["code"] == "gen1.trap"
-                && outcome["detail"] == "mn.trap.div-zero" =>
+                && outcome["detail"] == *reason =>
         {
             "trap"
         }
@@ -358,6 +384,9 @@ fn worker(
         row["stages_ns"] = checked_stages(&detail, expected, wall)?;
         row["bytes"] = detail["bytes"].clone();
         row["report"] = detail["report"].clone();
+        if probe == WorkerTrace::Snapshot {
+            semantic::capture(&mut row, expected, &nonce, outcome, detail)?;
+        }
     } else if !stderr.is_empty() {
         return Err(format!(
             "unexpected worker stderr: {}",
@@ -374,7 +403,8 @@ fn sample(kind: &str, case: &str, trace: bool, dir: &Path) -> Result<Value> {
     let input = dir.join("main.at");
     fs::write(&input, src)?;
     let mode = gen1::expected_mode_from_env()?.ok_or("set ACE_GEN1_MODE")?;
-    let worker_run = kind == "worker";
+    let snapshot = kind == "snapshot";
+    let worker_run = kind == "worker" || snapshot;
     let exe = if worker_run {
         gen1::prepared_worker()?
     } else {
@@ -390,19 +420,33 @@ fn sample(kind: &str, case: &str, trace: bool, dir: &Path) -> Result<Value> {
     }
     let setup_ns = ns(start);
     let mut row = if worker_run {
-        worker(exe, &input, &expected, mode, &compiler, &tools, trace)?
+        let probe = if snapshot {
+            if compiler.format.as_deref() != Some(gen1::native_identity::EXP_FORMAT) {
+                return Err("snapshot requires a pinned Gen1 experiment".into());
+            }
+            WorkerTrace::Snapshot
+        } else if trace {
+            WorkerTrace::Timing
+        } else {
+            WorkerTrace::Off
+        };
+        worker(exe, &input, &expected, mode, &compiler, &tools, probe)?
     } else {
         compile(exe, &input, &expected)?
     };
     row["stages_ns"]["setup"] = json!(setup_ns);
     row["kind"] = json!(kind);
     row["case"] = json!(case);
-    row["trace"] = json!(trace);
+    row["trace"] = json!(trace || snapshot);
     row["mode"] = json!(mode.as_str());
     row["fingerprint"] = json!(fingerprint);
     row["compiler_blake3"] = json!(compiler.digest);
     row["worker_blake3"] = json!(tools.worker.digest);
     row["bridge_blake3"] = json!(tools.bridge.digest);
+    if snapshot {
+        row["preparation_key"] = json!(compiler.key);
+        semantic::observation(&row, case)?;
+    }
     Ok(row)
 }
 
@@ -411,13 +455,17 @@ fn run() -> Result<Value> {
     if args == ["fingerprint"] {
         return Ok(json!({"fingerprint": gen1::compile_fingerprint().to_hex().as_str()}));
     }
+    if args.len() == 3 && args[0] == "compare" {
+        return semantic::compare(&args[1], &args[2]);
+    }
     let trace = args.len() == 3 && args[0] == "worker" && args[2] == "--trace";
     if !gen1::SPARK
         || (!trace && args.len() != 2)
-        || !matches!(args[0].as_str(), "worker" | "compile")
+        || !matches!(args[0].as_str(), "worker" | "compile" | "snapshot")
+        || (args[0] == "snapshot" && !semantic::CASES.contains(&args[1].as_str()))
     {
         return Err(
-            "expected Spark: gen1-observe fingerprint | compile CASE | worker CASE [--trace]"
+            "expected Spark: gen1-observe fingerprint | compile CASE | worker CASE [--trace] | snapshot CASE | compare FILE_A FILE_X"
                 .into(),
         );
     }

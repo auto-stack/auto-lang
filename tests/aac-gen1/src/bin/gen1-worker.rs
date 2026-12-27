@@ -90,6 +90,7 @@ struct CycleTrace {
     abc: Option<usize>,
     objects: Option<usize>,
     elf: Option<u64>,
+    snapshot: Option<serde_json::Value>,
 }
 
 impl CycleTrace {
@@ -99,7 +100,7 @@ impl CycleTrace {
 
     fn publish(self, nonce: &serde_json::Value) {
         let Some(start) = self.start else { return };
-        let row = json!({
+        let mut row = json!({
             "schema": "gen1-cycle-worker/1",
             "nonce": nonce,
             "elapsed_ns": start.elapsed().as_nanos(),
@@ -110,6 +111,9 @@ impl CycleTrace {
             "bytes": {"abc": self.abc, "objects": self.objects, "elf": self.elf},
             "report": self.report,
         });
+        if let Some(snapshot) = self.snapshot {
+            row["snapshot"] = snapshot;
+        }
         let _ = writeln!(std::io::stderr().lock(), "{row}");
     }
 }
@@ -836,6 +840,7 @@ fn run_chain(
     use auto_tool_execution::{run_command_capture, ExitKind, TreeScope};
     let started = std::time::Instant::now();
     let admission_start = cycle.timer();
+    let mut snapshot_key = None;
     let (
         compile,
         compiler_digest,
@@ -884,6 +889,12 @@ fn run_chain(
     } else {
         let (compile, manifest) = ace_aac_gen1_conformance::admit_consumer(prep, expected_mode)
             .map_err(|detail| ("gen1.preparation", detail))?;
+        if cycle.start.is_some()
+            && manifest.format.as_deref()
+                == Some(ace_aac_gen1_conformance::native_identity::EXP_FORMAT)
+        {
+            snapshot_key = manifest.key.clone();
+        }
         let compiler_source = blake3::Hash::from_hex(&manifest.fingerprint).map_err(|error| {
             (
                 "gen1.preparation",
@@ -1121,6 +1132,25 @@ fn run_chain(
     if cycle.start.is_some() {
         cycle.report = Some(report.trim_end().chars().take(256).collect());
         cycle.abc = abc.as_ref().map(Vec::len);
+        // PLAN-1483. admit_consumer already checked the external exp1 pin.
+        // Only return small, complete compiler products to the nonce-bound
+        // snapshot reader. No change to ordinary timing or worker responses.
+        if snapshot_key.is_some()
+            && std::env::var("ACE_GEN1_CYCLE_SNAPSHOT").as_deref() == Ok("1")
+            && project.is_none()
+            && foreign.is_none()
+            && admitted_bytes <= 256
+            && report.len() <= 256
+            && abc.as_ref().is_none_or(|b| b.len() <= 4096)
+        {
+            cycle.snapshot = Some(json!({
+                "report": report, "abc": abc,
+                "source_blake3": source_digest.to_string(),
+                "compiler_blake3": compiler_digest.to_string(),
+                "bridge_blake3": bridge_digest.to_string(),
+                "preparation_key": snapshot_key,
+            }));
+        }
     }
     let Some(abc) = abc else {
         return Ok(Chain::Refused(report.trim_end().to_string()));
@@ -1486,6 +1516,43 @@ fn run_chain(
     let raw_stderr = result
         .stderr
         .ok_or(("gen1.run", "native stderr was not captured".into()))?;
+    // Preserve the raw nonce-bearing transport before normal M8 decoding.
+    #[cfg(all(target_os = "linux", target_arch = "aarch64", target_env = "gnu"))]
+    if let Some(snapshot) = cycle.snapshot.as_mut() {
+        let nonce = format!("{lang_nonce:016x}");
+        let prefix = format!("MN-LANG-EXIT {nonce} ");
+        let has_nonce = |data: &[u8]| data.windows(prefix.len()).any(|w| w == prefix.as_bytes());
+        let receipt = std::fs::read_to_string(&image.receipt_path).ok();
+        let linked = receipt.is_some_and(|text| {
+            // The link driver records the wrapper first, then all bridge units.
+            let inputs = std::iter::once(("ac_start", remaining))
+                .chain(
+                    objects
+                        .iter()
+                        .map(|obj| (obj.name.as_str(), obj.bytes.as_slice())),
+                )
+                .map(|(name, data)| format!("input {name:?} blake3={}", blake3::hash(data)));
+            blake3::hash(text.as_bytes()) == link_receipt
+                && text.lines().filter(|l| l.starts_with("input ")).eq(inputs)
+                && text
+                    .trim_end()
+                    .ends_with(&format!(" image blake3={image_digest}"))
+                && image.arm_digest() == Some(image_digest)
+        });
+        let nonce_in_elf = std::fs::read(&image.exe_path)
+            .is_ok_and(|elf| blake3::hash(&elf) == image_digest && has_nonce(&elf));
+        snapshot["native"] = json!({
+            "lang_nonce": nonce, "status": code, "stdout_empty": stdout.is_empty(),
+            "transport": (raw_stderr.len() <= 128).then(|| std::str::from_utf8(&raw_stderr).ok()),
+            "cleanup_deadline_used": result.cleanup_elapsed.is_some(),
+            "target": request.domains.target, "abi": request.domains.abi, "runtime": runtime,
+            "abc_blake3": blake3::hash(&abc).to_string(),
+            "object_bundle_blake3": blake3::hash(&bytes).to_string(),
+            "executable_blake3": image_digest.to_string(),
+            "link_receipt_blake3": link_receipt.to_string(),
+            "linked": linked, "nonce_in_objects": has_nonce(&bytes), "nonce_in_elf": nonce_in_elf,
+        });
+    }
     let (code, raw_stderr, spark_scalar_trap) = if SPARK {
         decode_spark_exit(code, raw_stderr, lang_nonce, runtime)?
     } else {
