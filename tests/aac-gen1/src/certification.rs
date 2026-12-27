@@ -351,6 +351,31 @@ pub const FRONTEND_FIVE_MODULES: [&str; 5] = [
     "aace_gen_ast.at",
 ];
 
+/// PLAN-1508 (M8 A2): required direct-AAC static ELF64 build path for the
+/// 3-generation pure Auto generator (zero `ace-core`, zero `a2x-rust`, zero `rustc`).
+pub const DIRECT_AAC_GENERATOR_BUILD_PATH: &str = "aac-direct-native-elf64";
+
+/// Check whether a module path/case names one of the five retired handwritten
+/// syntax files (`syntax_{program,lexer,parse,grammar_data,frontend}.at`).
+pub fn is_handwritten_syntax_module_name(name: &str) -> bool {
+    let base = name.rsplit('/').next().unwrap_or(name);
+    let with_ext = if base.ends_with(".at") {
+        base.to_owned()
+    } else {
+        format!("{base}.at")
+    };
+    crate::HANDWRITTEN_SYNTAX_FILES.contains(&with_ext.as_str())
+}
+
+/// Fail-closed gate verifying a module closure contains zero handwritten syntax
+/// files and zero handwritten syntax imports.
+pub fn verify_closure_no_handwritten_syntax(
+    modules: &[(String, String)],
+) -> Result<(), GateRefusal> {
+    crate::verify_generated_frontend_closure(modules)
+        .map_err(|detail| GateRefusal::new("cert.handwritten-syntax-smuggled", detail))
+}
+
 /// Canonical SHA-256 over a sorted `(file -> sha256)` map: `"{file}:{sha256}\n"`.
 pub fn canonical_map_sha256(entries: &BTreeMap<String, String>) -> String {
     let mut hasher = Sha256::new();
@@ -670,6 +695,15 @@ pub fn verify_three_gen_frontend_receipts(
                 format!("{expected_gen} generator_build_path is empty"),
             ));
         }
+        if entry.generator_build_path != DIRECT_AAC_GENERATOR_BUILD_PATH {
+            return Err(GateRefusal::new(
+                "cert.generator-tamper",
+                format!(
+                    "{expected_gen} generator_build_path {:?} is not direct AAC native static ELF64 ({:?}); non-direct-AAC generator impersonation refused",
+                    entry.generator_build_path, DIRECT_AAC_GENERATOR_BUILD_PATH
+                ),
+            ));
+        }
         if let Some(expected_comp) = expected_compiler {
             if entry.compiler_exe_sha256 != expected_comp {
                 return Err(GateRefusal::new(
@@ -726,6 +760,17 @@ pub fn verify_three_gen_frontend_receipts(
                 ),
             ));
         }
+    }
+
+    // Gen2 and Gen3 pure-AAC-compiled generator ELFs must also converge to 0-byte fixed point.
+    if receipt.gen2.generator_exe_sha256 != receipt.gen3.generator_exe_sha256 {
+        return Err(GateRefusal::new(
+            "cert.generator-tamper",
+            format!(
+                "gen2 vs gen3 direct-AAC generator ELF64 SHA-256 diverged: gen2={} gen3={}",
+                receipt.gen2.generator_exe_sha256, receipt.gen3.generator_exe_sha256
+            ),
+        ));
     }
 
     // Strict cross-generation 5-module byte-for-byte identity: Gen1 == Gen2 == Gen3.
@@ -962,6 +1007,15 @@ pub fn evaluate_corpus_ledger(
         preview_only: false,
     };
     for row in &ledger.rows {
+        if kind == "CS" && is_handwritten_syntax_module_name(&row.case) {
+            return Err(GateRefusal::new(
+                "cert.handwritten-syntax-smuggled",
+                format!(
+                    "{label} {kind} ledger contains retired handwritten syntax file {}",
+                    row.case
+                ),
+            ));
+        }
         let key = (row.case.as_str(), row.check.as_str());
         if !seen.insert(key) {
             return Err(GateRefusal::new(
@@ -2070,7 +2124,7 @@ mod tests {
             generation: gen.to_owned(),
             compiler_exe_sha256: sha256_bytes(comp),
             generator_exe_sha256: hex64(exe_seed),
-            generator_build_path: "aac-self-hosted-static-elf64".to_owned(),
+            generator_build_path: DIRECT_AAC_GENERATOR_BUILD_PATH.to_owned(),
             profile: "aac".to_owned(),
             emitted_modules: emitted.clone(),
             combined_emitted_sha256: combined.clone(),
@@ -2078,7 +2132,7 @@ mod tests {
         };
         FrontendGenReceipt {
             schema: FrontendGenReceipt::SCHEMA.to_owned(),
-            auto_parser_commit: "216385f9746183bf38e6feb41d301dfe882d15ca".to_owned(),
+            auto_parser_commit: "58dfaa8437e86ce0dab69cc2ab81883684975d03".to_owned(),
             generator_source_files: gen_src,
             generator_source_sha256,
             grammar_source_sha256: grammar_sha.clone(),
@@ -2198,5 +2252,73 @@ mod tests {
             evaluate_bundle(&bad_comp).unwrap_err().code,
             "cert.generator-tamper"
         );
+
+        // 5. PLAN-1508 negative control: non-direct-AAC generator impersonation (ace-core+a2x-rust+rustc).
+        let mut fake_path = valid_elf_bundle();
+        let mut r5 = valid_frontend_gen_receipt(&fake_path);
+        r5.gen2.generator_build_path = "ace-core+a2x-rust+rustc-isolated-per-gen".to_owned();
+        fake_path.frontend_gen_receipt = Some(r5);
+        let err5 = evaluate_bundle(&fake_path)
+            .expect_err("non-direct-AAC generator build_path must refuse");
+        assert_eq!(err5.code, "cert.generator-tamper");
+        assert!(err5.detail.contains("impersonation"), "{err5:?}");
+
+        // 6. PLAN-1508 negative control: smuggled handwritten syntax file in closure & CS ledger.
+        let mut smuggled_closure = crate::gen1_compile_modules();
+        smuggled_closure.push((
+            "syntax_parse.at".to_owned(),
+            "pub fn dummy() int { return 0 }\n".to_owned(),
+        ));
+        let err6 = verify_closure_no_handwritten_syntax(&smuggled_closure)
+            .expect_err("smuggled handwritten syntax file must refuse");
+        assert_eq!(err6.code, "cert.handwritten-syntax-smuggled");
+
+        let mut smuggled_cs_bundle = valid_elf_bundle();
+        let g1_hex = smuggled_cs_bundle
+            .gen1
+            .as_ref()
+            .unwrap()
+            .compile_exe_digest
+            .to_hex()
+            .to_string();
+        let cs_req = RequiredCorpus {
+            suite_sha256: hex64(0xd1),
+            rows: vec![ManifestRow {
+                case: "compile/syntax_parse.at".to_owned(),
+                check: "cs.module".to_owned(),
+                required: true,
+                source_sha256: hex64(0xd2),
+                oracle_sha256: hex64(0xd2),
+            }],
+        };
+        let g1_manifest_b3 = smuggled_cs_bundle
+            .gen1
+            .as_ref()
+            .unwrap()
+            .compile_manifest_blake3
+            .clone();
+        let cs_ledger = CorpusLedger {
+            generation: "gen1".to_owned(),
+            suite_sha256: hex64(0xd1),
+            compile_manifest_blake3: g1_manifest_b3,
+            rows_total: 1,
+            rows: vec![LedgerRow {
+                case: "compile/syntax_parse.at".to_owned(),
+                check: "cs.module".to_owned(),
+                status: "PASS".to_owned(),
+                phase: "compile".to_owned(),
+                channel: "cs-module".to_owned(),
+                source_sha256: hex64(0xd2),
+                oracle_sha256: hex64(0xd2),
+                compiler_blake3: g1_hex,
+                executable_blake3: hex64(0xd3),
+                scalar_trap_native_reason: String::new(),
+            }],
+        };
+        smuggled_cs_bundle.required_cs_corpus = Some(cs_req);
+        smuggled_cs_bundle.gen1.as_mut().unwrap().cs_receipt.ledger = Some(cs_ledger);
+        let err7 = evaluate_bundle(&smuggled_cs_bundle)
+            .expect_err("smuggled handwritten syntax file in CS ledger must refuse");
+        assert_eq!(err7.code, "cert.handwritten-syntax-smuggled");
     }
 }

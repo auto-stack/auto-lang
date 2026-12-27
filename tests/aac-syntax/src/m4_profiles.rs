@@ -94,8 +94,8 @@ pub struct LockedProfile {
 const SCALAR_FILES: &[LockedModule] = &[
     LockedModule {
         name: "aace_frontend_rt.at",
-        bytes: 38815,
-        sha256: "cf8beda84bb5c3da11e7c057c04ed719d00008024497d0a42b7b86af2938cc40",
+        bytes: 38820,
+        sha256: "d0d8b9172701e55ae4e50d0c956024f6f8570a41183c671432ae4b8d87224aee",
     },
     LockedModule {
         name: "aace_gen_kinds.at",
@@ -109,8 +109,8 @@ const SCALAR_FILES: &[LockedModule] = &[
     },
     LockedModule {
         name: "aace_gen_parser.at",
-        bytes: 89349,
-        sha256: "8d9ef67c42f7287e4c3e9aa414de243b9a6c2f54b3274197c080b5c0aecda359",
+        bytes: 90868,
+        sha256: "9e5f3b06db91c3eb021b9e446f4c75cbf1e880fbf3400a1ed417d1e04c278d66",
     },
     LockedModule {
         name: "aace_gen_ast.at",
@@ -121,8 +121,8 @@ const SCALAR_FILES: &[LockedModule] = &[
 const AUTO_FILES: &[LockedModule] = &[
     LockedModule {
         name: "aace_frontend_rt.at",
-        bytes: 38838,
-        sha256: "9768437a525e858de47b2056fc75a6b6eb1835580773bdb2c52337daaf7715b8",
+        bytes: 38843,
+        sha256: "4f2c2ba3b702166d18b9b7bb1b12a4c8482b519a6ac577358da2198e35387c02",
     },
     LockedModule {
         name: "aace_gen_kinds.at",
@@ -136,8 +136,8 @@ const AUTO_FILES: &[LockedModule] = &[
     },
     LockedModule {
         name: "aace_gen_parser.at",
-        bytes: 262015,
-        sha256: "1539f435d54f961a07e08339b0d946656280aaccaf71d90867ab0ee4dab11218",
+        bytes: 263534,
+        sha256: "59263bad5b07e7a7299c1a2bf4dc0c039b9973f1a1631fae0663a682c5e6eaa5",
     },
     LockedModule {
         name: "aace_gen_ast.at",
@@ -148,8 +148,8 @@ const AUTO_FILES: &[LockedModule] = &[
 const AUTO_PLAIN_FILES: &[LockedModule] = &[
     LockedModule {
         name: "aace_frontend_rt.at",
-        bytes: 38813,
-        sha256: "b8c0bb6395b48a9bb92b464db8004a0e91b78ce984f83f226801b7f56c525f4c",
+        bytes: 38818,
+        sha256: "49b6469845aa91b76b253031a835269b5aa423c0003069d64da91754ec444408",
     },
     LockedModule {
         name: "aace_gen_kinds.at",
@@ -163,8 +163,8 @@ const AUTO_PLAIN_FILES: &[LockedModule] = &[
     },
     LockedModule {
         name: "aace_gen_parser.at",
-        bytes: 259774,
-        sha256: "207643fed5c0278becafabc1661b0fe4d348e90448e26d13d6dd1c26f242a6eb",
+        bytes: 261293,
+        sha256: "ecd377cd924fb8f1e7e06334b70b7ef7bafbf0bb2e2ad19fb653701c5ae19083",
     },
     LockedModule {
         name: "aace_gen_ast.at",
@@ -175,8 +175,8 @@ const AUTO_PLAIN_FILES: &[LockedModule] = &[
 const AAC_FILES: &[LockedModule] = &[
     LockedModule {
         name: "aace_frontend_rt.at",
-        bytes: 38812,
-        sha256: "14d1e74ce7c01d26871ed6e5adec47f9ce2884c086297a16f6064a50d095d440",
+        bytes: 38817,
+        sha256: "4c5e900bc6584a906e50e0b512c96dd7ce227f3f21e8ae75e67426356495c3d6",
     },
     LockedModule {
         name: "aace_gen_kinds.at",
@@ -190,8 +190,8 @@ const AAC_FILES: &[LockedModule] = &[
     },
     LockedModule {
         name: "aace_gen_parser.at",
-        bytes: 475480,
-        sha256: "1a333490dfe05a8f730b86cc46e31b0254e2c960f721ae2f6cf71bc39104c844",
+        bytes: 476999,
+        sha256: "e6f72a94d3b09f508f1c7d305e474800b730e3f7f45e1a83d743c01ed97886df",
     },
     LockedModule {
         name: "aace_gen_ast.at",
@@ -202,8 +202,8 @@ const AAC_FILES: &[LockedModule] = &[
 const CONFIG_FILES: &[LockedModule] = &[
     LockedModule {
         name: "aace_frontend_rt.at",
-        bytes: 38843,
-        sha256: "8f5371d256261f0cdfbda1623c8dc7cc1fe9272cad5c76f0e889cc62120e3347",
+        bytes: 38848,
+        sha256: "cbdf05cb2022fc703c3a3a525c76d27f3dfd9d91cb509b9cbb226d0afca1aeba",
     },
     LockedModule {
         name: "aace_gen_kinds.at",
@@ -217,8 +217,8 @@ const CONFIG_FILES: &[LockedModule] = &[
     },
     LockedModule {
         name: "aace_gen_parser.at",
-        bytes: 122938,
-        sha256: "29814cd106b56e1a3ef86b4e2cc132a5fdbb4066bde7d434e35b5849b4b892ee",
+        bytes: 124457,
+        sha256: "cd9f18df6bb683ab0cb8ecad19e402a9c2aeffefb4908c164f3dadd12791fad1",
     },
     LockedModule {
         name: "aace_gen_ast.at",
@@ -229,8 +229,8 @@ const CONFIG_FILES: &[LockedModule] = &[
 const AGE_H0_FILES: &[LockedModule] = &[
     LockedModule {
         name: "aace_frontend_rt.at",
-        bytes: 38828,
-        sha256: "d1a653e120c944da32a7f08f59132b6f1e41dcb8bca462a27efbdd38a2141daf",
+        bytes: 38833,
+        sha256: "4d8f596602e484aad424250ba8c925a5944c1794902f2720fd5430b792e48dee",
     },
     LockedModule {
         name: "aace_gen_kinds.at",
@@ -244,8 +244,8 @@ const AGE_H0_FILES: &[LockedModule] = &[
     },
     LockedModule {
         name: "aace_gen_parser.at",
-        bytes: 104056,
-        sha256: "e634105623a34aa72845993cebe5383014c93053d6867e51a81cf0f6b70beb56",
+        bytes: 105575,
+        sha256: "c2ba9c15a553cbdcf3268c3e3afb519c65b01ce6d75bf24576aa09f7cdbf7823",
     },
     LockedModule {
         name: "aace_gen_ast.at",
@@ -256,8 +256,8 @@ const AGE_H0_FILES: &[LockedModule] = &[
 const AGE_COMPONENT_FILES: &[LockedModule] = &[
     LockedModule {
         name: "aace_frontend_rt.at",
-        bytes: 38853,
-        sha256: "3b4fec94f5146a2a900053565cfad71ffae5ad38a90acb9460c2b0d298d30f7b",
+        bytes: 38858,
+        sha256: "dce83a8538cbffb1a5d8b44417974122606b74ad2f670efb8e707cd5c04d7b74",
     },
     LockedModule {
         name: "aace_gen_kinds.at",
@@ -271,8 +271,8 @@ const AGE_COMPONENT_FILES: &[LockedModule] = &[
     },
     LockedModule {
         name: "aace_gen_parser.at",
-        bytes: 238649,
-        sha256: "0051040d54e0d9b5bc1852a96b2ea3992a8d48a653d2e78016a913a49126baef",
+        bytes: 240168,
+        sha256: "a0d900f4c4c4782c6417b6f4739e64fcc063dababdfdc9cd40ffa48e6697edbb",
     },
     LockedModule {
         name: "aace_gen_ast.at",
@@ -283,8 +283,8 @@ const AGE_COMPONENT_FILES: &[LockedModule] = &[
 const AGE_PACKAGE_FILES: &[LockedModule] = &[
     LockedModule {
         name: "aace_frontend_rt.at",
-        bytes: 38851,
-        sha256: "18a243d39aab3509ec6dd796fa7f97a267f1c2241886f828634ed2a39141ec2e",
+        bytes: 38856,
+        sha256: "16df9501e13b754d78566bedec9ab8d8339bb06faef8595a939d77403ef96d33",
     },
     LockedModule {
         name: "aace_gen_kinds.at",
@@ -298,8 +298,8 @@ const AGE_PACKAGE_FILES: &[LockedModule] = &[
     },
     LockedModule {
         name: "aace_gen_parser.at",
-        bytes: 292167,
-        sha256: "7f090065db10069794402944a188beb09006c53e0c6f88204ca53d1a41d3c200",
+        bytes: 293686,
+        sha256: "3e6daf23ae52b68659853e84d4081da4cf0ae81f7dc1f91675ce33b974096677",
     },
     LockedModule {
         name: "aace_gen_ast.at",

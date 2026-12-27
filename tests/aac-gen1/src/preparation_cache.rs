@@ -37,6 +37,7 @@ pub const COMPILE_PATH_DIRECT_AC: &str = "direct-ac";
 pub const CODEGEN_BACKEND_RUSTC_LLVM: &str = "rustc-llvm";
 pub const CODEGEN_BACKEND_CRANELIFT: &str = "cranelift";
 pub const FRONTEND_SEMANTIC_DRIVER: &str = "semantic-driver/1";
+pub const FRONTEND_MODE_GENERATED: &str = "generated-auto-av";
 pub const IMPLEMENTATION_AACE: &str = "aace";
 pub const PRODUCT_IMPLEMENTATION_AXIS: &str = "independent-m5-ace-impl";
 pub const BRIDGE_KIND: &str = "ace-aac-bridge";
@@ -97,6 +98,8 @@ pub struct KeyInputs {
     pub target: String,
     pub abi: String,
     pub frontend: String,
+    pub frontend_mode: String,
+    pub handwritten_syntax_files: usize,
     pub implementation: String,
     pub execution_target: String,
     pub provider: String,
@@ -147,6 +150,12 @@ impl KeyInputs {
         key_field(&mut h, "target", self.target.as_bytes());
         key_field(&mut h, "abi", self.abi.as_bytes());
         key_field(&mut h, "frontend", self.frontend.as_bytes());
+        key_field(&mut h, "frontend_mode", self.frontend_mode.as_bytes());
+        key_field(
+            &mut h,
+            "handwritten_syntax_files",
+            &(self.handwritten_syntax_files as u64).to_le_bytes(),
+        );
         key_field(&mut h, "implementation", self.implementation.as_bytes());
         key_field(&mut h, "execution_target", self.execution_target.as_bytes());
         key_field(&mut h, "provider", self.provider.as_bytes());
@@ -430,6 +439,8 @@ pub struct CompileManifest {
     pub target: Option<String>,
     pub abi: Option<String>,
     pub frontend: Option<String>,
+    pub frontend_mode: Option<String>,
+    pub handwritten_syntax_files: Option<usize>,
     pub implementation: Option<String>,
     pub execution_target: Option<String>,
     pub format: Option<String>,
@@ -453,6 +464,8 @@ pub struct CompileManifestFields<'a> {
     pub target: &'a str,
     pub abi: &'a str,
     pub frontend: &'a str,
+    pub frontend_mode: &'a str,
+    pub handwritten_syntax_files: usize,
     pub implementation: &'a str,
     pub execution_target: &'a str,
     pub format: &'a str,
@@ -463,7 +476,7 @@ pub struct CompileManifestFields<'a> {
 pub fn render_compile_manifest(f: &CompileManifestFields<'_>) -> String {
     let args_json = serde_json::to_string(f.actual_rustc_args).unwrap_or_else(|_| "[]".into());
     format!(
-        "{fingerprint}\n{digest}\n{runtime_identity}\n{tool_identity}\nrustc_args={args_joined}\nkey={key}\npurpose={purpose}\nbackend={backend}\nmode={mode}\ncompile_path={compile_path}\ncodegen_backend={codegen_backend}\ntarget={target}\nabi={abi}\nfrontend={frontend}\nimplementation={implementation}\nexecution_target={execution_target}\nformat={format}\nlinker_identity={linker_identity}\nrustc_identity_digest={rustc_identity_digest}\nrustc_args_json={args_json}\n",
+        "{fingerprint}\n{digest}\n{runtime_identity}\n{tool_identity}\nrustc_args={args_joined}\nkey={key}\npurpose={purpose}\nbackend={backend}\nmode={mode}\ncompile_path={compile_path}\ncodegen_backend={codegen_backend}\ntarget={target}\nabi={abi}\nfrontend={frontend}\nfrontend_mode={frontend_mode}\nhandwritten_syntax_files={handwritten_syntax_files}\nimplementation={implementation}\nexecution_target={execution_target}\nformat={format}\nlinker_identity={linker_identity}\nrustc_identity_digest={rustc_identity_digest}\nrustc_args_json={args_json}\n",
         fingerprint = f.fingerprint,
         digest = f.digest,
         runtime_identity = f.runtime_identity,
@@ -478,6 +491,8 @@ pub fn render_compile_manifest(f: &CompileManifestFields<'_>) -> String {
         target = f.target,
         abi = f.abi,
         frontend = f.frontend,
+        frontend_mode = f.frontend_mode,
+        handwritten_syntax_files = f.handwritten_syntax_files,
         implementation = f.implementation,
         execution_target = f.execution_target,
         format = f.format,
@@ -513,6 +528,8 @@ pub fn parse_compile_manifest(text: &str) -> Result<CompileManifest, String> {
             target: None,
             abi: None,
             frontend: None,
+            frontend_mode: None,
+            handwritten_syntax_files: None,
             implementation: None,
             execution_target: None,
             format: None,
@@ -548,6 +565,8 @@ pub fn parse_compile_manifest(text: &str) -> Result<CompileManifest, String> {
         target: None,
         abi: None,
         frontend: None,
+        frontend_mode: None,
+        handwritten_syntax_files: None,
         implementation: None,
         execution_target: None,
         format: None,
@@ -574,6 +593,13 @@ pub fn parse_compile_manifest(text: &str) -> Result<CompileManifest, String> {
             "target" => manifest.target = Some(value.to_owned()),
             "abi" => manifest.abi = Some(value.to_owned()),
             "frontend" => manifest.frontend = Some(value.to_owned()),
+            "frontend_mode" => manifest.frontend_mode = Some(value.to_owned()),
+            "handwritten_syntax_files" => {
+                let parsed: usize = value.parse().map_err(|err| {
+                    format!("compile manifest handwritten_syntax_files: {err}")
+                })?;
+                manifest.handwritten_syntax_files = Some(parsed);
+            }
             "implementation" => manifest.implementation = Some(value.to_owned()),
             "execution_target" => manifest.execution_target = Some(value.to_owned()),
             "format" => manifest.format = Some(value.to_owned()),
@@ -1148,6 +1174,8 @@ struct ExpectedEntry {
     target: String,
     abi: String,
     frontend: String,
+    frontend_mode: String,
+    handwritten_syntax_files: usize,
     implementation: String,
     execution_target: String,
 }
@@ -1171,6 +1199,8 @@ impl ExpectedEntry {
             target: req.key_inputs.execution_target.clone(),
             abi: req.key_inputs.abi.clone(),
             frontend: req.key_inputs.frontend.clone(),
+            frontend_mode: req.key_inputs.frontend_mode.clone(),
+            handwritten_syntax_files: req.key_inputs.handwritten_syntax_files,
             implementation: req.key_inputs.implementation.clone(),
             execution_target: req.key_inputs.execution_target.clone(),
         }
@@ -1215,6 +1245,12 @@ fn read_cached_entry(entry: &Path, expected: &ExpectedEntry) -> Result<CachedEnt
     }
     if manifest.frontend.as_deref() != Some(expected.frontend.as_str()) {
         return Err("compile.manifest frontend mismatch".into());
+    }
+    if manifest.frontend_mode.as_deref() != Some(expected.frontend_mode.as_str()) {
+        return Err("compile.manifest frontend_mode mismatch".into());
+    }
+    if manifest.handwritten_syntax_files != Some(expected.handwritten_syntax_files) {
+        return Err("compile.manifest handwritten_syntax_files mismatch".into());
     }
     if manifest.implementation.as_deref() != Some(expected.implementation.as_str()) {
         return Err("compile.manifest implementation mismatch".into());
@@ -1272,6 +1308,7 @@ fn read_cached_entry(entry: &Path, expected: &ExpectedEntry) -> Result<CachedEnt
             ("target", expected.target.as_str()),
             ("abi", expected.abi.as_str()),
             ("frontend", expected.frontend.as_str()),
+            ("frontend_mode", expected.frontend_mode.as_str()),
             ("implementation", expected.implementation.as_str()),
             ("execution_target", expected.execution_target.as_str()),
             ("cache_scope", "gen1-compile-entry"),
@@ -1288,6 +1325,11 @@ fn read_cached_entry(entry: &Path, expected: &ExpectedEntry) -> Result<CachedEnt
             if value.get(field).and_then(|v| v.as_str()) != Some(expected_value) {
                 return Err(format!("entry receipt {field} mismatch"));
             }
+        }
+        if value.get("handwritten_syntax_files").and_then(|v| v.as_u64())
+            != Some(expected.handwritten_syntax_files as u64)
+        {
+            return Err("entry receipt handwritten_syntax_files mismatch".into());
         }
         let expected_comparison_only = expected.mode == MODE_BASELINE_A2R;
         if value.get("comparison_only").and_then(|v| v.as_bool()) != Some(expected_comparison_only)
@@ -1471,6 +1513,8 @@ fn publish_round_from_entry(
             "target": expected.target.clone(),
             "abi": expected.abi.clone(),
             "frontend": expected.frontend.clone(),
+            "frontend_mode": expected.frontend_mode.clone(),
+            "handwritten_syntax_files": expected.handwritten_syntax_files,
             "implementation": expected.implementation.clone(),
             "execution_target": expected.execution_target.clone(),
             "comparison_only": expected.mode == MODE_BASELINE_A2R,
@@ -1596,6 +1640,19 @@ where
         }
     }
     let expected = ExpectedEntry::from_request(req);
+    let actual_hw = crate::handwritten_syntax_file_count(&req.key_inputs.modules);
+    if actual_hw != 0 || expected.handwritten_syntax_files != 0 {
+        return Err(format!(
+            "ERR_HANDWRITTEN_ISOLATION: Gen1 closure contains handwritten syntax files (actual={actual_hw}, declared={})",
+            expected.handwritten_syntax_files
+        ));
+    }
+    if expected.frontend_mode != FRONTEND_MODE_GENERATED {
+        return Err(format!(
+            "unsupported Gen1 frontend_mode `{}` (expected `{FRONTEND_MODE_GENERATED}`)",
+            expected.frontend_mode
+        ));
+    }
     let mut timings = StageTimings {
         identity_ms: req.identity_ms,
         ..StageTimings::default()
@@ -1768,6 +1825,8 @@ where
             target: &expected.target,
             abi: &expected.abi,
             frontend: &expected.frontend,
+            frontend_mode: &expected.frontend_mode,
+            handwritten_syntax_files: expected.handwritten_syntax_files,
             implementation: &expected.implementation,
             execution_target: &expected.execution_target,
             format: crate::native_identity::format_of(expected.native_config.as_ref()),
@@ -1826,6 +1885,8 @@ where
             "target": expected.target.clone(),
             "abi": expected.abi.clone(),
             "frontend": expected.frontend.clone(),
+            "frontend_mode": expected.frontend_mode.clone(),
+            "handwritten_syntax_files": expected.handwritten_syntax_files,
             "implementation": expected.implementation.clone(),
             "execution_target": expected.execution_target.clone(),
             "comparison_only": expected.mode == MODE_BASELINE_A2R,
@@ -2031,6 +2092,8 @@ mod tests {
             target: "linux/aarch64/aarch64-unknown-linux-gnu".into(),
             abi: "aapcs64-linux-gnu".into(),
             frontend: FRONTEND_SEMANTIC_DRIVER.into(),
+            frontend_mode: FRONTEND_MODE_GENERATED.into(),
+            handwritten_syntax_files: 0,
             implementation: PRODUCT_IMPLEMENTATION_AXIS.into(),
             execution_target: "aarch64-unknown-linux-gnu".into(),
             provider: "auto".into(),
@@ -2398,6 +2461,8 @@ mod tests {
             target: "aarch64-unknown-linux-gnu",
             abi: "aapcs64-linux-gnu",
             frontend: FRONTEND_SEMANTIC_DRIVER,
+            frontend_mode: FRONTEND_MODE_GENERATED,
+            handwritten_syntax_files: 0,
             implementation: PRODUCT_IMPLEMENTATION_AXIS,
             execution_target: "aarch64-unknown-linux-gnu",
             format: COMPILE_MANIFEST_FORMAT,
@@ -2903,6 +2968,11 @@ mod tests {
         let mode = parsed.mode.clone().unwrap_or_default();
         let target = parsed.target.clone().unwrap_or_default();
         let frontend = parsed.frontend.clone().unwrap_or_default();
+        let frontend_mode = parsed
+            .frontend_mode
+            .clone()
+            .unwrap_or_else(|| FRONTEND_MODE_GENERATED.to_owned());
+        let handwritten_syntax_files = parsed.handwritten_syntax_files.unwrap_or(0);
         let implementation = parsed.implementation.clone().unwrap_or_default();
         let execution_target = parsed.execution_target.clone().unwrap_or_default();
         let purpose = parsed.purpose.clone().unwrap_or_default();
@@ -2924,6 +2994,8 @@ mod tests {
             target: &target,
             abi: &abi,
             frontend: &frontend,
+            frontend_mode: &frontend_mode,
+            handwritten_syntax_files,
             implementation: &implementation,
             execution_target: &execution_target,
             format: COMPILE_MANIFEST_FORMAT,

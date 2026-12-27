@@ -69,21 +69,24 @@ pub fn expected_boot_reduction() -> i32 {
     f.mix_str("ok truncated-header bad-magic unsupported-framing unknown-kind too-large truncated-payload trailing-bytes checksum-mismatch count-overflow unsupported-version unknown-schema duplicate-key non-canonical-order non-ascii-bytes empty-field");
     f.mix_str(&sha_abc);
     f.mix_str("aac.atom-data/v1");
-    // syntax front end + grammar data
-    f.mix_int(4); // str_to_bytes("gen1").len()
-    let grammar = ace_core::source::cst::profile_grammar(ace_core::source::SourceProfile::Auto)
-        .expect("compile the production Auto grammar with its file-mode overlay")
-        .program();
-    // The Auto grammar generator encodes at most 64 bytes in a chunk.
-    f.mix_int(grammar.canonical_bytes().len().div_ceil(64) as i64);
-    f.mix_int(1); // flag_missing
-    f.mix_int(65536); // rescan_window
-    f.mix_int(16384); // page_size
-    f.mix_int(10); // st_new().len()
-    f.mix_int(0); // mtag_lit
-    f.mix_int(1); // fstr_default
+    // generated 5-module syntax front end + profile identity (PLAN-1508: zero handwritten syntax)
+    let aac_locked = ace_aac_syntax_conformance::m4_profiles::M4_LOCKED_PROFILES
+        .iter()
+        .find(|p| p.config == "aac")
+        .expect("locked aac profile");
+    f.mix_str("generated-auto-av"); // semantic_frontend.frontend_id()
+    f.mix_str(aac_locked.grammar_id); // profile_identity.grammar_id()
+    f.mix_int(4); // aace_frontend_rt.str_to_bytes("gen1").len()
+    f.mix_int(aac_locked.n_tokens as i64); // aace_gen_kinds.n_tokens()
+    f.mix_int(aac_locked.n_rules as i64); // aace_gen_kinds.n_rules()
+    f.mix_int(aac_locked.n_fields as i64); // aace_gen_kinds.n_fields()
+    f.mix_int(1); // aace_frontend_rt.flag_missing()
+    f.mix_int(16384); // syntax_snapshot.page_size()
+    f.mix_int(4); // aace_gen_lexer.lex_st_new(0).len()
+    f.mix_int(5); // aace_gen_parser.first_word_width()
+    f.mix_int(1); // aace_frontend_rt.fstr_default()
     // source projection
-    f.mix_int(10); // ast_stride
+    f.mix_int(10); // aace_gen_ast.ast_stride()
     f.mix_int(0); // byte_offset_utf8(empty, 0, 0, 0)
     // semantics
     f.mix_int(0); // row_count(empty)

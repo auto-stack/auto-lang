@@ -56,6 +56,7 @@ fn main() {
     }
     let mut positional: Vec<std::ffi::OsString> = Vec::new();
     let mut entry = Entry::Boot;
+    let mut build_generator = false;
     let mut target = TargetFormat::host_default();
     let mut no_cache = false;
     let mut idx = 0usize;
@@ -63,6 +64,9 @@ fn main() {
         let arg = &raw_args[idx];
         if arg == "--compiler-entry" {
             entry = Entry::Compiler;
+            idx += 1;
+        } else if arg == "--build-generator" {
+            build_generator = true;
             idx += 1;
         } else if arg == "--no-cache" {
             no_cache = true;
@@ -81,6 +85,38 @@ fn main() {
         } else {
             positional.push(arg.clone());
             idx += 1;
+        }
+    }
+    if build_generator {
+        if positional.len() < 3 || positional.len() > 4 {
+            usage();
+        }
+        let parent = PathBuf::from(&positional[0]);
+        let auto_parser_dir = PathBuf::from(&positional[1]);
+        let child = PathBuf::from(&positional[2]);
+        let budget_secs: u64 = match positional.get(3) {
+            Some(value) => value
+                .to_str()
+                .and_then(|value| value.parse().ok())
+                .unwrap_or_else(|| usage()),
+            None => 900,
+        };
+        if !parent.is_absolute()
+            || !auto_parser_dir.is_absolute()
+            || !child.is_absolute()
+            || budget_secs == 0
+        {
+            usage();
+        }
+        match run_build_generator(&parent, &auto_parser_dir, &child, budget_secs, target) {
+            Ok(summary) => {
+                println!("{summary}");
+                return;
+            }
+            Err((code, detail)) => {
+                eprintln!("gen-next {code}: {detail}");
+                std::process::exit(1);
+            }
         }
     }
     if positional.len() < 2 || positional.len() > 3 {
@@ -111,7 +147,7 @@ fn main() {
 
 fn usage() -> ! {
     eprintln!(
-        "usage: gen-next [--target <windows-x64-msvc|linux-arm64>] [--no-cache] <parent-prep-dir> <child-output-dir> [run-budget-secs [--compiler-entry]]"
+        "usage:\n  gen-next [--target <windows-x64-msvc|linux-arm64>] [--no-cache] <parent-prep-dir> <child-output-dir> [run-budget-secs [--compiler-entry]]\n  gen-next --build-generator [--target <linux-arm64>] <parent-prep-dir> <auto-parser-dir> <child-output-dir> [run-budget-secs]"
     );
     std::process::exit(2);
 }
@@ -167,6 +203,19 @@ fn admit_parent_compile(
         return Err((
             "gen-next.preparation",
             "parent child compile.manifest bridge digest differs from tools.manifest".into(),
+        ));
+    }
+    let expected_fm = format!(
+        "frontend_mode={}",
+        ace_aac_gen1_conformance::preparation_cache::FRONTEND_MODE_GENERATED
+    );
+    if !lines.iter().any(|l| *l == expected_fm)
+        || !lines.iter().any(|l| *l == "handwritten_syntax_files=0")
+    {
+        return Err((
+            "gen-next.preparation",
+            "parent child compile.manifest lacks generated-auto-av / handwritten_syntax_files=0"
+                .into(),
         ));
     }
     let compile_exe = parent.join(COMPILE_EXE);
@@ -258,23 +307,20 @@ fn run_for_target(
     }
     // The subject tree imports the frozen standard library (`std.bytes`,
     // `std.text`, `std.conv`, `std.file`, `std.path`, `std.sysplat_*`,
-    // `std.syscommon`, ...), so the project lane must carry the same std
-    // closure the assembly lanes use. Modules ride the `std/<stem>` prefix
-    // (the driver's owner-prefixed inventory form) under `<project>/std/`.
+    // `std.syscommon`, ...). Materialize the exact transitive `std.*` closure
+    // reachable from the full subject `S` (union of Boot + Compile entries so
+    // Boot and Compiler children share one identical `bridge-stdlib` identity
+    // required by `aac-cert`).
     let std_dir = project.join("std");
     std::fs::create_dir_all(&std_dir).map_err(|e| ("gen-next.io", e.to_string()))?;
-    for (stem, source) in ace_core::source::packages::stdlib_assembled_files()
+    let mut union_sources: Vec<String> = ace_aac_gen1_conformance::gen1_modules()
         .into_iter()
-        .chain(ace_core::source::packages::stdlib_sys_files())
-    {
-        let module = stem.strip_suffix(".at").unwrap_or(&stem).to_string();
-        let drop_module = match target {
-            TargetFormat::PeX64 => is_non_windows_platform_module(&module),
-            TargetFormat::ElfAarch64 => is_non_linux_platform_module(&module),
-        };
-        if drop_module {
-            continue;
-        }
+        .map(|(_, s)| s)
+        .collect();
+    union_sources.push(ace_aac_gen1_conformance::GEN1_MAIN_SOURCE.to_string());
+    union_sources.push(ace_aac_gen1_conformance::COMPILE_DRIVER_SOURCE.to_string());
+    let union_refs: Vec<&str> = union_sources.iter().map(String::as_str).collect();
+    for (module, source) in collect_reachable_std_modules(&union_refs, target) {
         std::fs::write(std_dir.join(format!("{module}.at")), source.as_bytes())
             .map_err(|e| ("gen-next.io", e.to_string()))?;
         inventory.push(format!("std/{module}"));
@@ -670,7 +716,7 @@ fn run_for_target(
     let link_digest =
         digest_file(&staged_receipt_path).map_err(|e| ("gen-next.io", e.to_string()))?;
     let manifest = format!(
-        "{}\n{}\n{}\n{}\n{}\nlink-receipt={}\n{}\nbridge-source={}\nbridge-grammar={}\nbridge-passes={}\nbridge-stdlib={}\nbridge-dependencies={}\nabc={}\ntarget={}\nabc-sha256={}\nimage-sha256={}",
+        "{}\n{}\n{}\n{}\n{}\nlink-receipt={}\n{}\nbridge-source={}\nbridge-grammar={}\nbridge-passes={}\nbridge-stdlib={}\nbridge-dependencies={}\nabc={}\ntarget={}\nabc-sha256={}\nimage-sha256={}\nfrontend_mode={}\nhandwritten_syntax_files=0",
         fingerprint,
         child_digest,
         compile_digest,
@@ -687,6 +733,7 @@ fn run_for_target(
         target.target_platform(),
         abc_sha256,
         child_sha256,
+        ace_aac_gen1_conformance::preparation_cache::FRONTEND_MODE_GENERATED,
     );
     let staged_manifest = staged_receipt_path.with_extension(manifest_name);
     std::fs::write(&staged_manifest, manifest).map_err(|e| ("gen-next.io", e.to_string()))?;
@@ -701,6 +748,8 @@ fn run_for_target(
         "schema": "aac-gen-next/1",
         "target": target.target_platform(),
         "entry": entry_tag,
+        "frontend_mode": ace_aac_gen1_conformance::preparation_cache::FRONTEND_MODE_GENERATED,
+        "handwritten_syntax_files": 0,
         "child_exe": target_exe,
         "parent_compiler_digest": compile_digest.to_hex().to_string(),
         "bridge_digest": bridge_digest.to_hex().to_string(),
@@ -996,8 +1045,16 @@ struct ProjectInputs {
 fn read_project_inputs(project: &Path, inventory: &[String]) -> std::io::Result<ProjectInputs> {
     let mut source = blake3::Hasher::new_derive_key("aac-gen-next project v1");
     let mut stdlib = blake3::Hasher::new_derive_key("aac-gen-next stdlib v1");
-    let mut grammar = None;
+    let mut generated_grammar: std::collections::BTreeMap<String, Vec<u8>> =
+        std::collections::BTreeMap::new();
+    let mut semantic_frontend_generated = false;
     for module in inventory {
+        if ace_aac_gen1_conformance::certification::is_handwritten_syntax_module_name(module) {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                format!("ERR_HANDWRITTEN_ISOLATION: forbidden handwritten syntax module {module}"),
+            ));
+        }
         let bytes = std::fs::read(project.join(format!("{module}.at")))?;
         let hash = if module.starts_with("std/") {
             &mut stdlib
@@ -1006,18 +1063,546 @@ fn read_project_inputs(project: &Path, inventory: &[String]) -> std::io::Result<
         };
         framed_part(hash, module.as_bytes());
         framed_part(hash, &bytes);
-        if module == "syntax_grammar_data" {
-            grammar = Some(digest_parts("aac-gen-next grammar v1", [bytes.as_slice()]));
+        let file_name = format!("{module}.at");
+        if ace_aac_gen1_conformance::certification::FRONTEND_FIVE_MODULES
+            .contains(&file_name.as_str())
+        {
+            generated_grammar.insert(file_name, bytes.clone());
+        }
+        if module == "semantic_frontend" {
+            let text = String::from_utf8_lossy(&bytes);
+            if text.contains(ace_aac_gen1_conformance::preparation_cache::FRONTEND_MODE_GENERATED) {
+                semantic_frontend_generated = true;
+            }
         }
     }
-    let grammar = grammar.ok_or_else(|| {
-        std::io::Error::new(std::io::ErrorKind::InvalidData, "missing grammar module")
-    })?;
+    if generated_grammar.len()
+        != ace_aac_gen1_conformance::certification::FRONTEND_FIVE_MODULES.len()
+    {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            format!(
+                "missing generated grammar module(s): found {}/{}",
+                generated_grammar.len(),
+                ace_aac_gen1_conformance::certification::FRONTEND_FIVE_MODULES.len()
+            ),
+        ));
+    }
+    if !semantic_frontend_generated {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            "semantic_frontend.at does not declare generated-auto-av",
+        ));
+    }
+    let mut grammar_hasher = blake3::Hasher::new_derive_key("aac-gen-next generated-grammar v2");
+    for (name, bytes) in &generated_grammar {
+        framed_part(&mut grammar_hasher, name.as_bytes());
+        framed_part(&mut grammar_hasher, bytes);
+    }
     Ok(ProjectInputs {
         source: source.finalize(),
-        grammar,
+        grammar: grammar_hasher.finalize(),
         stdlib: stdlib.finalize(),
     })
+}
+
+/// Pure Auto CLI entry compiled directly by `Gen{k}` `aac1053-compile.exe`
+/// alongside the 10 read-only `auto-parser-auto` modules (zero `ace-core`,
+/// zero `a2x-rust`, zero `rustc`). Uses chunked UTF-8 I/O so arbitrary-size
+/// grammars (293 KiB+) and 5-module outputs (904 KiB+) work without hitting
+/// per-list element limits or recursion caps.
+const APA_CLI_MAIN_SOURCE: &str = r#"use app.grammar_frontend_gen.inspect_grammar_and_overlays
+use app.grammar_frontend_gen.generate_aace_frontend_from_sources
+use app.grammar_frontend_gen.gx_sha256_str
+use app.grammar_frontend_gen.gx_blake3_str
+use app.gx_crypto.gx_join
+use std.env.get
+use std.bytes.decode_utf8
+use std.syscommon.read_region_bytes
+use std.syscommon.encode_into
+use std.syscommon.str_bytes_len
+use std.syscommon.min_i
+use std.sysplat_lnx.OPEN_READ
+use std.sysplat_lnx.OPEN_WRITE
+use std.sysplat_lnx.OPEN_CREATE
+use std.sysplat_lnx.OPEN_TRUNCATE
+use std.sysplat_lnx.buf_alloc
+use std.sysplat_lnx.buf_free
+use std.sysplat_lnx.pf_open
+use std.sysplat_lnx.pf_read_some
+use std.sysplat_lnx.pf_write_some
+use std.sysplat_lnx.pf_flush
+use std.sysplat_lnx.pf_close
+
+fn is_utf8_cont(b int) bool {
+    return b >= 128 && b < 192
+}
+
+fn utf8_lead_len(b int) int {
+    if (b < 128) { return 1 }
+    if (b < 224) { return 2 }
+    if (b < 240) { return 3 }
+    return 4
+}
+
+fn apa_read_file(path Str) Str {
+    let h = pf_open(path, OPEN_READ())
+    if (h <= 0) { return "" }
+    let region = buf_alloc(16384)
+    if (region < 0) {
+        let _c = pf_close(h)
+        return ""
+    }
+    var parts = List<Str>.new()
+    var carry = List<int>.new()
+    var done = 0
+    for (done == 0) {
+        let n = pf_read_some(h, region, 0, 16384)
+        if (n <= 0) {
+            done = 1
+        } else {
+            var chunk = List<int>.new()
+            var ci = 0
+            for (ci < carry.len()) {
+                chunk.push(carry.get(ci))
+                ci = ci + 1
+            }
+            carry = List<int>.new()
+            if (read_region_bytes(region, 0, n, chunk) != 0) {
+                done = -1
+            } else {
+                let clen = chunk.len()
+                var split = clen
+                var back = clen - 1
+                var steps = 0
+                for (back >= 0 && steps < 4 && is_utf8_cont(chunk.get(back))) {
+                    back = back - 1
+                    steps = steps + 1
+                }
+                if (back >= 0 && steps < 4) {
+                    let need = utf8_lead_len(chunk.get(back))
+                    if (clen - back < need) {
+                        split = back
+                    }
+                }
+                var k = split
+                for (k < clen) {
+                    carry.push(chunk.get(k))
+                    k = k + 1
+                }
+                for (chunk.len() > split) {
+                    let _drop = chunk.remove(chunk.len() - 1)
+                }
+                let dec = decode_utf8(chunk)
+                is dec {
+                    Some(s) -> { parts.push(s) }
+                    None -> { done = -1 }
+                }
+            }
+        }
+    }
+    if (done >= 0 && carry.len() > 0) {
+        let dec = decode_utf8(carry)
+        is dec {
+            Some(s) -> { parts.push(s) }
+            None -> { done = -1 }
+        }
+    }
+    let _f = buf_free(region)
+    let _c = pf_close(h)
+    if (done < 0) { return "" }
+    return gx_join(parts, parts.len())
+}
+
+fn apa_write_file(path Str, content Str) int {
+    let h = pf_open(path, OPEN_WRITE() | OPEN_CREATE() | OPEN_TRUNCATE())
+    if (h <= 0) { return -1 }
+    let region = buf_alloc(32768)
+    if (region < 0) {
+        let _c = pf_close(h)
+        return -1
+    }
+    let total = content.len()
+    var ci = 0
+    var status = 0
+    for (ci < total && status == 0) {
+        let stop = min_i(total, ci + 8000)
+        let seg = content.slice(ci, stop).clone()
+        let n = str_bytes_len(seg.clone())
+        let _enc = encode_into(seg, region, 0)
+        var wrote = 0
+        for (wrote < n && status == 0) {
+            let w = pf_write_some(h, region, wrote, n - wrote)
+            if (w <= 0) { status = -1 } else { wrote = wrote + w }
+        }
+        ci = stop
+    }
+    let fl = pf_flush(h)
+    let fr = buf_free(region)
+    let cl = pf_close(h)
+    if (status != 0 || fl < 0 || fr < 0 || cl < 0) { return -1 }
+    return 0
+}
+
+fn main() int {
+    let mode = get("APA_MODE")
+    let in_path = get("APA_INPUT")
+    let out_path = get("APA_OUTPUT")
+    let input = apa_read_file(in_path)
+    var res = ""
+    if (mode == "inspect") {
+        res = inspect_grammar_and_overlays(input)
+    } else if (mode == "emit") {
+        res = generate_aace_frontend_from_sources(input)
+    } else if (mode == "sha256") {
+        res = gx_sha256_str(input)
+    } else if (mode == "blake3") {
+        res = gx_blake3_str(input)
+    } else {
+        return 2
+    }
+    if (apa_write_file(out_path, res) != 0) { return 3 }
+    return 0
+}
+"#;
+
+/// PLAN-1508 (M8 A2): Directly compile the 10 read-only pure Auto modules of
+/// `auto-parser-auto` into a standalone Spark Linux ARM64 static ELF64 using
+/// the admitted `Gen{k}` `aac1053-compile.exe` + `ace-aac-bridge` + `ld.lld`
+/// (zero `ace-core`, zero `a2x-rust`, zero `rustc`).
+fn run_build_generator(
+    parent: &Path,
+    auto_parser_dir: &Path,
+    child: &Path,
+    budget_secs: u64,
+    target: TargetFormat,
+) -> Result<String, (&'static str, String)> {
+    if target != TargetFormat::ElfAarch64 {
+        return Err((
+            "gen-next.generator",
+            "direct-AAC generator build currently targets linux-arm64 (static ELF64)".into(),
+        ));
+    }
+    let budget = Duration::from_secs(budget_secs);
+    let bridge_exe = parent.join(ace_aac_gen1_conformance::BRIDGE_EXE);
+    let tools_manifest = parent.join(ace_aac_gen1_conformance::TOOLS_MANIFEST);
+    let tools = std::fs::read_to_string(&tools_manifest).map_err(|e| {
+        (
+            "gen-next.preparation",
+            format!("read {tools_manifest:?}: {e}"),
+        )
+    })?;
+    let bridge_digest = digest_file(&bridge_exe)
+        .map_err(|e| ("gen-next.preparation", format!("read {bridge_exe:?}: {e}")))?;
+    let mut identity = tools.lines();
+    if identity.next() != Some("ace-aac-bridge")
+        || identity.next() != Some(bridge_digest.to_hex().as_str())
+    {
+        return Err((
+            "gen-next.preparation",
+            format!("{bridge_exe:?} identity differs from {tools_manifest:?}"),
+        ));
+    }
+    let compile = admit_parent_compile(parent, bridge_digest)?;
+    let compile_bytes =
+        std::fs::read(&compile).map_err(|e| ("gen-next.preparation", e.to_string()))?;
+    let compile_digest = blake3::hash(&compile_bytes);
+    let compile_sha256 = sha256_hex(&compile_bytes);
+
+    let src_root = auto_parser_dir.join("bootstrap/auto-parser-auto");
+    create_child_output(child).map_err(|e| ("gen-next.output", format!("{child:?}: {e}")))?;
+    let project = child.join("apa-project");
+    std::fs::create_dir(&project).map_err(|e| ("gen-next.io", e.to_string()))?;
+
+    let mut inventory = Vec::new();
+    let mut src_hashes = std::collections::BTreeMap::new();
+    for file in ace_aac_gen1_conformance::certification::PURE_AUTO_GENERATOR_FILES {
+        let path = src_root.join(file);
+        let src = std::fs::read_to_string(&path)
+            .map_err(|e| ("gen-next.io", format!("read {}: {e}", path.display())))?;
+        if src.contains('\r') {
+            return Err(("gen-next.generator", format!("{file} must be LF-only")));
+        }
+        if src.contains("use std.") {
+            return Err((
+                "gen-next.generator",
+                format!("{file} must have zero std.* imports"),
+            ));
+        }
+        src_hashes.insert(file.to_owned(), sha256_hex(src.as_bytes()));
+        let module = file.strip_suffix(".at").unwrap_or(file).to_owned();
+        std::fs::write(project.join(file), src.as_bytes())
+            .map_err(|e| ("gen-next.io", e.to_string()))?;
+        inventory.push(module);
+    }
+    let generator_source_sha256 =
+        ace_aac_gen1_conformance::certification::canonical_map_sha256(&src_hashes);
+
+    let std_dir = project.join("std");
+    std::fs::create_dir_all(&std_dir).map_err(|e| ("gen-next.io", e.to_string()))?;
+    for (module, source) in collect_reachable_std_modules(&[APA_CLI_MAIN_SOURCE], target) {
+        std::fs::write(std_dir.join(format!("{module}.at")), source.as_bytes())
+            .map_err(|e| ("gen-next.io", e.to_string()))?;
+        inventory.push(format!("std/{module}"));
+    }
+    std::fs::write(project.join("main.at"), APA_CLI_MAIN_SOURCE.as_bytes())
+        .map_err(|e| ("gen-next.io", e.to_string()))?;
+    inventory.sort();
+    inventory.insert(0, "main".to_string());
+    let inventory_text = inventory.join("\n");
+
+    let mut source_hasher = blake3::Hasher::new_derive_key("aac-gen-next apa-source v1");
+    let mut stdlib_hasher = blake3::Hasher::new_derive_key("aac-gen-next apa-stdlib v1");
+    for module in &inventory {
+        let bytes = std::fs::read(project.join(format!("{module}.at")))
+            .map_err(|e| ("gen-next.io", e.to_string()))?;
+        let target_hasher = if module.starts_with("std/") {
+            &mut stdlib_hasher
+        } else {
+            &mut source_hasher
+        };
+        framed_part(target_hasher, module.as_bytes());
+        framed_part(target_hasher, &bytes);
+    }
+    let src_digest = source_hasher.finalize();
+    let stdlib_digest = stdlib_hasher.finalize();
+
+    // 1. Direct AAC compilation via Gen{k} `aac1053-compile.exe` (zero ace-core/a2x-rust/rustc).
+    let (abc, compile_ms) =
+        compile_project(&compile, &project, &inventory_text, child, budget, "Linux")?;
+    let abc_sha256 = sha256_hex(&abc);
+
+    // 2. Machine-backend lowering via `ace-aac-bridge` (Cranelift AArch64 objects).
+    let bridge_started = std::time::Instant::now();
+    let decoded =
+        ace_av_core::abc::decode_abc(&abc).map_err(|e| ("gen-next.abc", format!("{e:?}")))?;
+    let module = decoded.module;
+    let (expected_schema, mut mode) = ace_aac_gen1_conformance::native_bridge_route_module(&module)
+        .ok_or_else(|| {
+            (
+                "gen-next.abc",
+                format!("unsupported ABC family: {}", module.profile),
+            )
+        })?;
+    if mode == ace_aac_bridge::Mode::NativeCollections {
+        mode = ace_aac_bridge::Mode::NativeHostedCollections;
+    }
+    let domains = ace_aac_bridge::Domains::spark(mode).ok_or_else(|| {
+        (
+            "gen-next.bridge",
+            format!("unsupported Spark bridge mode: {mode:?}"),
+        )
+    })?;
+    let grammar_digest = digest_parts(
+        "aac-gen-next apa-grammar v1",
+        [generator_source_sha256.as_bytes()],
+    );
+    let inputs = ace_aac_bridge::InputIdentity {
+        source: *src_digest.as_bytes(),
+        grammar: *grammar_digest.as_bytes(),
+        passes: digest_parts(
+            "aac-gen-next apa-passes v1",
+            [
+                compile_digest.as_bytes().as_slice(),
+                b"project;system=Linux;typed=1;artifact=mir+abc".as_slice(),
+                expected_schema.as_bytes(),
+            ],
+        )
+        .into(),
+        stdlib: *stdlib_digest.as_bytes(),
+        dependencies: digest_parts(
+            "aac-gen-next apa-dependencies v1",
+            [
+                bridge_digest.as_bytes().as_slice(),
+                include_bytes!("../../../../Cargo.lock").as_slice(),
+                domains.build.as_bytes(),
+                domains.host.as_bytes(),
+                domains.target.as_bytes(),
+                domains.abi.as_bytes(),
+                domains.execution.as_bytes(),
+            ],
+        )
+        .into(),
+    };
+    let request_digest = digest_parts(
+        "aac-gen-next apa-request v1",
+        [
+            inputs.source.as_slice(),
+            inputs.grammar.as_slice(),
+            inputs.passes.as_slice(),
+            inputs.stdlib.as_slice(),
+            inputs.dependencies.as_slice(),
+            blake3::hash(&abc).as_bytes().as_slice(),
+        ],
+    );
+    let request = ace_aac_bridge::Request {
+        id: request_digest.as_bytes()[..16]
+            .try_into()
+            .expect("16-byte request id"),
+        mode,
+        domains,
+        inputs,
+        owner: if module.owner.module.is_empty() {
+            "aac1508.auto-parser-auto".to_string()
+        } else {
+            module.owner.module.clone()
+        },
+        mir_schema: expected_schema.to_string(),
+        options: ace_aac_bridge::Options {
+            remaining_ms: budget.as_millis().min(u128::from(u32::MAX)) as u32,
+            ..Default::default()
+        },
+        capabilities: module.capabilities.clone(),
+        external_provider: None,
+        globals: module
+            .globals
+            .iter()
+            .map(|global| ace_aac_bridge::WireGlobal {
+                name: global.name.clone(),
+                ty: global.ty,
+                mutable: global.mutable,
+            })
+            .collect(),
+        initializers: module.init.clone(),
+    };
+    let bridge = ace_aac_bridge::Client::new(&bridge_exe)
+        .map_err(|e| ("gen-next.bridge", e.to_string()))?;
+    let (response, bytes) = bridge
+        .run(&request, &abc)
+        .map_err(|e| ("gen-next.bridge", e.to_string()))?;
+    let ace_aac_bridge::Outcome::Objects {
+        units, runtime, ..
+    } = response.outcome
+    else {
+        return Err((
+            "gen-next.bridge",
+            format!("not an object bundle: {:?}", response.outcome),
+        ));
+    };
+    let mut remaining = bytes.as_slice();
+    let mut objects = Vec::with_capacity(units.len());
+    for unit_meta in units {
+        let Some((unit, rest)) = remaining.split_at_checked(unit_meta.len as usize) else {
+            return Err(("gen-next.bridge", "truncated object bundle".into()));
+        };
+        objects.push(ace_native::link_driver::ObjectInput {
+            name: unit_meta.symbol,
+            bytes: unit.to_vec(),
+        });
+        remaining = rest;
+    }
+    let bridge_ms = bridge_started.elapsed().as_millis();
+
+    // 3. Static ELF64 ARM64 link (`ld.lld -static --build-id=none`) + strict runtime audit.
+    let link_started = std::time::Instant::now();
+    let libraries = ace_aac_gen1_conformance::native_runtime_libraries(runtime)
+        .map_err(|detail| ("gen-next.link", detail))?;
+    let runtime_archive = libraries.first().ok_or_else(|| {
+        (
+            "gen-next.link",
+            "ACE_AAC_COLLECTIONS_LIB required for Spark ARM64 hosted ELF link".into(),
+        )
+    })?;
+    let link_dir = child.join("link");
+    let staged_elf = link_dir.join("auto-parser-auto.elf");
+    let elf_link = ace_native::link_driver::link_aarch64_hosted_elf(
+        &objects,
+        remaining,
+        &link_dir,
+        runtime_archive,
+        &staged_elf,
+    )
+    .map_err(|e| ("gen-next.link", format!("{e:?}")))?;
+    let elf_bytes =
+        std::fs::read(&elf_link.exe_path).map_err(|e| ("gen-next.io", e.to_string()))?;
+    ace_aac_gen1_conformance::elf::verify_declared_elf_runtime(&elf_bytes)
+        .map_err(|e| ("gen-next.elf-audit", e))?;
+    let link_ms = link_started.elapsed().as_millis();
+
+    // 4. Smoke-verify the compiled static ELF64 on FIPS 180-4 SHA-256("abc").
+    let smoke_dir = child.join("smoke");
+    std::fs::create_dir_all(&smoke_dir).map_err(|e| ("gen-next.io", e.to_string()))?;
+    let smoke_in = smoke_dir.join("in.txt");
+    let smoke_out = smoke_dir.join("out.txt");
+    std::fs::write(&smoke_in, b"abc").map_err(|e| ("gen-next.io", e.to_string()))?;
+    let mut smoke_cmd = Command::new(&elf_link.exe_path);
+    smoke_cmd
+        .env_clear()
+        .env("APA_MODE", "sha256")
+        .env("APA_INPUT", &smoke_in)
+        .env("APA_OUTPUT", &smoke_out);
+    let smoke_run = run_command_capture(smoke_cmd, TreeScope::ProcessTree, Some(budget))
+        .map_err(|e| ("gen-next.generator-smoke", e.to_string()))?;
+    if !matches!(smoke_run.kind, ExitKind::Success) {
+        return Err((
+            "gen-next.generator-smoke",
+            format!(
+                "auto-parser-auto smoke exited {:?}: {}",
+                smoke_run.kind,
+                smoke_run.stderr_lossy().unwrap_or_default()
+            ),
+        ));
+    }
+    let smoke_digest = std::fs::read_to_string(&smoke_out)
+        .map_err(|e| ("gen-next.generator-smoke", e.to_string()))?;
+    let expected_sha256_abc = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
+    if smoke_digest.trim() != expected_sha256_abc {
+        return Err((
+            "gen-next.generator-smoke",
+            format!(
+                "sha256(\"abc\") mismatch: got {:?}, expected {:?}",
+                smoke_digest.trim(),
+                expected_sha256_abc
+            ),
+        ));
+    }
+
+    let final_elf = child.join("auto-parser-auto.elf");
+    std::fs::copy(&elf_link.exe_path, &final_elf).map_err(|e| ("gen-next.io", e.to_string()))?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&final_elf, std::fs::Permissions::from_mode(0o755))
+            .map_err(|e| ("gen-next.io", e.to_string()))?;
+    }
+    let elf_sha256 = sha256_hex(&elf_bytes);
+    let elf_blake3 = blake3::hash(&elf_bytes).to_hex().to_string();
+    let meta = serde_json::json!({
+        "schema": "m8.a2.generator-direct-aac-build/1",
+        "build_path": ace_aac_gen1_conformance::certification::DIRECT_AAC_GENERATOR_BUILD_PATH,
+        "target": target.target_platform(),
+        "compiler_exe_sha256": compile_sha256,
+        "compiler_exe_blake3": compile_digest.to_hex().to_string(),
+        "bridge_digest": bridge_digest.to_hex().to_string(),
+        "generator_source_sha256": generator_source_sha256,
+        "abc_bytes": abc.len(),
+        "abc_sha256": abc_sha256,
+        "elf_bytes": elf_bytes.len(),
+        "elf_sha256": elf_sha256,
+        "elf_blake3": elf_blake3,
+        "static_elf_audit": true,
+        "rustc_invoked": false,
+        "a2r_invoked": false,
+        "ace_core_invoked": false,
+        "timings_ms": {
+            "compile": compile_ms,
+            "bridge": bridge_ms,
+            "link": link_ms,
+        },
+    });
+    write_atomic(
+        &child.join("generator-build.json"),
+        &(serde_json::to_string_pretty(&meta).unwrap() + "\n").into_bytes(),
+    )
+    .map_err(|e| ("gen-next.io", e.to_string()))?;
+
+    Ok(format!(
+        "gen-next --build-generator OK: build_path={} compile_ms={compile_ms} bridge_ms={bridge_ms} link_ms={link_ms} abc={}B abc_sha256={abc_sha256} elf={}B elf_sha256={elf_sha256} out={}",
+        ace_aac_gen1_conformance::certification::DIRECT_AAC_GENERATOR_BUILD_PATH,
+        abc.len(),
+        elf_bytes.len(),
+        final_elf.display()
+    ))
 }
 
 /// A module of the Linux platform family (`std.sysplat_lnx`,
@@ -1037,6 +1622,99 @@ fn is_non_windows_platform_module(module: &str) -> bool {
 
 fn is_non_linux_platform_module(module: &str) -> bool {
     module.starts_with("sysplat_win") || module.starts_with("sysplat_mac")
+}
+
+fn extract_std_module_refs(src: &str, out: &mut std::collections::BTreeSet<String>) {
+    let bytes = src.as_bytes();
+    let mut i = 0usize;
+    while i + 4 <= bytes.len() {
+        if &bytes[i..i + 3] == b"std" {
+            let prev_is_ident = i > 0
+                && (bytes[i - 1].is_ascii_alphanumeric() || bytes[i - 1] == b'_');
+            if !prev_is_ident {
+                let sep_len = if bytes.get(i + 3) == Some(&b'.') {
+                    1
+                } else if bytes.get(i + 3..i + 5) == Some(b"::") {
+                    2
+                } else {
+                    0
+                };
+                if sep_len > 0 {
+                    let rest = &src[i + 3 + sep_len..];
+                    if let Some(after_brace) = rest.strip_prefix('{') {
+                        if let Some(end) = after_brace.find('}') {
+                            for part in after_brace[..end].split(',') {
+                                let t = part.trim();
+                                let ident: String = t
+                                    .chars()
+                                    .take_while(|c| c.is_ascii_alphanumeric() || *c == '_')
+                                    .collect();
+                                if !ident.is_empty() {
+                                    out.insert(ident);
+                                }
+                            }
+                        }
+                    } else {
+                        let ident: String = rest
+                            .chars()
+                            .take_while(|c| c.is_ascii_alphanumeric() || *c == '_')
+                            .collect();
+                        if !ident.is_empty() {
+                            out.insert(ident);
+                        }
+                    }
+                }
+            }
+        }
+        i += 1;
+    }
+}
+
+fn collect_reachable_std_modules(
+    app_sources: &[&str],
+    target: TargetFormat,
+) -> Vec<(String, String)> {
+    let mut catalog: std::collections::BTreeMap<String, String> =
+        std::collections::BTreeMap::new();
+    for (stem, source) in ace_core::source::packages::stdlib_assembled_files()
+        .into_iter()
+        .chain(ace_core::source::packages::stdlib_sys_files())
+    {
+        let module = stem.strip_suffix(".at").unwrap_or(&stem).to_string();
+        let drop_module = match target {
+            TargetFormat::PeX64 => is_non_windows_platform_module(&module),
+            TargetFormat::ElfAarch64 => is_non_linux_platform_module(&module),
+        };
+        if !drop_module {
+            catalog.insert(module, source);
+        }
+    }
+    let mut visited: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
+    let mut pending: Vec<String> = Vec::new();
+    let mut seed_refs = std::collections::BTreeSet::new();
+    for src in app_sources {
+        extract_std_module_refs(src, &mut seed_refs);
+    }
+    for name in seed_refs {
+        if catalog.contains_key(&name) && visited.insert(name.clone()) {
+            pending.push(name);
+        }
+    }
+    while let Some(name) = pending.pop() {
+        if let Some(src) = catalog.get(&name) {
+            let mut next_refs = std::collections::BTreeSet::new();
+            extract_std_module_refs(src, &mut next_refs);
+            for dep in next_refs {
+                if catalog.contains_key(&dep) && visited.insert(dep.clone()) {
+                    pending.push(dep);
+                }
+            }
+        }
+    }
+    visited
+        .into_iter()
+        .filter_map(|name| catalog.remove(&name).map(|src| (name, src)))
+        .collect()
 }
 
 fn check_boot_exit(observed: i32) -> Result<(), (&'static str, String)> {
@@ -1403,6 +2081,8 @@ mod tests {
             target: gen1::SPARK_TARGET_TRIPLE,
             abi: gen1::DEBUG_ABI,
             frontend: pc::FRONTEND_SEMANTIC_DRIVER,
+            frontend_mode: pc::FRONTEND_MODE_GENERATED,
+            handwritten_syntax_files: 0,
             implementation: pc::PRODUCT_IMPLEMENTATION_AXIS,
             execution_target: gen1::SPARK_TARGET_TRIPLE,
             format,

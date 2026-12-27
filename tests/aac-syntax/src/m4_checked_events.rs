@@ -128,6 +128,8 @@ fn admit_bound(
                     | "target"
                     | "abi"
                     | "frontend"
+                    | "frontend_mode"
+                    | "handwritten_syntax_files"
                     | "implementation"
                     | "execution_target"
                     | "format"

@@ -866,15 +866,15 @@ fn rt_paged_append_slice(out List<List<int>>, src List<List<int>>, lo int, hi in
     }
     for (at < hi) {
         var page = List<int>.new()
-        var take = hi - at
-        if (take > 256) { take = 256 }
+        var chunk = hi - at
+        if (chunk > 256) { chunk = 256 }
         var k = 0
-        for (k < take) {
+        for (k < chunk) {
             page.push(paged_get(src, at + k))
             k = k + 1
         }
         out.push(page.move)
-        at = at + take
+        at = at + chunk
     }
     return 0
 }

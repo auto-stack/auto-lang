@@ -1277,16 +1277,13 @@ fn v01_ordinary_generated_pipeline_executes_14_and_detects_constant_change() {
 
 #[test]
 fn v01_alias_and_borrow_generated_observation_and_gen1_checked_result() {
-    // The Gen1 prepared compile entry is the actual Auto compiler at this
-    // tree and currently registers the handwritten `aac` semantic_frontend.
+    // PLAN-1508: the Gen1 prepared compile entry now uses the generated
+    // 5-module frontend (`generated-auto-av`, 0 handwritten syntax files).
     let gen1_lib = include_str!("../../../aac-gen1/src/lib.rs");
     assert!(
-        gen1_lib.contains("aac/semantics/semantic_frontend.at"),
-        "Gen1 compile entry source identity changed; re-check actual frontend runner"
-    );
-    assert!(
-        !gen1_lib.contains("aace_generated_frontend.at"),
-        "Gen1 compile entry unexpectedly uses the generated adapter; update the recorded runner"
+        gen1_lib.contains("FRONTEND_MODE_GENERATED")
+            && gen1_lib.contains("verify_generated_frontend_closure"),
+        "Gen1 compile entry must declare generated-auto-av and verify zero handwritten syntax files"
     );
 
     for (case, strict_rc, rows, neg_case, neg_code, neg_span) in [

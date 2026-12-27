@@ -29,9 +29,16 @@ fn closure_comparison_uses_the_same_source_modules_for_a2r_and_direct_ac() {
     let closure = spark::closure_compare();
     assert_eq!(closure["ok"], true, "{closure}");
     assert_eq!(closure["entry"], "app::main");
-    assert_eq!(closure["input_module_count"], 66);
-    assert_eq!(closure["a2r"]["module_count"], 94);
-    assert_eq!(closure["direct_ac"]["module_count"], 94);
+    let expected_inputs = ace_aac_gen1_conformance::gen1_compile_modules().len() + 1;
+    assert_eq!(closure["input_module_count"], expected_inputs);
+    assert_eq!(
+        closure["a2r"]["module_count"],
+        closure["direct_ac"]["module_count"]
+    );
+    assert!(
+        closure["a2r"]["module_count"].as_u64().unwrap_or(0) >= expected_inputs as u64,
+        "{closure}"
+    );
     assert_eq!(closure["a2r"]["digest"], closure["direct_ac"]["digest"]);
     assert_ne!(closure["a2r"]["digest"], closure["input_module_digest"]);
     assert!(closure["only_a2r"].as_array().unwrap().is_empty());

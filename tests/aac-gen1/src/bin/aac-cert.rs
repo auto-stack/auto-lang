@@ -663,6 +663,22 @@ fn validate_gen1_release_preparation(prep: &Path) -> Result<(), Failure> {
             ))
         }
     }
+    if let Some(hw) = parsed.handwritten_syntax_files {
+        if hw != 0 {
+            return Err(Failure::Refused(GateRefusal {
+                code: "cert.handwritten-syntax-smuggled",
+                detail: format!("Gen1 compile.manifest declares handwritten_syntax_files={hw} (must be 0)"),
+            }));
+        }
+    }
+    if let Some(fm) = parsed.frontend_mode.as_deref() {
+        if fm != ace_aac_gen1_conformance::preparation_cache::FRONTEND_MODE_GENERATED {
+            return Err(Failure::Refused(GateRefusal {
+                code: "cert.handwritten-syntax-smuggled",
+                detail: format!("Gen1 compile.manifest declares frontend_mode={fm:?} (must be generated-auto-av)"),
+            }));
+        }
+    }
     ace_aac_gen1_conformance::admit_compile_from_with_mode(
         prep,
         Some(ace_aac_gen1_conformance::Gen1Mode::Release),
@@ -879,6 +895,40 @@ fn load_child(
             format!("{label} boot and compiler children were built from different grammar/stdlib bridge inputs"),
         ));
     }
+    // PLAN-1508 fail-closed check: refuse smuggled handwritten syntax in child
+    // manifests or materialized s-project directory.
+    for (kind_label, manifest) in [("boot", &boot), ("compile", &compile)] {
+        let fm = field(manifest, "frontend_mode=").ok();
+        let hw = field(manifest, "handwritten_syntax_files=")
+            .ok()
+            .and_then(|v| v.parse::<usize>().ok());
+        if fm != Some(ace_aac_gen1_conformance::preparation_cache::FRONTEND_MODE_GENERATED)
+            || hw != Some(0)
+        {
+            return Err(Failure::Refused(GateRefusal {
+                code: "cert.handwritten-syntax-smuggled",
+                detail: format!(
+                    "{label} {kind_label} manifest has frontend_mode={fm:?} handwritten_syntax_files={hw:?} (expected generated-auto-av and 0)"
+                ),
+            }));
+        }
+    }
+    for proj_parent in [boot_dir, compile_dir] {
+        let s_proj = proj_parent.join("s-project");
+        if s_proj.is_dir() {
+            for hw in ace_aac_gen1_conformance::HANDWRITTEN_SYNTAX_FILES {
+                if s_proj.join(hw).exists() {
+                    return Err(Failure::Refused(GateRefusal {
+                        code: "cert.handwritten-syntax-smuggled",
+                        detail: format!(
+                            "{label} materialized s-project at {} contains smuggled handwritten syntax file {hw}",
+                            s_proj.display()
+                        ),
+                    }));
+                }
+            }
+        }
+    }
     let observed = observe_boot_exit(&boot_dir.join(&boot_exe), target_format)?;
     let (cl_receipt, compile_manifest_blake3) = ledger_receipt(
         generation,
@@ -994,6 +1044,8 @@ mod tests {
             target: ace_aac_gen1_conformance::SPARK_TARGET_TRIPLE,
             abi: ace_aac_gen1_conformance::RELEASE_ABI,
             frontend: pc::FRONTEND_SEMANTIC_DRIVER,
+            frontend_mode: pc::FRONTEND_MODE_GENERATED,
+            handwritten_syntax_files: 0,
             implementation: pc::PRODUCT_IMPLEMENTATION_AXIS,
             execution_target: ace_aac_gen1_conformance::SPARK_TARGET_TRIPLE,
             format: pc::COMPILE_MANIFEST_FORMAT,
@@ -1013,6 +1065,8 @@ mod tests {
             "target": ace_aac_gen1_conformance::SPARK_TARGET_TRIPLE,
             "abi": ace_aac_gen1_conformance::RELEASE_ABI,
             "frontend": pc::FRONTEND_SEMANTIC_DRIVER,
+            "frontend_mode": pc::FRONTEND_MODE_GENERATED,
+            "handwritten_syntax_files": 0,
             "implementation": pc::PRODUCT_IMPLEMENTATION_AXIS,
             "execution_target": ace_aac_gen1_conformance::SPARK_TARGET_TRIPLE,
             "cache_scope": "gen1-compile-entry",

@@ -14,12 +14,10 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::Instant;
 
-use ace_a2x_rust::{
-    assemble_language_file_set, canonical_execution_config, lower_language_program, SemanticView,
-};
 use ace_aac_gen1_conformance::certification::{
     canonical_map_sha256, evaluate_corpus_ledger, verify_three_gen_frontend_receipts, CorpusLedger,
-    FrontendGenReceipt, RequiredCorpus, FRONTEND_FIVE_MODULES, PURE_AUTO_GENERATOR_FILES,
+    FrontendGenReceipt, RequiredCorpus, DIRECT_AAC_GENERATOR_BUILD_PATH, FRONTEND_FIVE_MODULES,
+    PURE_AUTO_GENERATOR_FILES,
 };
 use ace_aac_gen1_conformance::elf::{
     verify_declared_elf_runtime, verify_declared_gen0_host_elf_runtime,
@@ -32,13 +30,6 @@ use ace_aac_syntax_conformance::m4_profiles::{
     assert_strict_handwritten_isolation, fixture_profile_files, AUTO_PARSER_COMMIT,
     M4_LOCKED_PROFILES,
 };
-use ace_core::source::adapter::{emit_resolved_packages_parts_profile, RUNTIME_TEXT_CAPABILITY};
-use ace_core::source::cst::FrontBudget;
-use ace_core::source::packages::{bind_packages_auto, PackageModuleInput, PACKAGES_CAPABILITY};
-use ace_core::source::resolve::resolve_with;
-use ace_core::source::typecheck::typecheck_with;
-use ace_core::source::SourceProfile;
-use ace_core::verify::verify_auto_language;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
@@ -191,24 +182,35 @@ fn load_generator_sources(
 
 fn build_pure_auto_generator_for_gen(
     gen_label: &str,
+    repo: &Path,
+    ap_root: &Path,
+    gen_next_bin: &Path,
+    parent_compile_dir: &Path,
     out_dir: &Path,
-    gen_files: &[(String, String)],
+    coll_lib: &Path,
+    text_lib: &Path,
+    sched_lib: &Path,
+    ld_lld: &Path,
+    tmp_dir: &Path,
+    cache_root: &Path,
     combined_source_sha256: &str,
 ) -> Result<(PathBuf, String), String> {
-    let exe_path = out_dir.join(format!("auto-parser-auto-{gen_label}"));
+    let exe_path = out_dir.join("auto-parser-auto.elf");
     let manifest_path = out_dir.join("generator-build.json");
     if exe_path.is_file() && manifest_path.is_file() {
         if let Ok(raw) = fs::read_to_string(&manifest_path) {
             if let Ok(val) = serde_json::from_str::<Value>(&raw) {
-                if val.get("generator_source_sha256").and_then(|v| v.as_str())
-                    == Some(combined_source_sha256)
+                if val.get("build_path").and_then(|v| v.as_str())
+                    == Some(DIRECT_AAC_GENERATOR_BUILD_PATH)
+                    && val.get("generator_source_sha256").and_then(|v| v.as_str())
+                        == Some(combined_source_sha256)
                 {
                     if let Ok(bin_sha) = sha256_file(&exe_path) {
                         if val.get("binary_sha256").and_then(|v| v.as_str())
                             == Some(bin_sha.as_str())
                         {
                             eprintln!(
-                                "[m7-c1] generator {gen_label} up-to-date: {} ({})",
+                                "[m8-a2] direct-AAC generator {gen_label} up-to-date: {} ({})",
                                 exe_path.display(),
                                 &bin_sha[..16]
                             );
@@ -220,206 +222,31 @@ fn build_pure_auto_generator_for_gen(
         }
     }
 
-    let step = Instant::now();
-    let mut inputs = Vec::with_capacity(gen_files.len() + 1);
-    for (file, src) in gen_files {
-        let id = file.strip_suffix(".at").unwrap_or(file).to_owned();
-        inputs.push(PackageModuleInput {
-            package: "app".to_owned(),
-            version: "0.1.0".to_owned(),
-            id,
-            source: src.clone(),
-            provider: None,
-        });
-    }
-    let anchor_src = "\
-use app.grammar_frontend_gen.inspect_grammar_and_overlays
-use app.grammar_frontend_gen.generate_aace_frontend_from_sources
-use app.grammar_frontend_gen.gx_sha256_str
-use app.grammar_frontend_gen.gx_blake3_str
-
-fn main() Str {
-    return inspect_grammar_and_overlays(\"\") + generate_aace_frontend_from_sources(\"\") + gx_sha256_str(\"\") + gx_blake3_str(\"\")
-}
-";
-    inputs.push(PackageModuleInput {
-        package: "app".to_owned(),
-        version: "0.1.0".to_owned(),
-        id: "main".to_owned(),
-        source: anchor_src.to_owned(),
-        provider: None,
-    });
-    let caps = vec![
-        PACKAGES_CAPABILITY.to_owned(),
-        RUNTIME_TEXT_CAPABILITY.to_owned(),
-    ];
-    let bound = bind_packages_auto(&inputs, "app::main", &caps, FrontBudget::WORK_OWNED_64MIB)
-        .map_err(|d| {
-            format!(
-                "bind_packages_auto ({gen_label}) failed in {}: {} {}",
-                d.module, d.diagnostic.code, d.diagnostic.message
-            )
-        })?;
-    let resolved = resolve_with(&bound.program, &caps, SourceProfile::Auto).map_err(|ds| {
-        ds.into_iter()
-            .take(5)
-            .map(|d| format!("{} {}", d.code, d.message))
-            .collect::<Vec<_>>()
-            .join("; ")
-    })?;
-    typecheck_with(&resolved, SourceProfile::Auto).map_err(|ds| {
-        ds.into_iter()
-            .take(5)
-            .map(|d| format!("{} {}", d.code, d.message))
-            .collect::<Vec<_>>()
-            .join("; ")
-    })?;
-    let parts = emit_resolved_packages_parts_profile(
-        &resolved,
-        &bound,
-        &format!("auto_parser_auto_{gen_label}"),
-        SourceProfile::Auto,
-    )
-    .map_err(|ds| {
-        ds.into_iter()
-            .take(5)
-            .map(|d| format!("{} {}", d.code, d.message))
-            .collect::<Vec<_>>()
-            .join("; ")
-    })?;
-    let checked = verify_auto_language(parts.bundle).map_err(|ds| {
-        ds.into_iter()
-            .take(5)
-            .map(|d| format!("{} {}", d.code, d.message))
-            .collect::<Vec<_>>()
-            .join("; ")
-    })?;
-    let view = SemanticView::from_checked(&checked).map_err(|e| format!("SemanticView: {e}"))?;
-    let rust_prog = lower_language_program(&view, "main")
-        .map_err(|e| format!("lower_language_program: {e}"))?;
-    let exec_cfg = canonical_execution_config("release", 536_870_912, None, false, false);
-    let fileset = assemble_language_file_set(
-        &view,
-        &rust_prog,
-        &parts.input_hash,
-        combined_source_sha256,
-        &exec_cfg,
-        "main",
-    );
-
-    let src_dir = out_dir.join("src");
-    fs::create_dir_all(&src_dir).map_err(|e| format!("mkdir {}: {e}", src_dir.display()))?;
-    let mut inspect_sym = String::new();
-    let mut emit_sym = String::new();
-    let mut sha256_sym = String::new();
-    let mut blake3_sym = String::new();
-    for (name, body) in &fileset.files {
-        if name == "main.rs" {
-            continue;
-        }
-        if name == "generated.rs" {
-            for line in body.lines() {
-                if let Some(rest) = line.strip_prefix("pub fn ") {
-                    if let Some((sym_raw, _)) = rest.split_once('(') {
-                        let sym = sym_raw.split('<').next().unwrap_or(sym_raw);
-                        if sym.ends_with("inspect_grammar_and_overlays")
-                            || sym.contains("grammar_frontend_gen__inspect_grammar_and_overlays")
-                        {
-                            inspect_sym = sym.to_owned();
-                        } else if sym.ends_with("generate_aace_frontend_from_sources")
-                            || sym.contains(
-                                "grammar_frontend_gen__generate_aace_frontend_from_sources",
-                            )
-                        {
-                            emit_sym = sym.to_owned();
-                        } else if sym.ends_with("gx_sha256_str")
-                            || sym.contains("grammar_frontend_gen__gx_sha256_str")
-                        {
-                            if sha256_sym.is_empty() || sym.contains("grammar_frontend_gen") {
-                                sha256_sym = sym.to_owned();
-                            }
-                        } else if sym.ends_with("gx_blake3_str")
-                            || sym.contains("grammar_frontend_gen__gx_blake3_str")
-                        {
-                            if blake3_sym.is_empty() || sym.contains("grammar_frontend_gen") {
-                                blake3_sym = sym.to_owned();
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        fs::write(src_dir.join(name), body).map_err(|e| format!("write {name}: {e}"))?;
-    }
-    if inspect_sym.is_empty()
-        || emit_sym.is_empty()
-        || sha256_sym.is_empty()
-        || blake3_sym.is_empty()
-    {
-        return Err(format!(
-            "missing lowered symbols for {gen_label}: inspect={inspect_sym:?} emit={emit_sym:?}"
-        ));
-    }
-    let main_rs = format!(
-        r#"mod a2x_runtime;
-mod generated;
-
-fn main() {{
-    if std::env::var_os("A2X_RT_BUDGET").is_none() {{
-        std::env::set_var("A2X_RT_BUDGET", "536870912");
-    }}
-    let args: Vec<String> = std::env::args().collect();
-    if args.len() != 3 {{
-        eprintln!("usage: auto-parser-auto-{gen_label} <inspect|emit|sha256|blake3> <input-file>");
-        std::process::exit(2);
-    }}
-    let input = std::fs::read_to_string(&args[2]).unwrap_or_else(|e| {{
-        eprintln!("read input failed: {{e}}");
-        std::process::exit(2);
-    }});
-    let res = match args[1].as_str() {{
-        "inspect" => generated::{inspect_sym}(&input),
-        "emit" => generated::{emit_sym}(&input),
-        "sha256" => generated::{sha256_sym}(&input),
-        "blake3" => generated::{blake3_sym}(&input),
-        other => {{
-            eprintln!("unknown mode: {{other}}");
-            std::process::exit(2);
-        }}
-    }};
-    match res {{
-        Ok(out) => print!("{{}}", out.as_str()),
-        Err(trap) => {{
-            eprintln!("trap:{{trap:?}}");
-            std::process::exit(1);
-        }}
-    }}
-}}
-"#
-    );
-    fs::write(src_dir.join("main.rs"), main_rs).map_err(|e| format!("write main.rs: {e}"))?;
-    let part = out_dir.join(format!("auto-parser-auto-{gen_label}.part"));
-    let rustc = std::env::var_os("RUSTC").unwrap_or_else(|| "rustc".into());
-    let mut cmd = Command::new(rustc);
-    cmd.args(["--edition", "2021", "-C", "opt-level=1", "main.rs", "-o"])
-        .arg(&part)
-        .current_dir(&src_dir);
-    run_checked(&mut cmd, &format!("rustc auto-parser-auto-{gen_label}"))?;
-    fs::rename(&part, &exe_path).map_err(|e| format!("rename {}: {e}", exe_path.display()))?;
-    let bin_sha = sha256_file(&exe_path)?;
-    let build_meta = json!({
-        "schema": "m7.c1.generator-build/1",
-        "generation": gen_label,
-        "binary": exe_path.file_name().unwrap().to_string_lossy(),
-        "binary_sha256": bin_sha,
-        "generator_source_sha256": combined_source_sha256,
-        "elapsed_s": step.elapsed().as_secs_f64(),
-    });
-    fs::write(
-        &manifest_path,
-        serde_json::to_string_pretty(&build_meta).unwrap() + "\n",
-    )
-    .map_err(|e| format!("write {}: {e}", manifest_path.display()))?;
+    let mut cmd = Command::new(gen_next_bin);
+    cmd.current_dir(repo)
+        .env("TMPDIR", tmp_dir)
+        .env("AUTO_PLAN_ARTIFACTS", cache_root)
+        .env("ACE_AAC_COLLECTIONS_LIB", coll_lib)
+        .env("ACE_AAC_TEXT_LIB", text_lib)
+        .env("ACE_AAC_SCHED_LIB", sched_lib)
+        .env("ACE_LINUX_ELF_LINKER", ld_lld)
+        .args([
+            "--target",
+            "linux-arm64",
+            "--build-generator",
+            parent_compile_dir.to_str().unwrap(),
+            ap_root.to_str().unwrap(),
+            out_dir.to_str().unwrap(),
+            "1200",
+        ]);
+    run_checked(
+        &mut cmd,
+        &format!("gen-next --build-generator ({gen_label})"),
+    )?;
+    let bytes = fs::read(&exe_path).map_err(|e| format!("read {}: {e}", exe_path.display()))?;
+    verify_declared_elf_runtime(&bytes)
+        .map_err(|e| format!("auto-parser-auto {gen_label} ELF64 audit: {e}"))?;
+    let bin_sha = sha256_hex(&bytes);
     Ok((exe_path, bin_sha))
 }
 
@@ -474,19 +301,26 @@ fn parse_emitted_modules(out: &str) -> Result<BTreeMap<String, String>, String> 
 
 fn run_generator_emit(bin: &Path, req_path: &Path, request: &str) -> Result<String, String> {
     fs::write(req_path, request).map_err(|e| format!("write {}: {e}", req_path.display()))?;
+    let out_path = req_path.with_extension("out.txt");
+    let _ = fs::remove_file(&out_path);
     let out = Command::new(bin)
-        .args(["emit", req_path.to_str().unwrap()])
+        .env_clear()
+        .env("A2X_RT_BUDGET", "1073741824")
+        .env("APA_MODE", "emit")
+        .env("APA_INPUT", req_path)
+        .env("APA_OUTPUT", &out_path)
         .output()
         .map_err(|e| format!("run {}: {e}", bin.display()))?;
     if !out.status.success() {
         return Err(format!(
-            "{} emit failed (exit {:?}): {}",
+            "{} emit failed (exit {:?}): stdout={} stderr={}",
             bin.display(),
             out.status.code(),
+            String::from_utf8_lossy(&out.stdout),
             String::from_utf8_lossy(&out.stderr)
         ));
     }
-    String::from_utf8(out.stdout).map_err(|e| format!("UTF-8 output: {e}"))
+    fs::read_to_string(&out_path).map_err(|e| format!("read {}: {e}", out_path.display()))
 }
 
 fn run_relocated_probe(
@@ -593,7 +427,7 @@ fn run_prepare(out_dir: PathBuf, fresh: bool) -> Result<(), String> {
             "auto-parser HEAD {ap_commit} != frozen AUTO_PARSER_COMMIT {AUTO_PARSER_COMMIT}"
         ));
     }
-    let (gen_files, gen_source_map, gen_source_sha) = load_generator_sources(&ap_root)?;
+    let (_gen_files, gen_source_map, gen_source_sha) = load_generator_sources(&ap_root)?;
     let grammar_path = repo.join("grammars/auto-source.at");
     let grammar_src = fs::read_to_string(&grammar_path)
         .map_err(|e| format!("read {}: {e}", grammar_path.display()))?;
@@ -951,21 +785,37 @@ fn run_prepare(out_dir: PathBuf, fresh: bool) -> Result<(), String> {
         probe_rows_by_gen.insert(gen_label.to_owned(), gen_rows);
     }
 
-    // 5. 3-Gen Pure Auto Generator Rebuild + 5-Module Frontend Regeneration + 1B Tamper.
+    // 5. 3-Gen Direct-AAC Pure Auto Generator Build + 5-Module Frontend Regeneration + 1B Tamper.
     let gen_root = out_dir.join("generator");
     fs::create_dir_all(&gen_root).ok();
     let aac_request = build_request("aac", &grammar_src, &[]);
     let mut gen_entries: BTreeMap<String, Value> = BTreeMap::new();
     let mut gen3_bin_path = PathBuf::new();
-    for (gen_label, comp_sha) in [
-        ("gen1", &g1_comp_sha),
-        ("gen2", &g2_comp_sha),
-        ("gen3", &g3_comp_sha),
+    let mut gen_bin_bytes: BTreeMap<String, Vec<u8>> = BTreeMap::new();
+    for (gen_label, comp_dir, comp_sha) in [
+        ("gen1", gen1_dir.clone(), &g1_comp_sha),
+        ("gen2", gen2_root.join("compile"), &g2_comp_sha),
+        ("gen3", gen3_root.join("compile"), &g3_comp_sha),
     ] {
         let gdir = gen_root.join(gen_label);
         fs::create_dir_all(&gdir).ok();
-        let (bin_path, bin_sha) =
-            build_pure_auto_generator_for_gen(gen_label, &gdir, &gen_files, &gen_source_sha)?;
+        let (bin_path, bin_sha) = build_pure_auto_generator_for_gen(
+            gen_label,
+            &repo,
+            &ap_root,
+            &gen_next_bin,
+            &comp_dir,
+            &gdir,
+            &coll_lib,
+            &text_lib,
+            &sched_lib,
+            &ld_lld,
+            &tmp_dir,
+            cache_root,
+            &gen_source_sha,
+        )?;
+        let raw_bin = fs::read(&bin_path).map_err(|e| format!("read {}: {e}", bin_path.display()))?;
+        gen_bin_bytes.insert(gen_label.to_owned(), raw_bin);
         if gen_label == "gen3" {
             gen3_bin_path = bin_path.clone();
         }
@@ -995,13 +845,16 @@ fn run_prepare(out_dir: PathBuf, fresh: bool) -> Result<(), String> {
                 "generation": gen_label,
                 "compiler_exe_sha256": comp_sha,
                 "generator_exe_sha256": bin_sha,
-                "generator_build_path": "ace-core+a2x-rust+rustc-isolated-per-gen",
+                "generator_build_path": DIRECT_AAC_GENERATOR_BUILD_PATH,
                 "profile": "aac",
                 "emitted_modules": emitted_hashes,
                 "combined_emitted_sha256": combined,
                 "locked_match": locked_match,
             }),
         );
+    }
+    if gen_bin_bytes["gen2"] != gen_bin_bytes["gen3"] {
+        return Err("Gen2 vs Gen3 direct-AAC auto-parser-auto.elf raw bytes differ!".into());
     }
 
     // Multi-profile summary (all 8 locked configs = 40/40 files) via Gen3 generator.

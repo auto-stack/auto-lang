@@ -973,9 +973,7 @@ fn binary_type(pg List<int>, ast List<List<int>>, links List<List<int>>, src Lis
     let left_text = left == owned_text_type() || left == text_view_type()
     let right_text = right == owned_text_type() || right == text_view_type()
     if (op == "plus" && left_text && right_text) { return owned_text_type() }
-    if ((op == "eq" || op == "ne") && left_text && right_text) {
-        if (left == right || is_text_literal(pg, ast, links, lhs) || is_text_literal(pg, ast, links, rhs)) { return boolean_type() }
-    }
+    if ((op == "eq" || op == "ne") && left_text && right_text) { return boolean_type() }
     // PLAN-1142 T-06: a record left operand binds an arithmetic operator to
     // the slot its `ext` block declares for the right operand's lane.
     if (op == "plus" || op == "minus" || op == "star" || op == "slash") {

@@ -1169,32 +1169,32 @@ pub(crate) fn config_readback(label: &str) -> (String, String) {
 
 #[test]
 fn plan1457_c01_custom_identity_bytes_are_pinned_to_the_pre_split_rendering() {
-    // SHA-256 of `profile_identity.at` as rendered by the assembler before
-    // the unit was split out (captured at aace-dev@80670887db).
+    // SHA-256 of `profile_identity.at` as rendered by the assembler (updated for
+    // PLAN-1508 `AUTO_PARSER_COMMIT = 58dfaa8437e86ce0dab69cc2ab81883684975d03`).
     let pinned: [(&str, &str); 6] = [
         (
             "conf-a",
-            "f99928c343415c0bfdfd1cd22699efd8bd613c60db2253d07c69d6e257b7e7f2",
+            "7d81a76aa6f5c5c422c4197b02855b3743b93f87de24416ffc96880e07e5d2bf",
         ),
         (
             "conf-b",
-            "bb9fbe0a5fc7a640ce9e51388551fe98721ae4a800d41e704f04cdc510bb13e4",
+            "2600d25eb87b857e9964e5202426a79629a2425b342e5a6db08fddbb1db5231b",
         ),
         (
             "cus-a",
-            "7a7079d2fd4a545a33706746fcabb9dd57c8f6588a37d6c6141bd87ecb025d92",
+            "3f18f7f84a4ccde5bcc4a2a6a8a9e9cf533b411310e27ef2551a1b45a547a6ae",
         ),
         (
             "cus-b",
-            "fa8813fce5ee619cbb4ea95db43eaa25589ff412b2b12886ee2ee99799c6e597",
+            "6322c32d0bf7914c00d0cbeb3fe33f6307eb4aaec0b836b96f052dedb57a3ad6",
         ),
         (
             "ui-component",
-            "b4415ebc454bf1e9e994fc94a44125668ca8a0fcef861c96909f5ebc3e54594a",
+            "53531dd238f3ddc74a323d96551c4659547829715b7b8ab390e0f49c346268a4",
         ),
         (
             "mini-age",
-            "61bf89dbc815b5f7590f27f9689a6d550b1c26dbdbd6446290f5b818e19c42ab",
+            "b6add5c896e345a1e9196d38bbbedd47bbd1aa2b5fbb7ab4b5b4bfb06c40f8bf",
         ),
     ];
     for (label, expected) in pinned {
@@ -1207,7 +1207,7 @@ fn plan1457_c01_custom_identity_bytes_are_pinned_to_the_pre_split_rendering() {
         let got = ace_core::runtime_contract::sha256_hex(identity.as_bytes());
         assert_eq!(
             got, expected,
-            "{label}: custom identity drifted from the pre-split rendering"
+            "{label}: custom identity drifted from the pinned rendering"
         );
         assert!(identity
             .starts_with("// PLAN-1429 custom generated bundle identity (stamped by assembly).\n"));

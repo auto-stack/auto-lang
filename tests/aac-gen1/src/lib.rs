@@ -411,253 +411,76 @@ pub fn native_runtime_libraries(
     Ok(vec![library])
 }
 
+/// PLAN-1508: The five handwritten syntax files retained on disk strictly for
+/// RACE until M8.5-E and strictly forbidden from entering `gen1_modules()` or
+/// `gen1_compile_modules()`.
+pub const HANDWRITTEN_SYNTAX_FILES: [&str; 5] = [
+    "syntax_program.at",
+    "syntax_lexer.at",
+    "syntax_parse.at",
+    "syntax_grammar_data.at",
+    "syntax_frontend.at",
+];
+
+/// Count how many of the five retired handwritten syntax files appear in a
+/// module closure (matching either `name.at` or bare stem `name`).
+pub fn handwritten_syntax_file_count(modules: &[(String, String)]) -> usize {
+    modules
+        .iter()
+        .filter(|(name, _)| {
+            let file = name.rsplit('/').next().unwrap_or(name.as_str());
+            let with_ext = if file.ends_with(".at") {
+                file.to_owned()
+            } else {
+                format!("{file}.at")
+            };
+            HANDWRITTEN_SYNTAX_FILES.contains(&with_ext.as_str())
+        })
+        .count()
+}
+
+/// Fail-closed gate verifying a full-subject Gen1 module closure uses the
+/// generated 5-module frontend (`generated-auto-av`) with zero handwritten
+/// syntax files and zero handwritten syntax imports.
+pub fn verify_generated_frontend_closure(modules: &[(String, String)]) -> Result<(), String> {
+    ace_aac_syntax_conformance::m4_profiles::assert_strict_handwritten_isolation(modules)?;
+    let hw = handwritten_syntax_file_count(modules);
+    if hw != 0 {
+        return Err(format!(
+            "ERR_HANDWRITTEN_ISOLATION: {hw} handwritten syntax file(s) found in Gen1 closure"
+        ));
+    }
+    let sf = modules
+        .iter()
+        .find(|(name, _)| name == "semantic_frontend.at")
+        .map(|(_, src)| src.as_str())
+        .ok_or("ERR_HANDWRITTEN_ISOLATION: missing semantic_frontend.at in Gen1 closure")?;
+    if !sf.contains(preparation_cache::FRONTEND_MODE_GENERATED) {
+        return Err(format!(
+            "ERR_HANDWRITTEN_ISOLATION: semantic_frontend.at does not declare `{}`",
+            preparation_cache::FRONTEND_MODE_GENERATED
+        ));
+    }
+    Ok(())
+}
+
 /// The whole subject tree S: (module stem, source bytes). `main.at` is
 /// appended per build; `hir_schema_data` is synthesized below.
+///
+/// PLAN-1508: Built directly on top of the generated 5-module frontend
+/// (`ace_aac_syntax_conformance::semantic_modules()`, `generated-auto-av`)
+/// with ZERO handwritten syntax machine files (`syntax_{program,lexer,parse,
+/// grammar_data,frontend}.at` remain untouched on disk for RACE until M8.5-E).
 pub fn gen1_modules() -> Vec<(String, String)> {
-    let mut files: Vec<(String, String)> = vec![
-        (
-            "syntax_cst.at".into(),
-            include_str!("../../../aac/syntax/syntax_cst.at").into(),
-        ),
-        (
-            "syntax_format_edit.at".into(),
-            include_str!("../../../aac/syntax/syntax_format_edit.at").into(),
-        ),
-        (
-            "syntax_frontend.at".into(),
-            include_str!("../../../aac/syntax/syntax_frontend.at").into(),
-        ),
-        (
-            "syntax_fstr.at".into(),
-            include_str!("../../../aac/syntax/syntax_fstr.at").into(),
-        ),
-        (
-            "syntax_grammar_data.at".into(),
-            include_str!("../../../aac/syntax/syntax_grammar_data.at").into(),
-        ),
-        (
-            "syntax_incremental.at".into(),
-            include_str!("../../../aac/syntax/syntax_incremental.at").into(),
-        ),
-        (
-            "syntax_lexer.at".into(),
-            include_str!("../../../aac/syntax/syntax_lexer.at").into(),
-        ),
-        (
-            "syntax_parse.at".into(),
-            include_str!("../../../aac/syntax/syntax_parse.at").into(),
-        ),
-        (
-            "syntax_program.at".into(),
-            include_str!("../../../aac/syntax/syntax_program.at").into(),
-        ),
-        (
-            "syntax_smoke.at".into(),
-            include_str!("../../../aac/syntax/syntax_smoke.at").into(),
-        ),
+    let mut files: Vec<(String, String)> = ace_aac_syntax_conformance::semantic_modules();
+    files.extend([
         (
             "syntax_snapshot.at".into(),
             include_str!("../../../aac/syntax/syntax_snapshot.at").into(),
         ),
         (
-            "source_ast.at".into(),
-            include_str!("../../../aac/source/source_ast.at").into(),
-        ),
-        (
-            "source_catalog.at".into(),
-            include_str!("../../../aac/source/source_catalog.at").into(),
-        ),
-        (
-            "source_position.at".into(),
-            include_str!("../../../aac/source/source_position.at").into(),
-        ),
-        (
-            "binding.at".into(),
-            include_str!("../../../aac/semantics/binding.at").into(),
-        ),
-        (
-            "choices.at".into(),
-            include_str!("../../../aac/semantics/choices.at").into(),
-        ),
-        (
-            "declarations.at".into(),
-            include_str!("../../../aac/semantics/declarations.at").into(),
-        ),
-        (
-            "specs.at".into(),
-            include_str!("../../../aac/semantics/specs.at").into(),
-        ),
-        (
-            "ct_bounds.at".into(),
-            include_str!("../../../aac/semantics/ct_bounds.at").into(),
-        ),
-        (
-            "ct_expand.at".into(),
-            include_str!("../../../aac/semantics/ct_expand.at").into(),
-        ),
-        (
-            "facts_report.at".into(),
-            include_str!("../../../aac/semantics/facts_report.at").into(),
-        ),
-        (
-            "float_literal.at".into(),
-            include_str!("../../../aac/semantics/float_literal.at").into(),
-        ),
-        (
-            "foreign_contract.at".into(),
-            include_str!("../../../aac/semantics/foreign_contract.at").into(),
-        ),
-        (
-            "foreign_json.at".into(),
-            include_str!("../../../aac/semantics/foreign_json.at").into(),
-        ),
-        (
-            "initializers.at".into(),
-            include_str!("../../../aac/semantics/initializers.at").into(),
-        ),
-        (
-            "nominal_layout.at".into(),
-            include_str!("../../../aac/semantics/nominal_layout.at").into(),
-        ),
-        (
-            "numeric_literal.at".into(),
-            include_str!("../../../aac/semantics/numeric_literal.at").into(),
-        ),
-        (
-            "patterns.at".into(),
-            include_str!("../../../aac/semantics/patterns.at").into(),
-        ),
-        (
-            "semantic_frontend.at".into(),
-            include_str!("../../../aac/semantics/semantic_frontend.at").into(),
-        ),
-        (
-            "semantic_tree.at".into(),
-            include_str!("../../../aac/semantics/semantic_tree.at").into(),
-        ),
-        (
-            "typecheck.at".into(),
-            include_str!("../../../aac/semantics/typecheck.at").into(),
-        ),
-        (
-            "types.at".into(),
-            include_str!("../../../aac/semantics/types.at").into(),
-        ),
-        (
-            "control.at".into(),
-            include_str!("../../../aac/semantics/control/control.at").into(),
-        ),
-        (
-            "cte.at".into(),
-            include_str!("../../../aac/semantics/cte/cte.at").into(),
-        ),
-        (
-            "domains.at".into(),
-            include_str!("../../../aac/semantics/domains/domains.at").into(),
-        ),
-        (
-            "domain_rows.at".into(),
-            include_str!("../../../aac/semantics/domains/domain_rows.at").into(),
-        ),
-        (
-            "checked_event.at".into(),
-            include_str!("../../../aac/hir/checked_event.at").into(),
-        ),
-        (
-            "desugar_gen.at".into(),
-            include_str!("../../../aac/semantics/desugar_gen.at").into(),
-        ),
-        (
-            "desugar_sched.at".into(),
-            include_str!("../../../aac/semantics/desugar_sched.at").into(),
-        ),
-        (
-            "desugar_source.at".into(),
-            include_str!("../../../aac/semantics/desugar_source.at").into(),
-        ),
-        (
-            "instances_core.at".into(),
-            include_str!("../../../aac/semantics/instances/instances_core.at").into(),
-        ),
-        (
-            "instances_solve.at".into(),
-            include_str!("../../../aac/semantics/instances/instances_solve.at").into(),
-        ),
-        (
-            "instances_expand.at".into(),
-            include_str!("../../../aac/semantics/instances/instances_expand.at").into(),
-        ),
-        (
-            "instances_types.at".into(),
-            include_str!("../../../aac/semantics/instances/instances_types.at").into(),
-        ),
-        (
-            "instances_methods.at".into(),
-            include_str!("../../../aac/semantics/instances/instances_methods.at").into(),
-        ),
-        (
-            "meta.at".into(),
-            include_str!("../../../aac/semantics/meta/meta.at").into(),
-        ),
-        (
-            "resources.at".into(),
-            include_str!("../../../aac/semantics/resources/resources.at").into(),
-        ),
-        (
-            "core_atom_bound.at".into(),
-            include_str!("../../../aac/hir/core_atom_bound.at").into(),
-        ),
-        (
-            "core_globals.at".into(),
-            include_str!("../../../aac/hir/core_globals.at").into(),
-        ),
-        (
-            "core_index.at".into(),
-            include_str!("../../../aac/support/core_index.at").into(),
-        ),
-        (
-            "paged.at".into(),
-            include_str!("../../../aac/support/paged.at").into(),
-        ),
-        (
-            "paged_file.at".into(),
-            include_str!("../../../aac/support/paged_file.at").into(),
-        ),
-        (
-            "core_hir.at".into(),
-            include_str!("../../../aac/hir/core_hir.at").into(),
-        ),
-        (
-            "core_ops.at".into(),
-            include_str!("../../../aac/hir/core_ops.at").into(),
-        ),
-        (
-            "core_records.at".into(),
-            include_str!("../../../aac/hir/core_records.at").into(),
-        ),
-        (
-            "base_abc.at".into(),
-            include_str!("../../../aac/mir/base_abc.at").into(),
-        ),
-        (
-            "base_ir.at".into(),
-            include_str!("../../../aac/mir/base_ir.at").into(),
-        ),
-        (
-            "lower_base.at".into(),
-            include_str!("../../../aac/mir/lower_base.at").into(),
-        ),
-        (
-            "verify_base.at".into(),
-            include_str!("../../../aac/mir/verify_base.at").into(),
-        ),
-        (
             "client.at".into(),
             include_str!("../../../aac/host/bridge/client.at").into(),
-        ),
-        (
-            "factory.at".into(),
-            include_str!("../../../aac/host/cte-entry/factory.at").into(),
         ),
         (
             "ct_domains_win.at".into(),
@@ -708,16 +531,8 @@ pub fn gen1_modules() -> Vec<(String, String)> {
             include_str!("../../../aac/driver/query.at").into(),
         ),
         (
-            "atom_data.at".into(),
-            include_str!("../../../aac/support/atom_data.at").into(),
-        ),
-        (
             "codec.at".into(),
             include_str!("../../../aac/support/codec.at").into(),
-        ),
-        (
-            "digest.at".into(),
-            include_str!("../../../aac/support/digest.at").into(),
         ),
         // stem disambiguation, see module header: same bytes, unique path.
         (
@@ -726,20 +541,10 @@ pub fn gen1_modules() -> Vec<(String, String)> {
         ),
         // crate-local boot reduction helpers (not part of S).
         ("boot_lib.at".into(), include_str!("../boot_lib.at").into()),
-        (
-            "hir_schema_data.at".into(),
-            ace_aac_syntax_conformance::hir_schema_source(),
-        ),
-        (
-            "builtin_source.at".into(),
-            ace_aac_syntax_conformance::builtin_source_module(),
-        ),
-        (
-            "platform_data.at".into(),
-            ace_aac_syntax_conformance::platform_signatures_source(),
-        ),
-    ];
+    ]);
     files.sort_by(|a, b| a.0.cmp(&b.0));
+    verify_generated_frontend_closure(&files)
+        .expect("PLAN-1508 strict generated-frontend isolation on gen1_modules()");
     files
 }
 
@@ -755,12 +560,14 @@ pub fn gen1_fingerprint() -> blake3::Hash {
     fingerprint_of(GEN1_MAIN_SOURCE, gen1_modules())
 }
 
-/// Pre-M7-C1 Gen1 compiler-entry module closure paired with [`gen1_modules`]
-/// on the `PackagesFace::AggregatesCt` lane. Switched together with
-/// [`gen1_modules`] and `auto-parser-auto` to the generated 5-module frontend
-/// (`ace_aac_syntax_conformance::semantic_modules()`) in M7-C1 (`PLAN-1504`).
+/// PLAN-1508 (M8 A2): Gen1 compiler-entry module closure paired with
+/// [`gen1_modules`] on the generated 5-module frontend (`generated-auto-av`,
+/// zero handwritten syntax files).
 pub fn gen1_compile_modules() -> Vec<(String, String)> {
-    ace_aac_syntax_conformance::handwritten_semantic_modules()
+    let files = ace_aac_syntax_conformance::semantic_modules();
+    verify_generated_frontend_closure(&files)
+        .expect("PLAN-1508 strict generated-frontend isolation on gen1_compile_modules()");
+    files
 }
 
 pub fn compile_fingerprint() -> blake3::Hash {
@@ -818,7 +625,10 @@ pub fn compile_gen1_compile() -> Result<PackageProduct, String> {
     use ace_core::source::packages::{
         AssemblyBackend, PackageAssemblyContext, ProviderChoice, TargetOs,
     };
-    use ace_source_query::modules::packages::assemble_stdlib_sys_inputs;
+    use ace_source_query::modules::packages::{
+        assemble_stdlib_sys_inputs, assembled_aggregates_caps,
+        compile_package_product_auto_prepared_with_context,
+    };
 
     let mut files = gen1_compile_modules();
     files.push(("main.at".to_owned(), COMPILE_DRIVER_SOURCE.to_owned()));
@@ -833,11 +643,14 @@ pub fn compile_gen1_compile() -> Result<PackageProduct, String> {
     );
     let inputs = assemble_stdlib_sys_inputs(&files, "app::main", &mut ctx)
         .map_err(|e| format!("aac1053-compile assemble: {e}"))?;
-    ace_source_query::modules::packages::compile_assembled_aggregates_inputs(
+    let lane_caps = assembled_aggregates_caps();
+    compile_package_product_auto_prepared_with_context(
         &inputs,
         "app::main",
+        &lane_caps,
         ace_aac_syntax_conformance::BUDGET,
-        &ctx,
+        Some(&ctx),
+        |_| Ok(()),
     )
     .map_err(|ds| {
         format!(
@@ -852,11 +665,41 @@ pub fn compile_gen1_compile() -> Result<PackageProduct, String> {
 }
 
 fn product_from(tag: &str, files: Vec<(String, String)>) -> Result<PackageProduct, String> {
-    ace_aac_host_conformance::sys_product_backend(
-        tag,
-        &files,
-        ace_core::source::packages::AssemblyBackend::Ac,
+    use ace_core::source::packages::{
+        AssemblyBackend, PackageAssemblyContext, ProviderChoice, TargetOs,
+    };
+    use ace_source_query::modules::packages::{
+        assemble_stdlib_sys_inputs, assembled_aggregates_caps,
+        compile_package_product_auto_prepared_with_context,
+    };
+
+    let target = if SPARK {
+        TargetOs::Linux
+    } else {
+        TargetOs::Windows
+    };
+    let mut ctx = PackageAssemblyContext::new(AssemblyBackend::Ac, ProviderChoice::Auto, target);
+    let inputs = assemble_stdlib_sys_inputs(&files, "app::main", &mut ctx)
+        .map_err(|e| format!("{tag} assemble sys: {e}"))?;
+    let lane_caps = assembled_aggregates_caps();
+    compile_package_product_auto_prepared_with_context(
+        &inputs,
+        "app::main",
+        &lane_caps,
+        ace_aac_syntax_conformance::BUDGET,
+        Some(&ctx),
+        |_| Ok(()),
     )
+    .map_err(|ds| {
+        format!(
+            "{tag} compile sys: {} {} {} @{}..{}",
+            ds[0].module,
+            ds[0].diagnostic.code,
+            ds[0].diagnostic.message,
+            ds[0].diagnostic.span.start,
+            ds[0].diagnostic.span.end
+        )
+    })
 }
 
 fn fingerprint_of(main_source: &str, modules: Vec<(String, String)>) -> blake3::Hash {
@@ -1349,6 +1192,8 @@ fn prepare_direct_debug(
         target: target.clone(),
         abi: DEBUG_ABI.to_owned(),
         frontend: preparation_cache::FRONTEND_SEMANTIC_DRIVER.to_owned(),
+        frontend_mode: preparation_cache::FRONTEND_MODE_GENERATED.to_owned(),
+        handwritten_syntax_files: handwritten_syntax_file_count(&modules),
         implementation: preparation_cache::PRODUCT_IMPLEMENTATION_AXIS.to_owned(),
         execution_target: probe.host_triple.clone(),
         provider: "auto".to_owned(),
@@ -1596,6 +1441,8 @@ fn prepare_a2r_lane(
         target: target.clone(),
         abi: RELEASE_ABI.to_owned(),
         frontend: preparation_cache::FRONTEND_SEMANTIC_DRIVER.to_owned(),
+        frontend_mode: preparation_cache::FRONTEND_MODE_GENERATED.to_owned(),
+        handwritten_syntax_files: handwritten_syntax_file_count(&modules),
         implementation: preparation_cache::PRODUCT_IMPLEMENTATION_AXIS.to_owned(),
         execution_target: probe.host_triple.clone(),
         provider: "auto".to_owned(),
@@ -1659,7 +1506,7 @@ fn prepare_a2r_lane(
         ctx.timings.gen0_check_ms += check_started.elapsed().as_millis();
         ctx.children.push(serde_json::json!({
             "stage": "gen0-check",
-            "note": "assemble_stdlib_sys_inputs + compile_assembled_aggregates_inputs",
+            "note": "assemble_stdlib_sys_inputs + compile_package_product_auto_prepared_with_context",
             "status": "success",
             "duration_ms": check_started.elapsed().as_millis() as u64,
         }));
@@ -1671,24 +1518,35 @@ fn prepare_a2r_lane(
                 ctx.generated_dir.display()
             )
         })?;
-        let target = ace_a2x_store::modules::packages::PackageA2xTarget::cold_aggregates(
-            &ctx.store_dir,
-            "aac1053-compile",
-            "app",
-            64 << 20,
-            ace_a2x_rust::RustTargetProvider::v1(),
-            &product,
-        )
-        .map_err(|err| format!("emit aac1053-compile: {err:?}"))?;
-        for (path, source) in &target.current.files {
+        let view = ace_a2x_rust::SemanticView::from_checked(&product.compiled.checked)
+            .map_err(|err| format!("emit aac1053-compile view: {err:?}"))?;
+        let program = ace_a2x_rust::lower_language_program(&view, "main")
+            .map_err(|err| format!("emit aac1053-compile lower: {err:?}"))?;
+        let exec_mode = if opt_level.is_some() {
+            "release"
+        } else {
+            "debug"
+        };
+        let exec_cfg =
+            ace_a2x_rust::canonical_execution_config(exec_mode, 67_108_864, None, false, false);
+        let fileset = ace_a2x_rust::assemble_language_file_set(
+            &view,
+            &program,
+            &product.compiled.input_hash,
+            &product.compiled.input_hash,
+            &exec_cfg,
+            "main",
+        );
+        let emitted_count = fileset.files.len();
+        for (path, source) in &fileset.files {
             std::fs::write(ctx.generated_dir.join(path), source)
                 .map_err(|err| format!("write generated source {}: {err}", path))?;
         }
         ctx.timings.a2r_emit_ms += emit_started.elapsed().as_millis();
         ctx.children.push(serde_json::json!({
             "stage": "a2r-emit",
-            "note": "PackageA2xTarget::cold_aggregates + generated file write",
-            "files": target.current.files.len(),
+            "note": "ace_a2x_rust::assemble_language_file_set + generated file write",
+            "files": emitted_count,
             "status": "success",
             "duration_ms": emit_started.elapsed().as_millis() as u64,
         }));
@@ -1725,7 +1583,7 @@ fn prepare_a2r_lane(
                 "codegen_backend": "rustc-llvm",
                 "opt_level": opt_level,
                 "a2r_schema": ace_a2x_store::modules::packages::PKG_A2X_SCHEMA,
-                "emitted_files": target.current.files.len(),
+                "emitted_files": emitted_count,
                 "rustc_program": rustc_path.display().to_string(),
                 "rustc_args": ctx.actual_rustc_args,
                 "rustc_invoked": true,
@@ -1959,18 +1817,22 @@ fn legacy_prepare_gen1(root: &Path, runtime: &Path) -> Result<PathBuf, Box<dyn s
             // budget; see the function's NOTE).
             let generated = root.join("generated-compile");
             std::fs::create_dir(&generated)?;
-            let target = ace_a2x_store::modules::packages::PackageA2xTarget::cold_aggregates(
-                &root.join("store-compile"),
-                "aac1053-compile",
-                "app",
-                // This is the A2R driver's build store quota. The paged front end
-                // and collections lowering together exceed 16 MiB of fragments.
-                64 << 20,
-                ace_a2x_rust::RustTargetProvider::v1(),
-                &compile,
-            )
-            .map_err(|e| format!("emit aac1053-compile: {e:?}"))?;
-            for (path, source) in &target.current.files {
+            let view = ace_a2x_rust::SemanticView::from_checked(&compile.compiled.checked)
+                .map_err(|e| format!("emit aac1053-compile view: {e:?}"))?;
+            let program = ace_a2x_rust::lower_language_program(&view, "main")
+                .map_err(|e| format!("emit aac1053-compile lower: {e:?}"))?;
+            let exec_cfg = ace_a2x_rust::canonical_execution_config(
+                "release", 67_108_864, None, false, false,
+            );
+            let fileset = ace_a2x_rust::assemble_language_file_set(
+                &view,
+                &program,
+                &compile.compiled.input_hash,
+                &compile.compiled.input_hash,
+                &exec_cfg,
+                "main",
+            );
+            for (path, source) in &fileset.files {
                 std::fs::write(generated.join(path), source)?;
             }
             let cexe = root.join(COMPILE_EXE);
@@ -2150,6 +2012,11 @@ fn admit_bound(
             Some(preparation_cache::FRONTEND_SEMANTIC_DRIVER),
         ),
         (
+            "frontend_mode",
+            parsed.frontend_mode.as_deref(),
+            Some(preparation_cache::FRONTEND_MODE_GENERATED),
+        ),
+        (
             "implementation",
             parsed.implementation.as_deref(),
             Some(preparation_cache::PRODUCT_IMPLEMENTATION_AXIS),
@@ -2163,6 +2030,12 @@ fn admit_bound(
                 wanted.unwrap_or("<unknown>")
             ));
         }
+    }
+    if parsed.handwritten_syntax_files != Some(0) {
+        return Err(format!(
+            "Gen1 manifest handwritten_syntax_files `{:?}` must be 0 (generated-auto-av isolation)",
+            parsed.handwritten_syntax_files
+        ));
     }
     let target = parsed
         .target
@@ -2211,6 +2084,10 @@ fn admit_bound(
             preparation_cache::FRONTEND_SEMANTIC_DRIVER.to_owned(),
         ),
         (
+            "frontend_mode",
+            preparation_cache::FRONTEND_MODE_GENERATED.to_owned(),
+        ),
+        (
             "implementation",
             preparation_cache::PRODUCT_IMPLEMENTATION_AXIS.to_owned(),
         ),
@@ -2240,6 +2117,16 @@ fn admit_bound(
                 "Gen1 preparation receipt {field} does not match compile.manifest"
             ));
         }
+    }
+    if receipt
+        .get("handwritten_syntax_files")
+        .and_then(|v| v.as_u64())
+        != Some(0)
+    {
+        return Err(
+            "Gen1 preparation receipt handwritten_syntax_files does not match compile.manifest (must be 0)"
+                .into(),
+        );
     }
     if let Some(effective) = receipt
         .get("effective_rustc_args")
@@ -2805,6 +2692,8 @@ mod mode_cli_and_consumer_tests {
                 target: SPARK_TARGET_TRIPLE,
                 abi: mode.abi(),
                 frontend: preparation_cache::FRONTEND_SEMANTIC_DRIVER,
+                frontend_mode: preparation_cache::FRONTEND_MODE_GENERATED,
+                handwritten_syntax_files: 0,
                 implementation: preparation_cache::PRODUCT_IMPLEMENTATION_AXIS,
                 execution_target: SPARK_TARGET_TRIPLE,
                 format: preparation_cache::COMPILE_MANIFEST_FORMAT,
@@ -2824,6 +2713,8 @@ mod mode_cli_and_consumer_tests {
             "target": SPARK_TARGET_TRIPLE,
             "abi": mode.abi(),
             "frontend": preparation_cache::FRONTEND_SEMANTIC_DRIVER,
+            "frontend_mode": preparation_cache::FRONTEND_MODE_GENERATED,
+            "handwritten_syntax_files": 0,
             "implementation": preparation_cache::PRODUCT_IMPLEMENTATION_AXIS,
             "execution_target": SPARK_TARGET_TRIPLE,
             "fingerprint": fingerprint,
@@ -3297,6 +3188,62 @@ mod mode_cli_and_consumer_tests {
             Some(v) => std::env::set_var("RUSTC", v),
             None => std::env::remove_var("RUSTC"),
         }
+    }
+
+    #[test]
+    fn plan1508_generated_frontend_closure_and_admission_controls() {
+        let boot_mods = gen1_modules();
+        let compile_mods = gen1_compile_modules();
+        assert_eq!(
+            handwritten_syntax_file_count(&boot_mods),
+            0,
+            "gen1_modules() must contain 0 handwritten syntax files"
+        );
+        assert_eq!(
+            handwritten_syntax_file_count(&compile_mods),
+            0,
+            "gen1_compile_modules() must contain 0 handwritten syntax files"
+        );
+        verify_generated_frontend_closure(&boot_mods)
+            .expect("gen1_modules must satisfy generated-auto-av closure");
+        verify_generated_frontend_closure(&compile_mods)
+            .expect("gen1_compile_modules must satisfy generated-auto-av closure");
+
+        // Tampering with frontend_mode or handwritten_syntax_files in manifest or receipt must fail closed.
+        let dir = tempfile_dir("prep-frontend-tamper");
+        make_valid_prep(&dir, Gen1Mode::Release);
+        admit_compile_from_with_mode(&dir, Some(Gen1Mode::Release))
+            .expect("clean generated-auto-av prep must be admitted");
+
+        let manifest_path = dir.join(COMPILE_MANIFEST);
+        let good_manifest = std::fs::read_to_string(&manifest_path).unwrap();
+        let bad_mode_manifest = good_manifest.replace(
+            "frontend_mode=generated-auto-av",
+            "frontend_mode=handwritten",
+        );
+        std::fs::write(&manifest_path, &bad_mode_manifest).unwrap();
+        let err = admit_compile_from_with_mode(&dir, Some(Gen1Mode::Release)).unwrap_err();
+        assert!(err.contains("frontend_mode"), "{err}");
+
+        let bad_hw_manifest = good_manifest.replace(
+            "handwritten_syntax_files=0",
+            "handwritten_syntax_files=1",
+        );
+        std::fs::write(&manifest_path, &bad_hw_manifest).unwrap();
+        let err = admit_compile_from_with_mode(&dir, Some(Gen1Mode::Release)).unwrap_err();
+        assert!(err.contains("handwritten_syntax_files"), "{err}");
+
+        std::fs::write(&manifest_path, &good_manifest).unwrap();
+        let receipt_path = dir.join(preparation_cache::RECEIPT_FILE);
+        let good_receipt = std::fs::read_to_string(&receipt_path).unwrap();
+        let bad_receipt = good_receipt.replace(
+            "\"handwritten_syntax_files\": 0",
+            "\"handwritten_syntax_files\": 5",
+        );
+        std::fs::write(&receipt_path, &bad_receipt).unwrap();
+        let err = admit_compile_from_with_mode(&dir, Some(Gen1Mode::Release)).unwrap_err();
+        assert!(err.contains("handwritten_syntax_files"), "{err}");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     static ENV_LOCK: Mutex<()> = Mutex::new(());

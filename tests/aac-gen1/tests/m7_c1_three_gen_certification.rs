@@ -15,8 +15,8 @@ use std::process::Command;
 
 use ace_aac_gen1_conformance::certification::{
     canonical_map_sha256, evaluate_corpus_ledger, verify_three_gen_frontend_receipts, CorpusLedger,
-    FrontendGenReceipt, GenerationId, RequiredCorpus, FRONTEND_FIVE_MODULES,
-    PURE_AUTO_GENERATOR_FILES,
+    FrontendGenReceipt, GenerationId, RequiredCorpus, DIRECT_AAC_GENERATOR_BUILD_PATH,
+    FRONTEND_FIVE_MODULES, PURE_AUTO_GENERATOR_FILES,
 };
 use ace_aac_gen1_conformance::elf::{
     verify_declared_elf_runtime, verify_declared_gen0_host_elf_runtime,
@@ -341,13 +341,31 @@ fn v02_three_gen_pure_auto_generator_5_module_parity_and_1b_tamper() {
         "all 8 locked profiles must be verified in multi_profile_summary"
     );
 
-    // Live 1-byte grammar tamper test using prebuilt Gen3 pure Auto generator binary (< 2s).
-    let gen3_bin = root.join("generator/gen3/auto-parser-auto-gen3");
+    // Verify all 3 direct-AAC auto-parser-auto static ELF64 binaries (0 PT_INTERP, 0 PT_DYNAMIC,
+    // 0 forbidden symbols, build_path == aac-direct-native-elf64, Gen2 == Gen3 0-byte diff).
+    assert_eq!(fe.gen1.generator_build_path, DIRECT_AAC_GENERATOR_BUILD_PATH);
+    assert_eq!(fe.gen2.generator_build_path, DIRECT_AAC_GENERATOR_BUILD_PATH);
+    assert_eq!(fe.gen3.generator_build_path, DIRECT_AAC_GENERATOR_BUILD_PATH);
+    let gen1_bin = root.join("generator/gen1/auto-parser-auto.elf");
+    let gen2_bin = root.join("generator/gen2/auto-parser-auto.elf");
+    let gen3_bin = root.join("generator/gen3/auto-parser-auto.elf");
+    let gen1_bin_bytes = fs::read(&gen1_bin).expect("read gen1 auto-parser-auto.elf");
+    let gen2_bin_bytes = fs::read(&gen2_bin).expect("read gen2 auto-parser-auto.elf");
+    let gen3_bin_bytes = fs::read(&gen3_bin).expect("read gen3 auto-parser-auto.elf");
+    verify_declared_elf_runtime(&gen1_bin_bytes).expect("gen1 auto-parser-auto ELF64 audit");
+    verify_declared_elf_runtime(&gen2_bin_bytes).expect("gen2 auto-parser-auto ELF64 audit");
+    verify_declared_elf_runtime(&gen3_bin_bytes).expect("gen3 auto-parser-auto ELF64 audit");
     assert_eq!(
-        sha256_file(&gen3_bin),
+        gen2_bin_bytes, gen3_bin_bytes,
+        "Gen2 vs Gen3 direct-AAC auto-parser-auto.elf must have 0-byte diff"
+    );
+    assert_eq!(
+        sha256_hex(&gen3_bin_bytes),
         fe.gen3.generator_exe_sha256,
         "gen3 generator binary SHA-256 drift"
     );
+
+    // Live 1-byte grammar tamper test using prebuilt Gen3 direct-AAC generator binary (< 2s).
     let tmp = scratch("m7-c1-tamper");
     let offset = fe.tamper_control.mutated_offset as usize;
     let mut mutated = grammar_src.as_bytes().to_vec();
@@ -358,17 +376,22 @@ fn v02_three_gen_pure_auto_generator_5_module_parity_and_1b_tamper() {
     };
     let mutated_str = String::from_utf8(mutated).expect("valid UTF-8");
     let req_path = tmp.join("tampered-req.txt");
+    let out_path = tmp.join("tampered-out.txt");
     fs::write(
         &req_path,
         format!("PROFILE:aac\n---GRAMMAR---\n{mutated_str}"),
     )
     .unwrap();
     let out = Command::new(&gen3_bin)
-        .args(["emit", req_path.to_str().unwrap()])
+        .env_clear()
+        .env("A2X_RT_BUDGET", "1073741824")
+        .env("APA_MODE", "emit")
+        .env("APA_INPUT", &req_path)
+        .env("APA_OUTPUT", &out_path)
         .output()
         .expect("run prebuilt gen3 generator on tampered grammar");
     assert!(out.status.success(), "gen3 generator exited non-zero");
-    let stdout = String::from_utf8(out.stdout).expect("UTF-8");
+    let stdout = fs::read_to_string(&out_path).expect("read tampered generator output");
     let live_tamper_digest = if stdout.starts_with("ERR ") {
         format!("ERR:{}", stdout.trim())
     } else {
@@ -792,6 +815,40 @@ fn v04_aac_cert_parent_gate_and_frontend_generator_tamper_refusals() {
         val_text["code"].as_str(),
         Some("cert.determinism-code-diff")
     );
+
+    // 10. PLAN-1508 negative control: non-direct-AAC generator impersonation => exit 3 cert.generator-tamper.
+    let mut fe_impersonate = fe_base.clone();
+    fe_impersonate["gen2"]["generator_build_path"] =
+        Value::String("ace-core+a2x-rust+rustc-isolated-per-gen".to_owned());
+    let fe_impersonate_path = tmp.join("fe-impersonate.json");
+    fs::write(
+        &fe_impersonate_path,
+        serde_json::to_vec(&fe_impersonate).unwrap(),
+    )
+    .unwrap();
+    let (rc, val) = run_eval(&probe_manifest, &p1, &p2, &p3, &g3_dir, &fe_impersonate_path);
+    assert_eq!(rc, 3);
+    assert_eq!(val["code"].as_str(), Some("cert.generator-tamper"));
+
+    // 11. PLAN-1508 negative control: smuggled handwritten syntax file in s-project => exit 3 cert.handwritten-syntax-smuggled.
+    let g3_smuggle_dir = tmp.join("g3-handwritten-smuggle");
+    fs::create_dir_all(g3_smuggle_dir.join("s-project")).unwrap();
+    for file in [
+        COMPILE_EXE,
+        COMPILE_MANIFEST,
+        ace_aac_gen1_conformance::BRIDGE_EXE,
+        ace_aac_gen1_conformance::TOOLS_MANIFEST,
+    ] {
+        fs::copy(g3_dir.join(file), g3_smuggle_dir.join(file)).unwrap();
+    }
+    fs::write(
+        g3_smuggle_dir.join("s-project/syntax_parse.at"),
+        "pub fn smuggled() int { return 0 }\n",
+    )
+    .unwrap();
+    let (rc, val) = run_eval(&probe_manifest, &p1, &p2, &p3, &g3_smuggle_dir, &fe_path);
+    assert_eq!(rc, 3);
+    assert_eq!(val["code"].as_str(), Some("cert.handwritten-syntax-smuggled"));
 
     let _ = fs::remove_dir_all(tmp);
 }

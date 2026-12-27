@@ -328,20 +328,54 @@ fn slice_op() int { return 27 }
 fn not_op() int { return 35 }
 fn neg_op() int { return 36 }
 
-fn add_small_constant(constants List<List<int>>, lane int, value int) int {
-    let index = paged_len(constants) / exact_literal_stride()
+fn small_const_bucket(lane int, value int) int {
+    let h = (lane.to(i64) * 2654435761i64) ^ (value.to(i64) * 2246822519i64)
+    return (h & 16383i64).to(int)
+}
+
+fn add_small_constant(constants List<List<int>>, const_index List<int>, lane int, value int) int {
     var magnitude = value.to(i64)
     var negative = 0
     if (value < 0) {
         negative = 1
         magnitude = 0i64 - magnitude
     }
+    let lo16 = (magnitude % 65536i64).to(int)
+    let hi16 = (magnitude / 65536i64).to(int)
+    let index = paged_len(constants) / exact_literal_stride()
+    if (const_index.len() == 0 && index >= 256) {
+        var ci = 0
+        for (ci < 16384) {
+            const_index.push(-1)
+            ci = ci + 1
+        }
+    }
+    let cap = const_index.len()
+    var b = 0
+    var probe = 0
+    if (cap > 0) {
+        b = small_const_bucket(lane, value)
+        for (probe < 128) {
+            let existing = const_index.get(b)
+            if (existing < 0) { break }
+            let base = existing * exact_literal_stride()
+            if (paged_get(constants, base) == lane && paged_get(constants, base + 1) == negative && paged_get(constants, base + 2) == lo16 && paged_get(constants, base + 3) == hi16 && paged_get(constants, base + 4) == 0 && paged_get(constants, base + 5) == 0) {
+                return existing
+            }
+            b = b + 1
+            if (b >= cap) { b = 0 }
+            probe = probe + 1
+        }
+    }
     paged_push(constants, lane)
     paged_push(constants, negative)
-    paged_push(constants, (magnitude % 65536i64).to(int))
-    paged_push(constants, (magnitude / 65536i64).to(int))
+    paged_push(constants, lo16)
+    paged_push(constants, hi16)
     paged_push(constants, 0)
     paged_push(constants, 0)
+    if (cap > 0 && probe < 128) {
+        const_index.set(b, index)
+    }
     return index
 }
 
@@ -653,7 +687,7 @@ fn lower_call_instruction(owner int, current List<List<int>>, views List<List<in
     return 0
 }
 
-fn lower_expression(id int, owner int, current List<List<int>>, views List<List<int>>, exprs List<List<int>>, expr_pos List<List<int>>, arg_index List<List<int>>, args List<List<int>>, recs List<List<int>>, functions List<List<int>>, slots List<List<int>>, blocks List<List<int>>, instrs List<List<int>>, operands List<List<int>>, constants List<List<int>>, globals List<List<int>>, spare List<List<int>>, bound List<int>, try_ctx List<List<int>>, active_hir int, block_parents List<List<int>>, view_locals List<List<int>>, fuel List<int>, deadline i64) int {
+fn lower_expression(id int, owner int, current List<List<int>>, views List<List<int>>, exprs List<List<int>>, expr_pos List<List<int>>, arg_index List<List<int>>, args List<List<int>>, recs List<List<int>>, functions List<List<int>>, slots List<List<int>>, blocks List<List<int>>, instrs List<List<int>>, operands List<List<int>>, constants List<List<int>>, const_index List<int>, globals List<List<int>>, spare List<List<int>>, bound List<int>, try_ctx List<List<int>>, active_hir int, block_parents List<List<int>>, view_locals List<List<int>>, fuel List<int>, deadline i64) int {
     var work = paged_new()
     var results = paged_new()
     var range = List<int>.new()
@@ -698,7 +732,7 @@ fn lower_expression(id int, owner int, current List<List<int>>, views List<List<
                 }
                 let dst = temp_slot(slots, owner, lane, spare, bound)
                 var literal = data / exact_literal_stride()
-                if (op == constant_op() || op == char_literal_op()) { literal = add_small_constant(constants, lane, data) }
+                if (op == constant_op() || op == char_literal_op()) { literal = add_small_constant(constants, const_index, lane, data) }
                 add_instruction(instrs, block, constant_instruction(), dst, literal, -1, 0, expr)
                 paged_push(results, dst)
                 continue
@@ -791,7 +825,7 @@ fn lower_expression(id int, owner int, current List<List<int>>, views List<List<
             }
             let finished = finish_block(blocks, block, branch_terminator(), lhs, yes, no)
             if (finished != 0) { return finished }
-            let literal = add_small_constant(constants, boolean_type(), result)
+            let literal = add_small_constant(constants, const_index, boolean_type(), result)
             add_instruction(instrs, skipped, constant_instruction(), dst, literal, -1, 0, expr)
             finish_block(blocks, skipped, jump_terminator(), -1, join, -1)
             paged_set(current, 0, right)
@@ -1114,7 +1148,7 @@ fn lower_expression(id int, owner int, current List<List<int>>, views List<List<
                 }
             }
             let codepoint = temp_slot(slots, owner, integer_type(), spare, bound)
-            let ten = add_small_constant(constants, integer_type(), 10)
+            let ten = add_small_constant(constants, const_index, integer_type(), 10)
             add_instruction(instrs, active, constant_instruction(), codepoint, ten, -1, 0, expr)
             let newline_char = temp_slot(slots, owner, char_type(), spare, bound)
             add_instruction(instrs, active, char_from_codepoint_instruction(), newline_char, codepoint, -1, -1, expr)
@@ -1324,7 +1358,7 @@ fn push_body(work List<List<int>>, source int, entry int, next int, stop int, re
     return 0
 }
 
-fn lower_hir_block(source int, owner int, entry_bb int, next int, stop int, repeat int, loop_depth int, try_ctx List<List<int>>, block_parents List<List<int>>, view_locals List<List<int>>, views List<List<int>>, exprs List<List<int>>, arg_index List<List<int>>, expr_pos List<List<int>>, args List<List<int>>, recs List<List<int>>, hir_blocks List<List<int>>, statements List<List<int>>, functions List<List<int>>, slots List<List<int>>, locals List<List<int>>, blocks List<List<int>>, instrs List<List<int>>, operands List<List<int>>, constants List<List<int>>, globals List<List<int>>, spare List<List<int>>, bound List<int>, local_rows List<int>, fuel List<int>, deadline i64) int {
+fn lower_hir_block(source int, owner int, entry_bb int, next int, stop int, repeat int, loop_depth int, try_ctx List<List<int>>, block_parents List<List<int>>, view_locals List<List<int>>, views List<List<int>>, exprs List<List<int>>, arg_index List<List<int>>, expr_pos List<List<int>>, args List<List<int>>, recs List<List<int>>, hir_blocks List<List<int>>, statements List<List<int>>, functions List<List<int>>, slots List<List<int>>, locals List<List<int>>, blocks List<List<int>>, instrs List<List<int>>, operands List<List<int>>, constants List<List<int>>, const_index List<int>, globals List<List<int>>, spare List<List<int>>, bound List<int>, local_rows List<int>, fuel List<int>, deadline i64) int {
     var current = paged_new()
     paged_push(current, entry_bb)
     let block = indexed_id(views, hir_block_index(), source, 6, fuel, deadline)
@@ -1352,7 +1386,7 @@ fn lower_hir_block(source int, owner int, entry_bb int, next int, stop int, repe
             paged_push(block_parents, second)
             paged_push(block_parents, source)
             paged_push(block_parents, 1)
-            let l_st = lower_hir_block(second, owner, body, body, after, body, loop_depth + 1, try_ctx, block_parents, view_locals, views, exprs, arg_index, expr_pos, args, recs, hir_blocks, statements, functions, slots, locals, blocks, instrs, operands, constants, globals, spare, bound, local_rows, fuel, deadline)
+            let l_st = lower_hir_block(second, owner, body, body, after, body, loop_depth + 1, try_ctx, block_parents, view_locals, views, exprs, arg_index, expr_pos, args, recs, hir_blocks, statements, functions, slots, locals, blocks, instrs, operands, constants, const_index, globals, spare, bound, local_rows, fuel, deadline)
             if (l_st != 0) { return l_st }
             paged_set(current, 0, after)
         } else {
@@ -1405,7 +1439,7 @@ fn lower_hir_block(source int, owner int, entry_bb int, next int, stop int, repe
                 paged_push(try_ctx, fin_blk)
                 paged_push(try_ctx, source)
                 paged_push(try_ctx, loop_depth)
-                let st_try = lower_hir_block(try_blk, owner, try_bb, fin_normal_bb, stop, repeat, loop_depth, try_ctx, block_parents, view_locals, views, exprs, arg_index, expr_pos, args, recs, hir_blocks, statements, functions, slots, locals, blocks, instrs, operands, constants, globals, spare, bound, local_rows, fuel, deadline)
+                let st_try = lower_hir_block(try_blk, owner, try_bb, fin_normal_bb, stop, repeat, loop_depth, try_ctx, block_parents, view_locals, views, exprs, arg_index, expr_pos, args, recs, hir_blocks, statements, functions, slots, locals, blocks, instrs, operands, constants, const_index, globals, spare, bound, local_rows, fuel, deadline)
                 var pop_i = 0
                 for (pop_i < 6) { paged_pop(try_ctx); pop_i = pop_i + 1 }
                 if (st_try != 0) { return st_try }
@@ -1419,7 +1453,7 @@ fn lower_hir_block(source int, owner int, entry_bb int, next int, stop int, repe
                     paged_push(try_ctx, fin_blk)
                     paged_push(try_ctx, source)
                     paged_push(try_ctx, loop_depth)
-                    let st_c = lower_hir_block(catch_blk, owner, catch_bb, fin_normal_bb, stop, repeat, loop_depth, try_ctx, block_parents, view_locals, views, exprs, arg_index, expr_pos, args, recs, hir_blocks, statements, functions, slots, locals, blocks, instrs, operands, constants, globals, spare, bound, local_rows, fuel, deadline)
+                    let st_c = lower_hir_block(catch_blk, owner, catch_bb, fin_normal_bb, stop, repeat, loop_depth, try_ctx, block_parents, view_locals, views, exprs, arg_index, expr_pos, args, recs, hir_blocks, statements, functions, slots, locals, blocks, instrs, operands, constants, const_index, globals, spare, bound, local_rows, fuel, deadline)
                     pop_i = 0
                     for (pop_i < 6) { paged_pop(try_ctx); pop_i = pop_i + 1 }
                     if (st_c != 0) { return st_c }
@@ -1428,10 +1462,10 @@ fn lower_hir_block(source int, owner int, entry_bb int, next int, stop int, repe
                     paged_push(block_parents, fin_blk)
                     paged_push(block_parents, source)
                     paged_push(block_parents, 0)
-                    let st_fn = lower_hir_block(fin_blk, owner, fin_normal_bb, after_bb, stop, repeat, loop_depth, try_ctx, block_parents, view_locals, views, exprs, arg_index, expr_pos, args, recs, hir_blocks, statements, functions, slots, locals, blocks, instrs, operands, constants, globals, spare, bound, local_rows, fuel, deadline)
+                    let st_fn = lower_hir_block(fin_blk, owner, fin_normal_bb, after_bb, stop, repeat, loop_depth, try_ctx, block_parents, view_locals, views, exprs, arg_index, expr_pos, args, recs, hir_blocks, statements, functions, slots, locals, blocks, instrs, operands, constants, const_index, globals, spare, bound, local_rows, fuel, deadline)
                     if (st_fn != 0) { return st_fn }
                     let fin_unw_exit = add_block(blocks, owner, fin_blk)
-                    let st_fu = lower_hir_block(fin_blk, owner, fin_unwind_bb, fin_unw_exit, stop, repeat, loop_depth, try_ctx, block_parents, view_locals, views, exprs, arg_index, expr_pos, args, recs, hir_blocks, statements, functions, slots, locals, blocks, instrs, operands, constants, globals, spare, bound, local_rows, fuel, deadline)
+                    let st_fu = lower_hir_block(fin_blk, owner, fin_unwind_bb, fin_unw_exit, stop, repeat, loop_depth, try_ctx, block_parents, view_locals, views, exprs, arg_index, expr_pos, args, recs, hir_blocks, statements, functions, slots, locals, blocks, instrs, operands, constants, const_index, globals, spare, bound, local_rows, fuel, deadline)
                     if (st_fu != 0) { return st_fu }
                     if (outer_unwind >= 0) {
                         let st_r = finish_block(blocks, fin_unw_exit, raise_terminator(), fin_err_slot, outer_unwind, outer_err)
@@ -1443,7 +1477,7 @@ fn lower_hir_block(source int, owner int, entry_bb int, next int, stop int, repe
                 }
                 paged_set(current, 0, after_bb)
             } else {
-                let value = lower_expression(second, owner, current, views, exprs, expr_pos, arg_index, args, recs, functions, slots, blocks, instrs, operands, constants, globals, spare, bound, try_ctx, source, block_parents, view_locals, fuel, deadline)
+                let value = lower_expression(second, owner, current, views, exprs, expr_pos, arg_index, args, recs, functions, slots, blocks, instrs, operands, constants, const_index, globals, spare, bound, try_ctx, source, block_parents, view_locals, fuel, deadline)
                 if (value < 0) { return value }
                 if (op == if_statement()) {
                     let join = add_block(blocks, owner, source)
@@ -1454,13 +1488,13 @@ fn lower_hir_block(source int, owner int, entry_bb int, next int, stop int, repe
                         paged_push(block_parents, other)
                         paged_push(block_parents, source)
                         paged_push(block_parents, 0)
-                        let st_no = lower_hir_block(other, owner, no, join, stop, repeat, loop_depth, try_ctx, block_parents, view_locals, views, exprs, arg_index, expr_pos, args, recs, hir_blocks, statements, functions, slots, locals, blocks, instrs, operands, constants, globals, spare, bound, local_rows, fuel, deadline)
+                        let st_no = lower_hir_block(other, owner, no, join, stop, repeat, loop_depth, try_ctx, block_parents, view_locals, views, exprs, arg_index, expr_pos, args, recs, hir_blocks, statements, functions, slots, locals, blocks, instrs, operands, constants, const_index, globals, spare, bound, local_rows, fuel, deadline)
                         if (st_no != 0) { return st_no }
                     }
                     paged_push(block_parents, first)
                     paged_push(block_parents, source)
                     paged_push(block_parents, 0)
-                    let st_yes = lower_hir_block(first, owner, yes, join, stop, repeat, loop_depth, try_ctx, block_parents, view_locals, views, exprs, arg_index, expr_pos, args, recs, hir_blocks, statements, functions, slots, locals, blocks, instrs, operands, constants, globals, spare, bound, local_rows, fuel, deadline)
+                    let st_yes = lower_hir_block(first, owner, yes, join, stop, repeat, loop_depth, try_ctx, block_parents, view_locals, views, exprs, arg_index, expr_pos, args, recs, hir_blocks, statements, functions, slots, locals, blocks, instrs, operands, constants, const_index, globals, spare, bound, local_rows, fuel, deadline)
                     if (st_yes != 0) { return st_yes }
                     let status = finish_block(blocks, paged_get(current, 0), branch_terminator(), value, yes, no)
                     if (status != 0) { return status }
@@ -1516,7 +1550,7 @@ fn lower_hir_block(source int, owner int, entry_bb int, next int, stop int, repe
             if (result < 0) {
                 value = temp_slot(slots, owner, unit_type(), spare, bound)
             } else {
-                value = lower_expression(result, owner, current, views, exprs, expr_pos, arg_index, args, recs, functions, slots, blocks, instrs, operands, constants, globals, spare, bound, try_ctx, source, block_parents, view_locals, fuel, deadline)
+                value = lower_expression(result, owner, current, views, exprs, expr_pos, arg_index, args, recs, functions, slots, blocks, instrs, operands, constants, const_index, globals, spare, bound, try_ctx, source, block_parents, view_locals, fuel, deadline)
                 if (value < 0) { return value }
                 if (paged_get(slots, value * slot_stride() + 3) == place_borrow_origin() && !is_list(recs, slot_lane(slots, value))) {
                     let val_lane = slot_lane(slots, value)
@@ -1577,7 +1611,7 @@ fn lower_hir_block(source int, owner int, entry_bb int, next int, stop int, repe
                 paged_push(saved, s_ld)
                 if (s_fb >= 0) {
                     let fin_ret_bb = add_block(blocks, owner, s_fb)
-                    let st_fr = lower_hir_block(s_fb, owner, paged_get(current, 0), fin_ret_bb, stop, repeat, s_ld, try_ctx, block_parents, view_locals, views, exprs, arg_index, expr_pos, args, recs, hir_blocks, statements, functions, slots, locals, blocks, instrs, operands, constants, globals, spare, bound, local_rows, fuel, deadline)
+                    let st_fr = lower_hir_block(s_fb, owner, paged_get(current, 0), fin_ret_bb, stop, repeat, s_ld, try_ctx, block_parents, view_locals, views, exprs, arg_index, expr_pos, args, recs, hir_blocks, statements, functions, slots, locals, blocks, instrs, operands, constants, const_index, globals, spare, bound, local_rows, fuel, deadline)
                     if (st_fr != 0) { return st_fr }
                     paged_set(current, 0, fin_ret_bb)
                 }
@@ -1633,7 +1667,7 @@ fn lower_hir_block(source int, owner int, entry_bb int, next int, stop int, repe
                     paged_push(saved_lp, s_ld)
                     if (s_fb >= 0) {
                         let fin_lp_bb = add_block(blocks, owner, s_fb)
-                        let st_fl = lower_hir_block(s_fb, owner, paged_get(current, 0), fin_lp_bb, stop, repeat, s_ld, try_ctx, block_parents, view_locals, views, exprs, arg_index, expr_pos, args, recs, hir_blocks, statements, functions, slots, locals, blocks, instrs, operands, constants, globals, spare, bound, local_rows, fuel, deadline)
+                        let st_fl = lower_hir_block(s_fb, owner, paged_get(current, 0), fin_lp_bb, stop, repeat, s_ld, try_ctx, block_parents, view_locals, views, exprs, arg_index, expr_pos, args, recs, hir_blocks, statements, functions, slots, locals, blocks, instrs, operands, constants, const_index, globals, spare, bound, local_rows, fuel, deadline)
                         if (st_fl != 0) { return st_fl }
                         paged_set(current, 0, fin_lp_bb)
                     }
@@ -1670,7 +1704,7 @@ fn lower_hir_block(source int, owner int, entry_bb int, next int, stop int, repe
     return 0
 }
 
-fn lower_body(hir_entry int, owner int, entry int, views List<List<int>>, exprs List<List<int>>, arg_index List<List<int>>, expr_pos List<List<int>>, args List<List<int>>, recs List<List<int>>, hir_blocks List<List<int>>, statements List<List<int>>, functions List<List<int>>, slots List<List<int>>, locals List<List<int>>, blocks List<List<int>>, instrs List<List<int>>, operands List<List<int>>, constants List<List<int>>, globals List<List<int>>, fuel List<int>, deadline i64) int {
+fn lower_body(hir_entry int, owner int, entry int, views List<List<int>>, exprs List<List<int>>, arg_index List<List<int>>, expr_pos List<List<int>>, args List<List<int>>, recs List<List<int>>, hir_blocks List<List<int>>, statements List<List<int>>, functions List<List<int>>, slots List<List<int>>, locals List<List<int>>, blocks List<List<int>>, instrs List<List<int>>, operands List<List<int>>, constants List<List<int>>, const_index List<int>, globals List<List<int>>, fuel List<int>, deadline i64) int {
     var block_parents = paged_new()
     var view_locals = paged_new()
     var try_ctx = paged_new()
@@ -1680,7 +1714,7 @@ fn lower_body(hir_entry int, owner int, entry int, views List<List<int>>, exprs 
     var spare = paged_new()
     var bound = List<int>.new()
     bound.push(0)
-    return lower_hir_block(hir_entry, owner, entry, -1, -1, -1, 0, try_ctx, block_parents, view_locals, views, exprs, arg_index, expr_pos, args, recs, hir_blocks, statements, functions, slots, locals, blocks, instrs, operands, constants, globals, spare, bound, local_rows, fuel, deadline)
+    return lower_hir_block(hir_entry, owner, entry, -1, -1, -1, 0, try_ctx, block_parents, view_locals, views, exprs, arg_index, expr_pos, args, recs, hir_blocks, statements, functions, slots, locals, blocks, instrs, operands, constants, const_index, globals, spare, bound, local_rows, fuel, deadline)
 }
 
 pub fn lower_base(defs List<List<int>>, locals List<List<int>>, exprs List<List<int>>, expr_pos List<List<int>>, arg_index List<List<int>>, args List<List<int>>, recs List<List<int>>, hir_blocks List<List<int>>, statements List<List<int>>, functions List<List<int>>, slots List<List<int>>, blocks List<List<int>>, instrs List<List<int>>, operands List<List<int>>, constants List<List<int>>, globals List<List<int>>, fuel List<int>, deadline i64) int {
@@ -1754,6 +1788,7 @@ pub fn lower_base(defs List<List<int>>, locals List<List<int>>, exprs List<List<
     index_add(views, function_index(), functions, function_stride(), 0, fuel, deadline)
     index_add(views, slots_by_local(), slots, slot_stride(), 3, fuel, deadline)
     index_add(views, slots_by_function(), slots, slot_stride(), 0, fuel, deadline)
+    var const_index = List<int>.new()
     definition = 0
     for (definition < paged_len(defs)) {
         if (!account(fuel, deadline, 0)) { return bind_budget() }
@@ -1768,7 +1803,7 @@ pub fn lower_base(defs List<List<int>>, locals List<List<int>>, exprs List<List<
         let hir_entry = paged_get(defs, definition + 3)
         let entry = add_block(blocks, function, hir_entry)
         paged_set(functions, function * function_stride() + 3, entry)
-        let status = lower_body(hir_entry, function, entry, views, exprs, arg_index, expr_pos, args, recs, hir_blocks, statements, functions, slots, locals, blocks, instrs, operands, constants, globals, fuel, deadline)
+        let status = lower_body(hir_entry, function, entry, views, exprs, arg_index, expr_pos, args, recs, hir_blocks, statements, functions, slots, locals, blocks, instrs, operands, constants, const_index, globals, fuel, deadline)
         if (status != 0) { return status }
         definition = definition + 4
     }

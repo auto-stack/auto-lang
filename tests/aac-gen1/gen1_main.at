@@ -26,15 +26,18 @@ use app.digest.sha256_hex
 use app.codec.code_names
 use app.support_driver.sha256_case
 use app.atom_data.atom_profile
-use app.syntax_frontend.str_to_bytes
-use app.syntax_grammar_data.auto_parts
-use app.syntax_cst.flag_missing
-use app.syntax_incremental.rescan_window
+use app.semantic_frontend.frontend_id
+use app.aace_frontend_rt.str_to_bytes
+use app.aace_frontend_rt.flag_missing
+use app.aace_frontend_rt.fstr_default
+use app.aace_gen_kinds.n_tokens
+use app.aace_gen_kinds.n_rules
+use app.aace_gen_kinds.n_fields
+use app.aace_gen_lexer.lex_st_new
+use app.aace_gen_parser.first_word_width
+use app.aace_gen_ast.ast_stride
+use app.profile_identity.grammar_id
 use app.syntax_snapshot.page_size
-use app.syntax_lexer.st_new
-use app.syntax_program.mtag_lit
-use app.syntax_fstr.fstr_default
-use app.source_ast.ast_stride
 use app.source_position.byte_offset_utf8
 use app.semantic_tree.row_count
 use app.binding.function_decl
@@ -77,14 +80,17 @@ fn main() int {
     c = mix_str(c, code_names())
     c = mix_str(c, sha256_case("abc"))
     c = mix_str(c, atom_profile())
-    // syntax front end + grammar data
+    // generated 5-module syntax front end + profile identity (zero handwritten syntax)
+    c = mix_str(c, frontend_id())
+    c = mix_str(c, grammar_id())
     c = mix_int(c, str_to_bytes("gen1").len())
-    c = mix_int(c, auto_parts().len())
+    c = mix_int(c, n_tokens())
+    c = mix_int(c, n_rules())
+    c = mix_int(c, n_fields())
     c = mix_int(c, flag_missing())
-    c = mix_int(c, rescan_window())
     c = mix_int(c, page_size())
-    c = mix_int(c, st_new().len())
-    c = mix_int(c, mtag_lit())
+    c = mix_int(c, lex_st_new(0).len())
+    c = mix_int(c, first_word_width())
     c = mix_int(c, fstr_default())
     // source projection
     c = mix_int(c, ast_stride())

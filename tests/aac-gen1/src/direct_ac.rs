@@ -23,7 +23,8 @@ use ace_native::linux_lang::{
 };
 use ace_native::mn_target::TargetDesc;
 use ace_source_query::modules::packages::{
-    assemble_stdlib_sys_inputs, compile_assembled_aggregates_inputs,
+    assemble_stdlib_sys_inputs, assembled_aggregates_caps,
+    compile_package_product_auto_prepared_with_context,
 };
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
@@ -624,8 +625,15 @@ pub(crate) fn build_configured(
             .borrow_mut()
             .insert("assemble".into(), asm_start.elapsed().as_millis() as u64);
         let check_start = Instant::now();
-        let product = match compile_assembled_aggregates_inputs(&inputs, "app::main", BUDGET, &ctx)
-        {
+        let lane_caps = assembled_aggregates_caps();
+        let product = match compile_package_product_auto_prepared_with_context(
+            &inputs,
+            "app::main",
+            &lane_caps,
+            BUDGET,
+            Some(&ctx),
+            |_| Ok(()),
+        ) {
             Ok(product) => product,
             Err(ds) => {
                 let first = ds.first();
