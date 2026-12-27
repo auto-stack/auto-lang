@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1513
-status: execution_done
+status: reviewed
 feature_name: "M8 B3 · 无源码树安装、跨版升级保数据、故障回退与 AutoOS 宿主打包及 CS-34..37 对账"
 author: [Antigravity]
 created_at: 2026-12-27
@@ -12,7 +12,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-lang/auto-host-runtime, auto-os, auto-man]
-current_step: 4
+current_step: 5
 total_steps: 6
 ---
 
@@ -96,13 +96,14 @@ python3 -B scripts/aace-module-dependencies.py --check --check-m8-isolation
 - [x] T-02 · work · 实现 `scripts/m8_b3_install_upgrade_verify.py` 与 `scripts/test_m8_b3_install_upgrade_verify.py`（`<= 10.000s`）。
 - [x] T-03 · work · 在 Spark Linux ARM64 实跑 `m8_b3_install_upgrade_verify.py --run --out "$P/m8-b3"`，取证安装、升级、3 类坏包拒控、回退与 `CS-34..37` 对账收据。
 - [x] T-04 · work · 编写 `docs/guides/m8-install-upgrade-and-hooks.md`，复核 `test_m8_b3_install_upgrade_verify.py` 与 `--check-m8-isolation`，提交至专树 `plan-1513-dev`（worktree `~/.codex/worktrees/plan-1513`）。
-- [ ] T-05 · review · 独立复审复跑脚本与负控并核对零残留/外仓零改动，记录 `docs/reviews/plan-1513.md`。
+- [x] T-05 · review · 独立复审复跑脚本与负控并核对零残留/外仓零改动，记录 `docs/reviews/plan-1513.md`。
 - [ ] T-06 · merge · 合入 `master`、落 `SD-1513-01`、同步路线图、发布报告并归档清理。
 
 ## 9. 复审记录
 
 - 2026-12-27 · stage: new · PLAN-1513 r1 · outcome: pass · next: work（semantic baseline: `auto-lang@f9608acf78`, Batch 1 4/4 archived, authorized by user `/goal` + `启动实施`）。
 - 2026-12-27 · stage: work · PLAN-1513 r1 · outcome: execution_done · next: review（worktree: `~/.codex/worktrees/plan-1513` on `plan-1513-dev` from `master@f7943b9dbb`；交付 `scripts/m8_b3_install_upgrade_verify.py`、`scripts/test_m8_b3_install_upgrade_verify.py` 与 `docs/guides/m8-install-upgrade-and-hooks.md`；Spark ARM64 全 5 阶段实跑 `$P/m8-b3/b3-install-upgrade-report.json` 16.008s PASS、0 符号链接、3/3 坏包安装前拒控、跨版升级与回退 `user-data/` SHA-256 `55291a6f4cd0c377…` 逐字节保真、`default_race_preserved = true`、只读 `CS-34..37`/`CS-43` 与 `auto-os` 打包对账完备、`test_m8_b3_install_upgrade_verify.py` 8/8 PASS（`0.034s`）、`aace-module-dependencies.py --check --check-m8-isolation` 0 违例）。
+- 2026-12-27 · stage: review · PLAN-1513 r1 · outcome: pass · next: merge（`review_scope: final` · `reviewed_commit: a745838657ad6f53ba513e86daf8e39e7ce041e4` · 独立复审落盘于 `$P/review-r1`，复跑全 5 阶段 `15.838s` PASS、`--validate-report` 0 违例、`test_m8_b3_install_upgrade_verify.py` 8/8 `0.032s` PASS、`--check-m8-isolation` 0 违例、活执行 `notes-core.elf` `41→52→41` 与 `aav` `101→202→101`、0 符号链接、兄弟仓前后零改动；见 [docs/reviews/plan-1513.md](../reviews/plan-1513.md)）。
 
 ## 10. 待澄清事项
 
