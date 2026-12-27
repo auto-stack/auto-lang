@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1508
-status: reviewed
+status: archived
 feature_name: "M8 A2 · 全编译器主体生成式前端切入与 auto-parser-auto AAC 原生直编自举"
 author: [Antigravity]
 created_at: 2026-12-27
@@ -12,7 +12,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-lang/auto-ac, auto-parser]
-current_step: 5
+current_step: 6
 total_steps: 6
 ---
 
@@ -126,7 +126,7 @@ test -z "$(git diff aac/syntax/)"
 - [x] T-03 · work · 刷新 `tests/aac-syntax/` 40 份生成式锁定产物与身份钉；将 `tests/aac-gen1/` 的 `gen1_modules()`/`gen1_compile_modules()` 与 `gen1_main.at` 切至生成式五模块（`generated-auto-av`），补齐闭包零手写门禁与清单字段。
 - [x] T-04 · work · 升级 `gen-next`（`--build-generator` + 16 文件 `std/` 并集）/ `certification.rs` / `aac-cert` 接入纯 AAC 直编三代生成器路径与新增负控，在 Spark ARM64 实跑三代 0 字节固定点、11 类负控与受影响测试组，提交至专树 `plan-1508-dev`（worktree `~/.codex/worktrees/plan-1508`）。
 - [x] T-05 · review · 独立复审复跑双模式制备、三代直编固定点、全部负控及盘上源码零删改校验，记录 `docs/reviews/plan-1508.md`。
-- [ ] T-06 · merge · 跑冻结受影响固定组并集、合入 `master`、落 `SD-1508-01`、同步路线图、发布报告并归档清理。
+- [x] T-06 · merge · 跑冻结受影响固定组并集、合入 `master`、落 `SD-1508-01`、同步路线图、发布报告并归档清理。（已合入 `master`，报告 [plan-1508.md](../reports/plan-1508.md)）
 
 ## 9. 复审与实测记录
 

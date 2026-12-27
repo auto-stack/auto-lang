@@ -13,7 +13,7 @@
 | 仓库 | 访问策略 | 冻结基线 / 标签身份 | 主分支 (`default_branch`) 提交 | 当前检出 `HEAD` (`branch`) | `Cargo.lock` SHA-256（前 16 位 / 完整值见 `baseline.json`） |
 |---|---|---|---|---|---|
 | `auto-lang` | M8 主研发仓 | `v0.6-M7` = `ec0e41fe15` · M8 起步基面 `ef20f55029` | `master` (`ef20f5502981f46b…` 起步) | `plan-1507-dev@ef20f55029` | `5cc066a37f65ab6fbdbeec9fc568a649df8c050a5d3e0a2843f5928a95e9aaaa` |
-| `auto-parser` | 只读协同仓 | `v0.6-M7` = `9387ff8745` (`Parser-022` 纯 Auto 生成器) | `main@9387ff874548fa9a…` | `main@9387ff8745` | `e33f47a62a0d4be5f1cfaf0cabdb25ee9507015da83c0143189a8848b6eca640` |
+| `auto-parser` | 只读协同仓 | `v0.6-M7` = `9387ff8745`；**M8-A2 协同升级 `main@58dfaa8437`**（分页 `hints`/`kids`、`var chunk`、拆分 `gx_run_pipeline` 使 `av-core` 校验 `6.71 MiB <= 16 MiB`） | `main@58dfaa8437e86ce0…`（起点 `9387ff8745`） | `main@58dfaa8437` | `e33f47a62a0d4be5f1cfaf0cabdb25ee9507015da83c0143189a8848b6eca640` |
 | `auto-ui` | 只读外仓（严禁触碰 WIP 分支） | `v0.6-M3.5` = `e24eec1c91`；M8 只读隔离复验认 `master` | `master@05c8068f511bc04f…` | `spark-desktop-parity@8909a68b72`（WIP 未采） | `master`: `c2ce1706a37b7858…`（WIP 盘上 `fbb074af3511607b…` 不作为 M8 锁） |
 | `auto-man` | 只读外仓 | `v0.6-M3.5` = `ab21959abd` | `master@599270eb59ebb914…` | `master@599270eb59` | `3053ae6ce92f118c2dba64be7ebdc42f078854fcd83f7a1dbb29037db8619c08` |
 | `auto-os` | 只读外仓（严禁触碰 WIP 分支） | `v0.6-M3.5` = `c748e1d066`；M8 只读隔离复验认 `main` / `v0.6-M3.5` | `main@5c9024a85b4b68dd…` | `spark-desktop-parity@dca395aba1`（WIP 未采） | `main`: `e41994c74429917d…`（WIP 盘上 `322a438298da99af…` 不作为 M8 锁） |
@@ -25,7 +25,7 @@
 | `aac/`（`auto-lang` 全树） | `83` | `69,197` | `3,418,388` | `3a8f26c43780cdef…` | 含语义/HIR/MIR/支持/驱动与盘上保留的 5 份旧手写语法机 |
 | `aav/`（纯 Auto 字节码执行器） | `7` | `7,662` | `298,043` | `c839aaec113d2b86…` | 0 RACE 回落、0 过渡桥、0 手写语法导入 |
 | `aa2r/`（纯 Auto Rust 发射器） | `5` | `6,726` | `293,174` | `b7316107dd456461…` | 0 RACE 回落、0 过渡桥、0 手写语法导入 |
-| `auto-parser/bootstrap/auto-parser-auto/`（`Parser-022` 10 核心模块） | `10` | `7,033` | `405,164` | `0ed02f7c2070b88f…` | `grammar_frontend_gen.at` + `gx_*.at`（全目录含 3 辅助模块共 13 文件 / 9,412 行，`889a2ec54f6df14a…`） |
+| `auto-parser/bootstrap/auto-parser-auto/`（`Parser-022` 10 核心模块） | `10` | `7,831`（M7 起点 `7,033`） | — | `auto-parser@58dfaa8437` | `grammar_frontend_gen.at` + `gx_*.at`（40/40 与 Rust 逐字节一致，且 `Gen1==Gen2==Gen3` 纯 AAC 直编 0 字节差） |
 | `tests/aac-syntax/fixtures/aace-frontend/aac/`（生成式 5 模块） | `5` | `22,589` | `903,826` | `937a2a0d27820ec7…` | `aace_frontend_rt.at` + `aace_gen_{kinds,lexer,parser,ast}.at` |
 
 ### 1.3 盘上手写语法机源码完好保留实证（直到 M8.5-E 严禁删改）
@@ -42,9 +42,9 @@
 
 | 缺口 / 移交项 | 实盘量化基线（`ef20f55029`） | 归属收口计划 |
 |---|---|---|
-| `tests/aac-gen1/src/lib.rs::gen1_modules()` 残留手写语法文件 | **`5 / 5`**（行 `427, 435, 443, 447, 451`：`syntax_{frontend,grammar_data,lexer,parse,program}.at`；函数内 `syntax_*.at` 共 11 项） | **PLAN-1508** (`M8-A2`) |
-| `tests/aac-gen1/src/lib.rs::gen1_compile_modules()` 残留手写入口 | **`true`**（行 `763` 仍调用 `handwritten_semantic_modules()`） | **PLAN-1508** (`M8-A2`) |
-| `aac/hir/core_hir.at` 对 `gx_crypto.at` 单处 `Str == str` 边界 | 阻碍 AAC 原生直编 `auto-parser-auto` 全 10 模块（M7-C1 经 `ace-core+a2x-rust+rustc-isolated-per-gen` 过渡） | **PLAN-1508** (`M8-A2`) |
+| `tests/aac-gen1/src/lib.rs::gen1_modules()` 残留手写语法文件 | 起点 **`5 / 5`** → **已清零 `0 / 5`**（`PLAN-1508` 切入 `generated-auto-av`，盘上 5 份手写源码零改动保留） | **PLAN-1508** (`M8-A2` ✅ 已关闭) |
+| `tests/aac-gen1/src/lib.rs::gen1_compile_modules()` 残留手写入口 | 起点 **`true`** → **已清零 `false`**（`PLAN-1508` 切入生成式五模块） | **PLAN-1508** (`M8-A2` ✅ 已关闭) |
+| `aac/semantics/typecheck.at` 对 `gx_crypto.at` 单处 `Str == str` 边界 | 起点阻碍 AAC 原生直编 → **已关闭**（`PLAN-1508` 1 行精准修复 + `auto-parser@58dfaa8437`，实证 `Gen1==Gen2==Gen3` 纯 AAC 直编 `auto-parser-auto.elf` `2,437,048 B` 0 字节差） | **PLAN-1508** (`M8-A2` ✅ 已关闭) |
 | `crates/ace-frontend-autoparser` 过渡桥引用面 | **`10` 文件 / `184` 处命中**（含 `crates/core/Cargo.toml` 默认 feature `5` 处、`crates/core/src/source/cst/project.rs` `149` 处及 5 份波次测试）；中性门面 `crates/auto-host-runtime` = **`0`** | AACE 净仓零引用（**PLAN-1507** 门禁 + **PLAN-1510**） |
 | `crates/auto-lang-ace-host/src/project.rs`（`631` 行 / `23,938` B / `6f1ec561af44…`） | 仓内 **`4` 文件 / `5` 处引用**（`debug.rs:39`、`lib.rs:58,718`、`project_script.rs:22`、`tests/p984_embed.rs:32`）；中性门面 `crates/auto-host-runtime` = **`0`** | 显式 AACE CLI/SDK 零引用（**PLAN-1510** + Batch 2） |
 | `D-M7-B2-01..05` 静态 AAC 语义/HIR 债务 | **`8` 条**：`D-M7-B2-01`（1）、`D-M7-B2-02`（1）、`D-M7-B2-03`（2）、`D-M7-B2-04`（3）、`D-M7-B2-05`（1） | **PLAN-1509** (`M8-A3`) |
