@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1516
-status: reviewed
+status: archived
 feature_name: "M8 C2 · M8 Spark 联合签收、性能对照、M8.5-A 迁移冻结清单与 v0.6-M8 阶段交付"
 author: [Antigravity]
 created_at: 2026-12-27
@@ -12,7 +12,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-lang/auto-ac, auto-av, auto-a2r, auto-parser]
-current_step: 5
+current_step: 6
 total_steps: 6
 ---
 
@@ -93,7 +93,7 @@ python3 -B scripts/aace-module-dependencies.py --check --check-m8-isolation
 - [x] T-03 · work · 在 Spark Linux ARM64 实跑 `m8_c2_joint_signoff.py --all --out "$P/m8-c2"`（`294.734s`），取证 10/10 快速门禁、`debug` vs `release` 实测（5/5 ABC 0-diff）、最终 `candidate-manifest.json`（0 违例）与 `m85-migration-freeze-manifest.json`（0 违例，10 仓冻结）。
 - [x] T-04 · work · 编写 `docs/guides/m8-candidate-signoff-checklist.md`，同步 `v06-m8-delivery-roadmap.md`、`Design 78`、`roadmap-v0.6.md`，复核全部快速自测与 `git diff aac/syntax/` 为空并提交至专树 `plan-1516-dev`（worktree `~/.codex/worktrees/plan-1516`）。
 - [x] T-05 · review · 独立终审复跑 `m8_c2_joint_signoff.py`、全部负控与跨文档一致性，记录 `docs/reviews/plan-1516.md`（2026-12-27 独立终审 `pass`，绑定 `07ac0b4a19`）。
-- [ ] T-06 · merge · 合入 `master`、同步 `auto-parser` `Parser-022` T-05、发布报告、归档清理、执行主线单实例里程碑 `fixed-tests.py all` 记录 `.last-batch-regression.json`，并在 `auto-lang` 与 `auto-parser` 建立本地附注标签 `v0.6-M8`。
+- [x] T-06 · merge · 合入 `master`、同步 `auto-parser` `Parser-022` T-05、发布报告、归档清理、执行主线单实例里程碑 `fixed-tests.py all` 记录 `.last-batch-regression.json`，并在 `auto-lang` 与 `auto-parser` 建立本地附注标签 `v0.6-M8`。（已合入 `master`，报告 [plan-1516.md](../reports/plan-1516.md)）
 
 ## 9. 复审记录
 
