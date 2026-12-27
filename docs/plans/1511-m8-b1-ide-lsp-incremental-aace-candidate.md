@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1511
-status: executing
+status: execution_done
 feature_name: "M8 B1 · IDE/LSP 与增量编辑 AACE 净仓候选（M5PS/1、auto-ape、只读 auto-ui auto-lsp 与 ui290_v01 核验）"
 author: [Antigravity]
 created_at: 2026-12-27
@@ -12,7 +12,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-lang/auto-ape, auto-host-runtime, auto-ui/auto-lsp]
-current_step: 0
+current_step: 4
 total_steps: 6
 ---
 
@@ -71,9 +71,9 @@ python3 -B scripts/test_m8_b1_lsp_verify.py
 python3 -B scripts/aace-module-dependencies.py --check --check-m8-isolation
 ```
 
-- V-01 / AC-01：`m5-host-session`、`verify-joint`、`m6_session_consumer`、`auto-ape` LSP 套件与增量诊断全绿，资源终态全 `0`。
-- V-02 / AC-02：隔离只读 `auto-ui@7628a783` `auto-lsp` 显式 AACE 与默认 RACE（`zero_aace_invocations=true`）全绿，`leftover_worktrees=0`，`ui290_v01` 实态精确取证。
-- V-03 / AC-03：`test_m8_b1_lsp_verify.py` `<= 10.000s` 全绿且覆盖全部负控，`--check-m8-isolation` PASS。
+- V-01 / AC-01：`m5-host-session`（`21/21`）、`verify-joint`（`1/1`，`STATS sessions=0 results=0 holds=0 refs=0 rows=0 bytes=0`）、`m6_session_consumer`（`1/1`，零 RACE 依赖中性门面）、`auto-ape` LSP（`3/3`）与全量库测试（`40/40`）、`portable_frontend` `m4::incremental`（`17/17`）与 `m4::editor_diagnostics`（`23/23`，1 条旧手写机 `#[ignore]`）及 `default_race_m5_ace_impl`（`3/3`）在 Spark ARM64 实跑全绿（合计 `8` 套件 `109/109`，`lingering_processes = 0`）。
+- V-02 / AC-02：隔离只读 `auto-ui@7628a783`（`$P/ro-ui-b1`，0 符号链接）`ui294_m6_lsp_session`（`8/8`）、`ui294_legacy_m4pc_ordinary`（`10/10`）、`ui294_legacy_m4pc_component`（`7/7`）、`ui294_default_race`（`8/8`，`zero_aace_invocations = true`）、`ui295_legacy_m4ce_siblings`（`9/9`）全绿（合计 `5` 套件 `42/42`）；`ui290_v01` 在 M8 生成式 `plan-1509/gen1-release`（`generated-auto-av`, `handwritten_syntax_files = 0`）下精确复证 `plan1482_hardened_refusal_delta`（前半段 line 189 PASS，后半段 line 206 命中 `PLAN-1482` `source.session.checked-failed: producer-manifest-refused`）；`leftover_worktrees = 0`，`auto-ui` `spark-desktop-parity@8909a68b72` 零触碰。
+- V-03 / AC-03：`test_m8_b1_lsp_verify.py`（`11/11`，`<= 10.000s`，零隐式构建）全绿且覆盖全部负控与文档一致性校验，`aace-module-dependencies.py --check --check-m8-isolation` PASS（`violations = 0`）。收据落盘 `$HOME/autostack/plan-artifacts/plan-1511/m8-b1/b1-lsp-report.json`（Schema `m8.b1-lsp-verify/1`）。
 
 ## 7. 验收标准
 
@@ -84,16 +84,17 @@ python3 -B scripts/aace-module-dependencies.py --check --check-m8-isolation
 
 ## 8. 执行步骤
 
-- [ ] T-01 · work · 核查 `auto-ape` LSP 现有测试、`m5-host-session` 与 `m6_c3_joint_verify.py` 只读 `auto-ui` 复验入口，锁定 M8-B1 套件清单与 `m8.b1-lsp-verify/1` Schema。
-- [ ] T-02 · work · 实现 `scripts/m8_b1_lsp_verify.py` 与 `scripts/test_m8_b1_lsp_verify.py`（零隐式构建负控自测 `<= 10.000s`）。
-- [ ] T-03 · work · 在 Spark Linux ARM64 实跑 `m8_b1_lsp_verify.py --run --out "$P/m8-b1"`，取证全部语言仓与只读 `auto-ui` `auto-lsp` + `ui290_v01` 实测结果。
-- [ ] T-04 · work · 编写 `docs/guides/m8-ide-lsp-candidate.md`，复核 `test_m8_b1_lsp_verify.py` 与 `--check-m8-isolation`，提交至专树 `plan-1511-dev`（worktree `~/.codex/worktrees/plan-1511`）。
+- [x] T-01 · work · 核查 `auto-ape` LSP 现有测试、`m5-host-session` 与 `m6_c3_joint_verify.py` 只读 `auto-ui` 复验入口，锁定 M8-B1 套件清单与 `m8.b1-lsp-verify/1` Schema。
+- [x] T-02 · work · 实现 `scripts/m8_b1_lsp_verify.py` 与 `scripts/test_m8_b1_lsp_verify.py`（零隐式构建负控自测 `<= 10.000s`）。
+- [x] T-03 · work · 在 Spark Linux ARM64 实跑 `m8_b1_lsp_verify.py --run --out "$P/m8-b1"`，取证全部语言仓与只读 `auto-ui` `auto-lsp` + `ui290_v01` 实测结果。
+- [x] T-04 · work · 编写 `docs/guides/m8-ide-lsp-candidate.md`，复核 `test_m8_b1_lsp_verify.py` 与 `--check-m8-isolation`，提交至专树 `plan-1511-dev`（worktree `~/.codex/worktrees/plan-1511`）。
 - [ ] T-05 · review · 独立复审复跑脚本与负控并确认 `leftover_worktrees=0`、`auto-ui` 零触碰，记录 `docs/reviews/plan-1511.md`。
 - [ ] T-06 · merge · 合入 `master`、落 `SD-1511-01`、同步路线图、发布报告并归档清理。
 
 ## 9. 复审记录
 
 - 2026-12-27 · stage: new · PLAN-1511 r1 · outcome: pass · next: work（semantic baseline: `auto-lang@f9608acf78`, Batch 1 4/4 archived, authorized by user `/goal` + `启动实施`）。
+- 2026-12-27 · stage: work · PLAN-1511 r1 · outcome: execution_done · next: review（worktree: `~/.codex/worktrees/plan-1511`, branch `plan-1511-dev`, base `master@f7943b9dbb`; Spark ARM64 `m8_b1_lsp_verify.py --run` PASS: lang `8` suites `109/109`, ro-ui@`7628a783` `5` suites `42/42`, `STATS sessions=0 results=0 holds=0 refs=0 rows=0 bytes=0`, `ui290_v01` = `plan1482_hardened_refusal_delta` on M8 `generated-auto-av` `gen1-release`, `zero_aace_invocations=true`, `leftover_worktrees=0`, `lingering_processes=0`, `auto-ui` `spark-desktop-parity@8909a68b72` untouched; `test_m8_b1_lsp_verify.py` `11/11` `<= 10.000s`; `aace-module-dependencies.py --check --check-m8-isolation` PASS）。
 
 ## 10. 待澄清事项
 
