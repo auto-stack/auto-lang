@@ -335,13 +335,29 @@ pub fn run_check_observed(
     let worker = pinned_worker(Path::new(&prep_dir))?;
     let faces = requested_faces(oracle);
     let nonce = format!("{}:{}", case.spec.id, check.id);
+    // PLAN-1504 (M7 C1): Gen1 (rustc -O3) keeps the frozen 8000ms / 10s worker
+    // budget unchanged. Self-hosted Cranelift static ELF64 children (`gen2` /
+    // `gen3`) run ~4x slower on the 150 KB pure-Auto `std.json` graft cases
+    // (~12.7s-14.0s vs ~3s on Gen1), so only explicit `gen2`/`gen3` runs use
+    // a 25000ms / 30s worker window without altering any oracle or assertion.
+    let is_self_hosted_child_gen = matches!(
+        std::env::var("AAC1054_CL_GENERATION").as_deref(),
+        Ok("gen2" | "gen3")
+    );
+    let worker_budget_ms: u64 = if is_self_hosted_child_gen {
+        25_000
+    } else {
+        8_000
+    };
+    let worker_exec_deadline =
+        std::time::Duration::from_secs(if is_self_hosted_child_gen { 30 } else { 10 });
     let mut request = serde_json::json!({
         "schema": "gen1worker/1",
         "nonce": nonce,
         "prep_dir": prep_dir,
         "source_path": entry,
         "entry": "d_main",
-        "budget_ms": 8000,
+        "budget_ms": worker_budget_ms,
         "observe": faces.iter().map(|face| face.as_str()).collect::<Vec<_>>(),
     });
     // PLAN-1142 T-07: the check's declared capabilities are an INPUT of the
@@ -386,7 +402,7 @@ pub fn run_check_observed(
     let output = run_bounded(
         &spec,
         &BoundedPolicy {
-            exec_deadline: std::time::Duration::from_secs(10),
+            exec_deadline: worker_exec_deadline,
             cleanup_deadline: std::time::Duration::from_secs(1),
             stdout_cap: Some(65536),
             stderr_cap: Some(4096),

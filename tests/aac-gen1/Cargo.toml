@@ -34,6 +34,10 @@ path = "tests/gen1.rs"
 name = "certification"
 path = "tests/certification.rs"
 
+[[test]]
+name = "m7_c1_three_gen_certification"
+path = "tests/m7_c1_three_gen_certification.rs"
+
 [[bin]]
 name = "abc-av-run"
 path = "src/bin/abc-av-run.rs"

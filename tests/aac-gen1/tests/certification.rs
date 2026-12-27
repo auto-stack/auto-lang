@@ -403,6 +403,7 @@ fn valid_bundle() -> CertificationBundle {
         gen1: Some(gen1),
         gen2: Some(gen2),
         gen3: Some(gen3),
+        frontend_gen_receipt: None,
         review_signoff: None,
     }
 }

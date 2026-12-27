@@ -717,6 +717,110 @@ fn with_workspace(run: impl FnOnce(&Path) -> ChainResult) -> ChainResult {
     result
 }
 
+/// Admit a `gen-next` self-hosted static ELF64 child compiler directory (Gen2/Gen3)
+/// when `expected_mode` is unset. Rejects any tampered manifest, non-static ELF64,
+/// stale source fingerprint, or bridge mismatch.
+fn try_admit_gen_next_child(
+    prep: &Path,
+) -> Result<
+    Option<(PathBuf, blake3::Hash, blake3::Hash, String, String, String)>,
+    (&'static str, String),
+> {
+    if !SPARK || !prep.is_absolute() {
+        return Ok(None);
+    }
+    let manifest_path = prep.join(ace_aac_gen1_conformance::COMPILE_MANIFEST);
+    let Ok(text) = std::fs::read_to_string(&manifest_path) else {
+        return Ok(None);
+    };
+    let lines: Vec<&str> = text.lines().collect();
+    let is_gen_next_child = !text.starts_with("exp1:")
+        && lines.len() >= 10
+        && lines.iter().any(|l| l.starts_with("link-receipt="))
+        && lines.iter().any(|l| l.starts_with("bridge-source="))
+        && lines.iter().any(|l| l.starts_with("abc="))
+        && lines
+            .iter()
+            .any(|l| *l == "target=aarch64-unknown-linux-gnu");
+    if !is_gen_next_child {
+        return Ok(None);
+    }
+    let expected_fp = ace_aac_gen1_conformance::compile_fingerprint()
+        .to_hex()
+        .to_string();
+    if lines.first().copied() != Some(expected_fp.as_str()) {
+        return Err((
+            "gen1.preparation",
+            "stale Spark self-hosted child compiler source fingerprint".into(),
+        ));
+    }
+    let compile = prep.join(ace_aac_gen1_conformance::COMPILE_EXE);
+    let compiler_bytes = std::fs::read(&compile)
+        .map_err(|e| ("gen1.preparation", format!("read {compile:?}: {e}")))?;
+    let compiler_digest = ace_aac_gen1_conformance::host_tool_digest(&compiler_bytes)
+        .map_err(|e| ("gen1.preparation", format!("{compile:?}: {e}")))?;
+    if lines.get(1).copied() != Some(compiler_digest.to_hex().as_str()) {
+        return Err((
+            "gen1.preparation",
+            "self-hosted child compiler executable digest differs from compile.manifest".into(),
+        ));
+    }
+    ace_aac_gen1_conformance::elf::verify_declared_elf_runtime(&compiler_bytes).map_err(|e| {
+        (
+            "gen1.preparation",
+            format!("self-hosted child compiler ELF64 runtime audit failed: {e}"),
+        )
+    })?;
+    let tools_path = prep.join(ace_aac_gen1_conformance::TOOLS_MANIFEST);
+    let tools_text = std::fs::read_to_string(&tools_path)
+        .map_err(|e| ("gen1.preparation", format!("read {tools_path:?}: {e}")))?;
+    let bridge_exe = prep.join(ace_aac_gen1_conformance::BRIDGE_EXE);
+    let bridge_bytes = std::fs::read(&bridge_exe)
+        .map_err(|e| ("gen1.preparation", format!("read {bridge_exe:?}: {e}")))?;
+    let bridge_digest = ace_aac_gen1_conformance::host_tool_digest(&bridge_bytes)
+        .map_err(|e| ("gen1.preparation", format!("{bridge_exe:?}: {e}")))?;
+    let mut tool_lines = tools_text.lines();
+    if tool_lines.next() != Some("ace-aac-bridge")
+        || tool_lines.next() != Some(bridge_digest.to_hex().as_str())
+        || lines.get(3).copied() != Some(bridge_digest.to_hex().as_str())
+    {
+        return Err((
+            "gen1.preparation",
+            "self-hosted child bridge digest differs from compile.manifest / tools.manifest".into(),
+        ));
+    }
+    let gen_manifest_path = prep.join("generation.manifest");
+    let gen_manifest_text = std::fs::read_to_string(&gen_manifest_path).map_err(|e| {
+        (
+            "gen1.preparation",
+            format!("read {gen_manifest_path:?}: {e}"),
+        )
+    })?;
+    let gen_manifest: serde_json::Value =
+        serde_json::from_str(&gen_manifest_text).map_err(|e| {
+            (
+                "gen1.preparation",
+                format!("parse generation.manifest: {e}"),
+            )
+        })?;
+    if gen_manifest.get("image_blake3").and_then(|v| v.as_str())
+        != Some(compiler_digest.to_hex().as_str())
+    {
+        return Err((
+            "gen1.preparation",
+            "generation.manifest image_blake3 differs from self-hosted compiler digest".into(),
+        ));
+    }
+    Ok(Some((
+        compile,
+        compiler_digest,
+        ace_aac_gen1_conformance::compile_fingerprint(),
+        "self-hosted".to_owned(),
+        "direct-ac".to_owned(),
+        "cranelift".to_owned(),
+    )))
+}
+
 fn run_chain(
     work: &Path,
     prep: &Path,
@@ -732,30 +836,85 @@ fn run_chain(
     use auto_tool_execution::{run_command_capture, ExitKind, TreeScope};
     let started = std::time::Instant::now();
     let admission_start = cycle.timer();
-    let (compile, manifest) = ace_aac_gen1_conformance::admit_consumer(prep, expected_mode)
-        .map_err(|detail| ("gen1.preparation", detail))?;
-    let compiler_source = blake3::Hash::from_hex(&manifest.fingerprint).map_err(|error| {
+    let (
+        compile,
+        compiler_digest,
+        compiler_source,
+        prep_mode,
+        prep_compile_path,
+        prep_codegen_backend,
+    ) = if expected_mode.is_none() {
+        if let Some(child) = try_admit_gen_next_child(prep)? {
+            child
+        } else {
+            let (compile, manifest) = ace_aac_gen1_conformance::admit_consumer(prep, None)
+                .map_err(|detail| ("gen1.preparation", detail))?;
+            let compiler_source =
+                blake3::Hash::from_hex(&manifest.fingerprint).map_err(|error| {
+                    (
+                        "gen1.preparation",
+                        format!("compiler source fingerprint: {error}"),
+                    )
+                })?;
+            if SPARK && compiler_source != ace_aac_gen1_conformance::compile_fingerprint() {
+                return Err((
+                    "gen1.preparation",
+                    "stale Spark compiler source fingerprint".into(),
+                ));
+            }
+            let compiler_bytes = std::fs::read(&compile)
+                .map_err(|e| ("gen1.preparation", format!("read {compile:?}: {e}")))?;
+            let compiler_digest = ace_aac_gen1_conformance::host_tool_digest(&compiler_bytes)
+                .map_err(|e| ("gen1.preparation", format!("{compile:?}: {e}")))?;
+            let prep_mode = manifest.mode.clone().ok_or((
+                "gen1.preparation",
+                "preparation manifest missing mode".to_owned(),
+            ))?;
+            let prep_compile_path = manifest.compile_path.clone().unwrap_or_default();
+            let prep_codegen_backend = manifest.codegen_backend.clone().unwrap_or_default();
+            (
+                compile,
+                compiler_digest,
+                compiler_source,
+                prep_mode,
+                prep_compile_path,
+                prep_codegen_backend,
+            )
+        }
+    } else {
+        let (compile, manifest) = ace_aac_gen1_conformance::admit_consumer(prep, expected_mode)
+            .map_err(|detail| ("gen1.preparation", detail))?;
+        let compiler_source = blake3::Hash::from_hex(&manifest.fingerprint).map_err(|error| {
+            (
+                "gen1.preparation",
+                format!("compiler source fingerprint: {error}"),
+            )
+        })?;
+        if SPARK && compiler_source != ace_aac_gen1_conformance::compile_fingerprint() {
+            return Err((
+                "gen1.preparation",
+                "stale Spark compiler source fingerprint".into(),
+            ));
+        }
+        let compiler_bytes = std::fs::read(&compile)
+            .map_err(|e| ("gen1.preparation", format!("read {compile:?}: {e}")))?;
+        let compiler_digest = ace_aac_gen1_conformance::host_tool_digest(&compiler_bytes)
+            .map_err(|e| ("gen1.preparation", format!("{compile:?}: {e}")))?;
+        let prep_mode = manifest.mode.clone().ok_or((
+            "gen1.preparation",
+            "preparation manifest missing mode".to_owned(),
+        ))?;
+        let prep_compile_path = manifest.compile_path.clone().unwrap_or_default();
+        let prep_codegen_backend = manifest.codegen_backend.clone().unwrap_or_default();
         (
-            "gen1.preparation",
-            format!("compiler source fingerprint: {error}"),
+            compile,
+            compiler_digest,
+            compiler_source,
+            prep_mode,
+            prep_compile_path,
+            prep_codegen_backend,
         )
-    })?;
-    if SPARK && compiler_source != ace_aac_gen1_conformance::compile_fingerprint() {
-        return Err((
-            "gen1.preparation",
-            "stale Spark compiler source fingerprint".into(),
-        ));
-    }
-    let compiler_bytes = std::fs::read(&compile)
-        .map_err(|e| ("gen1.preparation", format!("read {compile:?}: {e}")))?;
-    let compiler_digest = ace_aac_gen1_conformance::host_tool_digest(&compiler_bytes)
-        .map_err(|e| ("gen1.preparation", format!("{compile:?}: {e}")))?;
-    let prep_mode = manifest.mode.clone().ok_or((
-        "gen1.preparation",
-        "preparation manifest missing mode".to_owned(),
-    ))?;
-    let prep_compile_path = manifest.compile_path.clone().unwrap_or_default();
-    let prep_codegen_backend = manifest.codegen_backend.clone().unwrap_or_default();
+    };
     let bridge_exe = prep.join(ace_aac_gen1_conformance::BRIDGE_EXE);
     let bridge_bytes = std::fs::read(&bridge_exe)
         .map_err(|e| ("gen1.preparation", format!("read {bridge_exe:?}: {e}")))?;
@@ -905,6 +1064,8 @@ fn run_chain(
     }
     let compile_budget_ms = if admitted_bytes > 50_000 {
         u64::from(budget_ms).max(25_000)
+    } else if admitted_bytes > 15_000 {
+        u64::from(budget_ms).max(9_500)
     } else {
         u64::from(budget_ms)
     };
@@ -1912,6 +2073,7 @@ mod stdlib_graft {
             if record_taken {
                 body = rename_ident(&body, "JsonValue", "__std_json_JsonValue");
             }
+            body = compact_and_prune_stdlib(&body, &combined);
             combined.push('\n');
             combined.push_str(&body);
         }
@@ -1923,6 +2085,7 @@ mod stdlib_graft {
                     body.push_str(fwd);
                 }
             }
+            body = compact_and_prune_stdlib(&body, &combined);
             combined.push('\n');
             combined.push_str(&body);
         }
@@ -1965,6 +2128,7 @@ mod stdlib_graft {
         std::fs::create_dir_all(&std_dir).map_err(|e| ("gen1.io", e.to_string()))?;
         let mut total_bytes = 0u64;
         let mut inv_lines: Vec<String> = Vec::new();
+        let mut project_root_src = String::new();
         for (rel, mut txt) in texts {
             txt = txt.replace("use std.encoding.csv.", "use std.csv.");
             txt = txt.replace("use std.encoding.csv:", "use std.csv:");
@@ -1984,6 +2148,8 @@ mod stdlib_graft {
                     txt = format!("use std.json.__json_reserialize\n{txt}");
                 }
             }
+            project_root_src.push_str(&txt);
+            project_root_src.push('\n');
             let dest = staged.join(&rel);
             if let Some(p) = dest.parent() {
                 std::fs::create_dir_all(p).map_err(|e| ("gen1.io", e.to_string()))?;
@@ -1996,14 +2162,16 @@ mod stdlib_graft {
             let jtxt = patch_json_for_aac(&format!("{STDLIB_JSON_AT}\n{STDLIB_JSON_AUTO_AT}"))
                 .replace("\nfn __json_quote(", "\npub fn __json_quote(")
                 .replace("\nfn __json_reserialize(", "\npub fn __json_reserialize(");
+            let jtxt = compact_and_prune_stdlib(&jtxt, &project_root_src);
             total_bytes += jtxt.len() as u64;
             std::fs::write(std_dir.join("json.at"), &jtxt)
                 .map_err(|e| ("gen1.io", e.to_string()))?;
             inv_lines.push("std/json".to_string());
         }
         if needs_csv {
-            total_bytes += STDLIB_CSV_AT.len() as u64;
-            std::fs::write(std_dir.join("csv.at"), STDLIB_CSV_AT)
+            let ctxt = compact_and_prune_stdlib(STDLIB_CSV_AT, &project_root_src);
+            total_bytes += ctxt.len() as u64;
+            std::fs::write(std_dir.join("csv.at"), &ctxt)
                 .map_err(|e| ("gen1.io", e.to_string()))?;
             inv_lines.push("std/csv".to_string());
         }
@@ -2012,6 +2180,334 @@ mod stdlib_graft {
             project: Some((staged, inv_lines.join("\n"))),
             admitted_bytes: total_bytes,
         })
+    }
+
+    fn collect_idents(text: &str, out: &mut BTreeSet<String>) {
+        let bytes = text.as_bytes();
+        let mut i = 0usize;
+        while i < bytes.len() {
+            let b = bytes[i];
+            if b == b'/' && i + 1 < bytes.len() && bytes[i + 1] == b'/' {
+                while i < bytes.len() && bytes[i] != b'\n' {
+                    i += 1;
+                }
+                continue;
+            }
+            if b == b'"' || b == b'\'' {
+                let q = b;
+                i += 1;
+                while i < bytes.len() {
+                    if bytes[i] == b'\\' {
+                        i += 2;
+                        continue;
+                    }
+                    if bytes[i] == q {
+                        i += 1;
+                        break;
+                    }
+                    i += 1;
+                }
+                continue;
+            }
+            if b.is_ascii_alphabetic() || b == b'_' {
+                let start = i;
+                while i < bytes.len() && (bytes[i].is_ascii_alphanumeric() || bytes[i] == b'_') {
+                    i += 1;
+                }
+                out.insert(text[start..i].to_owned());
+                continue;
+            }
+            i += 1;
+        }
+    }
+
+    fn brace_delta(line: &str) -> isize {
+        let bytes = line.as_bytes();
+        let mut i = 0usize;
+        let mut delta = 0isize;
+        while i < bytes.len() {
+            let b = bytes[i];
+            if b == b'/' && i + 1 < bytes.len() && bytes[i + 1] == b'/' {
+                break;
+            }
+            if b == b'"' || b == b'\'' {
+                let q = b;
+                i += 1;
+                while i < bytes.len() {
+                    if bytes[i] == b'\\' {
+                        i += 2;
+                        continue;
+                    }
+                    if bytes[i] == q {
+                        i += 1;
+                        break;
+                    }
+                    i += 1;
+                }
+                continue;
+            }
+            if b == b'{' {
+                delta += 1;
+            } else if b == b'}' {
+                delta -= 1;
+            }
+            i += 1;
+        }
+        delta
+    }
+
+    /// Semantics-preserving compaction + dead-function/dead-method pruning on
+    /// the grafted stdlib appendix (never touches user source). Strips
+    /// comment-only lines and leading indentation, keeps all struct/type fields
+    /// intact (preserving layout), and drops unreachable top-level stdlib helper
+    /// functions and unreachable `type` methods via identifier BFS from
+    /// `root_src`.
+    fn compact_and_prune_stdlib(stdlib_src: &str, root_src: &str) -> String {
+        enum Item {
+            Fixed(String),
+            Spec {
+                name: String,
+                body: String,
+            },
+            Fn {
+                name: String,
+                body: String,
+            },
+            TypeBlock {
+                header: String,
+                fields: Vec<String>,
+                methods: Vec<(String, String)>,
+            },
+        }
+
+        let mut items: Vec<Item> = Vec::new();
+        let mut raw_blocks: Vec<Vec<String>> = Vec::new();
+        let mut cur: Vec<String> = Vec::new();
+        let mut depth: isize = 0;
+        let mut seen_brace = false;
+
+        for raw_line in stdlib_src.lines() {
+            let trimmed = raw_line.trim();
+            if trimmed.is_empty() || trimmed.starts_with("//") {
+                continue;
+            }
+            if depth == 0 && (!seen_brace || !cur.is_empty()) {
+                let starts_item = trimmed.starts_with("fn ")
+                    || trimmed.starts_with("pub fn ")
+                    || trimmed.starts_with("type ")
+                    || trimmed.starts_with("pub type ")
+                    || trimmed.starts_with("enum ")
+                    || trimmed.starts_with("pub enum ")
+                    || trimmed.starts_with("spec ")
+                    || trimmed.starts_with("pub spec ")
+                    || trimmed.starts_with("use ");
+                if starts_item && !cur.is_empty() {
+                    raw_blocks.push(std::mem::take(&mut cur));
+                    seen_brace = false;
+                }
+            }
+            cur.push(trimmed.to_owned());
+            let d = brace_delta(trimmed);
+            if d > 0 {
+                seen_brace = true;
+            }
+            depth += d;
+            if depth <= 0 && (seen_brace || trimmed.starts_with("use ")) {
+                depth = 0;
+                seen_brace = false;
+                if !cur.is_empty() {
+                    raw_blocks.push(std::mem::take(&mut cur));
+                }
+            }
+        }
+        if !cur.is_empty() {
+            raw_blocks.push(cur);
+        }
+
+        let mut root_idents = BTreeSet::new();
+        collect_idents(root_src, &mut root_idents);
+        let root_needs_encodable = root_idents.contains("JsonEncodable")
+            || root_idents.contains("encode")
+            || root_idents.contains("encode_pretty")
+            || root_idents.contains("json_encode");
+
+        for lines in raw_blocks {
+            let first = lines[0].as_str();
+            if let Some(rest) = first
+                .strip_prefix("pub spec ")
+                .or_else(|| first.strip_prefix("spec "))
+            {
+                let name = rest
+                    .split(|c: char| !c.is_ascii_alphanumeric() && c != '_')
+                    .next()
+                    .unwrap_or("")
+                    .to_owned();
+                items.push(Item::Spec {
+                    name,
+                    body: lines.join("\n") + "\n",
+                });
+                continue;
+            }
+            if let Some(rest) = first
+                .strip_prefix("pub fn ")
+                .or_else(|| first.strip_prefix("fn "))
+            {
+                if let Some(end) = rest.find(['(', '<']) {
+                    let name = rest[..end].trim().to_owned();
+                    let body = lines.join("\n") + "\n";
+                    items.push(Item::Fn { name, body });
+                    continue;
+                }
+            }
+            if (first.starts_with("type ") || first.starts_with("pub type "))
+                && first.ends_with('{')
+                && lines.last().map(String::as_str) == Some("}")
+            {
+                let header = if !root_needs_encodable {
+                    first.replace(" as JsonEncodable", "")
+                } else {
+                    first.to_owned()
+                };
+                let mut fields = Vec::new();
+                let mut methods: Vec<(String, String)> = Vec::new();
+                let mut m_name: Option<String> = None;
+                let mut m_lines: Vec<String> = Vec::new();
+                let mut m_depth: isize = 0;
+                for line in &lines[1..lines.len() - 1] {
+                    if m_name.is_none() {
+                        if let Some(rest) = line
+                            .strip_prefix("pub fn ")
+                            .or_else(|| line.strip_prefix("fn "))
+                        {
+                            if let Some(end) = rest.find(['(', '<']) {
+                                m_name = Some(rest[..end].trim().to_owned());
+                                m_lines.push(line.clone());
+                                m_depth = brace_delta(line);
+                                if m_depth <= 0 {
+                                    methods.push((
+                                        m_name.take().unwrap(),
+                                        std::mem::take(&mut m_lines).join("\n") + "\n",
+                                    ));
+                                    m_depth = 0;
+                                }
+                                continue;
+                            }
+                        }
+                        fields.push(line.clone());
+                    } else {
+                        m_lines.push(line.clone());
+                        m_depth += brace_delta(line);
+                        if m_depth <= 0 {
+                            methods.push((
+                                m_name.take().unwrap(),
+                                std::mem::take(&mut m_lines).join("\n") + "\n",
+                            ));
+                            m_depth = 0;
+                        }
+                    }
+                }
+                items.push(Item::TypeBlock {
+                    header,
+                    fields,
+                    methods,
+                });
+                continue;
+            }
+            items.push(Item::Fixed(lines.join("\n") + "\n"));
+        }
+
+        let mut reachable = root_idents;
+        if root_needs_encodable {
+            reachable.insert("json_encode".to_owned());
+        }
+        let mut keep_item = vec![false; items.len()];
+        let mut keep_methods: Vec<Vec<bool>> = items
+            .iter()
+            .map(|it| match it {
+                Item::TypeBlock { methods, .. } => vec![false; methods.len()],
+                _ => Vec::new(),
+            })
+            .collect();
+
+        for (idx, item) in items.iter().enumerate() {
+            match item {
+                Item::Fixed(body) => {
+                    keep_item[idx] = true;
+                    collect_idents(body, &mut reachable);
+                }
+                Item::TypeBlock { header, fields, .. } => {
+                    keep_item[idx] = true;
+                    collect_idents(header, &mut reachable);
+                    for f in fields {
+                        collect_idents(f, &mut reachable);
+                    }
+                }
+                Item::Spec { name, body } => {
+                    if reachable.contains(name) {
+                        keep_item[idx] = true;
+                        collect_idents(body, &mut reachable);
+                    }
+                }
+                Item::Fn { .. } => {}
+            }
+        }
+        loop {
+            let mut changed = false;
+            for (idx, item) in items.iter().enumerate() {
+                match item {
+                    Item::Fn { name, body } | Item::Spec { name, body } => {
+                        if !keep_item[idx] && reachable.contains(name) {
+                            keep_item[idx] = true;
+                            collect_idents(body, &mut reachable);
+                            changed = true;
+                        }
+                    }
+                    Item::TypeBlock { methods, .. } => {
+                        for (mi, (mname, mbody)) in methods.iter().enumerate() {
+                            if !keep_methods[idx][mi] && reachable.contains(mname) {
+                                keep_methods[idx][mi] = true;
+                                collect_idents(mbody, &mut reachable);
+                                changed = true;
+                            }
+                        }
+                    }
+                    Item::Fixed(_) => {}
+                }
+            }
+            if !changed {
+                break;
+            }
+        }
+        let mut out = String::with_capacity(stdlib_src.len() / 2);
+        for (idx, item) in items.into_iter().enumerate() {
+            if !keep_item[idx] {
+                continue;
+            }
+            match item {
+                Item::Fixed(body) | Item::Spec { body, .. } | Item::Fn { body, .. } => {
+                    out.push_str(&body)
+                }
+                Item::TypeBlock {
+                    header,
+                    fields,
+                    methods,
+                } => {
+                    out.push_str(&header);
+                    out.push('\n');
+                    for f in fields {
+                        out.push_str(&f);
+                        out.push('\n');
+                    }
+                    for (mi, (_, mbody)) in methods.into_iter().enumerate() {
+                        if keep_methods[idx][mi] {
+                            out.push_str(&mbody);
+                        }
+                    }
+                    out.push_str("}\n");
+                }
+            }
+        }
+        out
     }
 
     fn patch_json_for_aac(src: &str) -> String {

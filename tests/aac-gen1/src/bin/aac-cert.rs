@@ -40,9 +40,9 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use ace_aac_gen1_conformance::certification::{
-    corpus_incomplete, evaluate_bundle, evaluate_corpus_ledger, CertificationBundle, CorpusLedger,
-    CorpusReceipt, GateRefusal, GenerationId, GenerationReceipt, ManifestRow, RequiredCorpus,
-    TargetFormat,
+    corpus_incomplete, evaluate_bundle, evaluate_corpus_ledger, verify_three_gen_frontend_receipts,
+    CertificationBundle, CorpusLedger, CorpusReceipt, FrontendGenReceipt, GateRefusal,
+    GenerationId, GenerationReceipt, ManifestRow, RequiredCorpus, TargetFormat,
 };
 use ace_aac_gen1_conformance::{
     compile_fingerprint, gen1_fingerprint, gen1_modules, BRIDGE_EXE, COMPILE_EXE, COMPILE_MANIFEST,
@@ -195,6 +195,52 @@ fn run(args: &[String]) -> Result<String, Failure> {
         _ => None,
     };
 
+    let frontend_gen_receipt = match options.get("--frontend-gen-receipt") {
+        Some(path_str) => {
+            let path = PathBuf::from(*path_str);
+            if !path.is_absolute() {
+                usage();
+            }
+            let text = std::fs::read_to_string(&path)
+                .map_err(|e| Failure::Preparation("frontend-gen.io", format!("{path:?}: {e}")))?;
+            let receipt = FrontendGenReceipt::parse_json(&text).map_err(|detail| {
+                Failure::Refused(GateRefusal {
+                    code: "cert.generator-tamper",
+                    detail: format!("invalid frontend-gen receipt {path:?}: {detail}"),
+                })
+            })?;
+            let frozen_grammar_sha =
+                sha256_hex(include_bytes!("../../../../grammars/auto-source.at"));
+            let frozen_locked_files =
+                ace_aac_syntax_conformance::m4_profiles::fixture_profile_files("aac")
+                    .map_err(|detail| Failure::Preparation("frontend-gen.fixtures", detail))?;
+            let frozen_locked_map: std::collections::BTreeMap<String, String> = frozen_locked_files
+                .into_iter()
+                .map(|(name, body)| (name, sha256_hex(body.as_bytes())))
+                .collect();
+            let expected_compilers = match (&gen2, &gen3) {
+                (Some((g2, _)), Some(g3)) => Some((
+                    sha256_hex(&gen1.compile_pe_bytes),
+                    sha256_hex(&g2.compile_pe_bytes),
+                    sha256_hex(&g3.compile_pe_bytes),
+                )),
+                _ => None,
+            };
+            let compiler_refs = expected_compilers
+                .as_ref()
+                .map(|(c1, c2, c3)| [c1.as_str(), c2.as_str(), c3.as_str()]);
+            verify_three_gen_frontend_receipts(
+                &receipt,
+                compiler_refs,
+                Some(frozen_grammar_sha.as_str()),
+                Some(&frozen_locked_map),
+            )
+            .map_err(Failure::Refused)?;
+            Some(receipt)
+        }
+        None => None,
+    };
+
     // Each supplied generation's corpus receipts are reported the way the
     // gate judges them, so an incomplete generation is named with its real
     // counts before anything absent is.
@@ -229,6 +275,7 @@ fn run(args: &[String]) -> Result<String, Failure> {
         gen1: Some(gen1),
         gen2: gen2.map(|(receipt, _)| receipt),
         gen3,
+        frontend_gen_receipt,
         review_signoff: None,
     };
     match evaluate_bundle(&bundle) {
@@ -254,7 +301,8 @@ fn usage() -> ! {
         "usage:\n  aac-cert evaluate [--target <windows-x64-msvc|linux-arm64>] --manifest <cl-corpus-manifest.json> [--boot-exit <n>] \
          --gen1 <prep-dir> --gen1-cl <receipt.json> --gen1-cs <cs-receipt.json> \
          --gen2-boot <dir> --gen2-compile <dir> --gen2-cl <receipt.json> --gen2-cs <cs-receipt.json> \
-         --gen3-boot <dir> --gen3-compile <dir> --gen3-cl <receipt.json> --gen3-cs <cs-receipt.json> [--out <candidate.json>]\n  \
+         --gen3-boot <dir> --gen3-compile <dir> --gen3-cl <receipt.json> --gen3-cs <cs-receipt.json> \
+         [--frontend-gen-receipt <frontend-gen-receipt.json>] [--out <candidate.json>]\n  \
          aac-cert emit-cs --gen <gen1|gen2|gen3> --dir <compile-dir> --abc <s.abc> --out <cs-receipt.json>"
     );
     std::process::exit(2);

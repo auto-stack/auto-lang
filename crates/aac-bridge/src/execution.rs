@@ -657,7 +657,10 @@ fn spark_collections_objects(
     } else {
         ace_native::collections_lower::ExitMode::Cell
     };
-    let hosted_caps = hosted.then_some((1536 << 20, 2048 << 20));
+    // PLAN-1504 (M7 C1): align hosted guest cap with the existing 2048 MiB
+    // managed arena & `collections-runtime::mn_coll_set_hosted_caps` clamp
+    // (non-hosted modes keep `None` -> 8 MiB guest / 32 MiB managed).
+    let hosted_caps = hosted.then_some((2048 << 20, 2048 << 20));
     let wrapper_bytes = if stateful {
         ace_native::collections_lower::emit_program_wrapper_hosted_mode_for(
             target,
@@ -840,7 +843,9 @@ fn native_objects(
     } else {
         ace_native::collections_lower::ExitMode::Cell
     };
-    let hosted_caps = (mode == Mode::NativeHostedCollections).then_some((1536 << 20, 2048 << 20));
+    // PLAN-1504 (M7 C1): align hosted guest cap with the existing 2048 MiB
+    // managed arena & `collections-runtime::mn_coll_set_hosted_caps` clamp.
+    let hosted_caps = (mode == Mode::NativeHostedCollections).then_some((2048 << 20, 2048 << 20));
     let wrapper = append_object(
         emit::UnitObject {
             symbol: ace_native::config::START_SYMBOL.into(),

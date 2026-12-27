@@ -6,7 +6,10 @@
 //! Work stage produces only an `UnsignedCandidate`; publication of a signed
 //! certificate belongs to T-07 (review) + T-08 (merge).
 
+use std::collections::BTreeMap;
 use std::path::Path;
+
+use sha2::{Digest, Sha256};
 
 use crate::elf::{
     first_diff_offset as elf_first_diff_offset, normalize_elf_for_determinism,
@@ -325,6 +328,493 @@ pub struct ReviewSignoff {
     pub candidate_digest: blake3::Hash,
 }
 
+/// The 10 pure Auto generator modules under `auto-parser/bootstrap/auto-parser-auto/`.
+pub const PURE_AUTO_GENERATOR_FILES: [&str; 10] = [
+    "gx_tpl_rt.at",
+    "gx_tpl_lex.at",
+    "gx_tpl_par.at",
+    "gx_tpl_ast.at",
+    "gx_crypto.at",
+    "gx_atom.at",
+    "gx_emit_tables.at",
+    "gx_emit_modules.at",
+    "gx_compile.at",
+    "grammar_frontend_gen.at",
+];
+
+/// The 5 generated AACE frontend modules emitted per generation.
+pub const FRONTEND_FIVE_MODULES: [&str; 5] = [
+    "aace_frontend_rt.at",
+    "aace_gen_kinds.at",
+    "aace_gen_lexer.at",
+    "aace_gen_parser.at",
+    "aace_gen_ast.at",
+];
+
+/// Canonical SHA-256 over a sorted `(file -> sha256)` map: `"{file}:{sha256}\n"`.
+pub fn canonical_map_sha256(entries: &BTreeMap<String, String>) -> String {
+    let mut hasher = Sha256::new();
+    for (file, digest) in entries {
+        hasher.update(file.as_bytes());
+        hasher.update(b":");
+        hasher.update(digest.as_bytes());
+        hasher.update(b"\n");
+    }
+    format!("{:x}", hasher.finalize())
+}
+
+/// Per-generation pure Auto generator rebuild & 5-module emission evidence.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FrontendGenEntry {
+    pub generation: String,
+    pub compiler_exe_sha256: String,
+    pub generator_exe_sha256: String,
+    pub generator_build_path: String,
+    pub profile: String,
+    pub emitted_modules: BTreeMap<String, String>,
+    pub combined_emitted_sha256: String,
+    pub locked_match: bool,
+}
+
+/// 1-byte grammar tamper negative-control evidence recorded during 3-gen preparation.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GrammarTamperControl {
+    pub mutated_offset: u64,
+    pub clean_grammar_sha256: String,
+    pub tampered_grammar_sha256: String,
+    pub clean_digest: String,
+    pub tamper_digest: String,
+    pub tamper_detected: bool,
+}
+
+/// PLAN-1504 (M7 C1): 3-generation pure Auto generator + 5-module frontend receipt.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FrontendGenReceipt {
+    pub schema: String,
+    pub auto_parser_commit: String,
+    pub generator_source_files: BTreeMap<String, String>,
+    pub generator_source_sha256: String,
+    pub grammar_source_sha256: String,
+    pub locked_modules_sha256: BTreeMap<String, String>,
+    pub locked_combined_sha256: String,
+    pub gen1: FrontendGenEntry,
+    pub gen2: FrontendGenEntry,
+    pub gen3: FrontendGenEntry,
+    pub multi_profile_summary: BTreeMap<String, String>,
+    pub tamper_control: GrammarTamperControl,
+}
+
+fn parse_string_map(
+    value: &serde_json::Value,
+    key: &str,
+) -> Result<BTreeMap<String, String>, String> {
+    let obj = value
+        .get(key)
+        .and_then(|v| v.as_object())
+        .ok_or_else(|| format!("field {key:?} is missing or not an object"))?;
+    let mut out = BTreeMap::new();
+    for (k, v) in obj {
+        let s = v
+            .as_str()
+            .ok_or_else(|| format!("field {key}.{k} is not a string"))?;
+        out.insert(k.clone(), s.to_owned());
+    }
+    Ok(out)
+}
+
+fn parse_frontend_gen_entry(
+    value: &serde_json::Value,
+    key: &str,
+) -> Result<FrontendGenEntry, String> {
+    let obj = value
+        .get(key)
+        .ok_or_else(|| format!("field {key:?} is missing"))?;
+    let locked_match = obj
+        .get("locked_match")
+        .and_then(|v| v.as_bool())
+        .ok_or_else(|| format!("field {key}.locked_match is missing or not a bool"))?;
+    Ok(FrontendGenEntry {
+        generation: field(obj, "generation")?,
+        compiler_exe_sha256: field(obj, "compiler_exe_sha256")?,
+        generator_exe_sha256: field(obj, "generator_exe_sha256")?,
+        generator_build_path: field(obj, "generator_build_path")?,
+        profile: field(obj, "profile")?,
+        emitted_modules: parse_string_map(obj, "emitted_modules")?,
+        combined_emitted_sha256: field(obj, "combined_emitted_sha256")?,
+        locked_match,
+    })
+}
+
+impl FrontendGenReceipt {
+    pub const SCHEMA: &'static str = "m7.c1.frontend-gen/1";
+
+    pub fn parse_json(text: &str) -> Result<Self, String> {
+        let value: serde_json::Value = serde_json::from_str(text)
+            .map_err(|error| format!("parse frontend-gen receipt: {error}"))?;
+        let tamper_obj = value
+            .get("tamper_control")
+            .ok_or("field \"tamper_control\" is missing")?;
+        let mutated_offset = tamper_obj
+            .get("mutated_offset")
+            .and_then(|v| v.as_u64())
+            .ok_or("field \"tamper_control.mutated_offset\" is missing or not a u64")?;
+        let tamper_detected = tamper_obj
+            .get("tamper_detected")
+            .and_then(|v| v.as_bool())
+            .ok_or("field \"tamper_control.tamper_detected\" is missing or not a bool")?;
+        let multi_profile_summary = match value.get("multi_profile_summary") {
+            Some(_) => parse_string_map(&value, "multi_profile_summary")?,
+            None => BTreeMap::new(),
+        };
+        Ok(Self {
+            schema: field(&value, "schema")?,
+            auto_parser_commit: field(&value, "auto_parser_commit")?,
+            generator_source_files: parse_string_map(&value, "generator_source_files")?,
+            generator_source_sha256: field(&value, "generator_source_sha256")?,
+            grammar_source_sha256: field(&value, "grammar_source_sha256")?,
+            locked_modules_sha256: parse_string_map(&value, "locked_modules_sha256")?,
+            locked_combined_sha256: field(&value, "locked_combined_sha256")?,
+            gen1: parse_frontend_gen_entry(&value, "gen1")?,
+            gen2: parse_frontend_gen_entry(&value, "gen2")?,
+            gen3: parse_frontend_gen_entry(&value, "gen3")?,
+            multi_profile_summary,
+            tamper_control: GrammarTamperControl {
+                mutated_offset,
+                clean_grammar_sha256: field(tamper_obj, "clean_grammar_sha256")?,
+                tampered_grammar_sha256: field(tamper_obj, "tampered_grammar_sha256")?,
+                clean_digest: field(tamper_obj, "clean_digest")?,
+                tamper_digest: field(tamper_obj, "tamper_digest")?,
+                tamper_detected,
+            },
+        })
+    }
+}
+
+fn is_hex_of_len(text: &str, len: usize) -> bool {
+    text.len() == len && text.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+/// Independent verification of a 3-generation pure Auto generator & 5-module frontend receipt.
+///
+/// Enforces fail-closed:
+/// - `cert.generator-tamper`: invalid schema/commit, missing/mismatched 10 generator `.at` source
+///   digests, missing/mismatched generator or compiler SHA-256 bindings, grammar source drift, or
+///   broken/missing 1-byte grammar tamper negative control.
+/// - `cert.frontend-gen-mismatch`: missing/invalid 5-module SHA-256 map, cross-generation
+///   (`gen1 != gen2` or `gen2 != gen3`) divergence in any emitted module or combined digest, or
+///   drift against locked `tests/aac-syntax/fixtures/aace-frontend/aac/*.at` fixtures.
+pub fn verify_three_gen_frontend_receipts(
+    receipt: &FrontendGenReceipt,
+    expected_gen_compilers: Option<[&str; 3]>,
+    expected_grammar_sha256: Option<&str>,
+    expected_locked_modules: Option<&BTreeMap<String, String>>,
+) -> Result<blake3::Hash, GateRefusal> {
+    if receipt.schema != FrontendGenReceipt::SCHEMA {
+        return Err(GateRefusal::new(
+            "cert.generator-tamper",
+            format!(
+                "frontend-gen receipt schema {:?} != {:?}",
+                receipt.schema,
+                FrontendGenReceipt::SCHEMA
+            ),
+        ));
+    }
+    if !is_hex_of_len(&receipt.auto_parser_commit, 40) {
+        return Err(GateRefusal::new(
+            "cert.generator-tamper",
+            format!(
+                "auto_parser_commit {:?} is not a 40-hex commit SHA",
+                receipt.auto_parser_commit
+            ),
+        ));
+    }
+    if receipt.generator_source_files.len() != PURE_AUTO_GENERATOR_FILES.len() {
+        return Err(GateRefusal::new(
+            "cert.generator-tamper",
+            format!(
+                "generator_source_files carries {} entries, expected {}",
+                receipt.generator_source_files.len(),
+                PURE_AUTO_GENERATOR_FILES.len()
+            ),
+        ));
+    }
+    for file in PURE_AUTO_GENERATOR_FILES {
+        let Some(digest) = receipt.generator_source_files.get(file) else {
+            return Err(GateRefusal::new(
+                "cert.generator-tamper",
+                format!("generator_source_files is missing required pure Auto module {file}"),
+            ));
+        };
+        if !is_sha256_hex(digest) {
+            return Err(GateRefusal::new(
+                "cert.generator-tamper",
+                format!("generator_source_files[{file}] is not a valid SHA-256 digest"),
+            ));
+        }
+    }
+    let recomputed_gen_src = canonical_map_sha256(&receipt.generator_source_files);
+    if !is_sha256_hex(&receipt.generator_source_sha256)
+        || receipt.generator_source_sha256 != recomputed_gen_src
+    {
+        return Err(GateRefusal::new(
+            "cert.generator-tamper",
+            format!(
+                "generator_source_sha256 {} disagrees with canonical 10-module digest {}",
+                receipt.generator_source_sha256, recomputed_gen_src
+            ),
+        ));
+    }
+    if !is_sha256_hex(&receipt.grammar_source_sha256) {
+        return Err(GateRefusal::new(
+            "cert.generator-tamper",
+            format!(
+                "grammar_source_sha256 {:?} is not a valid SHA-256 digest",
+                receipt.grammar_source_sha256
+            ),
+        ));
+    }
+    if let Some(expected_grammar) = expected_grammar_sha256 {
+        if receipt.grammar_source_sha256 != expected_grammar {
+            return Err(GateRefusal::new(
+                "cert.generator-tamper",
+                format!(
+                    "grammar_source_sha256 {} disagrees with frozen grammars/auto-source.at {}",
+                    receipt.grammar_source_sha256, expected_grammar
+                ),
+            ));
+        }
+    }
+
+    // Validate locked 5-module reference map.
+    if receipt.locked_modules_sha256.len() != FRONTEND_FIVE_MODULES.len() {
+        return Err(GateRefusal::new(
+            "cert.frontend-gen-mismatch",
+            format!(
+                "locked_modules_sha256 carries {} entries, expected {}",
+                receipt.locked_modules_sha256.len(),
+                FRONTEND_FIVE_MODULES.len()
+            ),
+        ));
+    }
+    for file in FRONTEND_FIVE_MODULES {
+        let Some(digest) = receipt.locked_modules_sha256.get(file) else {
+            return Err(GateRefusal::new(
+                "cert.frontend-gen-mismatch",
+                format!("locked_modules_sha256 is missing {file}"),
+            ));
+        };
+        if !is_sha256_hex(digest) {
+            return Err(GateRefusal::new(
+                "cert.frontend-gen-mismatch",
+                format!("locked_modules_sha256[{file}] is not a valid SHA-256 digest"),
+            ));
+        }
+    }
+    let recomputed_locked = canonical_map_sha256(&receipt.locked_modules_sha256);
+    if !is_sha256_hex(&receipt.locked_combined_sha256)
+        || receipt.locked_combined_sha256 != recomputed_locked
+    {
+        return Err(GateRefusal::new(
+            "cert.frontend-gen-mismatch",
+            format!(
+                "locked_combined_sha256 {} disagrees with canonical 5-module digest {}",
+                receipt.locked_combined_sha256, recomputed_locked
+            ),
+        ));
+    }
+    if let Some(expected_locked) = expected_locked_modules {
+        if &receipt.locked_modules_sha256 != expected_locked {
+            return Err(GateRefusal::new(
+                "cert.frontend-gen-mismatch",
+                "locked_modules_sha256 disagrees with frozen tests/aac-syntax/fixtures/aace-frontend/aac/*.at",
+            ));
+        }
+    }
+
+    let entries = [
+        ("gen1", &receipt.gen1, expected_gen_compilers.map(|c| c[0])),
+        ("gen2", &receipt.gen2, expected_gen_compilers.map(|c| c[1])),
+        ("gen3", &receipt.gen3, expected_gen_compilers.map(|c| c[2])),
+    ];
+    for (expected_gen, entry, expected_compiler) in entries {
+        if !entry.generation.eq_ignore_ascii_case(expected_gen) {
+            return Err(GateRefusal::new(
+                "cert.frontend-gen-mismatch",
+                format!(
+                    "expected generation {:?} entry, found {:?}",
+                    expected_gen, entry.generation
+                ),
+            ));
+        }
+        if !is_sha256_hex(&entry.generator_exe_sha256) {
+            return Err(GateRefusal::new(
+                "cert.generator-tamper",
+                format!(
+                    "{expected_gen} generator_exe_sha256 {:?} is not a valid SHA-256 digest",
+                    entry.generator_exe_sha256
+                ),
+            ));
+        }
+        if !is_sha256_hex(&entry.compiler_exe_sha256) {
+            return Err(GateRefusal::new(
+                "cert.generator-tamper",
+                format!(
+                    "{expected_gen} compiler_exe_sha256 {:?} is not a valid SHA-256 digest",
+                    entry.compiler_exe_sha256
+                ),
+            ));
+        }
+        if entry.generator_build_path.trim().is_empty() {
+            return Err(GateRefusal::new(
+                "cert.generator-tamper",
+                format!("{expected_gen} generator_build_path is empty"),
+            ));
+        }
+        if let Some(expected_comp) = expected_compiler {
+            if entry.compiler_exe_sha256 != expected_comp {
+                return Err(GateRefusal::new(
+                    "cert.generator-tamper",
+                    format!(
+                        "{expected_gen} generator receipt binds compiler {} instead of admitted generation compiler {}",
+                        entry.compiler_exe_sha256, expected_comp
+                    ),
+                ));
+            }
+        }
+        if entry.emitted_modules.len() != FRONTEND_FIVE_MODULES.len() {
+            return Err(GateRefusal::new(
+                "cert.frontend-gen-mismatch",
+                format!(
+                    "{expected_gen} emitted_modules carries {} files, expected {}",
+                    entry.emitted_modules.len(),
+                    FRONTEND_FIVE_MODULES.len()
+                ),
+            ));
+        }
+        for file in FRONTEND_FIVE_MODULES {
+            let Some(digest) = entry.emitted_modules.get(file) else {
+                return Err(GateRefusal::new(
+                    "cert.frontend-gen-mismatch",
+                    format!("{expected_gen} emitted_modules is missing {file}"),
+                ));
+            };
+            if !is_sha256_hex(digest) {
+                return Err(GateRefusal::new(
+                    "cert.frontend-gen-mismatch",
+                    format!("{expected_gen} emitted_modules[{file}] is not a valid SHA-256 digest"),
+                ));
+            }
+        }
+        let recomputed = canonical_map_sha256(&entry.emitted_modules);
+        if !is_sha256_hex(&entry.combined_emitted_sha256)
+            || entry.combined_emitted_sha256 != recomputed
+        {
+            return Err(GateRefusal::new(
+                "cert.frontend-gen-mismatch",
+                format!(
+                    "{expected_gen} combined_emitted_sha256 {} disagrees with canonical 5-module digest {}",
+                    entry.combined_emitted_sha256, recomputed
+                ),
+            ));
+        }
+        if !entry.locked_match || entry.emitted_modules != receipt.locked_modules_sha256 {
+            return Err(GateRefusal::new(
+                "cert.frontend-gen-mismatch",
+                format!(
+                    "{expected_gen} emitted 5-module frontend disagrees with locked aac fixtures (locked_match={})",
+                    entry.locked_match
+                ),
+            ));
+        }
+    }
+
+    // Strict cross-generation 5-module byte-for-byte identity: Gen1 == Gen2 == Gen3.
+    for file in FRONTEND_FIVE_MODULES {
+        let d1 = &receipt.gen1.emitted_modules[file];
+        let d2 = &receipt.gen2.emitted_modules[file];
+        let d3 = &receipt.gen3.emitted_modules[file];
+        if d1 != d2 || d2 != d3 {
+            return Err(GateRefusal::new(
+                "cert.frontend-gen-mismatch",
+                format!(
+                    "cross-generation 5-module mismatch on {file}: gen1={d1} gen2={d2} gen3={d3}"
+                ),
+            ));
+        }
+    }
+    if receipt.gen1.combined_emitted_sha256 != receipt.gen2.combined_emitted_sha256
+        || receipt.gen2.combined_emitted_sha256 != receipt.gen3.combined_emitted_sha256
+    {
+        return Err(GateRefusal::new(
+            "cert.frontend-gen-mismatch",
+            format!(
+                "cross-generation combined digest mismatch: gen1={} gen2={} gen3={}",
+                receipt.gen1.combined_emitted_sha256,
+                receipt.gen2.combined_emitted_sha256,
+                receipt.gen3.combined_emitted_sha256
+            ),
+        ));
+    }
+
+    // Validate 1-byte grammar tamper negative control.
+    let tc = &receipt.tamper_control;
+    if !tc.tamper_detected {
+        return Err(GateRefusal::new(
+            "cert.generator-tamper",
+            "1-byte grammar tamper control reported tamper_detected=false",
+        ));
+    }
+    if tc.clean_grammar_sha256 != receipt.grammar_source_sha256 {
+        return Err(GateRefusal::new(
+            "cert.generator-tamper",
+            format!(
+                "tamper_control.clean_grammar_sha256 {} != grammar_source_sha256 {}",
+                tc.clean_grammar_sha256, receipt.grammar_source_sha256
+            ),
+        ));
+    }
+    if !is_sha256_hex(&tc.tampered_grammar_sha256)
+        || tc.tampered_grammar_sha256 == tc.clean_grammar_sha256
+    {
+        return Err(GateRefusal::new(
+            "cert.generator-tamper",
+            "tamper_control.tampered_grammar_sha256 is invalid or identical to clean grammar",
+        ));
+    }
+    if tc.clean_digest != receipt.gen1.combined_emitted_sha256 {
+        return Err(GateRefusal::new(
+            "cert.generator-tamper",
+            format!(
+                "tamper_control.clean_digest {} != gen1.combined_emitted_sha256 {}",
+                tc.clean_digest, receipt.gen1.combined_emitted_sha256
+            ),
+        ));
+    }
+    if tc.tamper_digest.trim().is_empty() || tc.tamper_digest == tc.clean_digest {
+        return Err(GateRefusal::new(
+            "cert.generator-tamper",
+            "1-byte grammar tamper control failed to produce a distinct tamper_digest",
+        ));
+    }
+
+    let mut hasher = blake3::Hasher::new_derive_key("m7-c1-frontend-gen-binding/1");
+    for part in [
+        receipt.auto_parser_commit.as_str(),
+        receipt.generator_source_sha256.as_str(),
+        receipt.grammar_source_sha256.as_str(),
+        receipt.gen1.generator_exe_sha256.as_str(),
+        receipt.gen2.generator_exe_sha256.as_str(),
+        receipt.gen3.generator_exe_sha256.as_str(),
+        receipt.gen1.combined_emitted_sha256.as_str(),
+        tc.tampered_grammar_sha256.as_str(),
+        tc.tamper_digest.as_str(),
+    ] {
+        hasher.update(&(part.len() as u64).to_le_bytes());
+        hasher.update(part.as_bytes());
+    }
+    Ok(hasher.finalize())
+}
+
 #[derive(Debug, Clone)]
 pub struct CertificationBundle {
     pub target_platform: String,
@@ -341,6 +831,8 @@ pub struct CertificationBundle {
     pub gen1: Option<GenerationReceipt>,
     pub gen2: Option<GenerationReceipt>,
     pub gen3: Option<GenerationReceipt>,
+    /// Optional M7 C1 3-generation pure Auto generator & 5-module frontend receipt.
+    pub frontend_gen_receipt: Option<FrontendGenReceipt>,
     pub review_signoff: Option<ReviewSignoff>,
 }
 
@@ -1082,6 +1574,26 @@ pub fn evaluate_bundle(bundle: &CertificationBundle) -> Result<CertificationOutc
         &gen3.compile_pe_bytes,
     )?;
 
+    let frontend_gen_binding = if let Some(frontend_receipt) = bundle.frontend_gen_receipt.as_ref()
+    {
+        let sha256_bytes = |bytes: &[u8]| {
+            let mut h = Sha256::new();
+            h.update(bytes);
+            format!("{:x}", h.finalize())
+        };
+        let c1 = sha256_bytes(&gen1.compile_pe_bytes);
+        let c2 = sha256_bytes(&gen2.compile_pe_bytes);
+        let c3 = sha256_bytes(&gen3.compile_pe_bytes);
+        Some(verify_three_gen_frontend_receipts(
+            frontend_receipt,
+            Some([c1.as_str(), c2.as_str(), c3.as_str()]),
+            None,
+            None,
+        )?)
+    } else {
+        None
+    };
+
     let mut hasher = blake3::Hasher::new_derive_key("aac1054-certification-candidate/1");
     hasher.update(bundle.target_platform.as_bytes());
     hasher.update(bundle.expected_subject_digest.as_bytes());
@@ -1133,6 +1645,9 @@ pub fn evaluate_bundle(bundle: &CertificationBundle) -> Result<CertificationOutc
     hasher.update(gen3.compile_exe_digest.as_bytes());
     hasher.update(boot_normalized_blake3.as_bytes());
     hasher.update(compile_normalized_blake3.as_bytes());
+    if let Some(binding) = frontend_gen_binding {
+        hasher.update(binding.as_bytes());
+    }
     let candidate_digest = hasher.finalize();
 
     let determinism = DeterminismCheck {
@@ -1393,6 +1908,7 @@ mod tests {
             gen1: Some(gen1),
             gen2: Some(gen2),
             gen3: Some(gen3),
+            frontend_gen_receipt: None,
             review_signoff: None,
         }
     }
@@ -1531,5 +2047,156 @@ mod tests {
         let err = evaluate_bundle(&incomplete).expect_err("incomplete CL must refuse fail-closed");
         assert_eq!(err.code, "cert.cl-incomplete");
         assert!(err.detail.contains("passed=2/3"), "{err:?}");
+    }
+
+    fn valid_frontend_gen_receipt(bundle: &CertificationBundle) -> FrontendGenReceipt {
+        let sha256_bytes = |bytes: &[u8]| {
+            let mut h = Sha256::new();
+            h.update(bytes);
+            format!("{:x}", h.finalize())
+        };
+        let mut gen_src = BTreeMap::new();
+        for (i, file) in PURE_AUTO_GENERATOR_FILES.iter().enumerate() {
+            gen_src.insert((*file).to_owned(), hex64(0x10 + i as u8));
+        }
+        let generator_source_sha256 = canonical_map_sha256(&gen_src);
+        let mut emitted = BTreeMap::new();
+        for (i, file) in FRONTEND_FIVE_MODULES.iter().enumerate() {
+            emitted.insert((*file).to_owned(), hex64(0x40 + i as u8));
+        }
+        let combined = canonical_map_sha256(&emitted);
+        let grammar_sha = hex64(0x88);
+        let make_entry = |gen: &str, comp: &[u8], exe_seed: u8| FrontendGenEntry {
+            generation: gen.to_owned(),
+            compiler_exe_sha256: sha256_bytes(comp),
+            generator_exe_sha256: hex64(exe_seed),
+            generator_build_path: "aac-self-hosted-static-elf64".to_owned(),
+            profile: "aac".to_owned(),
+            emitted_modules: emitted.clone(),
+            combined_emitted_sha256: combined.clone(),
+            locked_match: true,
+        };
+        FrontendGenReceipt {
+            schema: FrontendGenReceipt::SCHEMA.to_owned(),
+            auto_parser_commit: "216385f9746183bf38e6feb41d301dfe882d15ca".to_owned(),
+            generator_source_files: gen_src,
+            generator_source_sha256,
+            grammar_source_sha256: grammar_sha.clone(),
+            locked_modules_sha256: emitted.clone(),
+            locked_combined_sha256: combined.clone(),
+            gen1: make_entry(
+                "gen1",
+                &bundle.gen1.as_ref().unwrap().compile_pe_bytes,
+                0x91,
+            ),
+            gen2: make_entry(
+                "gen2",
+                &bundle.gen2.as_ref().unwrap().compile_pe_bytes,
+                0x92,
+            ),
+            gen3: make_entry(
+                "gen3",
+                &bundle.gen3.as_ref().unwrap().compile_pe_bytes,
+                0x92,
+            ),
+            multi_profile_summary: BTreeMap::from([("aac".to_owned(), combined.clone())]),
+            tamper_control: GrammarTamperControl {
+                mutated_offset: 64,
+                clean_grammar_sha256: grammar_sha,
+                tampered_grammar_sha256: hex64(0x89),
+                clean_digest: combined,
+                tamper_digest: hex64(0xfe),
+                tamper_detected: true,
+            },
+        }
+    }
+
+    #[test]
+    fn elf_aarch64_valid_three_gen_frontend_receipt_passes_and_binds_candidate() {
+        let base_bundle = valid_elf_bundle();
+        let base_digest = match evaluate_bundle(&base_bundle).unwrap() {
+            CertificationOutcome::UnsignedCandidate {
+                candidate_digest, ..
+            } => candidate_digest,
+            other => panic!("unexpected outcome: {other:?}"),
+        };
+        let mut with_fe = valid_elf_bundle();
+        with_fe.frontend_gen_receipt = Some(valid_frontend_gen_receipt(&with_fe));
+        let bound_digest = match evaluate_bundle(&with_fe).expect("valid frontend receipt passes") {
+            CertificationOutcome::UnsignedCandidate {
+                candidate_digest, ..
+            } => candidate_digest,
+            other => panic!("unexpected outcome: {other:?}"),
+        };
+        assert_ne!(
+            base_digest, bound_digest,
+            "frontend-gen receipt must bind into candidate_digest"
+        );
+    }
+
+    #[test]
+    fn elf_aarch64_frontend_gen_mismatch_refused_fail_closed() {
+        // 1. Cross-gen 5-module mismatch (Gen3 parser hash altered).
+        let mut cross = valid_elf_bundle();
+        let mut receipt = valid_frontend_gen_receipt(&cross);
+        receipt
+            .gen3
+            .emitted_modules
+            .insert("aace_gen_parser.at".to_owned(), hex64(0xdd));
+        receipt.gen3.combined_emitted_sha256 = canonical_map_sha256(&receipt.gen3.emitted_modules);
+        cross.frontend_gen_receipt = Some(receipt);
+        let err = evaluate_bundle(&cross).expect_err("cross-gen mismatch must refuse");
+        assert_eq!(err.code, "cert.frontend-gen-mismatch");
+
+        // 2. Locked fixture parity false.
+        let mut unlocked = valid_elf_bundle();
+        let mut receipt2 = valid_frontend_gen_receipt(&unlocked);
+        receipt2.gen2.locked_match = false;
+        unlocked.frontend_gen_receipt = Some(receipt2);
+        let err2 = evaluate_bundle(&unlocked).expect_err("locked_match=false must refuse");
+        assert_eq!(err2.code, "cert.frontend-gen-mismatch");
+    }
+
+    #[test]
+    fn elf_aarch64_generator_tamper_controls_refused_fail_closed() {
+        // 1. Tamper control did not detect mutation (tamper_detected=false).
+        let mut no_detect = valid_elf_bundle();
+        let mut r1 = valid_frontend_gen_receipt(&no_detect);
+        r1.tamper_control.tamper_detected = false;
+        no_detect.frontend_gen_receipt = Some(r1);
+        assert_eq!(
+            evaluate_bundle(&no_detect).unwrap_err().code,
+            "cert.generator-tamper"
+        );
+
+        // 2. Tamper digest equals clean digest.
+        let mut same_digest = valid_elf_bundle();
+        let mut r2 = valid_frontend_gen_receipt(&same_digest);
+        r2.tamper_control.tamper_digest = r2.tamper_control.clean_digest.clone();
+        same_digest.frontend_gen_receipt = Some(r2);
+        assert_eq!(
+            evaluate_bundle(&same_digest).unwrap_err().code,
+            "cert.generator-tamper"
+        );
+
+        // 3. Generator source SHA-256 mismatch.
+        let mut bad_src = valid_elf_bundle();
+        let mut r3 = valid_frontend_gen_receipt(&bad_src);
+        r3.generator_source_sha256 = hex64(0x00);
+        bad_src.frontend_gen_receipt = Some(r3);
+        assert_eq!(
+            evaluate_bundle(&bad_src).unwrap_err().code,
+            "cert.generator-tamper"
+        );
+
+        // 4. Compiler binding mismatch (Gen2 compiler SHA-256 swapped).
+        let mut bad_comp = valid_elf_bundle();
+        let mut r4 = valid_frontend_gen_receipt(&bad_comp);
+        r4.gen2.compiler_exe_sha256 = hex64(0xab);
+        bad_comp.frontend_gen_receipt = Some(r4);
+        assert_eq!(
+            evaluate_bundle(&bad_comp).unwrap_err().code,
+            "cert.generator-tamper"
+        );
     }
 }
