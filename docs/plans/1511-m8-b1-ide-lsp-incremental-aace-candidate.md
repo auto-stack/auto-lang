@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1511
-status: execution_done
+status: reviewed
 feature_name: "M8 B1 · IDE/LSP 与增量编辑 AACE 净仓候选（M5PS/1、auto-ape、只读 auto-ui auto-lsp 与 ui290_v01 核验）"
 author: [Antigravity]
 created_at: 2026-12-27
@@ -12,7 +12,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-lang/auto-ape, auto-host-runtime, auto-ui/auto-lsp]
-current_step: 4
+current_step: 5
 total_steps: 6
 ---
 
@@ -88,13 +88,14 @@ python3 -B scripts/aace-module-dependencies.py --check --check-m8-isolation
 - [x] T-02 · work · 实现 `scripts/m8_b1_lsp_verify.py` 与 `scripts/test_m8_b1_lsp_verify.py`（零隐式构建负控自测 `<= 10.000s`）。
 - [x] T-03 · work · 在 Spark Linux ARM64 实跑 `m8_b1_lsp_verify.py --run --out "$P/m8-b1"`，取证全部语言仓与只读 `auto-ui` `auto-lsp` + `ui290_v01` 实测结果。
 - [x] T-04 · work · 编写 `docs/guides/m8-ide-lsp-candidate.md`，复核 `test_m8_b1_lsp_verify.py` 与 `--check-m8-isolation`，提交至专树 `plan-1511-dev`（worktree `~/.codex/worktrees/plan-1511`）。
-- [ ] T-05 · review · 独立复审复跑脚本与负控并确认 `leftover_worktrees=0`、`auto-ui` 零触碰，记录 `docs/reviews/plan-1511.md`。
+- [x] T-05 · review · 独立复审复跑脚本与负控并确认 `leftover_worktrees=0`、`auto-ui` 零触碰，记录 `docs/reviews/plan-1511.md`。
 - [ ] T-06 · merge · 合入 `master`、落 `SD-1511-01`、同步路线图、发布报告并归档清理。
 
 ## 9. 复审记录
 
 - 2026-12-27 · stage: new · PLAN-1511 r1 · outcome: pass · next: work（semantic baseline: `auto-lang@f9608acf78`, Batch 1 4/4 archived, authorized by user `/goal` + `启动实施`）。
 - 2026-12-27 · stage: work · PLAN-1511 r1 · outcome: execution_done · next: review（worktree: `~/.codex/worktrees/plan-1511`, branch `plan-1511-dev`, base `master@f7943b9dbb`; Spark ARM64 `m8_b1_lsp_verify.py --run` PASS: lang `8` suites `109/109`, ro-ui@`7628a783` `5` suites `42/42`, `STATS sessions=0 results=0 holds=0 refs=0 rows=0 bytes=0`, `ui290_v01` = `plan1482_hardened_refusal_delta` on M8 `generated-auto-av` `gen1-release`, `zero_aace_invocations=true`, `leftover_worktrees=0`, `lingering_processes=0`, `auto-ui` `spark-desktop-parity@8909a68b72` untouched; `test_m8_b1_lsp_verify.py` `11/11` `<= 10.000s`; `aace-module-dependencies.py --check --check-m8-isolation` PASS）。
+- 2026-12-27 · stage: review · PLAN-1511 r1 · outcome: pass · next: merge（`review_scope: final`, `reviewed_commit: c0de0e7593014df54d8a56df1346b80a07ce03fd`, `plan_revision: 1`, 独立产物目录 `$HOME/autostack/plan-artifacts/plan-1511/review-r1` 完整复跑 PASS：`265.149s`, lang `8` 套件 `109/109`, ro-ui@`7628a783` `5` 套件 `42/42`, `STATS sessions=0 results=0 holds=0 refs=0 rows=0 bytes=0`, `ui290_v01` = `plan1482_hardened_refusal_delta`, `zero_aace_invocations=true`, `leftover_worktrees=0`, `lingering_processes=0`, `auto-ui` `spark-desktop-parity@8909a68b72` 零触碰; `test_m8_b1_lsp_verify.py` `11/11` `0.001s <= 10.000s`; `--check-m8-isolation` PASS `violations=0`; 详见 [plan-1511.md](../reviews/plan-1511.md)）。
 
 ## 10. 待澄清事项
 
