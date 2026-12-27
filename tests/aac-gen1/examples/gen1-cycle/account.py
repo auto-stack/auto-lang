@@ -40,13 +40,13 @@ def check_native(trace: dict, run_id: str, pid: int, direct: dict) -> None:
             values = [line.split(" = ", 1)[1] for line in isa["flags"].splitlines()
                       if line.startswith(key + " = ")]
             _require(values == [json.dumps(True if key == "enable_verifier" else isa[key])], key)
-        _stages(trace["stages"], direct["stages_ms"], ready, trace["counts"])
+        _stages(trace["stages"], direct["stages_ms"], ready, trace["counts"], isa["opt_level"])
         _counts(trace, direct["units"], ready)
     except (KeyError, IndexError, TypeError, AttributeError) as exc:
         raise ValueError(f"malformed native observation: {exc}") from exc
 
 
-def _stages(stages, ms, ready, counts):
+def _stages(stages, ms, ready, counts, opt_level):
     # Only direct children count towards each parent's total. A pass such as
     # env_scan may charge multiple parents on different calls.
     children = Counter()
@@ -87,7 +87,17 @@ def _stages(stages, ms, ready, counts):
     expect("isa object_module context function_builder_context function_builder clif "
            "define_function finish object_emit", "emit", n)
     expect("compile", "define_function", n)
-    expect("verifier", "compile")
+    # Cranelift 0.126.2 Context::optimize calls egraph_pass for both
+    # optimizing levels. Its final verify_if is nested under that pass.
+    graph = "Egraph based optimizations"
+    if opt_level == "none":
+        _require(graph not in stages and "Loop analysis" not in stages, "unexpected optimization")
+        expect("verifier", "compile", 4 * n)
+    else:
+        for name, parents, calls in [(graph, {"compile"}, n), ("Loop analysis", {graph}, n),
+                                     ("verifier", {"compile", graph}, 5 * n)]:
+            _require(set(stages[name]["parents_ns"]) == parents and stages[name]["calls"] == calls,
+                     name)
     expect("vcode_lower regalloc vcode_emit", "compile", n)
     expect("vcode_emit_finish", "vcode_emit", n)
     expect("wrapper support platform_shim", "emit", 1)
@@ -130,6 +140,14 @@ if __name__ == "__main__":
     trace, receipt = (json.loads(Path(p).read_text()) for p in sys.argv[1:])
     args = trace["run_id"], trace["pid"], receipt["generation_details"]["direct_ac"]
     check_native(trace, *args)
+    trace["stages"]["verifier"]["calls"] -= 1
+    try:
+        check_native(trace, *args)
+    except ValueError as exc:
+        _require("verifier" in str(exc), "wrong verification rejection")
+    else:
+        raise AssertionError("accepted missing verifier call")
+    trace["stages"]["verifier"]["calls"] += 1
     del trace["stages"]["regalloc"]
     try:
         check_native(trace, *args)
