@@ -45,23 +45,22 @@
 
 <a id="station-cd"></a>
 
-## 3. Station C（Windows x64）与 Station D（VMware Aunix x64）交接准备
+## 3. Station C（Windows x64）与 Station D（VMware Aunix x64）交接准备（`PLAN-1524` · ✅ 一键交接包与反代签门禁已交付；实测待真实 Windows / VMware 宿主）
 
-Spark Linux ARM64 **不可代签** Windows x64 或 VMware Aunix x64。Spark 侧在完成 A（及 B）后，构建自包含、一键可执行的 **Windows C/D 交接验证套件**（`M8.5-CD-Prep`）：
-- **Station C（Windows x64 · `auto-lang` + `auto-ui`）交接清单**：保留 RACE 默认 + 显式 `--ace-impl=auto` 对照；MSVC / PE / COFF / DLL / Win64 ABI；Windows 原生三代固定点与三路恢复；SDK / 插件 / IDE / 真实桌面 / 安装升级与回退；`session_restore.rs:476` 清理时句柄占用（OS error 32）复核；`v06-m4-m13-platforms.md` 中 M4–M8 全部 Windows 列项；通过后输出同版 Linux AMD64 目标制备清单与应用组合。
-- **Station D（VMware Aunix x64 · `auto-os`）交接清单**：Windows 运行 VMware 启动 Aunix x64；核同源 AMD64 客户端、ELF、动态加载器、SysV ABI、实际库、已登录 Wayland 真交互、系统服务、首发应用、升级保数据、失效与回退，以及 M4–M8 全部 Aunix x64 列项。
+Spark Linux ARM64 **不可代签** Windows x64 或 VMware Aunix x64（`spark_self_sign_forbidden = true`、`master_cutover_gate = REQUIRES_A_B_C_D_PASS_OR_EXPLICIT_USER_WAIVER`）。`PLAN-1524`（`SD-1524-01`）已交付跨平台一键交接套件与反代签门禁：
+- **交付与冻结包**：[PLAN-1524](../../plans/1524-m85-cde-windows-handoff-kit-and-station-e-cutover-rehearsal.md) · [Windows C/D 交接与 Station E 沙箱预演手册](../../guides/m85-windows-cd-handoff-and-e-rehearsal.md) · `scripts/m85_cd_windows_handoff.py` · `scripts/test_m85_cde_readiness.py` · 冻结交接包 `$HOME/autostack/plan-artifacts/plan-1524/m85-cd/windows-cd-handoff-manifest.json`（`m85.windows-cd-handoff/1`，SHA-256 `4ee156e572e1…`，10+1 仓确定提交与 `Cargo.lock` 校验值、8 份 Spark 上游收据全验链、0 符号链接）。
+- **Station C（Windows x64 · `auto-lang` + `auto-ui` · `PENDING_WINDOWS_X64_HOST`）**：内置 12 项必检清单（`C-01..C-12`），覆盖 RACE 默认 + 显式 `--ace-impl=auto` 双轨、MSVC/PE/COFF/DLL/Win64 ABI、Windows 原生三代固定点与三路恢复、M4 `checked_events` 12/12 + `lsp_cli_roundtrip_971` + CRLF、M5 SDK/插件、M6 Win64 FFI、M7/M8 恢复与安装回退、`session_restore.rs:476`（OS error 32）、真实 Windows 桌面/IDE 及输出同版 Linux AMD64 目标包交 Station D。收据门禁 `m85.station-c-windows-receipt/1` 强制 `host_os == "windows"` 且 `host_arch == "x86_64"`（Spark `linux/aarch64` 代签触发 `M85_CD_WRONG_HOST_PLATFORM` 拒控）。
+- **Station D（VMware Aunix x64 · `auto-os` · `PENDING_VMWARE_AUNIX_X64_HOST`）**：内置 9 项必检清单（`D-01..D-09`），覆盖 VMware Aunix x64 冷启与 `uname -m == x86_64`、AMD64 ELF/加载器/SysV ABI/实际库并拒控 ARM64 ELF、M4–M6 x64 语料与 SysV FFI、已登录 Wayland 真交互（关闭 021 与 Station B 图形边界）、COSMIC 桌面与 6 款首发应用、系统服务断连重连、升级保数据/坏包拒控/回退、无开发目录发行包及向 Station E 交付同版差额台账。收据门禁 `m85.station-d-vmware-receipt/1` 强制 `guest_os == "linux"`、`guest_arch == "x86_64"`、`hypervisor == "vmware"`（Spark ARM64 KVM 代签触发 `M85_CD_WRONG_GUEST_PLATFORM` 拒控）。
 
 ---
 
 <a id="station-e"></a>
 
-## 4. Station E · 联合切换、回退演练与物理退役（先隔离沙箱预演，四站全过后正式切主线）
+## 4. Station E · 联合切换、回退演练与物理退役（`PLAN-1524` · ✅ Spark 隔离沙箱全流程预演通过；正式切主线待 C/D 实测或用户书面豁免）
 
-1. **Spark 隔离沙箱切换预演（`M8.5-E-Prep`，不改动 `master` 默认）**：在临时隔离 worktree 中端到端预演完整 Station E 动作并产出验证收据，提前排除所有切换隐患：
-   - 冻结兼容 RACE 标签、种子、工具链与校验值清单；
-   - 试切换 `AceImplChoice::default()` `Rust → Auto` 并验证显式 `--ace-impl=rust` 回退路径；
-   - 试接通 `auto-man` `--ace-impl` 与 `SVC-13` `CS-34..37` 产品运行钩子；
-   - 试物理删除日常构建/源码中的旧 RACE 主体、`project.rs`、`ace-frontend-autoparser`、Rust 生成器依赖及 5 份盘上手写语法源码（验证 `Parser-022` T-06 闭环）；
-   - 在无 RACE 隔离沙箱中完成干净重建、全套自测、三路独立恢复与反控测试（故意缺种子/缺服务 fail-closed），完成后彻底清理沙箱 worktree，保持 `master` 依然为 RACE 默认！
-2. **正式 Station E 切换与退役（需 A + B + C + D 四站同版通过）**：
-   - 收到 Windows Station C 与 VMware Station D 同版通过收据（或用户显式书面豁免跨端门禁）后，将经沙箱预演验证的切换、物理删码、`Parser-022` T-06 闭环与产品命名恢复（`ACE`/`AC`/`AV`/`A2R`）正式合入主线，运行主线单实例 `fixed-tests.py all` 里程碑回归，打标 `v0.6-M8.5`，正式放行 **M9**！
+1. **Spark 隔离沙箱切换与物理退役全流程预演（`PLAN-1524` · ✅ 已通过，主线零改动）**：
+   - 驱动与实证收据：`scripts/m85_e_cutover_rehearsal.py` · `$HOME/autostack/plan-artifacts/plan-1524/m85-e/station-e-rehearsal-receipt.json`（`m85.station-e-rehearsal/1`，SHA-256 `2de3f050da00…`，`passed = true`，`total_wall_seconds = 131.507s`，0 符号链接）。
+   - 在独立丢弃克隆沙箱（`$P/tmp/sandbox-e-repo`）中真实完成五阶段动作：① 核验 `master` 保持 RACE 默认、5/5 盘上手写语法未改、`PLAN-1515`/`PLAN-1519`/`PLAN-1523` 上游收据有效；② 仅在沙箱将 `AceImplChoice::default()` 从 `Rust` 切至 `Auto`，离线编译并跑通 `auto-host-runtime` 单测（`ace_impl` 6/0、`aace_cli` 5/0）、省略 `--ace-impl` 默认 AACE 5 命令全通（`origin = default_omitted`、`race_invocations = 0`、`project_rs_invocations = 0`）及显式 `--ace-impl=rust` 受控回退，并只读盘点 `SVC-13` `CS-34..37` 与 `auto-man@599270eb` 5 文件切换清单；③ 仅在沙箱**物理删除全部 5 份盘上手写语法源码**（实证 `Parser-022` T-06 可行性），`aace-module-dependencies.py --check --check-m8-isolation` 依然通过，默认省略 `--ace-impl` 跑通全部 6 款代表应用（`counter=32, notes=47, explorer=53, launcher=61, autoterm=74, settings=88`，静态 ARM64 ELF64 与 Station A 逐字节一致，`LIVE_ALLOCS=0`）并验证缺失 SDK（`aace.sdk/missing-root`）与 1B 篡改 SDK（`aace.sdk/digest-mismatch`）均 fail-closed 零静默回落；④ `finally` 彻底销毁沙箱（`sandbox_cleaned_up = true`、`leftover_worktrees = 0`），复核 `master` 依然为 **RACE 默认**且 5/5 手写语法 **0 字节未变**。
+2. **正式 Station E 切换与退役（诚实门禁：`REQUIRES_A_B_C_D_PASS_OR_EXPLICIT_USER_WAIVER`）**：
+   - Spark 侧全部工程与切换风险已清零；唯一待决门禁为真实 **Station C（Windows x64）** 与 **Station D（VMware Aunix x64）** 同版通过收据（或用户显式书面豁免跨端门禁）。
+   - 满足门禁后，将经 `PLAN-1524` 沙箱预演验证的默认切换、跨仓 `SVC-13` / `auto-man` 接通、物理删码、`Parser-022` T-06 闭环与产品命名恢复（`ACE`/`AC`/`AV`/`A2R`）正式合入主线，运行主线单实例 `fixed-tests.py all` 里程碑回归，打标 `v0.6-M8.5`，正式放行 **M9**！
