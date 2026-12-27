@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1515
-status: executing
+status: execution_done
 feature_name: "M8 C1 · 三路独立恢复全链演练（上一版 ACE / AA2R 无种子快照 / 冻结兼容 RACE）"
 author: [Antigravity]
 created_at: 2026-12-27
@@ -12,7 +12,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-lang/auto-ac, auto-av, auto-a2r, auto-parser]
-current_step: 0
+current_step: 4
 total_steps: 6
 ---
 
@@ -79,9 +79,9 @@ python3 -B scripts/test_m8_c1_three_path_recovery.py
 python3 -B scripts/aace-module-dependencies.py --check --check-m8-isolation
 ```
 
-- V-01 / AC-01：三条恢复路径在各自隔离目录全部实跑通过，`seed_kind`/`seed_digest` 互不相同，收敛所得 `target_candidate_digest` 与 6 项核心产物 SHA-256 三路 0 字节一致。
-- V-02 / AC-02：三路组装的独立离线 SDK 全部通过 `m8_isolation_audit.py --audit-closure`、CLI 5 命令与 `m8_b4_safety_amp_verify.py --replay-only`，三路 `replay_receipt_sha256` 逐字节一致（`race_invocations=0`、`false_accepts=0`、`live_allocs=0`、`EXTERNAL_CALLS=0`）。
-- V-03 / AC-03：`three-path-recovery.json` 通过 `m8_isolation_audit.py --validate-recovery`，3 类恢复负控（缺种子、缺原生服务、1B 篡改）全部 fail-closed，`leftover_worktrees=0`，`test_m8_c1_three_path_recovery.py` `<= 10.000s` 全绿。
+- V-01 / AC-01（**PASS**）：三条恢复路径在各自隔离目录全部实跑通过（总并发耗时 `2,295.2s`：`path1=2,291.8s` 含全量 `Gen2 == Gen3` 0 字节自举与 Boot `1123076701`；`path2=554.8s` 含零 Auto 二进制 `cargo build --offline --locked --release` `59.8s`、`autoparser_recovered` 5/5、`aa2r_recovered` 120/120 `gen1==gen2`；`path3=1,016.9s` 含 `v0.6-M7@ec0e41fe15` 历史 AACE -> `step1-aac.elf` -> 未改 `v0.6-M7` `crates/` 推进），三路 `seed_kind`/`seed_digest` 两两独立，收敛所得 `target_candidate_digest = 423e76159ec4d346ee4a27249dcbb941e29892eb1d0c769fcb8db2a30a8e87d4` 与全部 6 项核心产物 SHA-256（`aac1053-compile.exe = c794e4c1e656b91d…`、`auto-parser-auto.elf = 29edce2ca050a3c9…`、`aav = 6896a72fc07775ae…`、`aa2r = d6cf8f2231ea17a5…`、`s.abc = b36764ff13138728…`、`frontend_5_modules_aggregate = 4721173dc13c1efd…`）三路 **0 字节一致**。
+- V-02 / AC-02（**PASS**）：三路组装的独立离线 SDK（`sdk-path1`/`sdk-path2`/`sdk-path3`，统一 `sdk_digest = 0b0be143c79340c9fa983d249de8554fe11a76ef64859e7ef4e4c999662363c4`）全部通过 `m8_isolation_audit.py --audit-closure`（`files=73, violations=0, symlinks=0`）、CLI 5 命令（统一 `product = ac2f8a50f98f3987…`）与 `m8_b4_safety_amp_verify.py --replay-only`，三路 `replay_receipt_sha256 = d81c997f9b98296428d71773bd89f332a727b66af3fc74a4314db495da783eb9` 逐字节一致（`race_invocations=0`、`project_rs_invocations=0`、`false_accepts=0`、`max_live_allocs=0`、`external_calls=0`）。
+- V-03 / AC-03（**PASS**）：`$P/m8-c1/three-path-recovery.json` 通过 `m8_isolation_audit.py --validate-recovery`（`PASS`, `0` 违例）与 `m8_c1_three_path_recovery.py --validate-receipt`（`valid=true, violations_count=0`）；3 类恢复负控（`missing_seed`、`missing_native_service`、`tampered_seed_or_artifact`）全部 fail-closed；`leftover_worktrees=0`、`symlinks_total=0`；`test_m8_c1_three_path_recovery.py` **9/9 PASS**（`<= 10.000s`，零隐式构建）；`aace-module-dependencies.py --check --check-m8-isolation` **PASS**（`violations=0`）。
 
 ## 7. 验收标准
 
@@ -92,16 +92,17 @@ python3 -B scripts/aace-module-dependencies.py --check --check-m8-isolation
 
 ## 8. 执行步骤
 
-- [ ] T-01 · work · 锁定三路独立恢复的种子来源、原生固定点收敛步骤、`target_candidate_digest` 规范算法与 `m8.three-path-recovery/1` 字段对齐。
-- [ ] T-02 · work · 实现 `scripts/m8_c1_three_path_recovery.py` 与 `scripts/test_m8_c1_three_path_recovery.py`（`<= 10.000s`，零隐式构建）。
-- [ ] T-03 · work · 在 Spark Linux ARM64 实跑 `m8_c1_three_path_recovery.py --run --out "$P/m8-c1"` 并通过 `m8_isolation_audit.py --validate-recovery`，验证三路 0 字节收敛、三路统一重放与 3 类负控。
-- [ ] T-04 · work · 编写 `docs/guides/m8-three-path-recovery.md`，复核 `test_m8_c1_three_path_recovery.py` 与 `--check-m8-isolation`，提交至专树 `plan-1515-dev`（worktree `~/.codex/worktrees/plan-1515`）。
+- [x] T-01 · work · 锁定三路独立恢复的种子来源、原生固定点收敛步骤、`target_candidate_digest` 规范算法与 `m8.three-path-recovery/1` 字段对齐。
+- [x] T-02 · work · 实现 `scripts/m8_c1_three_path_recovery.py` 与 `scripts/test_m8_c1_three_path_recovery.py`（`<= 10.000s`，零隐式构建）。
+- [x] T-03 · work · 在 Spark Linux ARM64 实跑 `m8_c1_three_path_recovery.py --run --out "$P/m8-c1"` 并通过 `m8_isolation_audit.py --validate-recovery`，验证三路 0 字节收敛、三路统一重放与 3 类负控。
+- [x] T-04 · work · 编写 `docs/guides/m8-three-path-recovery.md`，复核 `test_m8_c1_three_path_recovery.py` 与 `--check-m8-isolation`，提交至专树 `plan-1515-dev`（worktree `~/.codex/worktrees/plan-1515`）。
 - [ ] T-05 · review · 独立复审核查三路独立种子/收敛摘要/统一重放/负控与 `leftover_worktrees=0`，记录 `docs/reviews/plan-1515.md`。
 - [ ] T-06 · merge · 合入 `master`、落 `SD-1515-01`、同步路线图、发布报告并归档清理。
 
 ## 9. 复审记录
 
 - 2026-12-27 · stage: new · PLAN-1515 r1 · outcome: pass · next: work（semantic baseline: `auto-lang@3dff3d5705`, Batch 1 & 2 8/8 archived, authorized by user `/goal` + `启动实施`）。
+- 2026-12-27 · stage: work · PLAN-1515 T-01..T-04 · outcome: execution_done · next: review（Spark Linux ARM64 全量三路独立恢复实跑通过，`target_candidate_digest = 423e76159ec4d346…`、`sdk_digest = 0b0be143c79340c9…`、`replay_receipt_sha256 = d81c997f9b982964…` 三路 0 字节一致；`m8_isolation_audit.py --validate-recovery` PASS；3/3 负控 fail-closed；`leftover_worktrees=0`、`symlinks_total=0`；`test_m8_c1_three_path_recovery.py` 9/9 PASS `<= 10.000s`；`--check-m8-isolation` PASS；诚实记录 `OBS-1515-01` 移交 M8-C2）。
 
 ## 10. 待澄清事项
 
