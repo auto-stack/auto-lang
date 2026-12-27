@@ -6,7 +6,7 @@
 
 **红线与边界**　M8 全期仅在 **Spark Linux ARM64** 执行研发、验证与联合签收；**产品默认保持 RACE**、AACE 显式启用、`aace-dev` 只读保留；M8 的“移除/隔离”严格针对 **AACE 候选的构建输入、运行路径、依赖闭包与缓存身份**，主仓盘上 RACE 与旧手写语法源码（`syntax_{program,lexer,parse,grammar_data,frontend}.at`）继续零删改保留以支撑生产默认与独立对照；Windows x64 / Aunix ARM64 KVM / VMware Aunix x64 跨端回签、产品默认切换及不可逆物理删码统一归 **[M8.5（A → B → C → D → E）](v06-m4-m13-platforms.md#m85)**。M3.5 非首发 24 入口 89 行按 2026-12-22 裁定在 M8 完成后由 `auto-os` 另行分批规划，不作 M8 退出门槛。
 
-**当前进度**　联合 M7（11/11 归档）已于 `auto-lang@ec0e41fe15` / `auto-parser@9387ff8745` 完成双路径自举与 `v0.6-M7` 打标并推送远端。**M8 前 9 案（第一批 `1507`～`1510` + 第二批 `1511`～`1514` + 第三批 `1515`）已全部独立复审归档（9/10）**，现进入终章 **`PLAN-1516`（`M8-C2` 联合签收与 `v0.6-M8`）**。
+**当前进度**　联合 M7（11/11 归档）已于 `auto-lang@ec0e41fe15` / `auto-parser@9387ff8745` 完成双路径自举与 `v0.6-M7` 打标并推送远端。**联合 M8 全三批 10 案（`PLAN-1507`～`1516` + `auto-parser@58dfaa8437`）实施完成**：前 9 案已独立复审归档，终章 **`PLAN-1516`（`M8-C2` 联合签收）** 已在 Spark Linux ARM64 完成全门禁、`OBS-1515-01` 闭环、`debug` vs `release` 实测对照与 M8.5-A 跨仓迁移冻结清单（[M8 联合签收清单 (`v0.6-M8`)](../../guides/m8-candidate-signoff-checklist.md)），待独立 T-05 终审、合入与里程碑 `fixed-tests.py all` 后打标 **`v0.6-M8`** 放行 **M8.5-A**。
 
 <a id="baseline"></a>
 
@@ -50,7 +50,7 @@
 ## 4. 第三批 · 三路独立恢复演练、性能/质量复核与 M8 Spark 联合签收（已正式取号 `PLAN-1515`～`1516`）
 
 1. **`M8-C1` · [PLAN-1515 三路独立恢复全链演练（上一版 ACE / AA2R 无种子快照 / 冻结兼容 RACE）](../../plans/archive/1515-m8-c1-three-path-independent-recovery-drill.md)**（✅ 已归档，[报告](../../reports/plan-1515.md) · [复审](../../reviews/plan-1515.md) · [手册](../../guides/m8-three-path-recovery.md)）：已在三个物理隔离干净目录实证路径一（上一版 ACE + `Gen2==Gen3` 0 字节固定点）、路径二（AA2R 122 文件零外依零 Auto 种子快照 `59.8s` 重建）与路径三（冻结 `v0.6-M7` RACE 逐代推进，`leftover_worktrees=0`）三路 0 字节收敛至同一目标候选摘要（`423e76159ec4d346…`）与同一离线 SDK 摘要（`0b0be143c79340c9…`），三路独立 SDK 均通过 `m8_isolation_audit`、CLI 5 命令与 `M8-B4 --replay-only`（0 字节一致重放摘要 `d81c997f9b982964…`），3 类负控全绿、9/9 单测 `0.003s`。
-2. **`M8-C2` · [PLAN-1516 M8 Spark 联合签收、性能对照、M8.5-A 迁移冻结清单与 `v0.6-M8` 阶段交付](../../plans/1516-m8-c2-spark-joint-signoff-and-m85a-freeze-handoff.md)**（`executing`）：汇合 M8 全三批 10 案实测、清理 `OBS-1515-01`（`desugar_source.at` 无语义变更小拆分以压回 `< 16 MiB`）、Spark ARM64 `debug` vs `release` 实测对照、`Parser-022` T-05 V-05 闭环、权威 `docs/guides/m8-candidate-signoff-checklist.md` 与面向 **[M8.5-A..E](v06-m4-m13-platforms.md#m85)** 的跨仓迁移冻结清单，完成独立终审、主线单实例里程碑 `fixed-tests.py all` 回归与本地附注标签 `v0.6-M8`（保持产品默认 **RACE** 与盘上旧手写源码零删改，放行 **M8.5-A**）。
+2. **`M8-C2` · [PLAN-1516 M8 Spark 联合签收、性能对照、M8.5-A 迁移冻结清单与 `v0.6-M8` 阶段交付](../../plans/1516-m8-c2-spark-joint-signoff-and-m85a-freeze-handoff.md)**（`execution_done`，待 T-05 终审，[M8 联合签收清单](../../guides/m8-candidate-signoff-checklist.md)）：已完成 `OBS-1515-01` 零语义变更拆分闭环（`desugar_source.at` 压回 `< 16,777,216 B`，`gen-next` 全量 `s.abc` 0 校验错误）、10/10 M8/M7 快速门禁全绿、Spark ARM64 `debug` vs `release` 实测对照（冷建 `59.504s` vs `93.955s`，5 负载合计 `4,188.633ms` vs `32.715ms` `128.03×`，5/5 ABC 0-diff，较 M7 提速 `41.91%`/`65.45%`）、最终 `m8.candidate-manifest/1`（0 违例）与面向 **[M8.5-A..E](v06-m4-m13-platforms.md#m85)** 的 10 仓 `m8.m85-migration-freeze/1` 冻结清单；保持产品默认 **RACE** 与盘上 5 份旧手写源码零删改，待 T-05 终审与 T-06 合入/里程碑 `fixed-tests.py all` 后同步 `Parser-022` T-05 并建立本地附注标签 **`v0.6-M8`**。
 
 <a id="exit"></a>
 
