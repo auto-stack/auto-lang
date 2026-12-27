@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1514
-status: execution_done
+status: reviewed
 feature_name: "M8 B4 · 脱 RACE 净仓下的 1338 内存安全、AMP 持久化/故障恢复与 ROS2 ForeignView 重放"
 author: [Antigravity]
 created_at: 2026-12-27
@@ -12,7 +12,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-lang/auto-ac, auto-av, auto-a2r, auto-host-runtime]
-current_step: 4
+current_step: 5
 total_steps: 6
 ---
 
@@ -100,13 +100,14 @@ python3 -B scripts/aace-module-dependencies.py --check --check-m8-isolation
 - [x] T-02 · work · 实现 `scripts/m8_b4_safety_amp_verify.py`（支持 `--sdk`/`--cli` 供 `M8-C1` 三路恢复复用）与 `scripts/test_m8_b4_safety_amp_verify.py`（`<= 10.000s`）。
 - [x] T-03 · work · 在 Spark Linux ARM64 实跑 `m8_b4_safety_amp_verify.py --run --out "$P/m8-b4"`，取证全部 1338、AMP 持久化/恢复与 ROS2 `ForeignView` 实测收据。
 - [x] T-04 · work · 编写 `docs/guides/m8-safety-amp-recovery-replay.md`，复核 `test_m8_b4_safety_amp_verify.py` 与 `--check-m8-isolation`，提交至专树 `plan-1514-dev`（worktree `~/.codex/worktrees/plan-1514`）。
-- [ ] T-05 · review · 独立复审复跑脚本与负控，核查 0 误接受、`live=0`、`EXTERNAL_CALLS=0`，记录 `docs/reviews/plan-1514.md`。
+- [x] T-05 · review · 独立复审复跑脚本与负控，核查 0 误接受、`live=0`、`EXTERNAL_CALLS=0`，记录 `docs/reviews/plan-1514.md`。
 - [ ] T-06 · merge · 合入 `master`、落 `SD-1514-01`、同步路线图、发布报告并归档清理。
 
 ## 9. 复审记录
 
 - 2026-12-27 · stage: new · PLAN-1514 r1 · outcome: pass · next: work（semantic baseline: `auto-lang@f9608acf78`, Batch 1 4/4 archived, authorized by user `/goal` + `启动实施`）。
 - 2026-12-27 · stage: work · PLAN-1514 r1 · outcome: execution_done · next: review（worktree: `~/.codex/worktrees/plan-1514`, branch: `plan-1514-dev`, base: `f7943b9dbb`; full `--run` PASS `49s`, `replay_receipt_sha256=48461a5dd6f2679a...`, 1338 3-component + 21/21, AMP 3-path + tamper recovery + 57/57 + 9/9, ROS2 `p1007_foreign_views` 7/7 + `m7_aa2r_full_diff` 10/10, `test_m8_b4_safety_amp_verify.py` 11/11 `<=0.05s`, `--check-m8-isolation` PASS `violations=0`）。
+- 2026-12-27 · stage: review · PLAN-1514 r1 · outcome: pass · next: merge（`reviewed_commit: 271578b142778f5780ad0009f7898f8024e2aa2b`, 独立复跑目录 `$HOME/autostack/plan-artifacts/plan-1514/review-r1`; `--run` PASS `48.60s` & `--replay-only` PASS `41.96s` 均得 `replay_receipt_sha256=48461a5dd6f2679a1181b029ac37f649a6a4a7ee7ce874768b2f155e3064499d`, `--validate-report` valid=true, `test_m8_b4_safety_amp_verify.py` 11/11 `0.005s`, `--check-m8-isolation` PASS `violations=0`, 严格 4 文件写面；详见 [docs/reviews/plan-1514.md](../reviews/plan-1514.md)）。
 
 ## 10. 待澄清事项
 
