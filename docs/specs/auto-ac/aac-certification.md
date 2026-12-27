@@ -89,3 +89,13 @@
 - **剩余 50 条非 Python 非 PASS 行具名边界与交接**：
   - **42 条规范/配置/跨计划边界**：27 `FAIL` 诊断阶段/码体系与冻结 AAC 一致性套件差异（27/27 均在编译期真实拒绝）、9 条 `D-1144-01` 动态 `DynValue`/`auto-script` 对象模型、3 条冻结 `aac/syntax/` 缺 `while` 关键字、2 条域外能力（`hir.test.trace.v1`、`gen1.nodes`）、1 条 `av.parity.1362.entry-script-coexists-main` 与 `competing_entries_error` 显式冲突。
   - **8 条具名静态 AAC 债务**：登记于 [KNOWN-DEBT-AND-RISKS.md](../../plans/KNOWN-DEBT-AND-RISKS.md)（`D-M7-B2-01..05`：`legacy-global`、`cross-call-finally-cleanup`、跨模块 `~Iter` 载荷/泛型记录、跨模块/多约束/继承约束泛型记录模板、`external_enum_msg`），正式分流 M8；`67` 条 `AC-SCOPE-PYTHON` 沿 `PLAN-1164` 保留。
+
+<a id="m7-c1-three-gen"></a>
+
+## 9. Spark Linux ARM64 M7-C1 三代物理固定点、三代全量 CL 零差异与前端生成器收据父门（SD-01，PLAN-1504 r2，2026-12-27）
+
+在整合 `PLAN-1500`（`auto-parser@216385f974` + 生成式前端默认切换）与 `PLAN-1501`（Spark 6 车道清零与 `635 PASS` CL 清债）后的主线上，实证完成 Spark Linux ARM64 三代认证基线：
+
+- **最新主线三代 0 字节差静态 ELF64 固定点**：`Gen2 == Gen3` Compiler（`12,983,416 B`，SHA-256 `1b4879b0777cdc67…`；`s.abc` `d8ed4e36b4fcfc7f…`）与 Boot（`1,279,696 B`，SHA-256 `a242917c29c2ce28…`；`s.abc` `ae32a036ca35471a…`）均为 **0 字节原始差异**，0 `PT_INTERP`/0 `PT_DYNAMIC`/0 禁用 RACE 符号；仓外重定位运行 Boot 返回 `1713488671`，Compiler 编译 `p14`/`p257`/`p43`/`p17` 三代逐字节一致。`Mode::NativeHostedCollections` 宿主 guest cap 对齐至既有 `2048 MiB`（`crates/aac-bridge/src/execution.rs:660,843`，非 hosted `8 MiB/32 MiB` 与 `16 MiB` `verify_abc` 不动）。
+- **三代全量 752 行 CL 逐行 0 差异对账 + CS + AMP + 1338**：`Gen1`、`Gen2`、`Gen3` 分别实跑全量 `language.suite.ad`（`reused = 0`，`gen1` 严格保持 `8000ms/10s`，显式 `AAC1054_CL_GENERATION=gen2|gen3` Cranelift 子代窗口 `25000ms/30s`），**821/821 逐行 0 差异**，三代同为 **`635 PASS / 31 FAIL / 86 named_gap (67 AC-SCOPE-PYTHON + 19 non-Python) / 0 adapter_error / 69 no_paired_av_check`**（0 编译期误接受）；CS 3×`146/146`、AMP（`ace-source-cte` 57/57 + `evaluation-macros` 26/26）与 1338（21/21）全绿。
+- **三代纯 Auto 生成器五模块重生成与扩展 `aac-cert` 父门**：冻结只读 `auto-parser@216385f974`（10 模块 `auto-parser-auto`）经 `ace-core+a2x-rust+rustc-isolated-per-gen` 逐代隔离重建 `auto-parser-auto-gen{1,2,3}`（诚实登记 `aac/hir/core_hir.at` 对 `gx_crypto.at` 的单处 `Str == str` 自编译边界交 M8；并行 `PLAN-1505` 已走纯 Auto `aa2r/` 离线无种子恢复闭环），直读 `grammars/auto-source.at` 产出的 5/5 `aac` 前端模块（`d75542e39ca9fa88…`）及 40/40 多配置与锁件逐字节一致，1 字节文法篡改 100% 检出；`aac-cert evaluate --target linux-arm64 --frontend-gen-receipt` 通过探针正控、真实 752 行诚实返 `cert.cl-incomplete`（`635/752`）及全部 8 类篡改反控（6 ELF64 + `cert.frontend-gen-mismatch` + `cert.generator-tamper`）。

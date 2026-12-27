@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1506
-status: drafting
+status: executing
 feature_name: "M7 C3 · 无手写语法机干净重建、Debug vs Release 性能对照、双清单与 v0.6-M7 联合签收"
 author: [Antigravity]
 created_at: 2026-12-27

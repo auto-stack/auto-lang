@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1504
-status: executing
+status: archived
 feature_name: "M7 C1 · 纯 Auto 生成器 + 生成式前端 + AAC 全闭环三代固定点认证"
 author: [Antigravity]
 created_at: 2026-12-27
@@ -12,7 +12,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-lang/auto-ac, auto-native]
-current_step: 4
+current_step: 6
 total_steps: 6
 ---
 
@@ -85,14 +85,15 @@ Spark Linux ARM64（`aarch64-unknown-linux-gnu`）、Rust（`tests/aac-gen1`、`
 - [x] T-02 work · 新增显式制备工具 `tests/aac-gen1/examples/prepare_m7_c1_three_gen.rs`，在 Spark ARM64 实跑全闭环 `Gen0 → Gen1 → Gen2 → Gen3`（Compiler + Boot + 三代隔离纯 Auto 生成器五模块重生成 + 1B 篡改 + 三代全量 752 行 CL 对账 + CS/AMP/1338）。
 - [x] T-03 work · 新增快速零隐式构建测试 `tests/aac-gen1/tests/m7_c1_three_gen_certification.rs`（4 项 `--exact <= 10.000s`，空制备目录 fail-closed）。
 - [x] T-04 work · 跑通全部新增测试、`ace-aac-gen1-conformance`、`spark_gen1`、`ace-aac-bridge`、`auto-test-cases::ac_gen1`、`aace-module-dependencies.py --check` 与 `rustfmt --check`，提交专树 `plan-1504-dev`（`.wt/lang-1504`）。
-- [ ] T-05 review · 同树独立复审全闭环三代收据、独立重跑篡改反控/门禁/日测（Round 1 `needs_replan` 后经 `r2` 聚焦复审转 `pass`），提交 `docs/reviews/plan-1504.md`。
-- [ ] T-06 merge · 变基跑通冻结固定组（`ace-aac-gen1` + `ace-aac-bridge`），合回 `master`，沉淀 `SD-01`，发布报告并归档清理。
+- [x] T-05 review · 同树独立复审全闭环三代收据、独立重跑篡改反控/门禁/日测（Round 1 `needs_replan` 后经 `r2` 聚焦复审转 `pass`），提交 `docs/reviews/plan-1504.md`。
+- [x] T-06 merge · 变基跑通冻结固定组（`ace-aac-gen1` + `ace-aac-bridge`），合回 `master`，沉淀 `SD-01`，发布报告并归档清理。
 
 ## 9. 复审记录
 
 - `stage: new` · `PLAN-1504 r1` · `outcome: pass` · `next: work`（Batch 2 4/4 已归档，立即与 `PLAN-1505` 并行启动）。
 - `stage: final` · `round: 1` · `PLAN-1504 r1` · `outcome: needs_replan`（`33f886c00e`，受审实现 `0ebcd43f8191`）：独立验证全部静态 ELF64 零字节差、821/821 三代 CL 0 差异、5/5 五模块重生成与 1B 篡改、全部 5 组测试与 4 项快速日测均通过；因 `r1` §0/§2/`SD-01` 表述未如实写明 `ace-core+a2x-rust+rustc-isolated-per-gen` 生成器构建路径与 2 项有界对齐，退回做有界 `plan_revision: 2` 合同对齐（代码无需返工）。
 - `stage: new (replan)` · `PLAN-1504 r2` · `outcome: pass` · `next: review (focused round 2)`：按 Round 1 取证完成 §0/§1/§2/`SD-01`/§6/§7/§10 精确口径对齐（零代码漂移），提交 `plan-1504-dev` 进入 Round 2 聚焦终审。
+- `stage: final` · `round: 2` · `PLAN-1504 r2` · `outcome: pass`（`e35acb2456` / 变基 `9b487a5b60`，零代码漂移）：确认 `F-1504-01` 彻底闭环、`SD-01` 精确无误，变基后 `ace-aac-bridge` / `ace-aac-gen1-conformance` (77/77) / `spark_gen1` (5/5) / `ac_gen1` (30/30) / `m7_c1_three_gen_certification` (4/4) 全绿；已合入 `master`、沉淀 `SD-01`、发布报告并归档清理。
 
 ## 10. 待澄清事项
 
