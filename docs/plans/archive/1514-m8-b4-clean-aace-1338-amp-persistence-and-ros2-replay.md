@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1514
-status: reviewed
+status: archived
 feature_name: "M8 B4 · 脱 RACE 净仓下的 1338 内存安全、AMP 持久化/故障恢复与 ROS2 ForeignView 重放"
 author: [Antigravity]
 created_at: 2026-12-27
@@ -12,7 +12,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-lang/auto-ac, auto-av, auto-a2r, auto-host-runtime]
-current_step: 5
+current_step: 6
 total_steps: 6
 ---
 
@@ -101,7 +101,7 @@ python3 -B scripts/aace-module-dependencies.py --check --check-m8-isolation
 - [x] T-03 · work · 在 Spark Linux ARM64 实跑 `m8_b4_safety_amp_verify.py --run --out "$P/m8-b4"`，取证全部 1338、AMP 持久化/恢复与 ROS2 `ForeignView` 实测收据。
 - [x] T-04 · work · 编写 `docs/guides/m8-safety-amp-recovery-replay.md`，复核 `test_m8_b4_safety_amp_verify.py` 与 `--check-m8-isolation`，提交至专树 `plan-1514-dev`（worktree `~/.codex/worktrees/plan-1514`）。
 - [x] T-05 · review · 独立复审复跑脚本与负控，核查 0 误接受、`live=0`、`EXTERNAL_CALLS=0`，记录 `docs/reviews/plan-1514.md`。
-- [ ] T-06 · merge · 合入 `master`、落 `SD-1514-01`、同步路线图、发布报告并归档清理。
+- [x] T-06 · merge · 合入 `master`、落 `SD-1514-01`、同步路线图、发布报告并归档清理。（已合入 `master`，报告 [plan-1514.md](../reports/plan-1514.md)）
 
 ## 9. 复审记录
 
