@@ -5,7 +5,9 @@
 
 #include <stdbool.h>
 #include <stdint.h>
+#if !defined(__STDC_HOSTED__) || __STDC_HOSTED__ == 1
 #include <stdio.h>
+#endif
 
 typedef enum {
     A2X_TRAP_NONE = 0,
@@ -86,7 +88,9 @@ static inline a2x_result a2x_rem(int32_t a, int32_t b) {
     return a2x_value(a % b);
 }
 
+#ifdef _MSC_VER
 #include <intrin.h>
+#endif
 #include <string.h>
 #include <math.h>
 #include <float.h>
@@ -353,27 +357,42 @@ static inline a2x_result_i64 a2x_sub_i64(int64_t a, int64_t b) {
 }
 
 static inline a2x_result_i64 a2x_mul_i64(int64_t a, int64_t b) {
+#ifdef _MSC_VER
     int64_t hi64; int64_t lo64 = _mul128(a, b, &hi64);
     if (hi64 != lo64 >> 63) { return (a2x_result_i64)A2X_TRAP_I(A2X_TRAP_OVERFLOW); }
     return (a2x_result_i64)A2X_OK_I(lo64);
+#elif defined(__GNUC__) || defined(__clang__)
+    int64_t v;
+    if (__builtin_mul_overflow(a, b, &v)) { return (a2x_result_i64)A2X_TRAP_I(A2X_TRAP_OVERFLOW); }
+    return (a2x_result_i64)A2X_OK_I(v);
+#else
+    if (a == 0 || b == 0) { return (a2x_result_i64)A2X_OK_I(0); }
+    if ((a == -1 && b == INT64_MIN) || (b == -1 && a == INT64_MIN)) { return (a2x_result_i64)A2X_TRAP_I(A2X_TRAP_OVERFLOW); }
+    if (a > 0) {
+        if (b > 0 ? a > INT64_MAX / b : b < INT64_MIN / a) { return (a2x_result_i64)A2X_TRAP_I(A2X_TRAP_OVERFLOW); }
+    } else {
+        if (b > 0 ? a < INT64_MIN / b : b < INT64_MAX / a) { return (a2x_result_i64)A2X_TRAP_I(A2X_TRAP_OVERFLOW); }
+    }
+    return (a2x_result_i64)A2X_OK_I(a * b);
+#endif
 }
 
 static inline a2x_result_i64 a2x_div_i64(int64_t a, int64_t b) {
     if (b == 0) { return (a2x_result_i64)A2X_TRAP_I(A2X_TRAP_DIV_BY_ZERO); }
-    if (a == (int64_t)(-9223372036854775808LL) && b == -1) { return (a2x_result_i64)A2X_TRAP_I(A2X_TRAP_DIV_OVERFLOW); }
+    if (a == (int64_t)(INT64_MIN) && b == -1) { return (a2x_result_i64)A2X_TRAP_I(A2X_TRAP_DIV_OVERFLOW); }
     int64_t v = (int64_t)(a / b);
     return (a2x_result_i64)A2X_OK_I(v);
 }
 
 static inline a2x_result_i64 a2x_rem_i64(int64_t a, int64_t b) {
     if (b == 0) { return (a2x_result_i64)A2X_TRAP_I(A2X_TRAP_DIV_BY_ZERO); }
-    if (a == (int64_t)(-9223372036854775808LL) && b == -1) { return (a2x_result_i64)A2X_TRAP_I(A2X_TRAP_REM_OVERFLOW); }
+    if (a == (int64_t)(INT64_MIN) && b == -1) { return (a2x_result_i64)A2X_TRAP_I(A2X_TRAP_REM_OVERFLOW); }
     int64_t v = (int64_t)(a % b);
     return (a2x_result_i64)A2X_OK_I(v);
 }
 
 static inline a2x_result_i64 a2x_neg_i64(int64_t a) {
-    if (a == (int64_t)(-9223372036854775808LL)) { return (a2x_result_i64)A2X_TRAP_I(A2X_TRAP_OVERFLOW); }
+    if (a == (int64_t)(INT64_MIN)) { return (a2x_result_i64)A2X_TRAP_I(A2X_TRAP_OVERFLOW); }
     return (a2x_result_i64)A2X_OK_I(-a);
 }
 
@@ -412,9 +431,18 @@ static inline a2x_result_u64 a2x_sub_u64(uint64_t a, uint64_t b) {
 }
 
 static inline a2x_result_u64 a2x_mul_u64(uint64_t a, uint64_t b) {
+#ifdef _MSC_VER
     uint64_t hi64; uint64_t lo64 = _umul128(a, b, &hi64);
     if (hi64 != 0) { return (a2x_result_u64)A2X_TRAP_U(A2X_TRAP_OVERFLOW); }
     return (a2x_result_u64)A2X_OK_U(lo64);
+#elif defined(__GNUC__) || defined(__clang__)
+    uint64_t v;
+    if (__builtin_mul_overflow(a, b, &v)) { return (a2x_result_u64)A2X_TRAP_U(A2X_TRAP_OVERFLOW); }
+    return (a2x_result_u64)A2X_OK_U(v);
+#else
+    if (a != 0 && b > UINT64_MAX / a) { return (a2x_result_u64)A2X_TRAP_U(A2X_TRAP_OVERFLOW); }
+    return (a2x_result_u64)A2X_OK_U(a * b);
+#endif
 }
 
 static inline a2x_result_u64 a2x_div_u64(uint64_t a, uint64_t b) {
@@ -507,7 +535,7 @@ static inline a2x_result a2x_c_i8_i32(int64_t a) {
 }
 
 static inline a2x_result_i64 a2x_c_i8_i64(int64_t a) {
-    if (a < (-9223372036854775808LL) || a > (9223372036854775807LL)) { return (a2x_result_i64)A2X_TRAP_I(A2X_TRAP_OVERFLOW); }
+    if (a < (INT64_MIN) || a > (9223372036854775807LL)) { return (a2x_result_i64)A2X_TRAP_I(A2X_TRAP_OVERFLOW); }
     return (a2x_result_i64)A2X_OK_I((int64_t)a);
 }
 
@@ -532,7 +560,7 @@ static inline a2x_result_i64 a2x_c_i32_i8(int64_t a) {
 }
 
 static inline a2x_result_i64 a2x_c_i32_i64(int64_t a) {
-    if (a < (-9223372036854775808LL) || a > (9223372036854775807LL)) { return (a2x_result_i64)A2X_TRAP_I(A2X_TRAP_OVERFLOW); }
+    if (a < (INT64_MIN) || a > (9223372036854775807LL)) { return (a2x_result_i64)A2X_TRAP_I(A2X_TRAP_OVERFLOW); }
     return (a2x_result_i64)A2X_OK_I((int64_t)a);
 }
 

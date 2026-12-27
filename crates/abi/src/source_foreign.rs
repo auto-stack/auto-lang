@@ -2156,8 +2156,11 @@ pub fn runtime_identity(target: Target, runtime_page: &str) -> String {
 /// compares this pin with the current runtime material.
 /// D-1068-C-RUNTIME-PIN (PLAN-972 T-03/T-08/T-09): re-pinned after PLAN-972
 /// added C collections numeric/closure/variant/float helpers.
+/// OS126-A2C: re-pinned after making `a2x_c_runtime.h` portable C11/freestanding
+/// (`_MSC_VER`-guarded `<intrin.h>`/`_mul128`/`_umul128`, GCC/Clang
+/// `__builtin_mul_overflow`, portable fallback, `INT64_MIN` literal, hosted-only `<stdio.h>`).
 pub const CERTIFICATION_C_RUNTIME_SHA256: &str =
-    "0a4f68e30d7c445f2772ba480b4ac828c9dc6e27489e39af27ba40dc5a440299";
+    "75a9e394c6b7ae768bc5614ab2bc11039ee046871849c7fc805b6cc451c28273";
 pub fn certification_runtime_policy(target: Target) -> String {
     let page = match target {
         Target::Native => hash(ace_a2x_c::foreign::FAILURE_RUNTIME.as_bytes()),

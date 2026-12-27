@@ -106,9 +106,10 @@ mod tests {
         // family (typed channels, checked matrix, shifts, conversions).
         // D-1068-C-RUNTIME-PIN (PLAN-972 T-03/T-08/T-09): re-pinned for C
         // collections numeric/closure/variant/float helpers.
+        // OS126-A2C: re-pinned for portable C11/freestanding runtime headers.
         assert_eq!(
             ace_a2x_core::sha256::sha256_hex(runtime_source(&[]).as_bytes()),
-            "0a4f68e30d7c445f2772ba480b4ac828c9dc6e27489e39af27ba40dc5a440299"
+            "75a9e394c6b7ae768bc5614ab2bc11039ee046871849c7fc805b6cc451c28273"
         );
     }
 
@@ -202,5 +203,31 @@ mod tests {
             )
         };
         assert_eq!(shrunk.unwrap_err(), "text renderer changed after preflight");
+    }
+
+    #[test]
+    fn freestanding_c11_headers_guard_msvc_stdio_and_pthread() {
+        let rt = runtime_source(&[]);
+        assert!(rt.contains("#ifdef _MSC_VER\n#include <intrin.h>\n#endif\n"));
+        assert!(rt.contains("#if !defined(__STDC_HOSTED__) || __STDC_HOSTED__ == 1\n#include <stdio.h>\n#endif\n"));
+        assert!(rt.contains("__builtin_mul_overflow"));
+        assert!(!rt.contains("-9223372036854775808LL"));
+        assert!(rt.contains("(int64_t)(INT64_MIN)"));
+
+        let rt_marked = runtime_source(&["hir.test.mark_a"]);
+        assert!(rt_marked.contains("#include <stdio.h>\n\n"));
+
+        let coll = crate::coll_runtime::collections_runtime_source(&[]);
+        assert!(coll.contains("#ifdef _MSC_VER\n#include <intrin.h>\n#endif\n"));
+        assert!(!coll.contains("-9223372036854775808LL"));
+
+        let tail = crate::foreign::IMPORTS_TAIL;
+        assert!(tail.contains("#elif defined(__STDC_HOSTED__) && __STDC_HOSTED__ == 0\n"));
+        let freestanding_idx = tail.find("__STDC_HOSTED__ == 0").unwrap();
+        let pthread_idx = tail.find("#include <pthread.h>").unwrap();
+        assert!(
+            freestanding_idx < pthread_idx,
+            "freestanding branch must precede hosted pthread include"
+        );
     }
 }

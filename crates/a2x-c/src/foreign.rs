@@ -564,12 +564,14 @@ impl TargetProvider for ForeignTargetProvider {
 const GENERATED_HEAD: &str = "#include \"a2x_c_runtime.h\"\n#include \"foreign_imports.h\"\n";
 const IMPORTS_HEAD: &str =
     "#ifndef ACE_FOREIGN_IMPORTS_H\n#define ACE_FOREIGN_IMPORTS_H\n#include <stdint.h>\n";
-const IMPORTS_TAIL: &str = concat!(
+pub(crate) const IMPORTS_TAIL: &str = concat!(
     "void ace_foreign_fail(int32_t status);\n",
     "#ifdef _WIN32\n",
     "typedef struct { void *Ptr; } A2X_SRWLOCK;\n",
     "typedef struct { void *Ptr; } A2X_CONDITION_VARIABLE;\n",
     "typedef struct { A2X_SRWLOCK lock; A2X_CONDITION_VARIABLE cv; int32_t done; int32_t status; long long value; uint8_t cancel_flag; } a2x_async_slot;\n",
+    "#elif defined(__STDC_HOSTED__) && __STDC_HOSTED__ == 0\n",
+    "typedef struct { int32_t done; int32_t status; long long value; uint8_t cancel_flag; } a2x_async_slot;\n",
     "#else\n",
     "#include <pthread.h>\n",
     "typedef struct { pthread_mutex_t mu; pthread_cond_t cv; int32_t done; int32_t status; long long value; uint8_t cancel_flag; } a2x_async_slot;\n",

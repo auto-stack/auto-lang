@@ -37,16 +37,26 @@ pub fn runtime_source_admitted(
 }
 
 /// PLAN-972 (T-03): the 961 numeric runtime section (frozen T-01
+fn c_i64_lit(v: i128) -> String {
+    if v == i64::MIN as i128 {
+        "INT64_MIN".to_string()
+    } else {
+        format!("{v}LL")
+    }
+}
+
+/// PLAN-961 numeric helper core (typed channels + checked arithmetic +
 /// §2/§3 matrix) — extracted so BOTH the scalar/text and the
 /// COLLECTIONS runtime headers carry the typed helpers (literals,
 /// checked arith, conversions) the assembled stdlib emits.
 pub fn write_numeric_runtime(out: &mut dyn std::fmt::Write) -> std::fmt::Result {
     // ---- PLAN-961 numeric runtime (frozen T-01 §2/§3 matrix) ----------
-    // Integer lanes compute in the int64/uint64 domain (MSVC has no
-    // __int128; _mul128/_umul128 cover the 64-bit high half), then
-    // range-check against the operand width. Float /±0 traps; % is
-    // fmod; shift amounts are checked before any shift executes.
-    out.write_str("#include <intrin.h>\n")?;
+    // Integer lanes compute in the int64/uint64 domain (MSVC uses
+    // _mul128/_umul128; GCC/Clang use __builtin_mul_overflow; other C11
+    // toolchains use a portable overflow check), then range-check against
+    // the operand width. Float /±0 traps; % is fmod; shift amounts are
+    // checked before any shift executes.
+    out.write_str("#ifdef _MSC_VER\n#include <intrin.h>\n#endif\n")?;
     out.write_str("#include <string.h>\n")?;
     out.write_str("#include <math.h>\n")?;
     out.write_str("#include <float.h>\n\n")?;
@@ -119,18 +129,43 @@ pub fn write_numeric_runtime(out: &mut dyn std::fmt::Write) -> std::fmt::Result 
             ))?;
             if name == "i64" && op == "mul" {
                 // PLAN-972 (T-08): MSVC's _mul128 RETURNS the LOW 64 bits
-                // and stores the HIGH half through the out-param — the
-                // previous line assigned them swapped (hi64 got the low
-                // product), so EVERY i64 mul trapped Overflow (3*5
-                // included; the 972 exercise first executed this path).
+                // and stores the HIGH half through the out-param.
+                // GCC/Clang use __builtin_mul_overflow (works on 32-bit
+                // and 64-bit targets including Xtensa & RV32); portable
+                // C11 fallback avoids signed overflow UB on all toolchains.
+                out.write_str("#ifdef _MSC_VER\n")?;
                 out.write_str("    int64_t hi64; int64_t lo64 = _mul128(a, b, &hi64);\n")?;
                 out.write_str("    if (hi64 != lo64 >> 63) { return (a2x_result_i64)A2X_TRAP_I(A2X_TRAP_OVERFLOW); }\n")?;
                 out.write_str("    return (a2x_result_i64)A2X_OK_I(lo64);\n")?;
+                out.write_str("#elif defined(__GNUC__) || defined(__clang__)\n")?;
+                out.write_str("    int64_t v;\n")?;
+                out.write_str("    if (__builtin_mul_overflow(a, b, &v)) { return (a2x_result_i64)A2X_TRAP_I(A2X_TRAP_OVERFLOW); }\n")?;
+                out.write_str("    return (a2x_result_i64)A2X_OK_I(v);\n")?;
+                out.write_str("#else\n")?;
+                out.write_str("    if (a == 0 || b == 0) { return (a2x_result_i64)A2X_OK_I(0); }\n")?;
+                out.write_str("    if ((a == -1 && b == INT64_MIN) || (b == -1 && a == INT64_MIN)) { return (a2x_result_i64)A2X_TRAP_I(A2X_TRAP_OVERFLOW); }\n")?;
+                out.write_str("    if (a > 0) {\n")?;
+                out.write_str("        if (b > 0 ? a > INT64_MAX / b : b < INT64_MIN / a) { return (a2x_result_i64)A2X_TRAP_I(A2X_TRAP_OVERFLOW); }\n")?;
+                out.write_str("    } else {\n")?;
+                out.write_str("        if (b > 0 ? a < INT64_MIN / b : b < INT64_MAX / a) { return (a2x_result_i64)A2X_TRAP_I(A2X_TRAP_OVERFLOW); }\n")?;
+                out.write_str("    }\n")?;
+                out.write_str("    return (a2x_result_i64)A2X_OK_I(a * b);\n")?;
+                out.write_str("#endif\n")?;
             } else if name == "u64" && op == "mul" {
-                // _umul128: same return-low / out-param-high contract.
+                // _umul128 on MSVC; __builtin_mul_overflow on GCC/Clang;
+                // division guard fallback on other ISO C11 compilers.
+                out.write_str("#ifdef _MSC_VER\n")?;
                 out.write_str("    uint64_t hi64; uint64_t lo64 = _umul128(a, b, &hi64);\n")?;
                 out.write_str("    if (hi64 != 0) { return (a2x_result_u64)A2X_TRAP_U(A2X_TRAP_OVERFLOW); }\n")?;
                 out.write_str("    return (a2x_result_u64)A2X_OK_U(lo64);\n")?;
+                out.write_str("#elif defined(__GNUC__) || defined(__clang__)\n")?;
+                out.write_str("    uint64_t v;\n")?;
+                out.write_str("    if (__builtin_mul_overflow(a, b, &v)) { return (a2x_result_u64)A2X_TRAP_U(A2X_TRAP_OVERFLOW); }\n")?;
+                out.write_str("    return (a2x_result_u64)A2X_OK_U(v);\n")?;
+                out.write_str("#else\n")?;
+                out.write_str("    if (a != 0 && b > UINT64_MAX / a) { return (a2x_result_u64)A2X_TRAP_U(A2X_TRAP_OVERFLOW); }\n")?;
+                out.write_str("    return (a2x_result_u64)A2X_OK_U(a * b);\n")?;
+                out.write_str("#endif\n")?;
             } else {
                 if sgn {
                     if op == "add" {
@@ -175,8 +210,9 @@ pub fn write_numeric_runtime(out: &mut dyn std::fmt::Write) -> std::fmt::Result 
                 "    if (b == 0) {{ return (a2x_result_{rt}){trap}(A2X_TRAP_DIV_BY_ZERO); }}\n"
             ))?;
             if sgn {
+                let lo_lit = c_i64_lit(lo);
                 out.write_str(&format!(
-                    "    if (a == ({dom})({lo}LL) && b == -1) {{ return (a2x_result_{rt}){trap}({tcode}); }}\n"
+                    "    if (a == ({dom})({lo_lit}) && b == -1) {{ return (a2x_result_{rt}){trap}({tcode}); }}\n"
                 ))?;
             }
             let sym = if op == "div" { "/" } else { "%" };
@@ -199,8 +235,9 @@ pub fn write_numeric_runtime(out: &mut dyn std::fmt::Write) -> std::fmt::Result 
             out.write_str(&format!(
                 "static inline a2x_result_{rt} a2x_neg_{name}({dom} a) {{\n"
             ))?;
+            let lo_lit = c_i64_lit(lo);
             out.write_str(&format!(
-                "    if (a == ({dom})({lo}LL)) {{ return (a2x_result_{rt}){trap}(A2X_TRAP_OVERFLOW); }}\n"
+                "    if (a == ({dom})({lo_lit})) {{ return (a2x_result_{rt}){trap}(A2X_TRAP_OVERFLOW); }}\n"
             ))?;
             out.write_str(&format!("    return (a2x_result_{rt}){ok}(-a);\n"))?;
             out.write_str("}\n\n")?;
@@ -349,7 +386,8 @@ pub fn write_numeric_runtime(out: &mut dyn std::fmt::Write) -> std::fmt::Result 
             let check = if tlo == 0 || src_unsigned {
                 format!("a > ({thi}ULL)")
             } else {
-                format!("a < ({tlo}LL) || a > ({thi}LL)")
+                let tlo_lit = c_i64_lit(tlo);
+                format!("a < ({tlo_lit}) || a > ({thi}LL)")
             };
             let trap_lit = if frt.is_empty() {
                 "(a2x_result){ 0, A2X_TRAP_OVERFLOW }".to_string()
@@ -466,7 +504,12 @@ pub fn write_runtime(marks: &[&'static str], out: &mut dyn std::fmt::Write) -> s
     out.write_str("// AUTO-GENERATED minimal typed runtime (PLAN-921 CA-A) — DO NOT EDIT.\n")?;
     out.write_str("// Checked i32 primitives with named traps + authorized trace marks.\n")?;
     out.write_str("#ifndef A2X_C_RUNTIME_H\n#define A2X_C_RUNTIME_H\n\n")?;
-    out.write_str("#include <stdbool.h>\n#include <stdint.h>\n#include <stdio.h>\n\n")?;
+    out.write_str("#include <stdbool.h>\n#include <stdint.h>\n")?;
+    if marks.is_empty() {
+        out.write_str("#if !defined(__STDC_HOSTED__) || __STDC_HOSTED__ == 1\n#include <stdio.h>\n#endif\n\n")?;
+    } else {
+        out.write_str("#include <stdio.h>\n\n")?;
+    }
     out.write_str("typedef enum {\n")?;
     out.write_str("    A2X_TRAP_NONE = 0,\n")?;
     out.write_str("    A2X_TRAP_OVERFLOW,\n")?;
