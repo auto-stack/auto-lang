@@ -4,7 +4,7 @@ status: executing
 feature_name: ace-cranelift-config-trials
 author: [Codex]
 created_at: 2026-12-26
-updated_at: 2026-12-27
+updated_at: 2026-12-28
 plan_revision: 1
 priority: P0
 depends_on: [PLAN-1482]
@@ -12,7 +12,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-ac/aac-service-boundary]
-current_step: 0
+current_step: 1
 total_steps: 6
 ---
 
@@ -108,11 +108,30 @@ cargo t ace-native ace-aac-gen1 ace-aac-bridge ace-aac-frontend
 - 12-27 02:45:49 旧调度退出 0，缺全量汇总，仅有控制、三批、debug 1～4 与 release 1～3 共 11 段通过，release 第四轮及重放 1～9 与 1496/1497 等任务重叠，整段排除。15:10:13 从 release4-replay10 恢复后又见 os-126、os-139 占用。独立目录保留失败，不覆盖或混样。最终只取 `$P/verified-parts` 中的完整段，逐段校验 complete、缺失 failures、占用结果，交 summary.py 全量核对。每个未通过段重新从原始制备开始。
 - 当前主线 M7 已交，ef20f55029 已有 M8 草案。主线 Worker 的标量陷阱改为 exit 70 携 scalar_trap.native_reason，工程通道、前端闭包及认证预制也有变化。实验冻结在上述专树版本，按 r1 查原陷阱。合流前重新核实际主线、适配专用观察者并复验，禁止旧版结果与新版合算。
 
+### T-01 · 全量复核与判据冻结（2026-12-28 01:12:40 +0800）
+
+`python3 -B tests/aac-gen1/examples/gen1-cycle/summary.py --self-test` ok，按 verified-parts 顺序传 14 根重算 0.113 s，退出 0，汇总 SHA256 9aeb67d86b83f5420f4f7540149b7bd56040d0ddca5423cedefd0c39bb898f35。241 行去 81 控制，160/160，148 独立、12 内嵌，缺 0。末三段分别 release4-replay14、debug5-replay4、release5-replay19，重叠采样均 0。相应整段排除 14、4、19 次，包含 os、Parser、PACS 和 1508～1516 等并发任务，连同第二批 5 次共排除 42 次，未按快慢删样。复核 HEAD、原始源、工具、CPU 与预算相同，专树 clean。
+
+| 同版普通路径 | debug 秒 P50 / P90 | release 秒 P50 / P90 | debug 时间噪声 % P50 / P90 | debug RSS 中位噪声 % |
+|---|---:|---:|---:|---:|
+| 冷建 | 18.177 / 21.926 | 67.768 / 70.743 | 20.1136 / 25.7806 | 0.0235 |
+| 同根命中 | 0.193 / 0.210 | 0.194 / 0.202 | 4.1066 / 6.8330 | 0.0153 |
+| 编辑成功 | 33.241 / 39.461 | 79.235 / 80.983 | 13.6735 / 13.6735 | 0.4057 |
+| 拒绝 | 28.895 / 36.690 | 78.396 / 81.143 | 2.5423 / 9.1728 | 0.3734 |
+| 成功撤销 | 11.738 / 13.216 | 10.873 / 10.932 | 1.0453 / 1.1174 | 0.3018 |
+| 拒绝撤销 | 11.567 / 12.273 | 10.884 / 10.973 | 0.7840 / 6.2608 | 0.0913 |
+| 工程 | 13.831 / 13.983 | 1.582 / 1.610 | 0.6133 / 0.4279 | 0.0900 |
+| 整批 | 49.022 / 52.658 | 81.179 / 84.190 | 6.8963 / 9.3264 | 0.0235 |
+| 暖批 | 30.690 / 30.827 | 13.441 / 13.557 | 0.5230 / 0.5230 | 0.3001 |
+| 纯编译含 AV | 5.117 / 5.184 | 0.852 / 0.882 | 0.3803 / 1.0487 | 0.0000 |
+
+成功编辑进程树峰值中位 1626.70/3020.10 MiB，冷建 1595.35/3010.39 MiB。只在 59d3909446 同版产品路径内比较。每个快照实际重编制备子程序，实验 A 为对照。四批用整批与暖批所测噪声较大者（6.8963%、0.3001%），不得把暖批推算当四批实测。其他门槛、顺序与 5% 上限维持预登记，全数否决可接受。主线已过 M8，复验须单列身份与前端差异。
+
 ## 8. 执行步骤
 
 确认且 1482 合回后从已验 `master` 建 `$HOME/autostack/.wt/lang-1483/auto-lang`（`plan-1483-dev`），登记 `P=$HOME/autostack/plan-artifacts/plan-1483`。主检出只作簿记，按任务号同步可用跟踪器。
 
-- [ ] T-01 work · 接 1482，复跑 `(ulimit -s 32768 && target/release/examples/gen1-cycle --suite baseline --root "$P/cycle")` 对照，在 §7 登记 §5 的试验表、样本与判据，V-01、AC-01/03。
+- [✅] T-01 work · 接 1482，复跑 `(ulimit -s 32768 && target/release/examples/gen1-cycle --suite baseline --root "$P/cycle")` 对照，在 §7 登记 §5 的试验表、样本与判据，V-01、AC-01/03。
 - [ ] T-02 work · 接 T-01，扩充 `tests/aac-gen1/examples/gen1-cycle.rs` 和 `src/mode_diff.rs` 复用入口，跑身份、独立预期与变异，V-01/02、AC-01/02。
 - [ ] T-03 work · 接 T-02，按 §6 的 `configs` 顺序先比较 A/B 再 A/C，按条件补 S，核首个结果、整批与资源，V-03、AC-03。
 - [ ] T-04 work · 接 T-03，重放最差项和退回 A，按 §6 回归，记录分场景结论与未获益项，提交专树，V-01～04、AC-01～03。
