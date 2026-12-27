@@ -12,7 +12,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-ac/aac-service-boundary]
-current_step: 1
+current_step: 2
 total_steps: 6
 ---
 
@@ -127,12 +127,22 @@ cargo t ace-native ace-aac-gen1 ace-aac-bridge ace-aac-frontend
 
 成功编辑进程树峰值中位 1626.70/3020.10 MiB，冷建 1595.35/3010.39 MiB。只在 59d3909446 同版产品路径内比较。每个快照实际重编制备子程序，实验 A 为对照。四批用整批与暖批所测噪声较大者（6.8963%、0.3001%），不得把暖批推算当四批实测。其他门槛、顺序与 5% 上限维持预登记，全数否决可接受。主线已过 M8，复验须单列身份与前端差异。
 
+### T-02 · 配置与语义核验（2026-12-28）
+
+专树 cc8d3691c7、d107ca97cb，`cargo test --offline --locked -p ace-native --lib gen1_trace` 2/2、过滤 67、执行 0.09 s 含构建 35.877 s，`-p ace-aac-gen1-conformance --lib mode_diff` 5/5、过滤 24、执行 <0.01 s 含构建 17.547 s。release 例程与 dev Worker 制备 13.152/5.922 s，rustfmt --check、diff --check 和 summary.py --self-test 通过。旧树 core/AV/native 等已有警告，未触及相应位置。三例程及 Worker 只扩展实验观察，不改变生产生成策略。每次改源与撤销在原制备、观察与 Worker 之外也重编实验制备器和事件例程，按原版、实改版核工具、MIR 和 ELF。
+
+`target/release/examples/gen1-cycle --suite configs --phase controls --root "$P/control1"` 243.752 s 首败 1，B 的 verifier 具有两个实际父级，旧校验器只认 compile。按 Cranelift 0.126.2 context.rs 的 optimize/egraph_pass 修复，none 每函数 4 次验证，两个优化级每函数 5 次（另核 Egraph 与 Loop analysis）。A/B 原始明细分别重放 account.py 0.052/0.039 s，删除 verifier 一次与缺 regalloc 均拒绝。audit 及篡改首函数 MIR 摘要拒绝 1.660/1.643 s。以 control2 全量重跑 637.011 s 退出 0，21 行，controls.json SHA256 964c3d91428ff85563ca35e1b689a237b0390c600a492022f75a62a376425cf5。
+
+- 两快照 × 三臂，各 2373/2373 ISA 与有序符号核对，受检 MIR 独立摘要同为 93606f32acc8 / 72b70610c03e。普通与 A 同 ELF 4e7e680305d5，B 348892aa4646，C d07b15d05301。去调试符号字节 12071992、11970136、16622808。B 未超过 A 的 105%，不触发 S。冷、暖、独立强冷及两次退回 A 的命中、准入、执行均通过。错 PIN 双向均在 Worker 编译前、事件与编译准入拒绝，恢复可用。B/C 首单元 d_main 在 index=0 明确报 opt_level / regalloc_algorithm 不符，无发布，完整制备负控 14.043/14.028 s，单独计入制备。
+- 6 × 8 真实 Worker、原始报告/ABC、AV、257 完整通道、准确缺名无 ABC、除零与加法溢出、终态及 6 × 8 事件工程通过。位置、ABC、执行结果和通道变异 24/24 捕获。48 个 snapshot 与 6 次 compare 整命令 0.067～3.227 s。测量外逐轮核真实 nonce、对象、链接和 ELF 绑定。
+- 原版详细轮 A/B/C 的 CLIF 构造 118.6/115.5/109.3 ms，机器码 2194.0/3306.8/1293.2，内含分配 1004.7/1568.0/160.7，对象发射 16.3/16.0/13.4，链接 268.4/293.4/304.8，另计 MIR 摘要 50.7/53.1/46.8。函数对象 19429176/19329272/23979744 字节。函数区间反汇编 SP 或 X29 读 52909/87102/815256，写 18763/28855/317891，寄存器 MOV、FMOV 130586/143280/75838。属静态代理，含栈帧、局部与 ABI，间接寻址及其他搬移会漏计，不能等同动态溢出。完整选型交 T-03。
+
 ## 8. 执行步骤
 
 确认且 1482 合回后从已验 `master` 建 `$HOME/autostack/.wt/lang-1483/auto-lang`（`plan-1483-dev`），登记 `P=$HOME/autostack/plan-artifacts/plan-1483`。主检出只作簿记，按任务号同步可用跟踪器。
 
 - [✅] T-01 work · 接 1482，复跑 `(ulimit -s 32768 && target/release/examples/gen1-cycle --suite baseline --root "$P/cycle")` 对照，在 §7 登记 §5 的试验表、样本与判据，V-01、AC-01/03。
-- [ ] T-02 work · 接 T-01，扩充 `tests/aac-gen1/examples/gen1-cycle.rs` 和 `src/mode_diff.rs` 复用入口，跑身份、独立预期与变异，V-01/02、AC-01/02。
+- [✅] T-02 work · 接 T-01，扩充 `tests/aac-gen1/examples/gen1-cycle.rs` 和 `src/mode_diff.rs` 复用入口，跑身份、独立预期与变异，V-01/02、AC-01/02。
 - [ ] T-03 work · 接 T-02，按 §6 的 `configs` 顺序先比较 A/B 再 A/C，按条件补 S，核首个结果、整批与资源，V-03、AC-03。
 - [ ] T-04 work · 接 T-03，重放最差项和退回 A，按 §6 回归，记录分场景结论与未获益项，提交专树，V-01～04、AC-01～03。
 - [ ] T-05 review · 接 T-04，同树独立重算收益并重放错件、语义变异和代表性对照，核遗漏、告警及 AC-01～04，写 `docs/reviews/plan-1483.md`。
