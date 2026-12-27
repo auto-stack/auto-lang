@@ -167,6 +167,50 @@ M7_FORBIDDEN_RACE_FALLBACKS = [
     ),
 ]
 
+# PLAN-1507 (M8 A1): Neutral facade (`crates/auto-host-runtime`) and pure-Auto
+# M7/M8 roots (`aav/`, `aa2r/`, generated frontend) must have ZERO deps/imports
+# on `ace-frontend-autoparser`, `auto-lang-ace-host::project`, and handwritten
+# `syntax_{program,lexer,parse,grammar_data,frontend}`.
+M8_NEUTRAL_FACADE_CRATE = "auto-host-runtime"
+M8_NEUTRAL_FACADE_DIR = "crates/auto-host-runtime"
+M8_NEUTRAL_FORBIDDEN_CARGO_DEPS = (
+    "ace-frontend-autoparser",
+    "auto-lang-ace-host",
+    "ace-core",
+    "ace-av",
+    "ace-a2x-rust",
+)
+M8_HANDWRITTEN_SYNTAX_FILES = (
+    "syntax_program.at",
+    "syntax_lexer.at",
+    "syntax_parse.at",
+    "syntax_grammar_data.at",
+    "syntax_frontend.at",
+)
+M8_GENERATED_FRONTEND_PATHS = (
+    "tests/aac-syntax/aace_generated_frontend.at",
+    "tests/aac-syntax/fixtures/aace-frontend",
+)
+M8_FORBIDDEN_PATTERNS = [
+    (
+        "ace-frontend-autoparser",
+        re.compile(r"\bace[-_]frontend[-_]autoparser\b"),
+    ),
+    (
+        "auto-lang-ace-host::project",
+        re.compile(
+            r"\bauto[-_]lang[-_]ace[-_]host(?:::\s*project\b|/src/project\.rs)"
+        ),
+    ),
+    (
+        "handwritten-syntax",
+        re.compile(
+            r"\buse\s+app\.syntax_[A-Za-z0-9_.]*"
+            r"|\b(?:syntax_program|syntax_lexer|syntax_parse|syntax_grammar_data|syntax_frontend)\b"
+        ),
+    ),
+]
+
 PRODUCT_KINDS = ("normal", "build")
 CLASSES = OrderedDict([
     ("normal", ("normal",)),
@@ -1101,6 +1145,170 @@ def check_m7_roots(repo: Path):
     return violations, OrderedDict([("roots", roots)])
 
 
+def check_m8_isolation(repo: Path, cargo_graph: CargoGraph | None = None):
+    """PLAN-1507 (M8 A1): verify neutral host facade (`auto-host-runtime`) and
+    pure-Auto M7/M8 roots (`aav/`, `aa2r/`, generated 5-module frontend) carry
+    zero deps/imports on `ace-frontend-autoparser`, `auto-lang-ace-host::project`,
+    and handwritten `syntax_{program,lexer,parse,grammar_data,frontend}`."""
+    violations = []
+
+    # 1. Cargo dependency graph check from neutral facade `auto-host-runtime`
+    cargo_checked = False
+    if cargo_graph is not None and M8_NEUTRAL_FACADE_CRATE in cargo_graph.by_name:
+        cargo_checked = True
+        start_pid = cargo_graph.by_name[M8_NEUTRAL_FACADE_CRATE]
+        for pid, path in cargo_graph.in_repo.items():
+            if pid == start_pid:
+                continue
+            name = cargo_graph.packages[pid]["name"]
+            if name not in M8_NEUTRAL_FORBIDDEN_CARGO_DEPS:
+                continue
+            chain = cargo_graph.path_to(M8_NEUTRAL_FACADE_CRATE, pid, dev=True)
+            if chain is None:
+                continue
+            violations.append(OrderedDict([
+                ("rule", "M8-ISO-CARGO"),
+                ("kind", "m8.isolation.cargo"),
+                ("reason", f"neutral facade `{M8_NEUTRAL_FACADE_CRATE}` must not depend on `{name}`"),
+                ("start", M8_NEUTRAL_FACADE_CRATE),
+                ("end", name),
+                ("end_path", path),
+                ("path", chain),
+            ]))
+
+    # 2. Neutral facade Rust source + Cargo.toml scan
+    facade_dir = repo / M8_NEUTRAL_FACADE_DIR
+    facade_rs_files = 0
+    facade_forbidden = 0
+    if facade_dir.is_dir():
+        cargo_toml = facade_dir / "Cargo.toml"
+        if cargo_toml.is_file():
+            raw = cargo_toml.read_text(encoding="utf-8", errors="replace")
+            cleaned = "\n".join(line.split("#", 1)[0] for line in raw.splitlines())
+            rel = norm(cargo_toml, repo)
+            for owner, pattern in M8_FORBIDDEN_PATTERNS:
+                for hit in pattern.finditer(cleaned):
+                    facade_forbidden += 1
+                    end = cleaned.find("\n", hit.start())
+                    end = len(cleaned) if end < 0 else end
+                    violations.append(OrderedDict([
+                        ("kind", "m8.isolation.neutral-facade"),
+                        ("where", f"{rel}:{line_of(cleaned, hit.start())}"),
+                        ("start", rel),
+                        ("end", owner),
+                        ("path", [OrderedDict([
+                            ("from", rel),
+                            ("to", owner),
+                            ("conditions", [{"kind": "cargo-toml",
+                                             "target": cleaned[hit.start():end].strip()[:160]}]),
+                        ])]),
+                        ("reason", f"neutral facade `{M8_NEUTRAL_FACADE_DIR}` must not reference `{owner}`"),
+                    ]))
+        for rpath in rust_files(facade_dir):
+            facade_rs_files += 1
+            rel = norm(rpath, repo)
+            raw = rpath.read_text(encoding="utf-8", errors="replace")
+            code = rust_code(raw, drop_tests=False)
+            for owner, pattern in M8_FORBIDDEN_PATTERNS:
+                for hit in pattern.finditer(code):
+                    facade_forbidden += 1
+                    end = code.find("\n", hit.start())
+                    end = len(code) if end < 0 else end
+                    violations.append(OrderedDict([
+                        ("kind", "m8.isolation.neutral-facade"),
+                        ("where", f"{rel}:{line_of(code, hit.start())}"),
+                        ("start", rel),
+                        ("end", owner),
+                        ("path", [OrderedDict([
+                            ("from", rel),
+                            ("to", owner),
+                            ("conditions", [{"kind": "source",
+                                             "target": code[hit.start():end].strip()[:160]}]),
+                        ])]),
+                        ("reason", f"neutral facade `{M8_NEUTRAL_FACADE_DIR}` must not reference `{owner}`"),
+                    ]))
+
+    # 3. Pure-Auto M7/M8 roots (`aav/`, `aa2r/`, generated frontend)
+    def scan_auto_paths(label: str, paths: list[Path]) -> OrderedDict:
+        at_count = 0
+        forbidden = 0
+        for fpath in paths:
+            rel = norm(fpath, repo)
+            if fpath.name in M8_HANDWRITTEN_SYNTAX_FILES:
+                forbidden += 1
+                violations.append(OrderedDict([
+                    ("kind", "m8.isolation.pure-auto-root"),
+                    ("where", rel),
+                    ("start", rel),
+                    ("end", "handwritten-syntax"),
+                    ("path", [OrderedDict([
+                        ("from", rel),
+                        ("to", "handwritten-syntax"),
+                        ("conditions", [{"kind": "file", "target": fpath.name}]),
+                    ])]),
+                    ("reason", f"pure-Auto M8 root `{label}` must not contain handwritten `{fpath.name}`"),
+                ]))
+            at_count += 1
+            raw = fpath.read_text(encoding="utf-8", errors="replace")
+            code, _ = strip_comments_and_strings(raw)
+            for owner, pattern in M8_FORBIDDEN_PATTERNS:
+                for hit in pattern.finditer(code):
+                    forbidden += 1
+                    end = code.find("\n", hit.start())
+                    end = len(code) if end < 0 else end
+                    violations.append(OrderedDict([
+                        ("kind", "m8.isolation.pure-auto-root"),
+                        ("where", f"{rel}:{line_of(code, hit.start())}"),
+                        ("start", rel),
+                        ("end", owner),
+                        ("path", [OrderedDict([
+                            ("from", rel),
+                            ("to", owner),
+                            ("conditions", [{"kind": "source",
+                                             "target": code[hit.start():end].strip()[:160]}]),
+                        ])]),
+                        ("reason", f"pure-Auto M8 root `{label}` must not reference `{owner}`"),
+                    ]))
+        return OrderedDict([("at_files", at_count), ("forbidden_references", forbidden)])
+
+    auto_roots = OrderedDict()
+    for root_name in M7_MODULE_ROOTS:
+        root_dir = repo / root_name
+        at_paths: list[Path] = []
+        if root_dir.is_dir():
+            for base, dirs, files in os.walk(root_dir):
+                dirs[:] = sorted(d for d in dirs if d not in SKIP_DIRS)
+                for name in sorted(files):
+                    if name.endswith(".at"):
+                        at_paths.append(Path(base) / name)
+        auto_roots[root_name] = scan_auto_paths(root_name, at_paths)
+
+    gen_paths: list[Path] = []
+    for rel_entry in M8_GENERATED_FRONTEND_PATHS:
+        target = repo / rel_entry
+        if target.is_file() and target.name.endswith(".at"):
+            gen_paths.append(target)
+        elif target.is_dir():
+            for base, dirs, files in os.walk(target):
+                dirs[:] = sorted(d for d in dirs if d not in SKIP_DIRS)
+                for name in sorted(files):
+                    if name.endswith(".at"):
+                        gen_paths.append(Path(base) / name)
+    auto_roots["generated-frontend"] = scan_auto_paths("generated-frontend", gen_paths)
+
+    facts = OrderedDict([
+        ("cargo_checked", cargo_checked),
+        ("neutral_facade", OrderedDict([
+            ("crate", M8_NEUTRAL_FACADE_CRATE),
+            ("rs_files", facade_rs_files),
+            ("forbidden_references", facade_forbidden),
+        ])),
+        ("pure_auto_roots", auto_roots),
+        ("violations_count", len(violations)),
+    ])
+    return violations, facts
+
+
 # --------------------------------------------------------------------------
 # main
 # --------------------------------------------------------------------------
@@ -1147,6 +1355,11 @@ def main(argv=None):
     parser.add_argument("--no-calls", action="store_true")
     parser.add_argument("--no-m7-roots", action="store_true",
                         help="negative control only: skip the M7 aav/aa2r zero-RACE-fallback checks")
+    parser.add_argument("--check-m8-isolation", action="store_true",
+                        help="PLAN-1507 (M8 A1): verify neutral host facade (auto-host-runtime) "
+                             "and pure-Auto M7/M8 roots (aav/, aa2r/, generated frontend) have "
+                             "zero deps/imports on ace-frontend-autoparser, "
+                             "auto-lang-ace-host::project, and handwritten syntax_* modules")
     parser.add_argument("--disable-rules", action="append", default=[], metavar="ID",
                         help="negative control only: drop one layering rule")
     args = parser.parse_args(argv)
@@ -1158,6 +1371,7 @@ def main(argv=None):
     violations, gaps = [], []
     cargo_error = None
 
+    cargo_graph_obj = None
     # ---- cargo
     if not args.no_cargo:
         commands = []
@@ -1182,6 +1396,7 @@ def main(argv=None):
                 cargo_error = tree_text
             else:
                 cargo = CargoGraph(repo, metadata, tree_text, commands)
+                cargo_graph_obj = cargo
                 cargo_report = cargo.report()
                 tree_report = cargo.tree_report("ace-source-cte")
                 graph["cargo"] = OrderedDict([("roots", cargo_report),
@@ -1254,6 +1469,12 @@ def main(argv=None):
         m7_violations, m7_facts = check_m7_roots(repo)
         violations += m7_violations
         graph["m7_roots"] = m7_facts
+
+    # ---- m8_isolation (PLAN-1507)
+    if args.check_m8_isolation:
+        m8_violations, m8_facts = check_m8_isolation(repo, cargo_graph_obj)
+        violations += m8_violations
+        graph["m8_isolation"] = m8_facts
 
     if cargo_error:
         status = "unresolved"
@@ -1331,6 +1552,20 @@ def main(argv=None):
                 f"{root_name}={info['at_files']} .at ({info['forbidden_references']} forbidden)"
             )
         out.append("m7 roots: " + ", ".join(parts))
+    if "m8_isolation" in graph:
+        m8 = graph["m8_isolation"]
+        nf = m8["neutral_facade"]
+        ar = m8["pure_auto_roots"]
+        root_parts = [
+            f"{k}={v['at_files']} .at ({v['forbidden_references']} forbidden)"
+            for k, v in ar.items()
+        ]
+        out.append(
+            f"m8 isolation: {nf['crate']}={nf['rs_files']} .rs "
+            f"({nf['forbidden_references']} forbidden), "
+            + ", ".join(root_parts)
+            + f", violations={m8['violations_count']}"
+        )
     def edge_label(edge):
         if "conditions" in edge:
             return "; ".join(c["kind"] + ("" if not c.get("target") else " " + c["target"])
