@@ -4,7 +4,7 @@ status: executing
 feature_name: ace-cranelift-config-trials
 author: [Codex]
 created_at: 2026-12-26
-updated_at: 2026-12-26
+updated_at: 2026-12-27
 plan_revision: 1
 priority: P0
 depends_on: [PLAN-1482]
@@ -101,6 +101,12 @@ cargo t ace-native ace-aac-gen1 ace-aac-bridge ace-aac-frontend
 - D 每比较臂 10 次成功体编辑（真实 numeric_literal.at）、10 次拒绝、每类各 10 次撤销、10 次工程系列，原件缓存独立克隆。改源前开始，到独立 oracle 核实 43 或 missing_name 结束，重建制备器、准入器、Worker 的时间计入。按交替 AB/BA 或 AC/CA，奇数轮先 A，偶数轮后 A。主判成功延迟 P90 或进程树 RSS 峰值中位下降 ≥15%，另一项与冷建中位各退 ≤5%，拒绝及撤销另报。RSS 必须核内核高水位及进程重叠。
 - 批量每臂 6 次独立制备，按对交错。每批 14、257、43、17、42、缺名各一次和八项事件各一次，均等次数，Worker 不叠加纯编译。单批及一份制备连续四批分判，整段用外层墙钟，看重建到最后一次断言的 P50 降 ≥10%，RSS 峰值中位增 ≤5%。暖批及纯编译另列。持平批数只在分母为正且超噪声时向上取整。不同场景不加权抵消。
 - 按专项路线 §4 取各指标 A/A 相对差绝对值与两侧相对中位绝对偏差的最大值。P90 取升序第 N−floor(N/10) 项。门槛与噪声同时满足才可推荐，保护上限独立保留。靠近门槛或最差项按相同完整配对重放，仍不可分辨则保留 A。只建议分场景用法，不改默认、认证和里程碑。
+
+### T-01 · 分段恢复检查点（2026-12-27）
+
+- 59d3909446 的 `--suite baseline --phase controls`、`--phase batches --round 1..3`、`--phase edits --mode debug|release --round N` 分目录。制备 runtime-dev、dev 工具、release 制备器、examples 分别 1.163、33.862、53.243、4.803 s。controls 219.318 s，原输入 86b844fc5727a59e，观察开关同 ELF 4e7e680305d55e2，2373 单元。19:05～19:12 等其他编译。第二批遇 1495 等，剔除 batches2、batches2r、batches2s 及后者两次重放，取第三次完整无冲突重放。三轮各模式六次冷建中位 18.177/67.768 s、首批 49.022/81.179 s、暖批 30.690/13.441 s，尚不判选型。
+- 12-27 02:45:49 旧调度退出 0，缺全量汇总，仅有控制、三批、debug 1～4 与 release 1～3 共 11 段通过，release 第四轮及重放 1～9 与 1496/1497 等任务重叠，整段排除。15:10:13 从 release4-replay10 恢复后又见 os-126、os-139 占用。独立目录保留失败，不覆盖或混样。最终只取 `$P/verified-parts` 中的完整段，逐段校验 complete、缺失 failures、占用结果，交 summary.py 全量核对。每个未通过段重新从原始制备开始。
+- 当前主线 M7 已交，ef20f55029 已有 M8 草案。主线 Worker 的标量陷阱改为 exit 70 携 scalar_trap.native_reason，工程通道、前端闭包及认证预制也有变化。实验冻结在上述专树版本，按 r1 查原陷阱。合流前重新核实际主线、适配专用观察者并复验，禁止旧版结果与新版合算。
 
 ## 8. 执行步骤
 
