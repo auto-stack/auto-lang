@@ -180,6 +180,12 @@ d107ca97cb4a6ac8ba9057f0ff8d468e84c93146。在控制根 control2 之后，以 `t
 - 全新 control4 用时 790.715 s，21 行完成，controls.json SHA256 7a077abbd13f20c027bf2b0e5b65b1c81d457f4802ef9592591879697ba49cc2。A/B/C 原始与改后分别同序 MIR 8480986377cb、a2625e300507，均 3828/3828 ISA。原始剥符号 ELF 为 13997240、13706520、19509240 B。48 例快照及 6 次比较每次 0.341～3.274 s，首单元错配、错件、切回 A、事件均符合。独立读取 0.382 s。compare 副本 1 正 8 负 2.705 s，错原因、漏证据、旧响应、截短通道、错退出码、换 nonce 传输、换执行件摘要、成功伪报 trap 均拒绝。以上为合流验证，与 59d3909446 的正式配对分列，未据此另作排名。
 
 
+### T-06 · M7-C1 前置实跑（2026-12-28）
+
+Spark ARM64，专树 5432d9b49c（后继 54b7c11631 仅复审文档）。锁 auto-parser@58dfaa8437，设 AUTO_PARSER_DIR 为同组解析器，AUTO_PLAN_ARTIFACTS=$P、M7_C1_DIR=$P/m7-c1。清除外部制备、实验、模式、复用与切片变量，空根执行 `cargo run --offline --locked -p ace-aac-gen1-conformance --example prepare_m7_c1_three_gen -- --out "$M7_C1_DIR"`。工具 dev 构建 3.14 s，运行库 1.65 s，release 工具 3.76 s，Gen1 91.77 s。并行生成 Gen2 编译器、Boot 278.55/290.19 s，Gen3 1443.03/1492.93 s。12 次搬移探针通过。独立 cmp 两代编译器、Boot 及两份 ABC 均 0 字节差，依次为 13710680、1024632、7128066、388928 B，SHA256 前缀 f8b9a502114b、9606ea631b9e、1c73d6d13d08、07013a775c36。
+
+整命令 1887.307 s、rc=1。制备器预建 generator/gen1，gen-next --build-generator 在 0.12 s 拒绝独占创建，gen-next.output / File exists (os error 17)。单独以空子目录复现 rc=1、0.130 s，无写入。与 master 的制备器、gen-next、四例源码逐文件一致，未修改认证或补写收据。三代生成器、全量 CL、AMP/1338 及后续父门未完成，无 m7-c1-receipt.json。见 D-1483-01 和 PLAN-1525 r1 草案 e722d97299。四项日常认证未运行，固定组不可签收。
+
 ## 8. 执行步骤
 
 确认且 1482 合回后从已验 `master` 建 `$HOME/autostack/.wt/lang-1483/auto-lang`（`plan-1483-dev`），登记 `P=$HOME/autostack/plan-artifacts/plan-1483`。主检出只作簿记，按任务号同步可用跟踪器。
