@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1513
-status: reviewed
+status: archived
 feature_name: "M8 B3 · 无源码树安装、跨版升级保数据、故障回退与 AutoOS 宿主打包及 CS-34..37 对账"
 author: [Antigravity]
 created_at: 2026-12-27
@@ -12,7 +12,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-lang/auto-host-runtime, auto-os, auto-man]
-current_step: 5
+current_step: 6
 total_steps: 6
 ---
 
@@ -97,7 +97,7 @@ python3 -B scripts/aace-module-dependencies.py --check --check-m8-isolation
 - [x] T-03 · work · 在 Spark Linux ARM64 实跑 `m8_b3_install_upgrade_verify.py --run --out "$P/m8-b3"`，取证安装、升级、3 类坏包拒控、回退与 `CS-34..37` 对账收据。
 - [x] T-04 · work · 编写 `docs/guides/m8-install-upgrade-and-hooks.md`，复核 `test_m8_b3_install_upgrade_verify.py` 与 `--check-m8-isolation`，提交至专树 `plan-1513-dev`（worktree `~/.codex/worktrees/plan-1513`）。
 - [x] T-05 · review · 独立复审复跑脚本与负控并核对零残留/外仓零改动，记录 `docs/reviews/plan-1513.md`。
-- [ ] T-06 · merge · 合入 `master`、落 `SD-1513-01`、同步路线图、发布报告并归档清理。
+- [x] T-06 · merge · 合入 `master`、落 `SD-1513-01`、同步路线图、发布报告并归档清理。（已合入 `master`，报告 [plan-1513.md](../reports/plan-1513.md)）
 
 ## 9. 复审记录
 

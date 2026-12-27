@@ -42,7 +42,7 @@
 
 1. **`M8-B1` · [PLAN-1511 IDE/LSP 与增量编辑 AACE 净仓候选](../../plans/1511-m8-b1-ide-lsp-incremental-aace-candidate.md)**（`executing`）：以 M8 生成式前端 + `M5PS/1` 驱动 `auto-ape` / 隔离只读 `auto-ui@7628a783` `auto-lsp`，核验 UTF-16 诊断、增量编辑、重开/取消恢复与零 RACE 依赖，并精确核销 `ui290_v01`（PLAN-1482 前移拒控断言差额）。
 2. **`M8-B2` · [PLAN-1512 UI/AGE 宿主与 Spark 代表应用 AACE 候选复验](../../plans/1512-m8-b2-ui-age-host-and-spark-apps-aace-candidate.md)**（`executing`）：在 Spark Linux ARM64 上以净仓 SDK（`aac`/`aav`/`aa2r`）+ `M4CE/1` + `InProcessServiceHost` 重验只读 `auto-ui@7628a783`（UI-295/296）及 6 款 Spark 代表应用（Counter/Notes/Explorer/Launcher/AutoTerm/Settings）核心业务三端等价，不把非首发 89 行混入 M8 门槛。
-3. **`M8-B3` · [PLAN-1513 无源码树安装、跨版升级保数据、故障回退与 AutoOS 宿主打包及 `CS-34..37` 对账](../../plans/1513-m8-b3-relocated-install-upgrade-rollback-and-hooks.md)**（`executing`）：在仓外无源码树安装根演练 AACE 工具链与候选应用冷装 `v1`、`v1→v2` 原子升级保用户数据、3 类损坏包拒控与回退恢复，并完成 `CS-34..37` 实盘对账（保持 RACE 默认）。
+3. **`M8-B3` · [PLAN-1513 无源码树安装、跨版升级保数据、故障回退与 AutoOS 宿主打包及 `CS-34..37` 对账](../../plans/archive/1513-m8-b3-relocated-install-upgrade-rollback-and-hooks.md)**（✅ 已归档，[报告](../../reports/plan-1513.md) · [复审](../../reviews/plan-1513.md) · [指南](../../guides/m8-install-upgrade-and-hooks.md)）：已在仓外无源码树安装根实证冷装 `v1`（`41`/`i32:101`）、`v1→v2` 原子升级保数据（`52`/`i32:202`，SHA-256 逐字节保真）、3 类损坏升级包安装前 fail-closed 拒控、回退 `v1`、`CS-34..37`/`CS-43` 只读实盘对账与默认 RACE 守恒（8/8 单测 `0.038s`）。
 4. **`M8-B4` · [PLAN-1514 脱 RACE 净仓下的 1338 内存安全、AMP 持久化/故障恢复与 ROS2 `ForeignView` 重放](../../plans/1514-m8-b4-clean-aace-1338-amp-persistence-and-ros2-replay.md)**（`executing`）：依 Design 78 §6 在净仓 `aac`/`aav`/`aa2r` 上冻结并重放 1338 P0/P1、AMP 持久化/故障恢复/真 `aav` CTE（`EXTERNAL_CALLS=0`）与 ROS2 `p1007_foreign_views` 7/7，供 `M8-C1` 三路恢复复用。
 
 <a id="batch3"></a>
