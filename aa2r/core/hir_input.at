@@ -390,72 +390,187 @@ pub fn st_global_set() int { return 11 }
 pub fn st_try() int { return 12 }
 
 // ---------------------------------------------------------------------------
-// String arena helpers (3-bytes-per-int packed UTF-8 arena + byte end-offsets)
+// Paged string arena helpers (3-bytes-per-int packed UTF-8 pages of 32,768 ints
+// = 98,304 bytes/page -> multi-GB capacity, zero LIST_CAP hit) + checkpoint/rollback
 // ---------------------------------------------------------------------------
 
-fn arena_push_byte(arena List<int>, total_bytes int, b int) int {
-    let slot = total_bytes / 3
-    let rem = total_bytes % 3
-    if (rem == 0) {
-        arena.push(b)
-    } else {
-        if (rem == 1) {
-            arena.set(slot, arena.get(slot) + b * 256)
-        } else {
-            arena.set(slot, arena.get(slot) + b * 65536)
-        }
-    }
-    return 0
-}
-
-fn arena_get_byte(arena List<int>, idx int) int {
-    let v = arena.get(idx / 3)
+pub fn arena_get_byte(arena List<List<int>>, idx int) int {
+    let slot = idx / 3
+    let v = arena.get(slot / 32768).get(slot % 32768)
     let rem = idx % 3
     if (rem == 0) { return v % 256 }
     if (rem == 1) { return (v / 256) % 256 }
     return (v / 65536) % 256
 }
 
-pub fn strtab_push(arena List<int>, offs List<int>, s Str) int {
+pub fn strtab_push_bytes(arena List<List<int>>, offs List<int>, bs List<int>, lo int, hi int) int {
     let id = offs.len()
     var total = 0
     if (id > 0) { total = offs.get(id - 1) }
-    var i = 0
-    let slen = s.len()
-    for (i < slen) {
-        let cp = s.char_at(i).to_codepoint()
-        let n = utf8_len(cp)
-        var k = 0
-        for (k < n) {
-            arena_push_byte(arena, total, byte_of(cp, k))
-            total = total + 1
-            k = k + 1
+    if (hi <= lo) {
+        offs.push(total)
+        return id
+    }
+    var tail = List<int>.new()
+    if (arena.len() > 0) {
+        let last_idx = arena.len() - 1
+        let need_slot = total / 3
+        let need_page = need_slot / 32768
+        if (need_page == last_idx) {
+            tail = arena.remove(last_idx)
         }
+    }
+    var i = lo
+    for (i < hi) {
+        let b = bs.get(i)
+        let rem = total % 3
+        if (rem == 0) {
+            if (tail.len() >= 32768) {
+                arena.push(tail.move)
+                tail = List<int>.new()
+            }
+            tail.push(b)
+        } else {
+            let off = tail.len() - 1
+            if (rem == 1) {
+                tail.set(off, tail.get(off) + b * 256)
+            } else {
+                tail.set(off, tail.get(off) + b * 65536)
+            }
+        }
+        total = total + 1
         i = i + 1
+    }
+    if (tail.len() > 0) {
+        arena.push(tail.move)
     }
     offs.push(total)
     return id
 }
 
-pub fn strtab_get(arena List<int>, offs List<int>, id int) Str {
+pub fn strtab_push(arena List<List<int>>, offs List<int>, s Str) int {
+    let id = offs.len()
+    var total = 0
+    if (id > 0) { total = offs.get(id - 1) }
+    let slen = s.len()
+    if (slen == 0) {
+        offs.push(total)
+        return id
+    }
+    var tail = List<int>.new()
+    if (arena.len() > 0) {
+        let last_idx = arena.len() - 1
+        let need_slot = total / 3
+        let need_page = need_slot / 32768
+        if (need_page == last_idx) {
+            tail = arena.remove(last_idx)
+        }
+    }
+    var i = 0
+    for (i < slen) {
+        let cp = s.char_at(i).to_codepoint()
+        let n = utf8_len(cp)
+        var k = 0
+        for (k < n) {
+            let b = byte_of(cp, k)
+            let rem = total % 3
+            if (rem == 0) {
+                if (tail.len() >= 32768) {
+                    arena.push(tail.move)
+                    tail = List<int>.new()
+                }
+                tail.push(b)
+            } else {
+                let off = tail.len() - 1
+                if (rem == 1) {
+                    tail.set(off, tail.get(off) + b * 256)
+                } else {
+                    tail.set(off, tail.get(off) + b * 65536)
+                }
+            }
+            total = total + 1
+            k = k + 1
+        }
+        i = i + 1
+    }
+    if (tail.len() > 0) {
+        arena.push(tail.move)
+    }
+    offs.push(total)
+    return id
+}
+
+pub fn strtab_get(arena List<List<int>>, offs List<int>, id int) Str {
     if (id < 0 || id >= offs.len()) { return "" }
     var start = 0
     if (id > 0) { start = offs.get(id - 1) }
     let end = offs.get(id)
+    if (end <= start) { return "" }
+    var out = ""
     var bs = List<int>.new()
     var i = start
     for (i < end) {
-        bs.push(arena_get_byte(arena, i))
+        let b = arena_get_byte(arena, i)
+        if (bs.len() >= 4096 && (b < 128 || b >= 192)) {
+            let dec = decode_utf8(bs)
+            is dec {
+                Some(seg) -> { out = out + seg }
+                None -> {}
+            }
+            bs.clear()
+        }
+        bs.push(b)
         i = i + 1
     }
-    let dec = decode_utf8(bs)
-    is dec {
-        Some(s) -> { return s }
-        None -> { return "" }
+    if (bs.len() > 0) {
+        let dec2 = decode_utf8(bs)
+        is dec2 {
+            Some(seg2) -> { out = out + seg2 }
+            None -> {}
+        }
     }
+    return out
 }
 
-fn init_common_strings(arena List<int>, offs List<int>) int {
+pub fn strtab_checkpoint(arena List<List<int>>, offs List<int>) int {
+    var total = 0
+    if (offs.len() > 0) { total = offs.get(offs.len() - 1) }
+    let rem = total % 3
+    if (rem == 1) {
+        let _p2 = strtab_push(arena, offs, "  ")
+    } else {
+        if (rem == 2) {
+            let _p1 = strtab_push(arena, offs, " ")
+        }
+    }
+    return offs.len()
+}
+
+pub fn strtab_rollback(arena List<List<int>>, offs List<int>, keep_offs int) int {
+    for (offs.len() > keep_offs) {
+        let _r = offs.remove(offs.len() - 1)
+    }
+    var keep_bytes = 0
+    if (keep_offs > 0) { keep_bytes = offs.get(keep_offs - 1) }
+    let keep_slots = keep_bytes / 3
+    let keep_full_pages = keep_slots / 32768
+    let keep_tail = keep_slots % 32768
+    var target_pages = keep_full_pages
+    if (keep_tail > 0) { target_pages = keep_full_pages + 1 }
+    for (arena.len() > target_pages) {
+        let _dp = arena.remove(arena.len() - 1)
+    }
+    if (keep_tail > 0 && arena.len() == target_pages) {
+        var pg = arena.remove(target_pages - 1)
+        for (pg.len() > keep_tail) {
+            let _dt = pg.remove(pg.len() - 1)
+        }
+        arena.push(pg.move)
+    }
+    return 0
+}
+
+fn init_common_strings(arena List<List<int>>, offs List<int>) int {
     let _0 = strtab_push(arena, offs, "add_i32")
     let _1 = strtab_push(arena, offs, "sub_i32")
     let _2 = strtab_push(arena, offs, "mul_i32")
@@ -493,7 +608,7 @@ fn init_common_strings(arena List<int>, offs List<int>) int {
     return 0
 }
 
-fn strtab_push_intern(arena List<int>, offs List<int>, s Str) int {
+fn strtab_push_intern(arena List<List<int>>, offs List<int>, s Str) int {
     if (s == "add_i32") { return 0 }
     if (s == "sub_i32") { return 1 }
     if (s == "mul_i32") { return 2 }
@@ -529,6 +644,206 @@ fn strtab_push_intern(arena List<int>, offs List<int>, s Str) int {
     if (s == "locals") { return 32 }
     if (s == "exprs") { return 33 }
     return strtab_push(arena, offs, s)
+}
+
+fn validate_utf8_bytes(bs List<int>) bool {
+    let n = bs.len()
+    var i = 0
+    for (i < n) {
+        let b0 = bs.get(i)
+        if (b0 < 128) {
+            i = i + 1
+        } else {
+            if (b0 >= 194 && b0 <= 223) {
+                if (i + 1 >= n) { return false }
+                let b1 = bs.get(i + 1)
+                if (b1 < 128 || b1 > 191) { return false }
+                i = i + 2
+            } else {
+                if (b0 >= 224 && b0 <= 239) {
+                    if (i + 2 >= n) { return false }
+                    let b1 = bs.get(i + 1)
+                    let b2 = bs.get(i + 2)
+                    if (b1 < 128 || b1 > 191 || b2 < 128 || b2 > 191) { return false }
+                    if (b0 == 224 && b1 < 160) { return false }
+                    if (b0 == 237 && b1 >= 160) { return false }
+                    i = i + 3
+                } else {
+                    if (b0 >= 240 && b0 <= 244) {
+                        if (i + 3 >= n) { return false }
+                        let b1 = bs.get(i + 1)
+                        let b2 = bs.get(i + 2)
+                        let b3 = bs.get(i + 3)
+                        if (b1 < 128 || b1 > 191 || b2 < 128 || b2 > 191 || b3 < 128 || b3 > 191) { return false }
+                        if (b0 == 240 && b1 < 144) { return false }
+                        if (b0 == 244 && b1 > 143) { return false }
+                        i = i + 4
+                    } else {
+                        return false
+                    }
+                }
+            }
+        }
+    }
+    return true
+}
+
+fn split_tab_bounds_bytes(bs List<int>, starts List<int>, ends List<int>) int {
+    starts.clear()
+    ends.clear()
+    let n = bs.len()
+    var start = 0
+    var i = 0
+    for (i < n) {
+        if (bs.get(i) == 9) {
+            starts.push(start)
+            ends.push(i)
+            start = i + 1
+        }
+        i = i + 1
+    }
+    starts.push(start)
+    ends.push(n)
+    return starts.len()
+}
+
+fn parse_int_bytes(bs List<int>, lo int, hi int, ok_out List<int>) int {
+    if (lo < 0 || hi <= lo || hi > bs.len()) {
+        ok_out.set(0, 0)
+        return 0
+    }
+    var i = lo
+    var neg = false
+    let first = bs.get(i)
+    if (first == 45) {
+        neg = true
+        i = i + 1
+        if (i >= hi) {
+            ok_out.set(0, 0)
+            return 0
+        }
+    }
+    if (hi - i > 10) {
+        ok_out.set(0, 0)
+        return 0
+    }
+    var acc = 0
+    for (i < hi) {
+        let cp = bs.get(i)
+        if (cp < 48 || cp > 57) {
+            ok_out.set(0, 0)
+            return 0
+        }
+        let d = cp - 48
+        if (neg) {
+            if (acc < -214748364 || (acc == -214748364 && d > 8)) {
+                ok_out.set(0, 0)
+                return 0
+            }
+            acc = acc * 10 - d
+        } else {
+            if (acc > 214748364 || (acc == 214748364 && d > 7)) {
+                ok_out.set(0, 0)
+                return 0
+            }
+            acc = acc * 10 + d
+        }
+        i = i + 1
+    }
+    ok_out.set(0, 1)
+    return acc
+}
+
+fn field_int_bytes(bs List<int>, starts List<int>, ends List<int>, idx int, ok_out List<int>) int {
+    if (idx < 0 || idx >= starts.len()) {
+        ok_out.set(0, 0)
+        return 0
+    }
+    return parse_int_bytes(bs, starts.get(idx), ends.get(idx), ok_out)
+}
+
+fn decode_bytes_slice(bs List<int>, lo int, hi int, tmp List<int>) Str {
+    if (lo < 0 || hi <= lo || hi > bs.len()) { return "" }
+    var out = ""
+    tmp.clear()
+    var i = lo
+    for (i < hi) {
+        let b = bs.get(i)
+        if (tmp.len() >= 4096 && (b < 128 || b >= 192)) {
+            let dec = decode_utf8(tmp)
+            is dec {
+                Some(seg) -> { out = out + seg }
+                None -> {}
+            }
+            tmp.clear()
+        }
+        tmp.push(b)
+        i = i + 1
+    }
+    if (tmp.len() > 0) {
+        let dec2 = decode_utf8(tmp)
+        is dec2 {
+            Some(seg2) -> { out = out + seg2 }
+            None -> {}
+        }
+        tmp.clear()
+    }
+    return out
+}
+
+fn field_str_bytes(bs List<int>, starts List<int>, ends List<int>, idx int, tmp List<int>) Str {
+    if (idx < 0 || idx >= starts.len()) { return "" }
+    return decode_bytes_slice(bs, starts.get(idx), ends.get(idx), tmp)
+}
+
+fn strtab_push_bytes_intern(arena List<List<int>>, offs List<int>, bs List<int>, lo int, hi int, tmp List<int>) int {
+    let n = hi - lo
+    if (n <= 24) {
+        let s = decode_bytes_slice(bs, lo, hi, tmp)
+        if (s == "add_i32") { return 0 }
+        if (s == "sub_i32") { return 1 }
+        if (s == "mul_i32") { return 2 }
+        if (s == "div_i32") { return 3 }
+        if (s == "rem_i32") { return 4 }
+        if (s == "eq_i32") { return 5 }
+        if (s == "ne_i32") { return 6 }
+        if (s == "lt_i32") { return 7 }
+        if (s == "le_i32") { return 8 }
+        if (s == "gt_i32") { return 9 }
+        if (s == "ge_i32") { return 10 }
+        if (s == "and") { return 11 }
+        if (s == "or") { return 12 }
+        if (s == "not_bool") { return 13 }
+        if (s == "eq") { return 14 }
+        if (s == "ne") { return 15 }
+        if (s == "0|0:0") { return 16 }
+        if (s == "0,1|0:0,1:1") { return 17 }
+        if (s == "0,1,2|0:0,1:1,2:2") { return 18 }
+        if (s == "i") { return 19 }
+        if (s == "out") { return 20 }
+        if (s == "s") { return 21 }
+        if (s == "n") { return 22 }
+        if (s == "v") { return 23 }
+        if (s == "idx") { return 24 }
+        if (s == "arena") { return 25 }
+        if (s == "offs") { return 26 }
+        if (s == "types") { return 27 }
+        if (s == "hdr") { return 28 }
+        if (s == "mods") { return 29 }
+        if (s == "defs") { return 30 }
+        if (s == "bodies") { return 31 }
+        if (s == "locals") { return 32 }
+        if (s == "exprs") { return 33 }
+    }
+    return strtab_push_bytes(arena, offs, bs, lo, hi)
+}
+
+fn field_is_tag4(bs List<int>, lo int, hi int, c0 int, c1 int, c2 int, c3 int) bool {
+    return hi - lo == 4 && bs.get(lo) == c0 && bs.get(lo + 1) == c1 && bs.get(lo + 2) == c2 && bs.get(lo + 3) == c3
+}
+
+fn field_is_tag5(bs List<int>, lo int, hi int, c0 int, c1 int, c2 int, c3 int, c4 int) bool {
+    return hi - lo == 5 && bs.get(lo) == c0 && bs.get(lo + 1) == c1 && bs.get(lo + 2) == c2 && bs.get(lo + 3) == c3 && bs.get(lo + 4) == c4
 }
 
 // ---------------------------------------------------------------------------
@@ -633,7 +948,7 @@ fn field_int(line Str, starts List<int>, ends List<int>, idx int, ok_out List<in
     return parse_int_slice(line, starts.get(idx), ends.get(idx), ok_out)
 }
 
-fn reject(hdr List<int>, arena List<int>, offs List<int>, code Str, detail Str) int {
+fn reject(hdr List<int>, arena List<List<int>>, offs List<int>, code Str, detail Str) int {
     hdr.set(0, 0)
     let msg = "AA2R_REJECT:" + code + ":" + detail
     hdr.set(7, strtab_push(arena, offs, msg))
@@ -942,28 +1257,31 @@ fn push_type_id_csv(csv Str, expected_count int, type_items List<int>) bool {
 }
 
 fn parse_type_record(
-    line Str,
+    bs List<int>,
     fstarts List<int>,
     fends List<int>,
+    ok_box List<int>,
+    tmp_bs List<int>,
     li int,
     st List<int>,
     hdr List<int>,
     types List<int>,
     type_items List<int>,
-    arena List<int>,
+    arena List<List<int>>,
     offs List<int>
 ) int {
+    if (types.len() + 6 > 65500) {
+        return reject(hdr, arena, offs, "TYPE_CAPACITY", "type table capacity exceeded")
+    }
     let nf = fstarts.len()
     if (nf < 3) {
         return reject(hdr, arena, offs, "BAD_TYPE", "malformed TYPE at line " + from_int(li + 1))
     }
-    var ok_box = List<int>.new()
-    ok_box.push(0)
-    let tid = field_int(line.clone(), fstarts, fends, 1, ok_box)
+    let tid = field_int_bytes(bs, fstarts, fends, 1, ok_box)
     if (ok_box.get(0) == 0 || tid != types.len() / 6) {
         return reject(hdr, arena, offs, "BAD_TYPE_ID", "non-sequential TYPE id at line " + from_int(li + 1))
     }
-    let tkind = parse_type_kind(field_str(line.clone(), fstarts, fends, 2))
+    let tkind = parse_type_kind(field_str_bytes(bs, fstarts, fends, 2, tmp_bs))
     if (tkind == 0) {
         return reject(hdr, arena, offs, "UNKNOWN_TYPE_KIND", "unknown TYPE kind at line " + from_int(li + 1))
     }
@@ -974,73 +1292,70 @@ fn parse_type_record(
     var t_count = 0
     if (tkind == tk_list()) {
         if (nf != 4) { return reject(hdr, arena, offs, "BAD_LIST_TYPE", "list TYPE requires elem id") }
-        t_sub = field_int(line.clone(), fstarts, fends, 3, ok_box)
+        t_sub = field_int_bytes(bs, fstarts, fends, 3, ok_box)
         if (ok_box.get(0) == 0 || t_sub < 0) { return reject(hdr, arena, offs, "BAD_LIST_ELEM", "invalid list elem") }
     } else {
         if (tkind == tk_record()) {
             if (nf != 6) { return reject(hdr, arena, offs, "BAD_RECORD_TYPE", "record TYPE requires 6 fields") }
-            t_mod = field_int(line.clone(), fstarts, fends, 3, ok_box)
+            t_mod = field_int_bytes(bs, fstarts, fends, 3, ok_box)
             if (ok_box.get(0) == 0 || t_mod < 0) { return reject(hdr, arena, offs, "BAD_RECORD_MOD", "invalid record mod") }
-            let rname = field_str(line.clone(), fstarts, fends, 4)
-            if (rname.len() == 0) { return reject(hdr, arena, offs, "BAD_RECORD_NAME", "empty record name") }
-            t_name = strtab_push(arena, offs, rname)
-            t_count = field_int(line.clone(), fstarts, fends, 5, ok_box)
+            if (fends.get(4) <= fstarts.get(4)) { return reject(hdr, arena, offs, "BAD_RECORD_NAME", "empty record name") }
+            t_name = strtab_push_bytes(arena, offs, bs, fstarts.get(4), fends.get(4))
+            t_count = field_int_bytes(bs, fstarts, fends, 5, ok_box)
             if (ok_box.get(0) == 0 || t_count < 0) { return reject(hdr, arena, offs, "BAD_RECORD_FIELDS", "invalid field count") }
             st.set(8, t_count)
             st.set(9, 0)
         } else {
             if (tkind == tk_variant()) {
                 if (nf != 7) { return reject(hdr, arena, offs, "BAD_VARIANT_TYPE", "variant TYPE requires 7 fields") }
-                t_mod = field_int(line.clone(), fstarts, fends, 3, ok_box)
+                t_mod = field_int_bytes(bs, fstarts, fends, 3, ok_box)
                 if (ok_box.get(0) == 0 || t_mod < 0) { return reject(hdr, arena, offs, "BAD_VARIANT_MOD", "invalid variant mod") }
-                let vname = field_str(line.clone(), fstarts, fends, 4)
-                if (vname.len() == 0) { return reject(hdr, arena, offs, "BAD_VARIANT_NAME", "empty variant name") }
-                t_name = strtab_push(arena, offs, vname)
-                t_sub = parse_variant_kind(field_str(line.clone(), fstarts, fends, 5))
+                if (fends.get(4) <= fstarts.get(4)) { return reject(hdr, arena, offs, "BAD_VARIANT_NAME", "empty variant name") }
+                t_name = strtab_push_bytes(arena, offs, bs, fstarts.get(4), fends.get(4))
+                t_sub = parse_variant_kind(field_str_bytes(bs, fstarts, fends, 5, tmp_bs))
                 if (t_sub == 0) { return reject(hdr, arena, offs, "BAD_VARIANT_KIND", "unknown variant kind") }
-                t_count = field_int(line.clone(), fstarts, fends, 6, ok_box)
+                t_count = field_int_bytes(bs, fstarts, fends, 6, ok_box)
                 if (ok_box.get(0) == 0 || t_count <= 0) { return reject(hdr, arena, offs, "BAD_VARIANT_ARMS", "invalid arm count") }
                 st.set(10, t_count)
                 st.set(11, 0)
             } else {
                 if (tkind == tk_fn()) {
                     if (nf != 5) { return reject(hdr, arena, offs, "BAD_FN_TYPE", "fn TYPE requires 5 fields") }
-                    t_count = field_int(line.clone(), fstarts, fends, 3, ok_box)
+                    t_count = field_int_bytes(bs, fstarts, fends, 3, ok_box)
                     if (ok_box.get(0) == 0 || t_count < 0) { return reject(hdr, arena, offs, "BAD_FN_PARAMS", "invalid fn params") }
-                    t_sub = field_int(line.clone(), fstarts, fends, 4, ok_box)
+                    t_sub = field_int_bytes(bs, fstarts, fends, 4, ok_box)
                     if (ok_box.get(0) == 0 || t_sub < 0) { return reject(hdr, arena, offs, "BAD_FN_RET", "invalid fn ret") }
                 } else {
                     if (tkind == tk_closure()) {
                         if (nf != 6) { return reject(hdr, arena, offs, "BAD_CLOSURE_TYPE", "closure TYPE requires 6 fields") }
-                        t_count = field_int(line.clone(), fstarts, fends, 3, ok_box)
+                        t_count = field_int_bytes(bs, fstarts, fends, 3, ok_box)
                         if (ok_box.get(0) == 0 || t_count < 0) { return reject(hdr, arena, offs, "BAD_CLOSURE_PARAMS", "invalid closure params") }
-                        t_sub = field_int(line.clone(), fstarts, fends, 4, ok_box)
+                        t_sub = field_int_bytes(bs, fstarts, fends, 4, ok_box)
                         if (ok_box.get(0) == 0 || t_sub < 0) { return reject(hdr, arena, offs, "BAD_CLOSURE_RET", "invalid closure ret") }
-                        let pcsv = field_str(line.clone(), fstarts, fends, 5)
+                        let pcsv = field_str_bytes(bs, fstarts, fends, 5, tmp_bs)
                         if (!push_type_id_csv(pcsv, t_count, type_items)) {
                             return reject(hdr, arena, offs, "BAD_CLOSURE_PARAM_TYPES", "invalid closure param type csv")
                         }
                     } else {
                         if (tkind == tk_array()) {
                             if (nf != 5) { return reject(hdr, arena, offs, "BAD_ARRAY_TYPE", "array TYPE requires 5 fields") }
-                            t_count = field_int(line.clone(), fstarts, fends, 3, ok_box)
+                            t_count = field_int_bytes(bs, fstarts, fends, 3, ok_box)
                             if (ok_box.get(0) == 0 || t_count < 0) { return reject(hdr, arena, offs, "BAD_ARRAY_LEN", "invalid array len") }
-                            t_sub = field_int(line.clone(), fstarts, fends, 4, ok_box)
+                            t_sub = field_int_bytes(bs, fstarts, fends, 4, ok_box)
                             if (ok_box.get(0) == 0 || t_sub < 0) { return reject(hdr, arena, offs, "BAD_ARRAY_ELEM", "invalid array elem") }
                         } else {
                             if (tkind == tk_extern_handle()) {
                                 if (nf != 5) { return reject(hdr, arena, offs, "BAD_HANDLE_TYPE", "extern_handle TYPE requires 5 fields") }
-                                t_mod = field_int(line.clone(), fstarts, fends, 3, ok_box)
+                                t_mod = field_int_bytes(bs, fstarts, fends, 3, ok_box)
                                 if (ok_box.get(0) == 0 || t_mod < 0) { return reject(hdr, arena, offs, "BAD_HANDLE_MOD", "invalid handle mod") }
-                                let hname = field_str(line.clone(), fstarts, fends, 4)
-                                if (hname.len() == 0) { return reject(hdr, arena, offs, "BAD_HANDLE_NAME", "empty handle name") }
-                                t_name = strtab_push(arena, offs, hname)
+                                if (fends.get(4) <= fstarts.get(4)) { return reject(hdr, arena, offs, "BAD_HANDLE_NAME", "empty handle name") }
+                                t_name = strtab_push_bytes(arena, offs, bs, fstarts.get(4), fends.get(4))
                             } else {
                                 if (tkind == tk_slice()) {
                                     if (nf != 5) { return reject(hdr, arena, offs, "BAD_SLICE_TYPE", "slice TYPE requires 5 fields") }
-                                    t_sub = field_int(line.clone(), fstarts, fends, 3, ok_box)
+                                    t_sub = field_int_bytes(bs, fstarts, fends, 3, ok_box)
                                     if (ok_box.get(0) == 0 || t_sub < 0) { return reject(hdr, arena, offs, "BAD_SLICE_ELEM", "invalid slice elem") }
-                                    t_count = field_int(line.clone(), fstarts, fends, 4, ok_box)
+                                    t_count = field_int_bytes(bs, fstarts, fends, 4, ok_box)
                                     if (ok_box.get(0) == 0 || (t_count != 0 && t_count != 1)) { return reject(hdr, arena, offs, "BAD_SLICE_MUT", "invalid slice mut flag") }
                                 } else {
                                     if (nf != 3) { return reject(hdr, arena, offs, "BAD_SCALAR_TYPE", "scalar TYPE requires 3 fields") }
@@ -1061,164 +1376,202 @@ fn parse_type_record(
     return 0
 }
 
-// Compact single-stride expression column accessors (1 int per expr per list -> 65,536 expr cap!)
-fn expr_uses_raw_a1(eop int) bool {
-    return eop == op_const_i32() || eop == op_const_bool() || eop == op_const_char()
-}
-
-fn expr_uses_a3_only(eop int) bool {
-    return eop == op_text_slice() || eop == op_list_set() || eop == op_list_insert() || eop == op_variant_ctor() || eop == op_slice_view()
-}
-
+// Dedicated lossless expression column accessors (zero bit-packing; full i32 range!)
 pub fn expr_tid(exprs List<int>, idx int) int { return exprs.get(idx) / 256 }
 pub fn expr_op(exprs List<int>, idx int) int { return exprs.get(idx) % 256 }
 
-pub fn expr_a1(exprs List<int>, expr_a12 List<int>, idx int) int {
-    let eop = exprs.get(idx) % 256
-    let v = expr_a12.get(idx)
-    if (expr_uses_raw_a1(eop)) { return v }
-    return v / 32768 - 1
+fn is_body_complete(st List<int>) bool {
+    return st.get(12) != 0 && st.get(15) == st.get(14) && st.get(17) == st.get(16) && st.get(19) == st.get(18) && st.get(21) == st.get(20) && st.get(22) == 0
 }
 
-pub fn expr_a2(exprs List<int>, expr_a12 List<int>, idx int) int {
-    let eop = exprs.get(idx) % 256
-    if (expr_uses_raw_a1(eop)) { return 0 }
-    return expr_a12.get(idx) % 32768 - 1
-}
-
-pub fn expr_a3(exprs List<int>, expr_a3s List<int>, idx int) int {
-    let eop = exprs.get(idx) % 256
-    let v = expr_a3s.get(idx)
-    if (expr_uses_a3_only(eop)) { return v }
-    if (eop == op_age_dispatch()) { return v % 4096 - 1 }
+pub fn reset_body_scratch(
+    locals List<int>,
+    places List<int>,
+    exprs List<int>,
+    expr_a1 List<int>,
+    expr_a2 List<int>,
+    expr_a3 List<int>,
+    expr_psid List<int>,
+    blocks List<int>,
+    stmts List<int>,
+    exts List<int>,
+    keep_exts int,
+    arena List<List<int>>,
+    offs List<int>,
+    keep_offs int
+) int {
+    locals.clear()
+    places.clear()
+    exprs.clear()
+    expr_a1.clear()
+    expr_a2.clear()
+    expr_a3.clear()
+    expr_psid.clear()
+    blocks.clear()
+    stmts.clear()
+    for (exts.len() > keep_exts) {
+        let _re = exts.remove(exts.len() - 1)
+    }
+    let _rb = strtab_rollback(arena, offs, keep_offs)
     return 0
 }
 
-pub fn expr_psid(exprs List<int>, expr_a3s List<int>, idx int) int {
-    let eop = exprs.get(idx) % 256
-    let v = expr_a3s.get(idx)
-    if (expr_uses_a3_only(eop)) { return -1 }
-    if (eop == op_age_dispatch()) { return v / 4096 }
-    return v
+fn parse_body_stmt(
+    bs List<int>,
+    fstarts List<int>,
+    fends List<int>,
+    ok_box List<int>,
+    tmp_bs List<int>,
+    st List<int>,
+    hdr List<int>,
+    stmts List<int>,
+    exts List<int>,
+    arena List<List<int>>,
+    offs List<int>
+) int {
+    let nf = fstarts.len()
+    if (!field_is_tag4(bs, fstarts.get(0), fends.get(0), 83, 84, 77, 84) || nf < 5) {
+        return reject(hdr, arena, offs, "MALFORMED_STMT", "expected STMT inside BLOCK")
+    }
+    if (stmts.len() + 4 > 65500) { return reject(hdr, arena, offs, "STMT_CAPACITY", "body statement capacity exceeded") }
+    let sop = parse_stmt_op(field_str_bytes(bs, fstarts, fends, 1, tmp_bs))
+    if (sop == 0) { return reject(hdr, arena, offs, "UNKNOWN_STMT", "unknown STMT op") }
+    var a1 = field_int_bytes(bs, fstarts, fends, 2, ok_box)
+    if (ok_box.get(0) == 0) { return reject(hdr, arena, offs, "BAD_STMT_ARG", "bad STMT a1") }
+    var a2 = field_int_bytes(bs, fstarts, fends, 3, ok_box)
+    if (ok_box.get(0) == 0) { return reject(hdr, arena, offs, "BAD_STMT_ARG", "bad STMT a2") }
+    var a3 = field_int_bytes(bs, fstarts, fends, 4, ok_box)
+    if (ok_box.get(0) == 0) { return reject(hdr, arena, offs, "BAD_STMT_ARG", "bad STMT a3") }
+    if (sop == st_loop() && nf == 7) {
+        let kloc = field_int_bytes(bs, fstarts, fends, 5, ok_box)
+        if (ok_box.get(0) == 0) { return reject(hdr, arena, offs, "BAD_STMT_ARG", "bad loop unwind kind local") }
+        let mloc = field_int_bytes(bs, fstarts, fends, 6, ok_box)
+        if (ok_box.get(0) == 0) { return reject(hdr, arena, offs, "BAD_STMT_ARG", "bad loop unwind msg local") }
+        let urow = push_ext(exts, ext_tag_loop_unwind(), st.get(13), a1, kloc, mloc, 0, 0, 0)
+        a3 = urow + 1
+    } else {
+        if (sop == st_try()) {
+            if (nf != 6) { return reject(hdr, arena, offs, "MALFORMED_STMT", "try STMT requires 6 fields") }
+            let eloc = field_int_bytes(bs, fstarts, fends, 5, ok_box)
+            if (ok_box.get(0) == 0) { return reject(hdr, arena, offs, "BAD_STMT_ARG", "bad try err local") }
+            let trow = push_ext(exts, ext_tag_try(), st.get(13), a1, a2, a3, eloc, 0, 0)
+            a1 = trow
+            a2 = 0
+            a3 = 0
+        } else {
+            if (nf != 5) { return reject(hdr, arena, offs, "MALFORMED_STMT", "STMT requires 5 fields") }
+        }
+    }
+    stmts.push(sop)
+    stmts.push(a1)
+    stmts.push(a2)
+    stmts.push(a3)
+    st.set(24, st.get(24) + 1)
+    if (st.get(24) == st.get(23)) { st.set(22, 0) }
+    return 0
 }
 
 fn parse_body_item(
-    tag Str,
-    line Str,
+    bs List<int>,
     fstarts List<int>,
     fends List<int>,
+    ok_box List<int>,
+    tmp_bs List<int>,
     li int,
     st List<int>,
     hdr List<int>,
     locals List<int>,
     places List<int>,
     exprs List<int>,
-    expr_a12 List<int>,
-    expr_a3s List<int>,
+    expr_a1 List<int>,
+    expr_a2 List<int>,
+    expr_a3 List<int>,
+    expr_psid List<int>,
     blocks List<int>,
     stmts List<int>,
-    arena List<int>,
+    arena List<List<int>>,
     offs List<int>
 ) int {
     let nf = fstarts.len()
-    var ok_box = List<int>.new()
-    ok_box.push(0)
-    if (tag == "LOCAL") {
+    let tlo = fstarts.get(0)
+    let thi = fends.get(0)
+    if (field_is_tag4(bs, tlo, thi, 69, 88, 80, 82)) {
+        if (nf != 8 || st.get(19) >= st.get(18)) {
+            return reject(hdr, arena, offs, "BAD_EXPR", "invalid EXPR at line " + from_int(li + 1))
+        }
+        if (exprs.len() >= 65500) {
+            return reject(hdr, arena, offs, "EXPR_CAPACITY", "body expr capacity exceeded")
+        }
+        let eid = field_int_bytes(bs, fstarts, fends, 1, ok_box)
+        if (ok_box.get(0) == 0 || eid != st.get(19)) { return reject(hdr, arena, offs, "BAD_EXPR_ID", "non-sequential EXPR id") }
+        let etid = field_int_bytes(bs, fstarts, fends, 2, ok_box)
+        if (ok_box.get(0) == 0 || etid < 0 || etid >= 8000000) { return reject(hdr, arena, offs, "BAD_EXPR_TYPE", "invalid EXPR type") }
+        let eop = parse_expr_op(field_str_bytes(bs, fstarts, fends, 3, tmp_bs))
+        if (eop == 0) { return reject(hdr, arena, offs, "UNKNOWN_EXPR_OP", "unknown EXPR op at line " + from_int(li + 1)) }
+        let a1 = field_int_bytes(bs, fstarts, fends, 4, ok_box)
+        if (ok_box.get(0) == 0) { return reject(hdr, arena, offs, "BAD_EXPR_ARG", "invalid EXPR a1") }
+        let a2 = field_int_bytes(bs, fstarts, fends, 5, ok_box)
+        if (ok_box.get(0) == 0) { return reject(hdr, arena, offs, "BAD_EXPR_ARG", "invalid EXPR a2") }
+        let a3 = field_int_bytes(bs, fstarts, fends, 6, ok_box)
+        if (ok_box.get(0) == 0) { return reject(hdr, arena, offs, "BAD_EXPR_ARG", "invalid EXPR a3") }
+        let plo = fstarts.get(7)
+        let phi = fends.get(7)
+        var paysid = -1
+        if (eop == op_str_lit() || phi - plo != 1 || bs.get(plo) != 45) {
+            paysid = strtab_push_bytes_intern(arena, offs, bs, plo, phi, tmp_bs)
+        }
+        exprs.push(etid * 256 + eop)
+        expr_a1.push(a1)
+        expr_a2.push(a2)
+        expr_a3.push(a3)
+        expr_psid.push(paysid)
+        st.set(19, st.get(19) + 1)
+        return 0
+    }
+    if (field_is_tag5(bs, tlo, thi, 76, 79, 67, 65, 76)) {
         if (nf != 7 || st.get(15) >= st.get(14)) {
             return reject(hdr, arena, offs, "BAD_LOCAL", "invalid LOCAL at line " + from_int(li + 1))
         }
-        let lid = field_int(line.clone(), fstarts, fends, 1, ok_box)
+        if (locals.len() + 5 > 65500) {
+            return reject(hdr, arena, offs, "LOCAL_CAPACITY", "body local capacity exceeded")
+        }
+        let lid = field_int_bytes(bs, fstarts, fends, 1, ok_box)
         if (ok_box.get(0) == 0 || lid != st.get(15)) {
             return reject(hdr, arena, offs, "BAD_LOCAL_ID", "non-sequential LOCAL id")
         }
-        let ltid = field_int(line.clone(), fstarts, fends, 2, ok_box)
+        let ltid = field_int_bytes(bs, fstarts, fends, 2, ok_box)
         if (ok_box.get(0) == 0 || ltid < 0) { return reject(hdr, arena, offs, "BAD_LOCAL_TYPE", "invalid LOCAL type") }
-        let rword = field_str(line.clone(), fstarts, fends, 3)
+        let rword = field_str_bytes(bs, fstarts, fends, 3, tmp_bs)
         var role = 0
         if (rword == "param") { role = lr_param() }
         if (rword == "binding") { role = lr_binding() }
         if (rword == "capture") { role = lr_capture() }
         if (role == 0) { return reject(hdr, arena, offs, "BAD_LOCAL_ROLE", "unknown LOCAL role") }
-        let pidx = field_int(line.clone(), fstarts, fends, 4, ok_box)
+        let pidx = field_int_bytes(bs, fstarts, fends, 4, ok_box)
         if (ok_box.get(0) == 0) { return reject(hdr, arena, offs, "BAD_LOCAL_PARAM", "invalid LOCAL param") }
-        let lflags = field_int(line.clone(), fstarts, fends, 5, ok_box)
+        let lflags = field_int_bytes(bs, fstarts, fends, 5, ok_box)
         if (ok_box.get(0) == 0 || lflags < 0 || lflags > 3) { return reject(hdr, arena, offs, "BAD_LOCAL_FLAGS", "invalid LOCAL flags") }
-        let lname = field_str(line.clone(), fstarts, fends, 6)
-        if (lname.len() == 0) { return reject(hdr, arena, offs, "BAD_LOCAL_NAME", "empty LOCAL name") }
+        let nlo = fstarts.get(6)
+        let nhi = fends.get(6)
+        if (nhi <= nlo) { return reject(hdr, arena, offs, "BAD_LOCAL_NAME", "empty LOCAL name") }
         locals.push(ltid)
         locals.push(role)
         locals.push(pidx)
         locals.push(lflags)
-        locals.push(strtab_push_intern(arena, offs, lname))
+        locals.push(strtab_push_bytes_intern(arena, offs, bs, nlo, nhi, tmp_bs))
         st.set(15, st.get(15) + 1)
         return 0
     }
-    if (tag == "PLACE") {
-        if (nf != 6 || st.get(17) >= st.get(16)) {
-            return reject(hdr, arena, offs, "BAD_PLACE", "invalid PLACE at line " + from_int(li + 1))
-        }
-        let pid = field_int(line.clone(), fstarts, fends, 1, ok_box)
-        if (ok_box.get(0) == 0 || pid != st.get(17)) { return reject(hdr, arena, offs, "BAD_PLACE_ID", "non-sequential PLACE id") }
-        let ploc = field_int(line.clone(), fstarts, fends, 2, ok_box)
-        if (ok_box.get(0) == 0 || ploc < 0) { return reject(hdr, arena, offs, "BAD_PLACE_LOCAL", "invalid PLACE local") }
-        let ptid = field_int(line.clone(), fstarts, fends, 3, ok_box)
-        if (ok_box.get(0) == 0 || ptid < 0) { return reject(hdr, arena, offs, "BAD_PLACE_TYPE", "invalid PLACE type") }
-        let pmut = field_int(line.clone(), fstarts, fends, 4, ok_box)
-        if (ok_box.get(0) == 0 || (pmut != 0 && pmut != 1)) { return reject(hdr, arena, offs, "BAD_PLACE_MUT", "invalid PLACE mut") }
-        let ppath = field_str(line.clone(), fstarts, fends, 5)
-        var psid = -1
-        if (ppath != "-") { psid = strtab_push(arena, offs, ppath) }
-        places.push(ploc)
-        places.push(ptid)
-        places.push(pmut)
-        places.push(psid)
-        st.set(17, st.get(17) + 1)
-        return 0
-    }
-    if (tag == "EXPR") {
-        if (nf != 8 || st.get(19) >= st.get(18)) {
-            return reject(hdr, arena, offs, "BAD_EXPR", "invalid EXPR at line " + from_int(li + 1))
-        }
-        let eid = field_int(line.clone(), fstarts, fends, 1, ok_box)
-        if (ok_box.get(0) == 0 || eid != st.get(19)) { return reject(hdr, arena, offs, "BAD_EXPR_ID", "non-sequential EXPR id") }
-        let etid = field_int(line.clone(), fstarts, fends, 2, ok_box)
-        if (ok_box.get(0) == 0 || etid < 0) { return reject(hdr, arena, offs, "BAD_EXPR_TYPE", "invalid EXPR type") }
-        let eop = parse_expr_op(field_str(line.clone(), fstarts, fends, 3))
-        if (eop == 0) { return reject(hdr, arena, offs, "UNKNOWN_EXPR_OP", "unknown EXPR op at line " + from_int(li + 1)) }
-        let a1 = field_int(line.clone(), fstarts, fends, 4, ok_box)
-        if (ok_box.get(0) == 0) { return reject(hdr, arena, offs, "BAD_EXPR_ARG", "invalid EXPR a1") }
-        let a2 = field_int(line.clone(), fstarts, fends, 5, ok_box)
-        if (ok_box.get(0) == 0) { return reject(hdr, arena, offs, "BAD_EXPR_ARG", "invalid EXPR a2") }
-        let a3 = field_int(line.clone(), fstarts, fends, 6, ok_box)
-        if (ok_box.get(0) == 0) { return reject(hdr, arena, offs, "BAD_EXPR_ARG", "invalid EXPR a3") }
-        let pay = field_str(line.clone(), fstarts, fends, 7)
-        var paysid = -1
-        if (pay != "-" || eop == op_str_lit()) { paysid = strtab_push_intern(arena, offs, pay) }
-        exprs.push(etid * 256 + eop)
-        if (expr_uses_raw_a1(eop)) {
-            expr_a12.push(a1)
-        } else {
-            expr_a12.push((a1 + 1) * 32768 + (a2 + 1))
-        }
-        if (expr_uses_a3_only(eop)) {
-            expr_a3s.push(a3)
-        } else {
-            if (eop == op_age_dispatch()) {
-                expr_a3s.push(paysid * 4096 + (a3 + 1))
-            } else {
-                expr_a3s.push(paysid)
-            }
-        }
-        st.set(19, st.get(19) + 1)
-        return 0
-    }
-    if (tag == "BLOCK") {
+    if (field_is_tag5(bs, tlo, thi, 66, 76, 79, 67, 75)) {
         if (nf != 3 || st.get(21) >= st.get(20)) {
             return reject(hdr, arena, offs, "BAD_BLOCK", "invalid BLOCK at line " + from_int(li + 1))
         }
-        let bid = field_int(line.clone(), fstarts, fends, 1, ok_box)
+        if (blocks.len() + 2 > 65500) {
+            return reject(hdr, arena, offs, "BLOCK_CAPACITY", "body block capacity exceeded")
+        }
+        let bid = field_int_bytes(bs, fstarts, fends, 1, ok_box)
         if (ok_box.get(0) == 0 || bid != st.get(21)) { return reject(hdr, arena, offs, "BAD_BLOCK_ID", "non-sequential BLOCK id") }
-        let scount = field_int(line.clone(), fstarts, fends, 2, ok_box)
+        let scount = field_int_bytes(bs, fstarts, fends, 2, ok_box)
         if (ok_box.get(0) == 0 || scount < 0) { return reject(hdr, arena, offs, "BAD_BLOCK_COUNT", "invalid BLOCK stmt count") }
         blocks.push(stmts.len() / 4)
         blocks.push(scount)
@@ -1228,26 +1581,53 @@ fn parse_body_item(
         if (scount > 0) { st.set(22, 1) } else { st.set(22, 0) }
         return 0
     }
+    if (field_is_tag5(bs, tlo, thi, 80, 76, 65, 67, 69)) {
+        if (nf != 6 || st.get(17) >= st.get(16)) {
+            return reject(hdr, arena, offs, "BAD_PLACE", "invalid PLACE at line " + from_int(li + 1))
+        }
+        if (places.len() + 4 > 65500) {
+            return reject(hdr, arena, offs, "PLACE_CAPACITY", "body place capacity exceeded")
+        }
+        let pid = field_int_bytes(bs, fstarts, fends, 1, ok_box)
+        if (ok_box.get(0) == 0 || pid != st.get(17)) { return reject(hdr, arena, offs, "BAD_PLACE_ID", "non-sequential PLACE id") }
+        let ploc = field_int_bytes(bs, fstarts, fends, 2, ok_box)
+        if (ok_box.get(0) == 0 || ploc < 0) { return reject(hdr, arena, offs, "BAD_PLACE_LOCAL", "invalid PLACE local") }
+        let ptid = field_int_bytes(bs, fstarts, fends, 3, ok_box)
+        if (ok_box.get(0) == 0 || ptid < 0) { return reject(hdr, arena, offs, "BAD_PLACE_TYPE", "invalid PLACE type") }
+        let pmut = field_int_bytes(bs, fstarts, fends, 4, ok_box)
+        if (ok_box.get(0) == 0 || (pmut != 0 && pmut != 1)) { return reject(hdr, arena, offs, "BAD_PLACE_MUT", "invalid PLACE mut") }
+        let plo = fstarts.get(5)
+        let phi = fends.get(5)
+        var psid = -1
+        if (phi - plo != 1 || bs.get(plo) != 45) { psid = strtab_push_bytes(arena, offs, bs, plo, phi) }
+        places.push(ploc)
+        places.push(ptid)
+        places.push(pmut)
+        places.push(psid)
+        st.set(17, st.get(17) + 1)
+        return 0
+    }
+    let tag = field_str_bytes(bs, fstarts, fends, 0, tmp_bs)
     return reject(hdr, arena, offs, "INCOMPLETE_BODY", "body " + from_int(st.get(13)) + " incomplete before tag " + tag)
 }
 
 fn parse_top_ext_record(
     tag Str,
-    line Str,
+    bs List<int>,
     fstarts List<int>,
     fends List<int>,
+    ok_box List<int>,
+    tmp_bs List<int>,
     st List<int>,
     hdr List<int>,
     exts List<int>,
-    arena List<int>,
+    arena List<List<int>>,
     offs List<int>
 ) int {
     let nf = fstarts.len()
-    var ok_box = List<int>.new()
-    ok_box.push(0)
     if (tag == "ENTRY_MODE") {
         if (nf != 2 || st.get(30) != 0) { return reject(hdr, arena, offs, "BAD_ENTRY_MODE", "duplicate or malformed ENTRY_MODE") }
-        let mode = field_str(line.clone(), fstarts, fends, 1)
+        let mode = field_str_bytes(bs, fstarts, fends, 1, tmp_bs)
         if (mode == "value") {
             hdr.set(8, 0)
         } else {
@@ -1262,80 +1642,81 @@ fn parse_top_ext_record(
     }
     if (tag == "GLOBAL") {
         if (nf != 7) { return reject(hdr, arena, offs, "BAD_GLOBAL", "malformed GLOBAL") }
-        let gid = field_int(line.clone(), fstarts, fends, 1, ok_box)
+        let gid = field_int_bytes(bs, fstarts, fends, 1, ok_box)
         if (ok_box.get(0) == 0 || gid != hdr.get(9)) { return reject(hdr, arena, offs, "BAD_GLOBAL_ID", "non-sequential GLOBAL id") }
-        let gmod = field_int(line.clone(), fstarts, fends, 2, ok_box)
+        let gmod = field_int_bytes(bs, fstarts, fends, 2, ok_box)
         if (ok_box.get(0) == 0 || gmod < 0) { return reject(hdr, arena, offs, "BAD_GLOBAL_MOD", "invalid GLOBAL mod") }
-        let gname = field_str(line.clone(), fstarts, fends, 3)
-        if (gname.len() == 0) { return reject(hdr, arena, offs, "BAD_GLOBAL_NAME", "empty GLOBAL name") }
-        let gtid = field_int(line.clone(), fstarts, fends, 4, ok_box)
+        if (fends.get(3) <= fstarts.get(3)) { return reject(hdr, arena, offs, "BAD_GLOBAL_NAME", "empty GLOBAL name") }
+        let gtid = field_int_bytes(bs, fstarts, fends, 4, ok_box)
         if (ok_box.get(0) == 0 || gtid < 0) { return reject(hdr, arena, offs, "BAD_GLOBAL_TYPE", "invalid GLOBAL type") }
-        let ik_word = field_str(line.clone(), fstarts, fends, 5)
+        let ik_word = field_str_bytes(bs, fstarts, fends, 5, tmp_bs)
         var ik = 0
         if (ik_word == "const_num") { ik = 1 }
         if (ik_word == "str_lit") { ik = 2 }
         if (ik_word == "list_new") { ik = 3 }
         if (ik_word == "fn_init") { ik = 4 }
         if (ik == 0) { return reject(hdr, arena, offs, "BAD_GLOBAL_INIT", "unknown GLOBAL init kind: " + ik_word) }
-        let ival = field_str(line.clone(), fstarts, fends, 6)
-        push_ext(exts, ext_tag_global(), gid, gmod, strtab_push(arena, offs, gname), gtid, ik, strtab_push(arena, offs, ival), 1)
+        let gname_sid = strtab_push_bytes(arena, offs, bs, fstarts.get(3), fends.get(3))
+        let ival_sid = strtab_push_bytes(arena, offs, bs, fstarts.get(6), fends.get(6))
+        push_ext(exts, ext_tag_global(), gid, gmod, gname_sid, gtid, ik, ival_sid, 1)
         hdr.set(9, hdr.get(9) + 1)
         return 0
     }
     if (tag == "FFI_LINK") {
         if (nf != 4) { return reject(hdr, arena, offs, "BAD_FFI_LINK", "malformed FFI_LINK") }
-        let lname = field_str(line.clone(), fstarts, fends, 1)
-        let lkind = field_str(line.clone(), fstarts, fends, 2)
-        let sdir = field_str(line.clone(), fstarts, fends, 3)
-        if (lname.len() == 0) { return reject(hdr, arena, offs, "BAD_FFI_LINK", "empty FFI_LINK lib") }
+        let lkind = field_str_bytes(bs, fstarts, fends, 2, tmp_bs)
+        if (fends.get(1) <= fstarts.get(1)) { return reject(hdr, arena, offs, "BAD_FFI_LINK", "empty FFI_LINK lib") }
         if (lkind != "static" && lkind != "dylib" && lkind != "framework") {
             return reject(hdr, arena, offs, "BAD_FFI_LINK_KIND", "invalid FFI_LINK kind: " + lkind)
         }
-        push_ext(exts, ext_tag_ffi_link(), strtab_push(arena, offs, lname), strtab_push(arena, offs, lkind), strtab_push(arena, offs, sdir), 0, 0, 0, 0)
+        let s1 = strtab_push_bytes(arena, offs, bs, fstarts.get(1), fends.get(1))
+        let s2 = strtab_push_bytes(arena, offs, bs, fstarts.get(2), fends.get(2))
+        let s3 = strtab_push_bytes(arena, offs, bs, fstarts.get(3), fends.get(3))
+        push_ext(exts, ext_tag_ffi_link(), s1, s2, s3, 0, 0, 0, 0)
         return 0
     }
     if (tag == "FFI_HANDLE") {
         if (nf != 5) { return reject(hdr, arena, offs, "BAD_FFI_HANDLE", "malformed FFI_HANDLE") }
-        let hid = field_int(line.clone(), fstarts, fends, 1, ok_box)
+        let hid = field_int_bytes(bs, fstarts, fends, 1, ok_box)
         if (ok_box.get(0) == 0 || hid != hdr.get(10)) { return reject(hdr, arena, offs, "BAD_FFI_HANDLE_ID", "non-sequential FFI_HANDLE id") }
-        let hmod = field_int(line.clone(), fstarts, fends, 2, ok_box)
+        let hmod = field_int_bytes(bs, fstarts, fends, 2, ok_box)
         if (ok_box.get(0) == 0 || hmod < 0) { return reject(hdr, arena, offs, "BAD_FFI_HANDLE_MOD", "invalid FFI_HANDLE mod") }
-        let hname = field_str(line.clone(), fstarts, fends, 3)
-        let rsym = field_str(line.clone(), fstarts, fends, 4)
-        if (hname.len() == 0 || rsym.len() == 0) { return reject(hdr, arena, offs, "BAD_FFI_HANDLE", "empty FFI_HANDLE name/release") }
-        push_ext(exts, ext_tag_ffi_handle(), hid, hmod, strtab_push(arena, offs, hname), strtab_push(arena, offs, rsym), 0, 0, 0)
+        if (fends.get(3) <= fstarts.get(3) || fends.get(4) <= fstarts.get(4)) { return reject(hdr, arena, offs, "BAD_FFI_HANDLE", "empty FFI_HANDLE name/release") }
+        let s3 = strtab_push_bytes(arena, offs, bs, fstarts.get(3), fends.get(3))
+        let s4 = strtab_push_bytes(arena, offs, bs, fstarts.get(4), fends.get(4))
+        push_ext(exts, ext_tag_ffi_handle(), hid, hmod, s3, s4, 0, 0, 0)
         hdr.set(10, hdr.get(10) + 1)
         return 0
     }
     if (tag == "FFI_FN") {
         if (nf != 7) { return reject(hdr, arena, offs, "BAD_FFI_FN", "malformed FFI_FN") }
-        let fid = field_int(line.clone(), fstarts, fends, 1, ok_box)
-        if (ok_box.get(0) == 0 || fid != st.get(31)) { return reject(hdr, arena, offs, "BAD_FFI_FN_ID", "non-sequential FFI_FN id") }
-        let fmod = field_int(line.clone(), fstarts, fends, 2, ok_box)
+        let fid = field_int_bytes(bs, fstarts, fends, 1, ok_box)
+        if (ok_box.get(0) == 0 || fid != hdr.get(12)) { return reject(hdr, arena, offs, "BAD_FFI_FN_ID", "non-sequential FFI_FN id") }
+        let fmod = field_int_bytes(bs, fstarts, fends, 2, ok_box)
         if (ok_box.get(0) == 0 || fmod < 0) { return reject(hdr, arena, offs, "BAD_FFI_FN_MOD", "invalid FFI_FN mod") }
-        let aname = field_str(line.clone(), fstarts, fends, 3)
-        let csym = field_str(line.clone(), fstarts, fends, 4)
-        let rspec = field_str(line.clone(), fstarts, fends, 5)
-        let pcsv = field_str(line.clone(), fstarts, fends, 6)
-        if (aname.len() == 0 || csym.len() == 0 || rspec.len() == 0) {
+        if (fends.get(3) <= fstarts.get(3) || fends.get(4) <= fstarts.get(4) || fends.get(5) <= fstarts.get(5)) {
             return reject(hdr, arena, offs, "BAD_FFI_FN", "empty FFI_FN field")
         }
-        push_ext(exts, ext_tag_ffi_fn(), fid, fmod, strtab_push(arena, offs, aname), strtab_push(arena, offs, csym), strtab_push(arena, offs, rspec), strtab_push(arena, offs, pcsv), 0)
-        st.set(31, st.get(31) + 1)
+        let s3 = strtab_push_bytes(arena, offs, bs, fstarts.get(3), fends.get(3))
+        let s4 = strtab_push_bytes(arena, offs, bs, fstarts.get(4), fends.get(4))
+        let s5 = strtab_push_bytes(arena, offs, bs, fstarts.get(5), fends.get(5))
+        let s6 = strtab_push_bytes(arena, offs, bs, fstarts.get(6), fends.get(6))
+        push_ext(exts, ext_tag_ffi_fn(), fid, fmod, s3, s4, s5, s6, 0)
+        hdr.set(12, hdr.get(12) + 1)
         return 0
     }
     if (tag == "AGE_COMP") {
         if (nf != 6) { return reject(hdr, arena, offs, "BAD_AGE_COMP", "malformed AGE_COMP") }
-        let cid = field_int(line.clone(), fstarts, fends, 1, ok_box)
+        let cid = field_int_bytes(bs, fstarts, fends, 1, ok_box)
         if (ok_box.get(0) == 0 || cid != hdr.get(11)) { return reject(hdr, arena, offs, "BAD_AGE_COMP_ID", "non-sequential AGE_COMP id") }
-        let cmod = field_int(line.clone(), fstarts, fends, 2, ok_box)
+        let cmod = field_int_bytes(bs, fstarts, fends, 2, ok_box)
         if (ok_box.get(0) == 0 || cmod < 0) { return reject(hdr, arena, offs, "BAD_AGE_COMP_MOD", "invalid AGE_COMP mod") }
-        let cname = field_str(line.clone(), fstarts, fends, 3)
-        let fcnt = field_int(line.clone(), fstarts, fends, 4, ok_box)
-        if (ok_box.get(0) == 0 || cname.len() == 0 || fcnt < 0) { return reject(hdr, arena, offs, "BAD_AGE_COMP", "invalid AGE_COMP fields") }
-        let mcnt = field_int(line.clone(), fstarts, fends, 5, ok_box)
+        let fcnt = field_int_bytes(bs, fstarts, fends, 4, ok_box)
+        if (ok_box.get(0) == 0 || fends.get(3) <= fstarts.get(3) || fcnt < 0) { return reject(hdr, arena, offs, "BAD_AGE_COMP", "invalid AGE_COMP fields") }
+        let mcnt = field_int_bytes(bs, fstarts, fends, 5, ok_box)
         if (ok_box.get(0) == 0 || mcnt < 0) { return reject(hdr, arena, offs, "BAD_AGE_COMP", "invalid AGE_COMP msgs") }
-        push_ext(exts, ext_tag_age_comp(), cid, cmod, strtab_push(arena, offs, cname), fcnt, mcnt, 0, 0)
+        let s3 = strtab_push_bytes(arena, offs, bs, fstarts.get(3), fends.get(3))
+        push_ext(exts, ext_tag_age_comp(), cid, cmod, s3, fcnt, mcnt, 0, 0)
         hdr.set(11, hdr.get(11) + 1)
         st.set(25, fcnt)
         st.set(26, 0)
@@ -1349,9 +1730,11 @@ fn parse_top_ext_record(
 
 fn parse_top_record(
     tag Str,
-    line Str,
+    bs List<int>,
     fstarts List<int>,
     fends List<int>,
+    ok_box List<int>,
+    tmp_bs List<int>,
     li int,
     st List<int>,
     hdr List<int>,
@@ -1359,114 +1742,58 @@ fn parse_top_record(
     types List<int>,
     type_items List<int>,
     defs List<int>,
-    bodies List<int>,
-    locals List<int>,
-    places List<int>,
-    exprs List<int>,
-    blocks List<int>,
+    cur_body List<int>,
+    def_body_seen List<int>,
     exts List<int>,
-    arena List<int>,
+    arena List<List<int>>,
     offs List<int>
 ) int {
     let nf = fstarts.len()
-    var ok_box = List<int>.new()
-    ok_box.push(0)
-    if (tag == "SCHEMA") {
-        if (nf != 2 || st.get(1) != 0) { return reject(hdr, arena, offs, "BAD_SCHEMA", "duplicate or malformed SCHEMA") }
-        let sch = field_str(line.clone(), fstarts, fends, 1)
-        if (sch != "auto.hir.checked/1") { return reject(hdr, arena, offs, "WRONG_SCHEMA", "expected auto.hir.checked/1, got " + sch) }
-        st.set(1, 1)
-        return 0
-    }
-    if (tag == "STATUS") {
-        if (nf != 2 || st.get(2) != 0) { return reject(hdr, arena, offs, "BAD_STATUS", "duplicate or malformed STATUS") }
-        let s = field_str(line.clone(), fstarts, fends, 1)
-        if (s != "checked") { return reject(hdr, arena, offs, "UNCHECKED_HIR", "HIR status must be checked, got " + s) }
-        st.set(2, 1)
-        return 0
-    }
-    if (tag == "PACKAGE") {
-        if (nf != 2 || st.get(3) != 0) { return reject(hdr, arena, offs, "BAD_PACKAGE", "duplicate or malformed PACKAGE") }
-        let pkg = field_str(line.clone(), fstarts, fends, 1)
-        if (!is_valid_pkg_name(pkg.clone())) { return reject(hdr, arena, offs, "BAD_PACKAGE_NAME", "invalid package name: " + pkg) }
-        hdr.set(1, strtab_push(arena, offs, pkg))
-        st.set(3, 1)
-        return 0
-    }
-    if (tag == "ENTRY") {
-        if (nf != 2 || st.get(4) != 0) { return reject(hdr, arena, offs, "BAD_ENTRY", "duplicate or malformed ENTRY") }
-        let edef = field_int(line.clone(), fstarts, fends, 1, ok_box)
-        if (ok_box.get(0) == 0 || edef < 0) { return reject(hdr, arena, offs, "BAD_ENTRY_ID", "invalid ENTRY def id") }
-        hdr.set(2, edef)
-        st.set(4, 1)
-        return 0
-    }
-    if (tag == "MODULE") {
-        if (nf != 3) { return reject(hdr, arena, offs, "BAD_MODULE", "malformed MODULE") }
-        let mid = field_int(line.clone(), fstarts, fends, 1, ok_box)
-        if (ok_box.get(0) == 0 || mid != mods.len()) { return reject(hdr, arena, offs, "BAD_MODULE_ID", "non-sequential MODULE id") }
-        let mname = field_str(line.clone(), fstarts, fends, 2)
-        if (mname.len() == 0) { return reject(hdr, arena, offs, "BAD_MODULE_NAME", "empty MODULE name") }
-        mods.push(strtab_push(arena, offs, mname))
-        return 0
-    }
-    if (tag == "TYPE") {
-        return parse_type_record(line, fstarts, fends, li, st, hdr, types, type_items, arena, offs)
-    }
-    if (tag == "DEF") {
-        if (nf != 8) { return reject(hdr, arena, offs, "BAD_DEF", "malformed DEF") }
-        let did = field_int(line.clone(), fstarts, fends, 1, ok_box)
-        if (ok_box.get(0) == 0 || did != defs.len() / 6) { return reject(hdr, arena, offs, "BAD_DEF_ID", "non-sequential DEF id") }
-        let dk_word = field_str(line.clone(), fstarts, fends, 2)
-        var dkind = 0
-        if (dk_word == "fn") { dkind = dk_fn() }
-        if (dk_word == "intrinsic") { dkind = dk_intrinsic() }
-        if (dk_word == "foreign") { dkind = dk_foreign() }
-        if (dkind == 0) { return reject(hdr, arena, offs, "BAD_DEF_KIND", "unknown DEF kind") }
-        let dmod = field_int(line.clone(), fstarts, fends, 3, ok_box)
-        if (ok_box.get(0) == 0 || dmod < 0) { return reject(hdr, arena, offs, "BAD_DEF_MOD", "invalid DEF mod") }
-        let dname = field_str(line.clone(), fstarts, fends, 4)
-        if (dname.len() == 0) { return reject(hdr, arena, offs, "BAD_DEF_NAME", "empty DEF name") }
-        let dfnt = field_int(line.clone(), fstarts, fends, 5, ok_box)
-        if (ok_box.get(0) == 0 || dfnt < 0) { return reject(hdr, arena, offs, "BAD_DEF_FN_TYPE", "invalid DEF fn type") }
-        let dret = field_int(line.clone(), fstarts, fends, 6, ok_box)
-        if (ok_box.get(0) == 0 || dret < 0) { return reject(hdr, arena, offs, "BAD_DEF_RET", "invalid DEF ret") }
-        let dbody = field_int(line.clone(), fstarts, fends, 7, ok_box)
-        if (ok_box.get(0) == 0 || dbody < -1) { return reject(hdr, arena, offs, "BAD_DEF_BODY", "invalid DEF body") }
-        defs.push(dkind)
-        defs.push(dmod)
-        defs.push(strtab_push(arena, offs, dname))
-        defs.push(dfnt)
-        defs.push(dret)
-        defs.push(dbody)
-        return 0
-    }
     if (tag == "BODY") {
         if (nf != 9) { return reject(hdr, arena, offs, "BAD_BODY", "malformed BODY") }
-        let bid = field_int(line.clone(), fstarts, fends, 1, ok_box)
-        if (ok_box.get(0) == 0 || bid != bodies.len() / 12) { return reject(hdr, arena, offs, "BAD_BODY_ID", "non-sequential BODY id") }
-        let bown = field_int(line.clone(), fstarts, fends, 2, ok_box)
-        let bentry = field_int(line.clone(), fstarts, fends, 3, ok_box)
-        let nloc = field_int(line.clone(), fstarts, fends, 4, ok_box)
-        let nplc = field_int(line.clone(), fstarts, fends, 5, ok_box)
-        let nexp = field_int(line.clone(), fstarts, fends, 6, ok_box)
-        let nblk = field_int(line.clone(), fstarts, fends, 7, ok_box)
-        let nloop = field_int(line.clone(), fstarts, fends, 8, ok_box)
+        if (st.get(32) == 0) {
+            let num_mods = mods.len()
+            let num_types = types.len() / 6
+            let num_defs = defs.len() / 6
+            if (num_mods <= 0 || num_types <= 0 || num_defs <= 0) {
+                return reject(hdr, arena, offs, "EMPTY_PROGRAM", "HIR must declare at least one module, type, and def before BODY")
+            }
+            hdr.set(3, num_mods)
+            hdr.set(4, num_types)
+            hdr.set(5, num_defs)
+            if (validate_types_and_defs_pre_bodies(hdr, types, type_items, defs, exts, arena, offs) != 0) {
+                return 1
+            }
+            hdr.set(13, strtab_checkpoint(arena, offs))
+            hdr.set(14, exts.len())
+            var di = 0
+            for (di < num_defs) {
+                def_body_seen.push(0)
+                di = di + 1
+            }
+            st.set(32, 1)
+        }
+        let bid = field_int_bytes(bs, fstarts, fends, 1, ok_box)
+        if (ok_box.get(0) == 0 || bid != st.get(33)) { return reject(hdr, arena, offs, "BAD_BODY_ID", "non-sequential BODY id") }
+        let bown = field_int_bytes(bs, fstarts, fends, 2, ok_box)
+        let bentry = field_int_bytes(bs, fstarts, fends, 3, ok_box)
+        let nloc = field_int_bytes(bs, fstarts, fends, 4, ok_box)
+        let nplc = field_int_bytes(bs, fstarts, fends, 5, ok_box)
+        let nexp = field_int_bytes(bs, fstarts, fends, 6, ok_box)
+        let nblk = field_int_bytes(bs, fstarts, fends, 7, ok_box)
+        let nloop = field_int_bytes(bs, fstarts, fends, 8, ok_box)
         if (ok_box.get(0) == 0 || bown < 0 || bentry < 0 || nloc < 0 || nplc < 0 || nexp < 0 || nblk <= 0 || nloop < 0) {
             return reject(hdr, arena, offs, "BAD_BODY_COUNTS", "invalid BODY counts")
         }
-        bodies.push(bown)
-        bodies.push(bentry)
-        bodies.push(locals.len() / 5)
-        bodies.push(nloc)
-        bodies.push(places.len() / 4)
-        bodies.push(nplc)
-        bodies.push(exprs.len())
-        bodies.push(nexp)
-        bodies.push(blocks.len() / 2)
-        bodies.push(nblk)
-        bodies.push(nloop)
-        bodies.push(0)
+        cur_body.clear()
+        cur_body.push(bown)
+        cur_body.push(bentry)
+        cur_body.push(nloc)
+        cur_body.push(nplc)
+        cur_body.push(nexp)
+        cur_body.push(nblk)
+        cur_body.push(nloop)
+        cur_body.push(bid)
         st.set(12, 1)
         st.set(13, bid)
         st.set(14, nloc)
@@ -1484,22 +1811,98 @@ fn parse_top_record(
     }
     if (tag == "END") {
         if (nf != 3) { return reject(hdr, arena, offs, "BAD_END", "malformed END trailer") }
-        let ed = field_int(line.clone(), fstarts, fends, 1, ok_box)
+        let ed = field_int_bytes(bs, fstarts, fends, 1, ok_box)
         if (ok_box.get(0) == 0) { return reject(hdr, arena, offs, "BAD_END", "invalid END def count") }
-        let et = field_int(line.clone(), fstarts, fends, 2, ok_box)
+        let et = field_int_bytes(bs, fstarts, fends, 2, ok_box)
         if (ok_box.get(0) == 0) { return reject(hdr, arena, offs, "BAD_END", "invalid END type count") }
         st.set(5, 1)
         st.set(6, ed)
         st.set(7, et)
         return 0
     }
-    let ext_rc = parse_top_ext_record(tag.clone(), line, fstarts, fends, st, hdr, exts, arena, offs)
+    if (st.get(32) != 0) {
+        return reject(hdr, arena, offs, "OUT_OF_ORDER_RECORD", "top-level record `" + tag + "` after BODY at line " + from_int(li + 1))
+    }
+    if (tag == "SCHEMA") {
+        if (nf != 2 || st.get(1) != 0) { return reject(hdr, arena, offs, "BAD_SCHEMA", "duplicate or malformed SCHEMA") }
+        let sch = field_str_bytes(bs, fstarts, fends, 1, tmp_bs)
+        if (sch != "auto.hir.checked/1") { return reject(hdr, arena, offs, "WRONG_SCHEMA", "expected auto.hir.checked/1, got " + sch) }
+        st.set(1, 1)
+        return 0
+    }
+    if (tag == "STATUS") {
+        if (nf != 2 || st.get(2) != 0) { return reject(hdr, arena, offs, "BAD_STATUS", "duplicate or malformed STATUS") }
+        let s = field_str_bytes(bs, fstarts, fends, 1, tmp_bs)
+        if (s != "checked") { return reject(hdr, arena, offs, "UNCHECKED_HIR", "HIR status must be checked, got " + s) }
+        st.set(2, 1)
+        return 0
+    }
+    if (tag == "PACKAGE") {
+        if (nf != 2 || st.get(3) != 0) { return reject(hdr, arena, offs, "BAD_PACKAGE", "duplicate or malformed PACKAGE") }
+        let pkg = field_str_bytes(bs, fstarts, fends, 1, tmp_bs)
+        if (!is_valid_pkg_name(pkg.clone())) { return reject(hdr, arena, offs, "BAD_PACKAGE_NAME", "invalid package name: " + pkg) }
+        hdr.set(1, strtab_push(arena, offs, pkg))
+        st.set(3, 1)
+        return 0
+    }
+    if (tag == "ENTRY") {
+        if (nf != 2 || st.get(4) != 0) { return reject(hdr, arena, offs, "BAD_ENTRY", "duplicate or malformed ENTRY") }
+        let edef = field_int_bytes(bs, fstarts, fends, 1, ok_box)
+        if (ok_box.get(0) == 0 || edef < 0) { return reject(hdr, arena, offs, "BAD_ENTRY_ID", "invalid ENTRY def id") }
+        hdr.set(2, edef)
+        st.set(4, 1)
+        return 0
+    }
+    if (tag == "MODULE") {
+        if (nf != 3) { return reject(hdr, arena, offs, "BAD_MODULE", "malformed MODULE") }
+        let mid = field_int_bytes(bs, fstarts, fends, 1, ok_box)
+        if (ok_box.get(0) == 0 || mid != mods.len()) { return reject(hdr, arena, offs, "BAD_MODULE_ID", "non-sequential MODULE id") }
+        if (fends.get(2) <= fstarts.get(2)) { return reject(hdr, arena, offs, "BAD_MODULE_NAME", "empty MODULE name") }
+        mods.push(strtab_push_bytes(arena, offs, bs, fstarts.get(2), fends.get(2)))
+        return 0
+    }
+    if (tag == "TYPE") {
+        return parse_type_record(bs, fstarts, fends, ok_box, tmp_bs, li, st, hdr, types, type_items, arena, offs)
+    }
+    if (tag == "DEF") {
+        if (nf != 8) { return reject(hdr, arena, offs, "BAD_DEF", "malformed DEF") }
+        if (defs.len() + 6 > 65500) { return reject(hdr, arena, offs, "DEF_CAPACITY", "def table capacity exceeded") }
+        let did = field_int_bytes(bs, fstarts, fends, 1, ok_box)
+        if (ok_box.get(0) == 0 || did != defs.len() / 6) { return reject(hdr, arena, offs, "BAD_DEF_ID", "non-sequential DEF id") }
+        let dk_word = field_str_bytes(bs, fstarts, fends, 2, tmp_bs)
+        var dkind = 0
+        if (dk_word == "fn") { dkind = dk_fn() }
+        if (dk_word == "intrinsic") { dkind = dk_intrinsic() }
+        if (dk_word == "foreign") { dkind = dk_foreign() }
+        if (dkind == 0) { return reject(hdr, arena, offs, "BAD_DEF_KIND", "unknown DEF kind") }
+        let dmod = field_int_bytes(bs, fstarts, fends, 3, ok_box)
+        if (ok_box.get(0) == 0 || dmod < 0) { return reject(hdr, arena, offs, "BAD_DEF_MOD", "invalid DEF mod") }
+        if (fends.get(4) <= fstarts.get(4)) { return reject(hdr, arena, offs, "BAD_DEF_NAME", "empty DEF name") }
+        let dfnt = field_int_bytes(bs, fstarts, fends, 5, ok_box)
+        if (ok_box.get(0) == 0 || dfnt < 0) { return reject(hdr, arena, offs, "BAD_DEF_FN_TYPE", "invalid DEF fn type") }
+        let dret = field_int_bytes(bs, fstarts, fends, 6, ok_box)
+        if (ok_box.get(0) == 0 || dret < 0) { return reject(hdr, arena, offs, "BAD_DEF_RET", "invalid DEF ret") }
+        let dbody = field_int_bytes(bs, fstarts, fends, 7, ok_box)
+        if (ok_box.get(0) == 0 || dbody < -1) { return reject(hdr, arena, offs, "BAD_DEF_BODY", "invalid DEF body") }
+        defs.push(dkind)
+        defs.push(dmod)
+        defs.push(strtab_push_bytes(arena, offs, bs, fstarts.get(4), fends.get(4)))
+        defs.push(dfnt)
+        defs.push(dret)
+        defs.push(dbody)
+        return 0
+    }
+    let ext_rc = parse_top_ext_record(tag.clone(), bs, fstarts, fends, ok_box, tmp_bs, st, hdr, exts, arena, offs)
     if (ext_rc >= 0) { return ext_rc }
     return reject(hdr, arena, offs, "UNKNOWN_RECORD", "unknown record tag `" + tag + "` at line " + from_int(li + 1))
 }
 
-fn parse_one_line(
-    line Str,
+fn parse_one_line_pass1(
+    bs List<int>,
+    fstarts List<int>,
+    fends List<int>,
+    ok_box List<int>,
+    tmp_bs List<int>,
     li int,
     st List<int>,
     hdr List<int>,
@@ -1507,33 +1910,58 @@ fn parse_one_line(
     types List<int>,
     type_items List<int>,
     defs List<int>,
-    bodies List<int>,
+    cur_body List<int>,
+    def_body_seen List<int>,
     locals List<int>,
     places List<int>,
     exprs List<int>,
-    expr_a12 List<int>,
-    expr_a3s List<int>,
+    expr_a1 List<int>,
+    expr_a2 List<int>,
+    expr_a3 List<int>,
+    expr_psid List<int>,
     blocks List<int>,
     stmts List<int>,
     exts List<int>,
-    arena List<int>,
+    arena List<List<int>>,
     offs List<int>
 ) int {
-    var fstarts = List<int>.new()
-    var fends = List<int>.new()
-    let nf = split_tab_bounds(line.clone(), fstarts, fends)
-    let tag = field_str(line.clone(), fstarts, fends, 0)
-    var ok_box = List<int>.new()
-    ok_box.push(0)
+    let nf = split_tab_bounds_bytes(bs, fstarts, fends)
 
     if (st.get(5) != 0) {
         return reject(hdr, arena, offs, "TRAILING_DATA", "unexpected record after END at line " + from_int(li + 1))
     }
+    if (st.get(22) != 0 && st.get(24) < st.get(23)) {
+        let src = parse_body_stmt(bs, fstarts, fends, ok_box, tmp_bs, st, hdr, stmts, exts, arena, offs)
+        if (src != 0) { return src }
+        if (is_body_complete(st)) {
+            if (validate_current_body(cur_body, hdr, types, type_items, defs, def_body_seen, locals, places, exprs, expr_a1, expr_a2, expr_a3, expr_psid, blocks, stmts, exts, arena, offs) != 0) {
+                return 1
+            }
+            st.set(33, st.get(33) + 1)
+            st.set(12, 0)
+            let _rs = reset_body_scratch(locals, places, exprs, expr_a1, expr_a2, expr_a3, expr_psid, blocks, stmts, exts, hdr.get(14), arena, offs, hdr.get(13))
+        }
+        return 0
+    }
+    if (st.get(12) != 0) {
+        let brc = parse_body_item(bs, fstarts, fends, ok_box, tmp_bs, li, st, hdr, locals, places, exprs, expr_a1, expr_a2, expr_a3, expr_psid, blocks, stmts, arena, offs)
+        if (brc != 0) { return brc }
+        if (is_body_complete(st)) {
+            if (validate_current_body(cur_body, hdr, types, type_items, defs, def_body_seen, locals, places, exprs, expr_a1, expr_a2, expr_a3, expr_psid, blocks, stmts, exts, arena, offs) != 0) {
+                return 1
+            }
+            st.set(33, st.get(33) + 1)
+            st.set(12, 0)
+            let _rs2 = reset_body_scratch(locals, places, exprs, expr_a1, expr_a2, expr_a3, expr_psid, blocks, stmts, exts, hdr.get(14), arena, offs, hdr.get(13))
+        }
+        return 0
+    }
+    let tag = field_str_bytes(bs, fstarts, fends, 0, tmp_bs)
     if (li == 0) {
         if (tag != "AA2R_HIR" || nf != 2) {
             return reject(hdr, arena, offs, "BAD_HEADER", "first line must be AA2R_HIR\\t1")
         }
-        let ver = field_str(line.clone(), fstarts, fends, 1)
+        let ver = field_str_bytes(bs, fstarts, fends, 1, tmp_bs)
         if (ver != "1") {
             return reject(hdr, arena, offs, "UNSUPPORTED_VERSION", "unsupported HIR version: " + ver)
         }
@@ -1542,12 +1970,11 @@ fn parse_one_line(
     }
     if (st.get(8) > 0) {
         if (tag != "FIELD" || nf != 4) { return reject(hdr, arena, offs, "MALFORMED_RECORD", "expected FIELD") }
-        let fidx = field_int(line.clone(), fstarts, fends, 1, ok_box)
+        let fidx = field_int_bytes(bs, fstarts, fends, 1, ok_box)
         if (ok_box.get(0) == 0 || fidx != st.get(9)) { return reject(hdr, arena, offs, "BAD_FIELD_INDEX", "bad FIELD index") }
-        let fname = field_str(line.clone(), fstarts, fends, 2)
-        let ftid = field_int(line.clone(), fstarts, fends, 3, ok_box)
-        if (ok_box.get(0) == 0 || fname.len() == 0 || ftid < 0) { return reject(hdr, arena, offs, "BAD_FIELD", "bad FIELD entry") }
-        type_items.push(strtab_push(arena, offs, fname))
+        let ftid = field_int_bytes(bs, fstarts, fends, 3, ok_box)
+        if (ok_box.get(0) == 0 || fends.get(2) <= fstarts.get(2) || ftid < 0) { return reject(hdr, arena, offs, "BAD_FIELD", "bad FIELD entry") }
+        type_items.push(strtab_push_bytes(arena, offs, bs, fstarts.get(2), fends.get(2)))
         type_items.push(ftid)
         st.set(9, st.get(9) + 1)
         st.set(8, st.get(8) - 1)
@@ -1555,12 +1982,11 @@ fn parse_one_line(
     }
     if (st.get(10) > 0) {
         if (tag != "ARM" || nf != 4) { return reject(hdr, arena, offs, "MALFORMED_VARIANT", "expected ARM") }
-        let aidx = field_int(line.clone(), fstarts, fends, 1, ok_box)
+        let aidx = field_int_bytes(bs, fstarts, fends, 1, ok_box)
         if (ok_box.get(0) == 0 || aidx != st.get(11)) { return reject(hdr, arena, offs, "BAD_ARM_INDEX", "bad ARM index") }
-        let aname = field_str(line.clone(), fstarts, fends, 2)
-        let ptid = field_int(line.clone(), fstarts, fends, 3, ok_box)
-        if (ok_box.get(0) == 0 || aname.len() == 0 || ptid < -1) { return reject(hdr, arena, offs, "BAD_ARM", "bad ARM entry") }
-        type_items.push(strtab_push(arena, offs, aname))
+        let ptid = field_int_bytes(bs, fstarts, fends, 3, ok_box)
+        if (ok_box.get(0) == 0 || fends.get(2) <= fstarts.get(2) || ptid < -1) { return reject(hdr, arena, offs, "BAD_ARM", "bad ARM entry") }
+        type_items.push(strtab_push_bytes(arena, offs, bs, fstarts.get(2), fends.get(2)))
         type_items.push(ptid)
         st.set(11, st.get(11) + 1)
         st.set(10, st.get(10) - 1)
@@ -1568,96 +1994,131 @@ fn parse_one_line(
     }
     if (st.get(25) > 0) {
         if (tag != "AGE_FIELD" || nf != 5) { return reject(hdr, arena, offs, "MALFORMED_AGE_FIELD", "expected AGE_FIELD") }
-        let afidx = field_int(line.clone(), fstarts, fends, 1, ok_box)
+        let afidx = field_int_bytes(bs, fstarts, fends, 1, ok_box)
         if (ok_box.get(0) == 0 || afidx != st.get(26)) { return reject(hdr, arena, offs, "BAD_AGE_FIELD_INDEX", "bad AGE_FIELD index") }
-        let afname = field_str(line.clone(), fstarts, fends, 2)
-        let afty = field_str(line.clone(), fstarts, fends, 3)
-        let afinit = field_str(line.clone(), fstarts, fends, 4)
-        if (afname.len() == 0 || afty.len() == 0) { return reject(hdr, arena, offs, "BAD_AGE_FIELD", "bad AGE_FIELD entry") }
-        push_ext(exts, ext_tag_age_field(), st.get(29), afidx, strtab_push(arena, offs, afname), strtab_push(arena, offs, afty), strtab_push(arena, offs, afinit), 0, 0)
+        if (fends.get(2) <= fstarts.get(2) || fends.get(3) <= fstarts.get(3)) { return reject(hdr, arena, offs, "BAD_AGE_FIELD", "bad AGE_FIELD entry") }
+        let s2 = strtab_push_bytes(arena, offs, bs, fstarts.get(2), fends.get(2))
+        let s3 = strtab_push_bytes(arena, offs, bs, fstarts.get(3), fends.get(3))
+        let s4 = strtab_push_bytes(arena, offs, bs, fstarts.get(4), fends.get(4))
+        push_ext(exts, ext_tag_age_field(), st.get(29), afidx, s2, s3, s4, 0, 0)
         st.set(26, st.get(26) + 1)
         st.set(25, st.get(25) - 1)
         return 0
     }
     if (st.get(27) > 0) {
         if (tag != "AGE_MSG" || nf != 5) { return reject(hdr, arena, offs, "MALFORMED_AGE_MSG", "expected AGE_MSG") }
-        let amidx = field_int(line.clone(), fstarts, fends, 1, ok_box)
+        let amidx = field_int_bytes(bs, fstarts, fends, 1, ok_box)
         if (ok_box.get(0) == 0 || amidx != st.get(28)) { return reject(hdr, arena, offs, "BAD_AGE_MSG_INDEX", "bad AGE_MSG index") }
-        let amname = field_str(line.clone(), fstarts, fends, 2)
-        let amarg = field_str(line.clone(), fstarts, fends, 3)
-        let amop = field_str(line.clone(), fstarts, fends, 4)
-        if (amname.len() == 0 || amarg.len() == 0 || amop.len() == 0) { return reject(hdr, arena, offs, "BAD_AGE_MSG", "bad AGE_MSG entry") }
-        push_ext(exts, ext_tag_age_msg(), st.get(29), amidx, strtab_push(arena, offs, amname), strtab_push(arena, offs, amarg), strtab_push(arena, offs, amop), 0, 0)
+        if (fends.get(2) <= fstarts.get(2) || fends.get(3) <= fstarts.get(3) || fends.get(4) <= fstarts.get(4)) { return reject(hdr, arena, offs, "BAD_AGE_MSG", "bad AGE_MSG entry") }
+        let s2 = strtab_push_bytes(arena, offs, bs, fstarts.get(2), fends.get(2))
+        let s3 = strtab_push_bytes(arena, offs, bs, fstarts.get(3), fends.get(3))
+        let s4 = strtab_push_bytes(arena, offs, bs, fstarts.get(4), fends.get(4))
+        push_ext(exts, ext_tag_age_msg(), st.get(29), amidx, s2, s3, s4, 0, 0)
         st.set(28, st.get(28) + 1)
         st.set(27, st.get(27) - 1)
         return 0
     }
-    if (st.get(22) != 0 && st.get(24) < st.get(23)) {
-        if (tag != "STMT" || nf < 5) { return reject(hdr, arena, offs, "MALFORMED_STMT", "expected STMT inside BLOCK") }
-        let sop = parse_stmt_op(field_str(line.clone(), fstarts, fends, 1))
-        if (sop == 0) { return reject(hdr, arena, offs, "UNKNOWN_STMT", "unknown STMT op") }
-        var a1 = field_int(line.clone(), fstarts, fends, 2, ok_box)
-        if (ok_box.get(0) == 0) { return reject(hdr, arena, offs, "BAD_STMT_ARG", "bad STMT a1") }
-        var a2 = field_int(line.clone(), fstarts, fends, 3, ok_box)
-        if (ok_box.get(0) == 0) { return reject(hdr, arena, offs, "BAD_STMT_ARG", "bad STMT a2") }
-        var a3 = field_int(line.clone(), fstarts, fends, 4, ok_box)
-        if (ok_box.get(0) == 0) { return reject(hdr, arena, offs, "BAD_STMT_ARG", "bad STMT a3") }
-        if (sop == st_loop() && nf == 7) {
-            let kloc = field_int(line.clone(), fstarts, fends, 5, ok_box)
-            if (ok_box.get(0) == 0) { return reject(hdr, arena, offs, "BAD_STMT_ARG", "bad loop unwind kind local") }
-            let mloc = field_int(line.clone(), fstarts, fends, 6, ok_box)
-            if (ok_box.get(0) == 0) { return reject(hdr, arena, offs, "BAD_STMT_ARG", "bad loop unwind msg local") }
-            let urow = push_ext(exts, ext_tag_loop_unwind(), st.get(13), a1, kloc, mloc, 0, 0, 0)
-            a3 = urow + 1
-        } else {
-            if (sop == st_try()) {
-                if (nf != 6) { return reject(hdr, arena, offs, "MALFORMED_STMT", "try STMT requires 6 fields") }
-                let eloc = field_int(line.clone(), fstarts, fends, 5, ok_box)
-                if (ok_box.get(0) == 0) { return reject(hdr, arena, offs, "BAD_STMT_ARG", "bad try err local") }
-                let trow = push_ext(exts, ext_tag_try(), st.get(13), a1, a2, a3, eloc, 0, 0)
-                a1 = trow
-                a2 = 0
-                a3 = 0
-            } else {
-                if (nf != 5) { return reject(hdr, arena, offs, "MALFORMED_STMT", "STMT requires 5 fields") }
-            }
+    return parse_top_record(tag, bs, fstarts, fends, ok_box, tmp_bs, li, st, hdr, mods, types, type_items, defs, cur_body, def_body_seen, exts, arena, offs)
+}
+
+// Pass 2 streaming body parser: operates directly on raw UTF-8 line bytes `bs`.
+// Returns: 0 = continue, 1 = BODY complete & ready to emit, 2 = END reached, -1 = error.
+pub fn parse_pass2_line(
+    bs List<int>,
+    fstarts List<int>,
+    fends List<int>,
+    ok_box List<int>,
+    tmp_bs List<int>,
+    st List<int>,
+    hdr List<int>,
+    cur_body List<int>,
+    locals List<int>,
+    places List<int>,
+    exprs List<int>,
+    expr_a1 List<int>,
+    expr_a2 List<int>,
+    expr_a3 List<int>,
+    expr_psid List<int>,
+    blocks List<int>,
+    stmts List<int>,
+    exts List<int>,
+    arena List<List<int>>,
+    offs List<int>
+) int {
+    let n = bs.len()
+    if (st.get(12) == 0) {
+        if (n >= 4 && bs.get(0) == 69 && bs.get(1) == 78 && bs.get(2) == 68 && bs.get(3) == 9) {
+            return 2
         }
-        stmts.push(sop)
-        stmts.push(a1)
-        stmts.push(a2)
-        stmts.push(a3)
-        st.set(24, st.get(24) + 1)
-        if (st.get(24) == st.get(23)) { st.set(22, 0) }
+        if (n < 5 || bs.get(0) != 66 || bs.get(1) != 79 || bs.get(2) != 68 || bs.get(3) != 89 || bs.get(4) != 9) {
+            return 0
+        }
+        let _nf = split_tab_bounds_bytes(bs, fstarts, fends)
+        let bid = field_int_bytes(bs, fstarts, fends, 1, ok_box)
+        let bown = field_int_bytes(bs, fstarts, fends, 2, ok_box)
+        let bentry = field_int_bytes(bs, fstarts, fends, 3, ok_box)
+        let nloc = field_int_bytes(bs, fstarts, fends, 4, ok_box)
+        let nplc = field_int_bytes(bs, fstarts, fends, 5, ok_box)
+        let nexp = field_int_bytes(bs, fstarts, fends, 6, ok_box)
+        let nblk = field_int_bytes(bs, fstarts, fends, 7, ok_box)
+        let nloop = field_int_bytes(bs, fstarts, fends, 8, ok_box)
+        cur_body.clear()
+        cur_body.push(bown)
+        cur_body.push(bentry)
+        cur_body.push(nloc)
+        cur_body.push(nplc)
+        cur_body.push(nexp)
+        cur_body.push(nblk)
+        cur_body.push(nloop)
+        cur_body.push(bid)
+        st.set(12, 1)
+        st.set(13, bid)
+        st.set(14, nloc)
+        st.set(15, 0)
+        st.set(16, nplc)
+        st.set(17, 0)
+        st.set(18, nexp)
+        st.set(19, 0)
+        st.set(20, nblk)
+        st.set(21, 0)
+        st.set(22, 0)
+        st.set(23, 0)
+        st.set(24, 0)
         return 0
     }
-    if (st.get(12) != 0) {
-        if (st.get(15) == st.get(14) && st.get(17) == st.get(16) && st.get(19) == st.get(18) && st.get(21) == st.get(20) && st.get(22) == 0) {
-            st.set(12, 0)
+    let _nf2 = split_tab_bounds_bytes(bs, fstarts, fends)
+    if (st.get(22) != 0 && st.get(24) < st.get(23)) {
+        if (parse_body_stmt(bs, fstarts, fends, ok_box, tmp_bs, st, hdr, stmts, exts, arena, offs) != 0) {
+            return -1
+        }
+    } else {
+        if (parse_body_item(bs, fstarts, fends, ok_box, tmp_bs, 0, st, hdr, locals, places, exprs, expr_a1, expr_a2, expr_a3, expr_psid, blocks, stmts, arena, offs) != 0) {
+            return -1
         }
     }
-    if (st.get(12) != 0) {
-        return parse_body_item(tag, line, fstarts, fends, li, st, hdr, locals, places, exprs, expr_a12, expr_a3s, blocks, stmts, arena, offs)
+    if (is_body_complete(st)) {
+        st.set(12, 0)
+        return 1
     }
-    return parse_top_record(tag, line, fstarts, fends, li, st, hdr, mods, types, type_items, defs, bodies, locals, places, exprs, blocks, exts, arena, offs)
+    return 0
 }
 
 // ---------------------------------------------------------------------------
 // Cross-reference validators (split per concern to keep MIR verify compact)
 // ---------------------------------------------------------------------------
 
-fn validate_types_and_defs(
+fn validate_types_and_defs_pre_bodies(
     hdr List<int>,
     types List<int>,
     type_items List<int>,
     defs List<int>,
     exts List<int>,
-    arena List<int>,
+    arena List<List<int>>,
     offs List<int>
 ) int {
     let num_mods = hdr.get(3)
     let num_types = hdr.get(4)
     let num_defs = hdr.get(5)
-    let num_bodies = hdr.get(6)
     let entry_def = hdr.get(2)
 
     if (entry_def < 0 || entry_def >= num_defs) {
@@ -1730,7 +2191,7 @@ fn validate_types_and_defs(
             return reject(hdr, arena, offs, "INVALID_DEF_FN_TYPE", "def fn_type must reference a fn type")
         }
         if (dk == dk_fn()) {
-            if (dbody < 0 || dbody >= num_bodies) { return reject(hdr, arena, offs, "INVALID_BODY_REF", "fn body out of bounds") }
+            if (dbody < 0) { return reject(hdr, arena, offs, "INVALID_BODY_REF", "fn body negative") }
         } else {
             if (dbody != -1) { return reject(hdr, arena, offs, "INVALID_INTRINSIC_BODY", "non-fn body must be -1") }
         }
@@ -1762,7 +2223,6 @@ fn validate_types_and_defs(
 
 fn validate_one_expr(
     bi int,
-    estart int,
     ecnt int,
     lcnt int,
     exp_i int,
@@ -1770,20 +2230,21 @@ fn validate_one_expr(
     types List<int>,
     type_items List<int>,
     exprs List<int>,
-    expr_a12 List<int>,
-    expr_a3s List<int>,
-    arena List<int>,
+    expr_a1 List<int>,
+    expr_a2 List<int>,
+    expr_a3 List<int>,
+    expr_psid List<int>,
+    arena List<List<int>>,
     offs List<int>
 ) int {
     let num_types = hdr.get(4)
     let num_defs = hdr.get(5)
-    let eidx = estart + exp_i
-    let etid = expr_tid(exprs, eidx)
-    let eop = expr_op(exprs, eidx)
-    let a1 = expr_a1(exprs, expr_a12, eidx)
-    let a2 = expr_a2(exprs, expr_a12, eidx)
-    let a3 = expr_a3(exprs, expr_a3s, eidx)
-    let psid = expr_psid(exprs, expr_a3s, eidx)
+    let etid = expr_tid(exprs, exp_i)
+    let eop = expr_op(exprs, exp_i)
+    let a1 = expr_a1.get(exp_i)
+    let a2 = expr_a2.get(exp_i)
+    let a3 = expr_a3.get(exp_i)
+    let psid = expr_psid.get(exp_i)
 
     if (etid < 0 || etid >= num_types) {
         return reject(hdr, arena, offs, "INVALID_EXPR_TYPE", "expr type out of bounds in body " + from_int(bi))
@@ -1828,7 +2289,7 @@ fn validate_one_expr(
     }
     if (eop == op_field_get()) {
         if (a1 < 0 || a1 >= ecnt) { return reject(hdr, arena, offs, "INVALID_EXPR_REF", "field_get base out of bounds") }
-        let base_tid = expr_tid(exprs, estart + a1)
+        let base_tid = expr_tid(exprs, a1)
         if (psid < 0 || !validate_field_path(strtab_get(arena, offs, psid), base_tid, types, type_items, num_types)) {
             return reject(hdr, arena, offs, "INVALID_FIELD_PATH", "field_get path invalid")
         }
@@ -1852,7 +2313,7 @@ fn validate_one_expr(
     }
     if (eop == op_variant_guard() || eop == op_variant_project()) {
         if (a1 < 0 || a1 >= ecnt) { return reject(hdr, arena, offs, "INVALID_VARIANT_ROOT", "variant op root out of bounds") }
-        let vtid = expr_tid(exprs, estart + a1)
+        let vtid = expr_tid(exprs, a1)
         if (vtid < 0 || vtid >= num_types || types.get(vtid * 6) != tk_variant() || a2 < 0 || a2 >= types.get(vtid * 6 + 5)) {
             return reject(hdr, arena, offs, "INVALID_VARIANT_OP", "variant op type/disc mismatch")
         }
@@ -1907,7 +2368,8 @@ fn validate_one_expr(
         return 0
     }
     if (eop == op_ffi_call()) {
-        if (a1 < 0 || a2 < 0) { return reject(hdr, arena, offs, "INVALID_FFI_CALL", "ffi_call id/argc invalid") }
+        if (a1 < 0 || a1 >= hdr.get(12)) { return reject(hdr, arena, offs, "INVALID_FFI_FN", "ffi_call fn id out of bounds") }
+        if (a2 < 0) { return reject(hdr, arena, offs, "INVALID_FFI_CALL", "ffi_call argc invalid") }
         if (a2 > 0) {
             let pay = strtab_get(arena, offs, psid)
             if (!validate_expr_csv(pay, a2, ecnt)) {
@@ -1935,56 +2397,55 @@ fn validate_one_expr(
     return 0
 }
 
-fn validate_one_body(
-    bi int,
+fn validate_current_body(
+    cur_body List<int>,
     hdr List<int>,
     types List<int>,
     type_items List<int>,
     defs List<int>,
-    bodies List<int>,
+    def_body_seen List<int>,
     locals List<int>,
     places List<int>,
     exprs List<int>,
-    expr_a12 List<int>,
-    expr_a3s List<int>,
+    expr_a1 List<int>,
+    expr_a2 List<int>,
+    expr_a3 List<int>,
+    expr_psid List<int>,
     blocks List<int>,
     stmts List<int>,
     exts List<int>,
-    arena List<int>,
+    arena List<List<int>>,
     offs List<int>
 ) int {
     let num_types = hdr.get(4)
     let num_defs = hdr.get(5)
-    let bb = bi * 12
-    let owner = bodies.get(bb)
-    let entry_blk = bodies.get(bb + 1)
-    let lstart = bodies.get(bb + 2)
-    let lcnt = bodies.get(bb + 3)
-    let pstart = bodies.get(bb + 4)
-    let pcnt = bodies.get(bb + 5)
-    let estart = bodies.get(bb + 6)
-    let ecnt = bodies.get(bb + 7)
-    let bstart = bodies.get(bb + 8)
-    let bcnt = bodies.get(bb + 9)
-    let loopcnt = bodies.get(bb + 10)
+    let owner = cur_body.get(0)
+    let entry_blk = cur_body.get(1)
+    let lcnt = cur_body.get(2)
+    let pcnt = cur_body.get(3)
+    let ecnt = cur_body.get(4)
+    let bcnt = cur_body.get(5)
+    let loopcnt = cur_body.get(6)
+    let bi = cur_body.get(7)
 
-    if (owner < 0 || owner >= num_defs || defs.get(owner * 6 + 5) != bi) {
+    if (owner < 0 || owner >= num_defs || defs.get(owner * 6) != dk_fn() || defs.get(owner * 6 + 5) != bi || def_body_seen.get(owner) != 0) {
         return reject(hdr, arena, offs, "INVALID_BODY_OWNER", "body owner mismatch")
     }
+    def_body_seen.set(owner, 1)
     if (entry_blk < 0 || entry_blk >= bcnt) {
         return reject(hdr, arena, offs, "INVALID_ENTRY_BLOCK", "entry block out of bounds")
     }
 
     var loc_i = 0
     for (loc_i < lcnt) {
-        let ltid = locals.get((lstart + loc_i) * 5)
+        let ltid = locals.get(loc_i * 5)
         if (ltid < 0 || ltid >= num_types) { return reject(hdr, arena, offs, "INVALID_LOCAL_TYPE", "local type out of bounds") }
         loc_i = loc_i + 1
     }
 
     var plc_i = 0
     for (plc_i < pcnt) {
-        let pb = (pstart + plc_i) * 4
+        let pb = plc_i * 4
         let ploc = places.get(pb)
         let ptid = places.get(pb + 1)
         let psid = places.get(pb + 3)
@@ -1992,7 +2453,7 @@ fn validate_one_body(
             return reject(hdr, arena, offs, "INVALID_PLACE_REF", "place ref out of bounds")
         }
         if (psid >= 0) {
-            let root_tid = locals.get((lstart + ploc) * 5)
+            let root_tid = locals.get(ploc * 5)
             if (!validate_field_path(strtab_get(arena, offs, psid), root_tid, types, type_items, num_types)) {
                 return reject(hdr, arena, offs, "INVALID_PLACE_PATH", "place field path invalid")
             }
@@ -2002,7 +2463,7 @@ fn validate_one_body(
 
     var exp_i = 0
     for (exp_i < ecnt) {
-        if (validate_one_expr(bi, estart, ecnt, lcnt, exp_i, hdr, types, type_items, exprs, expr_a12, expr_a3s, arena, offs) != 0) {
+        if (validate_one_expr(bi, ecnt, lcnt, exp_i, hdr, types, type_items, exprs, expr_a1, expr_a2, expr_a3, expr_psid, arena, offs) != 0) {
             return 1
         }
         exp_i = exp_i + 1
@@ -2010,8 +2471,8 @@ fn validate_one_body(
 
     var blk_i = 0
     for (blk_i < bcnt) {
-        let sstart = blocks.get((bstart + blk_i) * 2)
-        let scnt = blocks.get((bstart + blk_i) * 2 + 1)
+        let sstart = blocks.get(blk_i * 2)
+        let scnt = blocks.get(blk_i * 2 + 1)
         var si = 0
         for (si < scnt) {
             let sb = (sstart + si) * 4
@@ -2071,26 +2532,18 @@ fn validate_one_body(
 }
 
 // ---------------------------------------------------------------------------
-// Main parser + strict admission validator entry point
+// Main streaming Pass 1 parser + strict fail-closed admission validator
+// Peak memory is O(top-level metadata + 1 single function body).
 // ---------------------------------------------------------------------------
 
-fn finish_parse_and_validate(
+fn finish_pass1(
     st List<int>,
     hdr List<int>,
     mods List<int>,
     types List<int>,
-    type_items List<int>,
     defs List<int>,
-    bodies List<int>,
-    locals List<int>,
-    places List<int>,
-    exprs List<int>,
-    expr_a12 List<int>,
-    expr_a3s List<int>,
-    blocks List<int>,
-    stmts List<int>,
-    exts List<int>,
-    arena List<int>,
+    def_body_seen List<int>,
+    arena List<List<int>>,
     offs List<int>
 ) int {
     if (st.get(0) == 0 || st.get(1) == 0 || st.get(2) == 0 || st.get(3) == 0 || st.get(4) == 0) {
@@ -2099,7 +2552,7 @@ fn finish_parse_and_validate(
     if (st.get(8) > 0 || st.get(10) > 0 || st.get(22) != 0 || st.get(25) > 0 || st.get(27) > 0) {
         return reject(hdr, arena, offs, "TRUNCATED_RECORD", "input truncated inside open record/variant/block/age")
     }
-    if (st.get(12) != 0 && (st.get(15) != st.get(14) || st.get(17) != st.get(16) || st.get(19) != st.get(18) || st.get(21) != st.get(20))) {
+    if (st.get(12) != 0) {
         return reject(hdr, arena, offs, "TRUNCATED_BODY", "input truncated inside body")
     }
     if (st.get(5) == 0) {
@@ -2109,7 +2562,7 @@ fn finish_parse_and_validate(
     let num_mods = mods.len()
     let num_types = types.len() / 6
     let num_defs = defs.len() / 6
-    let num_bodies = bodies.len() / 12
+    let num_bodies = st.get(33)
 
     if (st.get(6) != num_defs || st.get(7) != num_types) {
         return reject(hdr, arena, offs, "COUNT_MISMATCH", "END counts do not match parsed defs/types")
@@ -2118,28 +2571,27 @@ fn finish_parse_and_validate(
         return reject(hdr, arena, offs, "EMPTY_PROGRAM", "HIR must declare at least one module, type, def, and body")
     }
 
+    var di = 0
+    for (di < num_defs) {
+        let db = di * 6
+        if (defs.get(db) == dk_fn()) {
+            let dbody = defs.get(db + 5)
+            if (dbody < 0 || dbody >= num_bodies || def_body_seen.get(di) == 0) {
+                return reject(hdr, arena, offs, "INVALID_BODY_REF", "fn body out of bounds or missing")
+            }
+        }
+        di = di + 1
+    }
+
     hdr.set(3, num_mods)
     hdr.set(4, num_types)
     hdr.set(5, num_defs)
     hdr.set(6, num_bodies)
-
-    if (validate_types_and_defs(hdr, types, type_items, defs, exts, arena, offs) != 0) {
-        return 1
-    }
-
-    var bi = 0
-    for (bi < num_bodies) {
-        if (validate_one_body(bi, hdr, types, type_items, defs, bodies, locals, places, exprs, expr_a12, expr_a3s, blocks, stmts, exts, arena, offs) != 0) {
-            return 1
-        }
-        bi = bi + 1
-    }
-
     hdr.set(0, 1)
     return 0
 }
 
-// Streaming O(N)-time, O(1)-I/O-memory file parser + strict validator + SHA-256 hasher.
+// Streaming O(N)-time, O(single-body)-RAM file parser + strict validator + SHA-256 hasher.
 // Stores input SHA-256 hex string id in `sha_sid_out[0]`.
 pub fn parse_and_validate_file(
     in_path Str,
@@ -2149,20 +2601,12 @@ pub fn parse_and_validate_file(
     types List<int>,
     type_items List<int>,
     defs List<int>,
-    bodies List<int>,
-    locals List<int>,
-    places List<int>,
-    exprs List<int>,
-    expr_a12 List<int>,
-    expr_a3s List<int>,
-    blocks List<int>,
-    stmts List<int>,
     exts List<int>,
-    arena List<int>,
+    arena List<List<int>>,
     offs List<int>
 ) int {
     var hi = 0
-    for (hi < 12) {
+    for (hi < 15) {
         hdr.push(0)
         hi = hi + 1
     }
@@ -2172,13 +2616,13 @@ pub fn parse_and_validate_file(
     sha_sid_out.push(-1)
     let _ic = init_common_strings(arena, offs)
 
-    let _tb = transfer_begin(16777216)
+    let _tb = transfer_begin(1073741824)
     let h = pf_open(in_path.clone(), OPEN_READ())
     if (h <= 0) {
         let _te0 = transfer_end()
         return reject(hdr, arena, offs, "IO_OPEN", "failed to open input file: " + in_path)
     }
-    let reg = buf_alloc(4096)
+    let reg = buf_alloc(16384)
     if (reg < 0) {
         let _fc = pf_close(h)
         let _te1 = transfer_end()
@@ -2187,13 +2631,31 @@ pub fn parse_and_validate_file(
 
     var st = List<int>.new()
     var si = 0
-    for (si < 32) {
+    for (si < 36) {
         st.push(0)
         si = si + 1
     }
     st.set(6, -1)
     st.set(7, -1)
     st.set(13, -1)
+
+    var cur_body = List<int>.new()
+    var def_body_seen = List<int>.new()
+    var locals = List<int>.new()
+    var places = List<int>.new()
+    var exprs = List<int>.new()
+    var expr_a1 = List<int>.new()
+    var expr_a2 = List<int>.new()
+    var expr_a3 = List<int>.new()
+    var expr_psid = List<int>.new()
+    var blocks = List<int>.new()
+    var stmts = List<int>.new()
+
+    var fstarts = List<int>.new()
+    var fends = List<int>.new()
+    var ok_box = List<int>.new()
+    ok_box.push(0)
+    var tmp_bs = List<int>.new()
 
     var sha_st = fast_sha256_new()
     var chunk = List<int>.new()
@@ -2204,7 +2666,7 @@ pub fn parse_and_validate_file(
     var done = false
 
     for (!done) {
-        let n = pf_read_some(h, reg, 0, 4096)
+        let n = pf_read_some(h, reg, 0, 16384)
         if (n < 0) {
             parse_err = reject(hdr, arena, offs, "IO_READ", "failed reading input file")
             done = true
@@ -2229,25 +2691,25 @@ pub fn parse_and_validate_file(
                             let _cr = line_bs.remove(llen - 1)
                         }
                         if (line_bs.len() > 0) {
-                            let dec = decode_utf8(line_bs)
-                            is dec {
-                                Some(line) -> {
-                                    if (parse_one_line(line, li, st, hdr, mods, types, type_items, defs, bodies, locals, places, exprs, expr_a12, expr_a3s, blocks, stmts, exts, arena, offs) != 0) {
-                                        parse_err = 1
-                                        done = true
-                                        break
-                                    }
-                                    li = li + 1
-                                }
-                                None -> {
-                                    parse_err = reject(hdr, arena, offs, "BAD_UTF8", "invalid UTF-8 line in Checked HIR")
-                                    done = true
-                                    break
-                                }
+                            if (!validate_utf8_bytes(line_bs)) {
+                                parse_err = reject(hdr, arena, offs, "BAD_UTF8", "invalid UTF-8 line in Checked HIR")
+                                done = true
+                                break
+                            }
+                            if (parse_one_line_pass1(line_bs, fstarts, fends, ok_box, tmp_bs, li, st, hdr, mods, types, type_items, defs, cur_body, def_body_seen, locals, places, exprs, expr_a1, expr_a2, expr_a3, expr_psid, blocks, stmts, exts, arena, offs) != 0) {
+                                parse_err = 1
+                                done = true
+                                break
                             }
                             line_bs.clear()
+                            li = li + 1
                         }
                     } else {
+                        if (line_bs.len() >= 65500) {
+                            parse_err = reject(hdr, arena, offs, "LINE_TOO_LONG", "Checked HIR line exceeds 65500-byte limit")
+                            done = true
+                            break
+                        }
                         line_bs.push(b)
                     }
                     ci = ci + 1
@@ -2263,22 +2725,17 @@ pub fn parse_and_validate_file(
     if (parse_err != 0) { return 1 }
     if (line_bs.len() > 0) {
         let llen = line_bs.len()
-        if (line_bs.get(llen - 1) == 13) {
+        if (llen > 0 && line_bs.get(llen - 1) == 13) {
             let _cr = line_bs.remove(llen - 1)
         }
         if (line_bs.len() > 0) {
-            let dec = decode_utf8(line_bs)
-            is dec {
-                Some(line) -> {
-                    if (parse_one_line(line, li, st, hdr, mods, types, type_items, defs, bodies, locals, places, exprs, expr_a12, expr_a3s, blocks, stmts, exts, arena, offs) != 0) {
-                        return 1
-                    }
-                    li = li + 1
-                }
-                None -> {
-                    return reject(hdr, arena, offs, "BAD_UTF8", "invalid UTF-8 final line in Checked HIR")
-                }
+            if (!validate_utf8_bytes(line_bs)) {
+                return reject(hdr, arena, offs, "BAD_UTF8", "invalid UTF-8 final line in Checked HIR")
             }
+            if (parse_one_line_pass1(line_bs, fstarts, fends, ok_box, tmp_bs, li, st, hdr, mods, types, type_items, defs, cur_body, def_body_seen, locals, places, exprs, expr_a1, expr_a2, expr_a3, expr_psid, blocks, stmts, exts, arena, offs) != 0) {
+                return 1
+            }
+            li = li + 1
         }
     }
 
@@ -2289,96 +2746,11 @@ pub fn parse_and_validate_file(
         return reject(hdr, arena, offs, "TRUNCATED_HEADER", "Checked HIR missing mandatory header lines")
     }
 
+    let fin = finish_pass1(st, hdr, mods, types, defs, def_body_seen, arena, offs)
+    if (fin != 0) { return fin }
+
     let sha_hex = fast_sha256_finalize_hex(sha_st)
     sha_sid_out.set(0, strtab_push(arena, offs, sha_hex))
-
-    return finish_parse_and_validate(st, hdr, mods, types, type_items, defs, bodies, locals, places, exprs, expr_a12, expr_a3s, blocks, stmts, exts, arena, offs)
-}
-
-pub fn parse_and_validate(
-    text Str,
-    hdr List<int>,
-    mods List<int>,
-    types List<int>,
-    type_items List<int>,
-    defs List<int>,
-    bodies List<int>,
-    locals List<int>,
-    places List<int>,
-    exprs List<int>,
-    expr_a12 List<int>,
-    expr_a3s List<int>,
-    blocks List<int>,
-    stmts List<int>,
-    exts List<int>,
-    arena List<int>,
-    offs List<int>
-) int {
-    var hi = 0
-    for (hi < 12) {
-        hdr.push(0)
-        hi = hi + 1
-    }
-    hdr.set(1, -1)
-    hdr.set(2, -1)
-    hdr.set(7, -1)
-    let _ic2 = init_common_strings(arena, offs)
-
-    if (text.len() == 0) {
-        return reject(hdr, arena, offs, "EMPTY_INPUT", "Checked HIR input is empty")
-    }
-
-    var st = List<int>.new()
-    var si = 0
-    for (si < 32) {
-        st.push(0)
-        si = si + 1
-    }
-    st.set(6, -1)
-    st.set(7, -1)
-    st.set(13, -1)
-
-    var line_bs = List<int>.new()
-    var li = 0
-    var pos = 0
-    for (pos <= text.len()) {
-        var eol = false
-        if (pos == text.len()) { eol = true } else {
-            if (text.char_at(pos).to_codepoint() == 10) { eol = true }
-        }
-        if (eol) {
-            let llen = line_bs.len()
-            if (llen > 0 && line_bs.get(llen - 1) == 13) {
-                let _cr = line_bs.remove(llen - 1)
-            }
-            if (line_bs.len() > 0) {
-                let dec = decode_utf8(line_bs)
-                is dec {
-                    Some(line) -> {
-                        if (parse_one_line(line, li, st, hdr, mods, types, type_items, defs, bodies, locals, places, exprs, expr_a12, expr_a3s, blocks, stmts, exts, arena, offs) != 0) {
-                            return 1
-                        }
-                        li = li + 1
-                    }
-                    None -> { return reject(hdr, arena, offs, "BAD_UTF8", "invalid UTF-8 line") }
-                }
-                line_bs = List<int>.new()
-            }
-        } else {
-            let cp = text.char_at(pos).to_codepoint()
-            let n = utf8_len(cp)
-            var k = 0
-            for (k < n) {
-                line_bs.push(byte_of(cp, k))
-                k = k + 1
-            }
-        }
-        pos = pos + 1
-    }
-
-    if (li < 5) {
-        return reject(hdr, arena, offs, "TRUNCATED_HEADER", "Checked HIR missing mandatory header lines")
-    }
-
-    return finish_parse_and_validate(st, hdr, mods, types, type_items, defs, bodies, locals, places, exprs, expr_a12, expr_a3s, blocks, stmts, exts, arena, offs)
+    hdr.set(13, strtab_checkpoint(arena, offs))
+    return 0
 }

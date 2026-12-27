@@ -1924,16 +1924,6 @@ fn main() int { return total(make_item(7, 9)) }
     // 3. Negative controls on BOTH `aa2r-native` and `aa2r-recovered` (0 files written!)
     // Includes PLAN-1499 review item #1: DEF.fn_type pointing to non-`fn` type (i32) must be rejected!
     let unchecked = hir.replace("STATUS\tchecked\n", "STATUS\tunchecked\n");
-    let bad_dfnt = hir
-        .replace(
-            "DEF\t0\tfn\t1\tmake_item\t",
-            "DEF\t0\tfn\t1\tmake_item\t0\t#",
-        )
-        .split('#')
-        .next()
-        .unwrap()
-        .to_string();
-    let _ = bad_dfnt;
     let bad_fn_type_hir = "\
 AA2R_HIR\t1
 SCHEMA\tauto.hir.checked/1
