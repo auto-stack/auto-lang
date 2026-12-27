@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1483
-status: execution_done
+status: executing
 feature_name: ace-cranelift-config-trials
 author: [Codex]
 created_at: 2026-12-26
@@ -12,7 +12,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-ac/aac-service-boundary]
-current_step: 4
+current_step: 3
 total_steps: 6
 ---
 
@@ -166,6 +166,7 @@ d107ca97cb4a6ac8ba9057f0ff8d468e84c93146。在控制根 control2 之后，以 `t
 - 按指南 §2 重建 runtime-dev 0.141、dev 4.469、release 1.126 s；普通 debug/release 强冷 17.636/68.068 s。按 §6 两模式分别跑 spark_gen1、spec_param_hir，均 5+4 全过，执行 47.37+16.17/38.33+4.46 s、整 69.399/42.947 s。m4::checked_events 各 12 过，另各过滤 147，执行 31.16/1.04、整 73.189/1.259 s。制备/发现与清理差额含在整命令。共 42 项，0 失败。原 1482 `--suite identity` 重放 186.897 s，14 控制行，14 错载荷拒绝、14 事件准入控制、同键竞争一冷一热。专树 clean，rustfmt、diff 检查过，变更文件无新警告。
 - 当前主线 d232a2dfe6 已进入 M8.5，路线 d2b6d3074b 保留原树 r1 结题，后续原生工程归 1520。当前结论仅限 59d3909446 产品输入。无公开契约或 Spec 增量。交独立原树终审。合流时必须复核 M8 已变更的前端、Worker 与认证。实质适配再交独立复审，冻结并集 ace-native、ace-aac-gen1、ace-aac-bridge、ace-aac-frontend 及必要集成由 merge 执行。锁版依赖树同组 auto-parser@58dfaa8437e86ce0dab69cc2ab81883684975d03 detached。
 
+
 ## 8. 执行步骤
 
 确认且 1482 合回后从已验 `master` 建 `$HOME/autostack/.wt/lang-1483/auto-lang`（`plan-1483-dev`），登记 `P=$HOME/autostack/plan-artifacts/plan-1483`。主检出只作簿记，按任务号同步可用跟踪器。
@@ -173,7 +174,7 @@ d107ca97cb4a6ac8ba9057f0ff8d468e84c93146。在控制根 control2 之后，以 `t
 - [✅] T-01 work · 接 1482，复跑 `(ulimit -s 32768 && target/release/examples/gen1-cycle --suite baseline --root "$P/cycle")` 对照，在 §7 登记 §5 的试验表、样本与判据，V-01、AC-01/03。
 - [✅] T-02 work · 接 T-01，扩充 `tests/aac-gen1/examples/gen1-cycle.rs` 和 `src/mode_diff.rs` 复用入口，跑身份、独立预期与变异，V-01/02、AC-01/02。
 - [✅] T-03 work · 接 T-02，按 §6 的 `configs` 顺序先比较 A/B 再 A/C，按条件补 S，核首个结果、整批与资源，V-03、AC-03。
-- [✅] T-04 work · 接 T-03，重放最差项和退回 A，按 §6 回归，记录分场景结论与未获益项，提交专树，V-01～04、AC-01～03。
+- [ ] T-04 work · 接 T-03，重放最差项和退回 A，按 §6 回归，记录分场景结论与未获益项，提交专树，V-01～04、AC-01～03。
 - [ ] T-05 review · 接 T-04，同树独立重算收益并重放错件、语义变异和代表性对照，核遗漏、告警及 AC-01～04，写 `docs/reviews/plan-1483.md`。
 - [ ] T-06 merge · 独立通过后冻结 §6 并集，核批次到期，合回 `master`，写 `docs/reports/plan-1483.md` 与路线，归档、按守卫清理及对账，AC-04。
 
@@ -184,6 +185,8 @@ d107ca97cb4a6ac8ba9057f0ff8d468e84c93146。在控制根 control2 之后，以 `t
 用户已确认 00e2119348 r1 批次。1481 与 1482 交付后在 Spark 进入 T-01。基面、窗口与依赖实核见 §7。
 
 stage: work · PLAN-1483 r1 · execution_done · reviewed candidate bf7a6e17ec · next: review。完整实测与选型见 §7。
+
+stage: review · final · PLAN-1483 r1 · bf7a6e17ec · 独立复审 d390b298cc 结论 needs_fix。F-01 影响 AC-01～03 的离线校验。错 ABC 摘要、截短 PIN、首 ISA 符号换名与 A/A 缺 commit 未阻止排名。原始证据独立重算 416 行、2312 步、328 收据及有效样本，数据本身有效。T-04 重开，限修复离线读取并复验，next: work。详见 [复审](../reviews/plan-1483.md)。
 
 ## 10. 待澄清事项
 
