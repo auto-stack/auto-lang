@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1509
-status: execution_done
+status: reviewed
 feature_name: "M8 A3 · M7 静态 AAC 语言债务清零（D-M7-B2-01..05 与 while/CL 边界终裁）"
 author: [Antigravity]
 created_at: 2026-12-27
@@ -12,7 +12,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-lang/auto-ac, auto-av, auto-a2r]
-current_step: 4
+current_step: 5
 total_steps: 6
 ---
 
@@ -115,13 +115,14 @@ python3 -B scripts/fixed-tests.py run ace-aac-gen1 ace-aac-bridge ace-spark-av a
 - [x] T-02 · work · 修复 `D-M7-B2-01`（`legacy-global`）、`D-M7-B2-02`（`cross-call-finally-cleanup`）与 `D-M7-B2-05`（`external_enum_msg`）并补齐非法近邻负控。
 - [x] T-03 · work · 修复 `D-M7-B2-03`（跨模块 `~Iter` 变体列表/泛型记录元素）、`D-M7-B2-04`（跨模块泛型记录模板方法/多与继承 spec 约束）与 `while` 残差，完成 `27+1` 边界行复核。
 - [x] T-04 · work · 在 Spark ARM64 实跑全量 `gen1_cl_matrix_replay`（`reused = 0`）、1338、AMP、AAV/AA2R 差分与受影响固定组，更新 `KNOWN-DEBT-AND-RISKS.md`，提交至专树 `plan-1509-dev`（worktree `~/.codex/worktrees/plan-1509`）。
-- [ ] T-05 · review · 独立复审复跑全量 CL（`reused = 0`）、8 条债务关闭核验与 0 误接受检查，记录 `docs/reviews/plan-1509.md`。
+- [x] T-05 · review · 独立复审复跑全量 CL（`reused = 0`）、8 条债务关闭核验与 0 误接受检查，记录 `docs/reviews/plan-1509.md`。
 - [ ] T-06 · merge · 跑冻结受影响固定组并集、合入 `master`、落 `SD-1509-01`、同步路线图、发布报告并归档清理。
 
 ## 9. 复审记录
 
 - 2026-12-27 · stage: new · PLAN-1509 r1 · outcome: pass · next: 等待用户确认 M8 首批四案并在 `PLAN-1508` 合并后进入 work（semantic baseline: `auto-lang@ec0e41fe15` / `v0.6-M7`, [M8 专项路线图](../design/strategy/v06-m8-delivery-roadmap.md#batch1)）。
 - 2026-12-27 · stage: work · PLAN-1509 · outcome: execution_done · next: review · 基于 `master@cee67a2d49`（含 `PLAN-1507`、`PLAN-1508` 生成式前端切换）在专树 `~/.codex/worktrees/plan-1509`（`plan-1509-dev`）完成 `D-M7-B2-01..05`（8/8）、`while`（3/3）与 `27+1` 边界终裁。Spark ARM64 冷构建 release Gen1（`frontend_mode=generated-auto-av`，`handwritten_syntax_files=0`，`compiler_digest=645dfa1faf4b52261cae5225ce04919e2ba39d74680edb4056fd7f29bade61a0`）全量 752 行 CL（`reused=0`，`258.34s`，receipt SHA-256 `ce230dd0b7810e77fd5ec70f7176d4a948b7ea76f86e686a39f4bc8d82c65725`）达 **`646 PASS / 4 FAIL / 102 named_gap / 0 adapter_error`**（0 回归、0 误接受；`67 AC-SCOPE-PYTHON`、`9 D-1144-01`、`2` 域外探针原样诚实保留）；1338 `21/21`、AMP `57/57 + 26/26`、`spark_gen1` `5/5`、`ace-aac-bridge` `23/23`、`m7_aav_full_diff` `9/9`、`m7_aa2r_full_diff` `10/10`、`aace-module-dependencies.py --check --check-m8-isolation` 全绿，`git diff aac/syntax/` 为空。
+- 2026-12-27 · stage: review · PLAN-1509 r1 · outcome: pass · next: merge · 独立终审绑定 `reviewed_commit: 058fc6e979`（`plan_revision: 1`，`AC-01`～`AC-04` review 部分、`SD-1509-01` 全通过），详证见 [docs/reviews/plan-1509.md](../reviews/plan-1509.md)。独立隔离产物目录 `$P/review-r1` 实证：冷构建 release `aac1053-compile.exe` 0 字节复现（`e535daf1...`）、新鲜全量 CL（`reused=0`，`257.13s`，receipt SHA-256 `52148415bda9bf7a...`）**`646 PASS / 4 FAIL / 102 named_gap / 0 adapter_error / 69 no_paired_av_check`**（0 编译期误接受、8/8 `D-M7-B2-01..05` + 3/3 `while` + 26/26 AMP 全 `PASS`、821 行语义与 `abc_blake3` 100% 一致）、7/7 独立对抗负控拒控、`ac_gen1` 31/31、1338 `21/21`、AMP `57/57`、`ace-aac-gen1-conformance` `74/74`、`spark_gen1` `5/5`、`ace-aac-bridge` `23/23`、`m7_aav_full_diff` `9/9`、`m7_aa2r_full_diff` `10/10` 与 M8 隔离门禁（`violations=0`）全绿。
 
 ## 10. 待澄清事项
 
