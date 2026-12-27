@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1512
-status: reviewed
+status: archived
 feature_name: "M8 B2 · UI/AGE 宿主与 Spark 代表应用 AACE 候选复验（Counter/Notes/Explorer/Launcher/AutoTerm/Settings）"
 author: [Antigravity]
 created_at: 2026-12-27
@@ -12,7 +12,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-lang/auto-ac, auto-av, auto-a2r, auto-ui, auto-os]
-current_step: 5
+current_step: 6
 total_steps: 6
 ---
 
@@ -95,7 +95,7 @@ python3 -B scripts/aace-module-dependencies.py --check --check-m8-isolation
 - [x] T-03 · work · 在 Spark Linux ARM64 实跑 `m8_b2_apps_host_verify.py --run --out "$P/m8-b2"`，取证全部宿主与 6 款应用三端实测收据。
 - [x] T-04 · work · 编写 `docs/guides/m8-ui-host-and-apps-candidate.md`，复核 `test_m8_b2_apps_host_verify.py` 与 `--check-m8-isolation`，提交至专树 `plan-1512-dev`（worktree `~/.codex/worktrees/plan-1512`）。
 - [x] T-05 · review · 独立复审复跑脚本与负控，核查 `leftover_worktrees=0` 与外仓零修改，记录 `docs/reviews/plan-1512.md`。
-- [ ] T-06 · merge · 合入 `master`、落 `SD-1512-01`、同步路线图、发布报告并归档清理。
+- [x] T-06 · merge · 合入 `master`、落 `SD-1512-01`、同步路线图、发布报告并归档清理。（已合入 `master`，报告 [plan-1512.md](../reports/plan-1512.md)）
 
 ## 9. 复审记录
 

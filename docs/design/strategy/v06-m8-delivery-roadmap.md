@@ -6,7 +6,7 @@
 
 **红线与边界**　M8 全期仅在 **Spark Linux ARM64** 执行研发、验证与联合签收；**产品默认保持 RACE**、AACE 显式启用、`aace-dev` 只读保留；M8 的“移除/隔离”严格针对 **AACE 候选的构建输入、运行路径、依赖闭包与缓存身份**，主仓盘上 RACE 与旧手写语法源码（`syntax_{program,lexer,parse,grammar_data,frontend}.at`）继续零删改保留以支撑生产默认与独立对照；Windows x64 / Aunix ARM64 KVM / VMware Aunix x64 跨端回签、产品默认切换及不可逆物理删码统一归 **[M8.5（A → B → C → D → E）](v06-m4-m13-platforms.md#m85)**。M3.5 非首发 24 入口 89 行按 2026-12-22 裁定在 M8 完成后由 `auto-os` 另行分批规划，不作 M8 退出门槛。
 
-**当前进度**　联合 M7（11/11 归档）已于 `auto-lang@ec0e41fe15` / `auto-parser@9387ff8745` 完成双路径自举与 `v0.6-M7` 打标并推送远端。**M8 第一批 4/4（`PLAN-1507`～`1510` + `auto-parser@58dfaa8`）已全部独立复审归档**，即将进入第二批（`M8-B1`～`M8-B4`）。
+**当前进度**　联合 M7（11/11 归档）已于 `auto-lang@ec0e41fe15` / `auto-parser@9387ff8745` 完成双路径自举与 `v0.6-M7` 打标并推送远端。**M8 第一批 4/4（`PLAN-1507`～`1510` + `auto-parser@58dfaa8`）与第二批 4/4（`PLAN-1511`～`1514`）已全部独立复审归档（8/10）**，现进入第三批（`M8-C1` 三路独立恢复演练 + `M8-C2` 联合签收与 `v0.6-M8`）。
 
 <a id="baseline"></a>
 
@@ -38,10 +38,10 @@
 
 <a id="batch2"></a>
 
-## 3. 第二批 · IDE/LSP、UI/AGE 宿主、代表应用、安装升级与 1338/AMP 持久化恢复（已正式取号 `PLAN-1511`～`1514`，并行实施中）
+## 3. 第二批 · IDE/LSP、UI/AGE 宿主、代表应用、安装升级与 1338/AMP 持久化恢复（4/4 全部归档：`PLAN-1511`～`1514`）
 
 1. **`M8-B1` · [PLAN-1511 IDE/LSP 与增量编辑 AACE 净仓候选](../../plans/archive/1511-m8-b1-ide-lsp-incremental-aace-candidate.md)**（✅ 已归档，[报告](../../reports/plan-1511.md) · [复审](../../reviews/plan-1511.md) · [指南](../../guides/m8-ide-lsp-candidate.md)）：已以 M8 生成式前端（`auto-parser@58dfaa8`）实证语言仓 8/8 套件（109/109，资源终态全 `0`）+ 只读隔离 `auto-ui@7628a783` 5/5 套件（42/42，`zero_aace_invocations=true`，`leftover_worktrees=0`）+ `ui290_v01` PLAN-1482 精确核销台账（11/11 单测 `0.001s`）。
-2. **`M8-B2` · [PLAN-1512 UI/AGE 宿主与 Spark 代表应用 AACE 候选复验](../../plans/1512-m8-b2-ui-age-host-and-spark-apps-aace-candidate.md)**（`executing`）：在 Spark Linux ARM64 上以净仓 SDK（`aac`/`aav`/`aa2r`）+ `M4CE/1` + `InProcessServiceHost` 重验只读 `auto-ui@7628a783`（UI-295/296）及 6 款 Spark 代表应用（Counter/Notes/Explorer/Launcher/AutoTerm/Settings）核心业务三端等价，不把非首发 89 行混入 M8 门槛。
+2. **`M8-B2` · [PLAN-1512 UI/AGE 宿主与 Spark 代表应用 AACE 候选复验](../../plans/archive/1512-m8-b2-ui-age-host-and-spark-apps-aace-candidate.md)**（✅ 已归档，[报告](../../reports/plan-1512.md) · [复审](../../reviews/plan-1512.md) · [指南](../../guides/m8-ui-host-and-apps-candidate.md)）：已实证语言仓 AGE 37/37 + 只读隔离 `auto-ui@7628a783` UI-295/296（1,345 PASS，`leftover_worktrees=0`）+ 6 款 Spark 代表应用（Counter/Notes/Explorer/Launcher/AutoTerm/Settings）净仓 `aac`/`aav`/`aa2r` 三端 100% 等价（`32/47/53/61/74/88`，0 字节复现，`race_invocations=0`，9/9 单测 `0.001s`），诚实保留非首发 89 行于 M8 后。
 3. **`M8-B3` · [PLAN-1513 无源码树安装、跨版升级保数据、故障回退与 AutoOS 宿主打包及 `CS-34..37` 对账](../../plans/archive/1513-m8-b3-relocated-install-upgrade-rollback-and-hooks.md)**（✅ 已归档，[报告](../../reports/plan-1513.md) · [复审](../../reviews/plan-1513.md) · [指南](../../guides/m8-install-upgrade-and-hooks.md)）：已在仓外无源码树安装根实证冷装 `v1`（`41`/`i32:101`）、`v1→v2` 原子升级保数据（`52`/`i32:202`，SHA-256 逐字节保真）、3 类损坏升级包安装前 fail-closed 拒控、回退 `v1`、`CS-34..37`/`CS-43` 只读实盘对账与默认 RACE 守恒（8/8 单测 `0.038s`）。
 4. **`M8-B4` · [PLAN-1514 脱 RACE 净仓下的 1338 内存安全、AMP 持久化/故障恢复与 ROS2 `ForeignView` 重放](../../plans/archive/1514-m8-b4-clean-aace-1338-amp-persistence-and-ros2-replay.md)**（✅ 已归档，[报告](../../reports/plan-1514.md) · [复审](../../reviews/plan-1514.md) · [指南](../../guides/m8-safety-amp-recovery-replay.md)）：已实证净仓 `aac`/`aav`/`aa2r` 三端 1338 P0/P1（`12`/`20`, `live=0`, 0 误接受, 21/21）、AMP 三路径区分 + `cte.foreign-forbidden`（`EXTERNAL_CALLS=0`）+ 1B 篡改缓存恢复 + 57/57 + 9/9、ROS2 `p1007_foreign_views` 7/7 + FFI RAII `6/6/0` 及供 `M8-C1` 复用的规范重放摘要（11/11 单测 `0.005s`）。
 
