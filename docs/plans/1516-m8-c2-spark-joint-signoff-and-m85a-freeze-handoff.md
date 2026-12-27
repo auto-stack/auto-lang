@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1516
-status: execution_done
+status: reviewed
 feature_name: "M8 C2 · M8 Spark 联合签收、性能对照、M8.5-A 迁移冻结清单与 v0.6-M8 阶段交付"
 author: [Antigravity]
 created_at: 2026-12-27
@@ -12,7 +12,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-lang/auto-ac, auto-av, auto-a2r, auto-parser]
-current_step: 4
+current_step: 5
 total_steps: 6
 ---
 
@@ -92,13 +92,14 @@ python3 -B scripts/aace-module-dependencies.py --check --check-m8-isolation
 - [x] T-02 · work · 实现 `scripts/m8_c2_joint_signoff.py` 与 `scripts/test_m8_c2_joint_signoff.py`（10/10 PASS，`0.014s <= 10.000s`，零隐式构建）。
 - [x] T-03 · work · 在 Spark Linux ARM64 实跑 `m8_c2_joint_signoff.py --all --out "$P/m8-c2"`（`294.734s`），取证 10/10 快速门禁、`debug` vs `release` 实测（5/5 ABC 0-diff）、最终 `candidate-manifest.json`（0 违例）与 `m85-migration-freeze-manifest.json`（0 违例，10 仓冻结）。
 - [x] T-04 · work · 编写 `docs/guides/m8-candidate-signoff-checklist.md`，同步 `v06-m8-delivery-roadmap.md`、`Design 78`、`roadmap-v0.6.md`，复核全部快速自测与 `git diff aac/syntax/` 为空并提交至专树 `plan-1516-dev`（worktree `~/.codex/worktrees/plan-1516`）。
-- [ ] T-05 · review · 独立终审复跑 `m8_c2_joint_signoff.py`、全部负控与跨文档一致性，记录 `docs/reviews/plan-1516.md`。
+- [x] T-05 · review · 独立终审复跑 `m8_c2_joint_signoff.py`、全部负控与跨文档一致性，记录 `docs/reviews/plan-1516.md`（2026-12-27 独立终审 `pass`，绑定 `07ac0b4a19`）。
 - [ ] T-06 · merge · 合入 `master`、同步 `auto-parser` `Parser-022` T-05、发布报告、归档清理、执行主线单实例里程碑 `fixed-tests.py all` 记录 `.last-batch-regression.json`，并在 `auto-lang` 与 `auto-parser` 建立本地附注标签 `v0.6-M8`。
 
 ## 9. 复审记录
 
 - 2026-12-27 · stage: new · PLAN-1516 r1 · outcome: pass · next: 等待 `PLAN-1515` 归档后立即进入 work（semantic baseline: `auto-lang@3dff3d5705`）。
 - 2026-12-27 · stage: work · PLAN-1516 r1 (`T-01`～`T-04` 完成，`execution_done`) · 在专树 `plan-1516-dev`（基面 `master@c2376ea489`）闭环 `OBS-1515-01`（`desugar_source.at` 零语义变更小拆分，`gen-next` `s.abc` `7,128,066 B` 全函数 `< 16,777,216 B`，`Gen2` `14,373,000 B`、`compiler-smoke` PASS、39/39 `PLAN-1509` 抽检 PASS），实跑 `m8_c2_joint_signoff.py --all --out "$P/m8-c2"`（`294.734s`，10/10 快速门禁、`debug` vs `release` 5/5 ABC 0-diff `4,188.633ms` vs `32.715ms` `128.03×`、`candidate-manifest.json` `a5410c49fc8d3e02…` 0 违例、`m85-migration-freeze-manifest.json` `d334abe2a7960495…` 0 违例、`three-path-recovery.json` 0 违例），交付 `docs/guides/m8-candidate-signoff-checklist.md` 并同步三份路线/架构文档，`test_m8_c2_joint_signoff.py` 10/10 PASS（`0.014s`）、`aace-module-dependencies.py --check --check-m8-isolation` PASS、`git diff aac/syntax/` 为空。移交独立 T-05 终审。
+- 2026-12-27 · stage: review · PLAN-1516 r1 (`review_scope: final`, `reviewed_commit: 07ac0b4a19223c48ffc0acc89f76f730449a24c0`) · outcome: pass · affected: `AC-01`, `AC-02`, `AC-03`, `AC-04` (review), `SD-1516-01`, `T-05` · next: merge (`T-06`) · 独立复审落盘至 `$P/review-r1`（10/10 快速门禁、`debug` vs `release` 全绿且可执行体与 5/5 ABC 0-diff、`candidate-manifest.json` & `three-path-recovery.json` 0 违例、`test_m8_c2_joint_signoff.py` 10/10 `0.006s`、`aace-module-dependencies --check-m8-isolation` 0 违例、`OBS-1515-01` `s.abc` 0-diff 与 5/5 手写源码零改动）。详见 [PLAN-1516 独立终审](../reviews/plan-1516.md)。
 
 ## 10. 待澄清事项
 
