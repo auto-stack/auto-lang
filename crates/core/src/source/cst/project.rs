@@ -1937,8 +1937,10 @@ fn walk_fn_item_ex(
         };
         let sp = bspan;
         let builtin = btext == "int" || btext == "i32" || btext == "bool";
-        let text_word =
-            bg == cx.k.tok_ident && cx.profile.is_text() && matches!(btext, "str" | "Str" | "char");
+        let text_word = bg == cx.k.tok_ident
+            && (cx.profile.is_text()
+                || (cx.profile.is_auto_language() && matches!(btext, "str" | "Str")))
+            && matches!(btext, "str" | "Str" | "char");
         // PLAN-928（T-04）：collections 词域——`Str` 收（char 仅 closures），
         // 小写 `str`/`char` 具名拒绝（镜像旧 collections_type）。
         let coll_word = bg == cx.k.tok_ident
@@ -1946,7 +1948,8 @@ fn walk_fn_item_ex(
             && (btext == "Str" || (btext == "char" && cx.profile.is_closures()));
         let coll_reject = bg == cx.k.tok_ident
             && cx.profile.is_collections()
-            && (btext == "str" || (btext == "char" && !cx.profile.is_closures()));
+            && ((btext == "str" && !cx.profile.is_auto_language())
+                || (btext == "char" && !cx.profile.is_closures()));
         let entry_void = bg == cx.k.tok_ident && cx.profile.is_entry_unit() && btext == "void";
         let record_name = bg == cx.k.tok_ident && cx.profile.is_record();
         // collections 词域拒绝先于名义接受门（str/char 命名拒绝不得被
@@ -2012,15 +2015,18 @@ fn walk_fn_item_ex(
             // 旧 fn_item_tail 结果位分类：int/i32/bool 全域；text 面 ident 仅
             // str/Str/char；entry 面 ident 仅 void；record 面任意 ident（名义）。
             let builtin = text == "int" || text == "i32" || text == "bool";
-            let text_word =
-                g == k.tok_ident && cx.profile.is_text() && matches!(text, "str" | "Str" | "char");
+            let text_word = g == k.tok_ident
+                && (cx.profile.is_text()
+                    || (cx.profile.is_auto_language() && matches!(text, "str" | "Str")))
+                && matches!(text, "str" | "Str" | "char");
             // PLAN-928（T-04）：collections 词域（同上）。
             let coll_word = g == k.tok_ident
                 && cx.profile.is_collections()
                 && (text == "Str" || (text == "char" && cx.profile.is_closures()));
             let coll_reject = g == k.tok_ident
                 && cx.profile.is_collections()
-                && (text == "str" || (text == "char" && !cx.profile.is_closures()));
+                && ((text == "str" && !cx.profile.is_auto_language())
+                    || (text == "char" && !cx.profile.is_closures()));
             let entry_void = g == k.tok_ident && cx.profile.is_entry_unit() && text == "void";
             let record_name = g == k.tok_ident && cx.profile.is_record();
             if coll_reject {
@@ -2254,7 +2260,8 @@ fn walk_type_item(cx: &Cx, leaves: &[(u32, u32, String)]) -> Option<Diagnostic> 
                         return None;
                     }
                     let (tsp, tg, ttext) = at(j);
-                    let is_text = cx.profile.is_text();
+                    let is_text = cx.profile.is_text()
+                        || (cx.profile.is_auto_language() && matches!(ttext, "str" | "Str"));
                     if tg == k.tok_ident && !is_text && matches!(ttext, "str" | "Str" | "char") {
                         return Some(Diagnostic::new(
                             Stage::Text,

@@ -162,11 +162,19 @@ impl RType {
         match tr {
             TypeRef::Builtin(w) => Self::from_type_word(*w, for_param),
             TypeRef::Inferred => RType::Unknown,
-            TypeRef::TyVar(id) => RType::User(id.name.clone()),
+            TypeRef::TyVar(id) => match id.name.as_str() {
+                "List" | "list" => RType::List(Box::new(RType::JsonValue)),
+                _ => RType::User(id.name.clone()),
+            },
             TypeRef::Record(id) => match id.name.as_str() {
                 "JsonValue" => RType::JsonValue,
                 "SqliteDb" => RType::SqliteDb,
                 "any" => RType::JsonValue,
+                // Auto's bare `List` (no type arg) is the dynamic JSON list.
+                // It is a type name token, not a record; recognizing it as
+                // List<JsonValue> makes `nodes[i].field` emit bracket access
+                // and gives list locals their real element type.
+                "List" | "list" => RType::List(Box::new(RType::JsonValue)),
                 "str" => {
                     if for_param {
                         RType::StrView
@@ -1889,6 +1897,24 @@ impl WebEmitter {
     ) -> Result<String, String> {
         let s = self.emit_expr(expr, ctx, expected)?;
         let ty = self.guess_expr_type(expr, &ctx.locals);
+        if let Some(RType::List(inner)) = expected {
+            if **inner == RType::JsonValue && ty == RType::JsonValue {
+                // `var kids List = nd.children`: dynamic Auto lists are
+                // Vec<Value>, so project an array-valued JSON field/list.
+                return Ok(format!("({s}).as_array().cloned().unwrap_or_default()"));
+            }
+        }
+        if expected == Some(&RType::JsonValue)
+            && ty != RType::JsonValue
+            && ty != RType::Unknown
+        {
+            // Dynamic lists (`List` = Vec<serde_json::Value>) must accept
+            // ints, strings and nested arrays without forcing a typed Vec.
+            if matches!(&expr.kind, ExprKind::ArrayLit(elems) if elems.is_empty()) {
+                return Ok("serde_json::json!([])".to_string());
+            }
+            return Ok(format!("serde_json::json!({s})"));
+        }
         if ty == RType::Char && expected == Some(&RType::I64) {
             return Ok(format!("(({s}) as i64)"));
         }
@@ -1978,6 +2004,11 @@ impl WebEmitter {
             }
             Some(RType::StrView) => {
                 let s = self.emit_expr(expr, ctx, Some(&RType::StrView))?;
+                if actual == RType::JsonValue {
+                    // `ext_icon(nd.label)` / `has_id(expanded, nd.id)`:
+                    // project a JSON scalar into the expected &str argument.
+                    return Ok(format!("({s}).as_str().unwrap_or_default()"));
+                }
                 match &expr.kind {
                     ExprKind::StrLit(_) => Ok(s),
                     ExprKind::Var(id) => {
@@ -2380,6 +2411,34 @@ impl WebEmitter {
     }
 
     fn emit_call(&mut self, name: &str, args: &[Arg], ctx: &mut FnCtx) -> Result<String, String> {
+        // PLAN-006/auto-pacs: AutoEdit's checked backend forwards these four
+        // code-editor native intrinsics through bare names in `back/fsys.at`.
+        // The VM invested these names in codegen; A2R's Web/Rust emitter must
+        // project them to the host runtime's checked Rust wrappers as well.
+        // Keep the bridge split-side-safe: the host runtime lives in auto-lang.
+        let native_arity = match name {
+            "diff_files" => Some(3usize),
+            "diff_files_window" => Some(5usize),
+            "diff_dirs" | "diff_snapshots" => Some(2usize),
+            _ => None,
+        };
+        if let Some(arity) = native_arity {
+            if args.len() != arity {
+                return Err(format!(
+                    "{}.at: {name} requires {arity} arguments (got {})",
+                    self.module_name,
+                    args.len()
+                ));
+            }
+            let mut values = Vec::with_capacity(args.len());
+            for arg in args {
+                values.push(self.emit_expr(arg_expr(arg), ctx, None)?);
+            }
+            return Ok(format!(
+                "auto_lang::a2r_std::diff::{name}({})",
+                values.join(", ")
+            ));
+        }
         if name == "assert_eq"
             && !self.fn_sigs.contains_key(name)
             && !self.imported_items.contains(name)
@@ -2909,6 +2968,13 @@ impl WebEmitter {
                 return Err("JsonValue.as_bool expects no arguments".to_string());
             }
             return self.emit_json_as_bool(recv, ctx, expected);
+        }
+        if r_ty == RType::JsonValue && method == "contains" && args.len() == 1 {
+            let r_str = self.emit_expr(recv, ctx, None)?;
+            let needle = self.emit_expr_as_arg(arg_expr(&args[0]), ctx, Some(&RType::StrView))?;
+            return Ok(format!(
+                "({r_str}).as_str().map(|s| s.contains({needle})).unwrap_or(false)"
+            ));
         }
         let r_str = self.emit_expr(recv, ctx, None)?;
         match method {
@@ -3548,6 +3614,27 @@ fn escape_rust_ident(name: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn accepts_legacy_auto_text_result_with_keyword_safe_json_field() {
+        let source = r#"
+pub fn task_action(task_id str, action str) str {
+    let fields = "\"task_id\":\"" + task_id + "\""
+    if action == "open_dir" {
+        let result = json.parse("{}")
+        let completed_task = result["task"]
+        let target str = completed_task.managed_target
+        if target == "" { return fields }
+        return target
+    }
+    return fields
+}
+"#;
+        let code = emit_web_module(source, &WebLibOptions::default())
+            .expect("Auto text result and keyword-safe JSON access emit")
+            .rust_code;
+        assert!(code.contains("fn task_action("), "{code}");
+    }
 
     #[test]
     fn emits_list_values_and_short_lived_global_guards() {
