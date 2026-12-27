@@ -47,14 +47,10 @@
 
 <a id="batch3"></a>
 
-## 4. 第三批 · 三路独立恢复演练、性能/质量复核与 M8 Spark 联合签收（`v0.6-M8`）
+## 4. 第三批 · 三路独立恢复演练、性能/质量复核与 M8 Spark 联合签收（已正式取号 `PLAN-1515`～`1516`）
 
-1. **`M8-C1` · 三路独立恢复全链演练（上一版 ACE / AA2R 无种子快照 / 冻结兼容 RACE）**：在三个彼此隔离、清空缓存的干净环境中分别运行：
-   - **路径一（上一版已验 ACE）**：`Gen(N-1)` 静态 ELF64 种子 → 逐代直编 `auto-parser-auto` + 生成五模块 + `aac`/`aav`/`aa2r` → `Gen2 == Gen3` 0 字节固定点；
-   - **路径二（AA2R 零 Auto 种子离线 Rust 快照）**：零 Auto 二进制、零手写 RACE、最小 `PATH` `CARGO_NET_OFFLINE=true cargo build --offline --locked --release` → 重生成五模块与全闭包 → 收敛至同一目标候选；
-   - **路径三（冻结兼容 RACE 种子）**：自冻结 `v0.6-M7` 兼容 RACE 源码/种子重建历史兼容 AACE → 按冻结步骤逐代推进至同一目标 M8 候选；
-   三路均收敛到**同一目标版本摘要**，并在三路恢复产物上分别重放产品 CLI/SDK/AGE、1338 与 AMP 样本，附缺种子/缺服务/篡改负控。
-2. **`M8-C2` · M8 Spark 联合签收、M8.5-A 迁移冻结清单与 `v0.6-M8` 本地打标**：汇合 M8 全部实测、性能/尺寸/冷暖建对照（对照 M7 `debug`/`release` 基线与 M6 C1 `OVER_BUDGET` 项实态）、同步回写 `Parser-022` T-05 V-05 实证与路线/Design 78，交付权威 `docs/guides/m8-candidate-signoff-checklist.md` 与面向 **[M8.5-A..E](v06-m4-m13-platforms.md#m85)** 的跨仓迁移冻结清单（提交/锁/哈希/RACE 对照与差额表/恢复手册），完成独立终审、主线单实例里程碑 `fixed-tests.py all` 回归与本地附注标签 `v0.6-M8`（保持产品默认 **RACE** 与盘上旧手写源码零删改，放行 **M8.5-A**）。
+1. **`M8-C1` · [PLAN-1515 三路独立恢复全链演练（上一版 ACE / AA2R 无种子快照 / 冻结兼容 RACE）](../../plans/1515-m8-c1-three-path-independent-recovery-drill.md)**（`executing`）：在三个彼此隔离、清空缓存的干净环境中分别运行上一版已验 ACE、AA2R 零 Auto 种子离线 Rust 快照与冻结兼容 RACE（`v0.6-M7`），全部收敛至 **0 字节一致的目标候选摘要** 并在三路独立离线 SDK 上逐一重放 CLI/SDK + `M8-B4` 1338/AMP 样本集，附 3 类恢复负控并通过 `m8_isolation_audit.py --validate-recovery`。
+2. **`M8-C2` · [PLAN-1516 M8 Spark 联合签收、性能对照、M8.5-A 迁移冻结清单与 `v0.6-M8` 阶段交付](../../plans/1516-m8-c2-spark-joint-signoff-and-m85a-freeze-handoff.md)**（`drafting`，接 `1515` 归档后启动）：汇合 M8 全三批 10 案实测、Spark ARM64 `debug` vs `release` 实测对照、`Parser-022` T-05 V-05 闭环、权威 `docs/guides/m8-candidate-signoff-checklist.md` 与面向 **[M8.5-A..E](v06-m4-m13-platforms.md#m85)** 的跨仓迁移冻结清单，完成独立终审、主线单实例里程碑 `fixed-tests.py all` 回归与本地附注标签 `v0.6-M8`（保持产品默认 **RACE** 与盘上旧手写源码零删改，放行 **M8.5-A**）。
 
 <a id="exit"></a>
 
