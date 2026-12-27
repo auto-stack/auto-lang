@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1513
-status: executing
+status: execution_done
 feature_name: "M8 B3 · 无源码树安装、跨版升级保数据、故障回退与 AutoOS 宿主打包及 CS-34..37 对账"
 author: [Antigravity]
 created_at: 2026-12-27
@@ -12,7 +12,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-lang/auto-host-runtime, auto-os, auto-man]
-current_step: 0
+current_step: 4
 total_steps: 6
 ---
 
@@ -77,8 +77,11 @@ python3 -B scripts/aace-module-dependencies.py --check --check-m8-isolation
 ```
 
 - V-01 / AC-01：仓外无源码树安装根通过 `m8_isolation_audit.py`（0 违例、0 符号链接），冷装 `v1` 实跑用户数据读写成功。
+  * **实测（2026-12-27，Spark Linux ARM64）**：`$P/m8-b3/install-root` 位于仓外（`outside_repo = true`、`symlinks_count = 0`），冷装 `v1`（`0.6.0-m8.1`, `sdk_digest = 2d33ca91844c6757…`）通过 `m8_isolation_audit.py`（`79` 文件、`0` 违例、`0` 符号链接）；`notes-core.elf`（`4,712 B`, 静态 `EM_AARCH64`）实跑退出码 `41`，`settings-core` `s.abc`（`743 B`）经 SDK 纯 Auto `bin/aav` 实跑 `i32:101`（`LIVE_ALLOCS = 0`, `race_invocations = 0`）；写入 UTF-8 中文笔记 `user-data/notes/welcome.md`（`225 B`）与 `user-data/settings/prefs.json`（`163 B`），聚合 SHA-256 = `55291a6f4cd0c377d32f9a99ea78611d2baff09e47b39f3f80bf896c805cab12`。
 - V-02 / AC-02：`v1 → v2` 升级生效且用户数据 SHA-256 逐字节保真；3 类损坏升级包全部安装前 fail-closed 拒绝且不破坏 `v2` 与用户数据；显式回退 `v1` 成功且数据完好。
+  * **实测（2026-12-27，Spark Linux ARM64）**：`v2`（`0.6.0-m8.2`, `sdk_digest = 973952f2709f02e2…`）通过预校验与 `m8_isolation_audit` 后经 `os.replace` 原子激活（`generation = 2`），`notes-core` 实跑 `52`、`settings-core` 实跑 `i32:202`（`race_invocations = 0`），`user-data/` SHA-256 精确保持 `55291a6f4cd0c377…`，`v1`/`v2` 缓存命名空间物理隔离且 `race-cache-sentinel` 零写入；3 类损坏候选 `tampered_binary`（`aace.sdk/digest-mismatch`）、`wrong_target_x86_64`（`aace.sdk/wrong-target`）、`missing_runtime_archive`（`aace.sdk/missing-file`）3/3 于激活前 fail-closed 拒绝（CLI 交叉验证均 `rc = 2`、`race_invocations = 0`、`aace_invocations = 0`），`current.json` 维持 `v2` 且 `user-data/` 无变化；显式回退至 `v1`（`generation = 3`）复跑 `41` / `i32:101` 通过且 `user-data/` 仍逐字节一致。
 - V-03 / AC-03：`CS-34..37` 四项实盘对账完整落盘，`default_race_preserved=true`，`test_m8_b3_install_upgrade_verify.py` `<= 10.000s` 全绿。
+  * **实测（2026-12-27，Spark Linux ARM64）**：只读 `git` 跨仓扫描 `auto-lang@f7943b9dbb`、`auto-ui@master(05c8068f)` & `7628a783`、`auto-man@599270eb`、`auto-os@main(5c9024a8)` & `v0.6-M3.5(c748e1d0)` 完成 `CS-34..37` + `CS-43` 及 `auto-os` 打包契约落盘（`sibling_repos_modified = 0`）；省略 `--ace-impl` 实测 `ace_impl = "rust"`, `origin = "default_omitted"`, `race_invocations = 1`, `aace_invocations = 0`, `sdk_probed = false`（`default_race_preserved = true`）；`$P/m8-b3/b3-install-upgrade-report.json` 全链 `16.008s` PASS、`test_m8_b3_install_upgrade_verify.py` 8/8 PASS（`0.034s <= 10.000s`）、`aace-module-dependencies.py --check --check-m8-isolation` PASS（0 违例）。
 
 ## 7. 验收标准
 
@@ -89,16 +92,17 @@ python3 -B scripts/aace-module-dependencies.py --check --check-m8-isolation
 
 ## 8. 执行步骤
 
-- [ ] T-01 · work · 核查 `PLAN-1510` SDK 结构、`CS-34..37` 跨仓实存调用点及只读 `auto-os` 打包契约，锁定 `m8.b3-install-upgrade/1` Schema。
-- [ ] T-02 · work · 实现 `scripts/m8_b3_install_upgrade_verify.py` 与 `scripts/test_m8_b3_install_upgrade_verify.py`（`<= 10.000s`）。
-- [ ] T-03 · work · 在 Spark Linux ARM64 实跑 `m8_b3_install_upgrade_verify.py --run --out "$P/m8-b3"`，取证安装、升级、3 类坏包拒控、回退与 `CS-34..37` 对账收据。
-- [ ] T-04 · work · 编写 `docs/guides/m8-install-upgrade-and-hooks.md`，复核 `test_m8_b3_install_upgrade_verify.py` 与 `--check-m8-isolation`，提交至专树 `plan-1513-dev`（worktree `~/.codex/worktrees/plan-1513`）。
+- [x] T-01 · work · 核查 `PLAN-1510` SDK 结构、`CS-34..37` 跨仓实存调用点及只读 `auto-os` 打包契约，锁定 `m8.b3-install-upgrade/1` Schema。
+- [x] T-02 · work · 实现 `scripts/m8_b3_install_upgrade_verify.py` 与 `scripts/test_m8_b3_install_upgrade_verify.py`（`<= 10.000s`）。
+- [x] T-03 · work · 在 Spark Linux ARM64 实跑 `m8_b3_install_upgrade_verify.py --run --out "$P/m8-b3"`，取证安装、升级、3 类坏包拒控、回退与 `CS-34..37` 对账收据。
+- [x] T-04 · work · 编写 `docs/guides/m8-install-upgrade-and-hooks.md`，复核 `test_m8_b3_install_upgrade_verify.py` 与 `--check-m8-isolation`，提交至专树 `plan-1513-dev`（worktree `~/.codex/worktrees/plan-1513`）。
 - [ ] T-05 · review · 独立复审复跑脚本与负控并核对零残留/外仓零改动，记录 `docs/reviews/plan-1513.md`。
 - [ ] T-06 · merge · 合入 `master`、落 `SD-1513-01`、同步路线图、发布报告并归档清理。
 
 ## 9. 复审记录
 
 - 2026-12-27 · stage: new · PLAN-1513 r1 · outcome: pass · next: work（semantic baseline: `auto-lang@f9608acf78`, Batch 1 4/4 archived, authorized by user `/goal` + `启动实施`）。
+- 2026-12-27 · stage: work · PLAN-1513 r1 · outcome: execution_done · next: review（worktree: `~/.codex/worktrees/plan-1513` on `plan-1513-dev` from `master@f7943b9dbb`；交付 `scripts/m8_b3_install_upgrade_verify.py`、`scripts/test_m8_b3_install_upgrade_verify.py` 与 `docs/guides/m8-install-upgrade-and-hooks.md`；Spark ARM64 全 5 阶段实跑 `$P/m8-b3/b3-install-upgrade-report.json` 16.008s PASS、0 符号链接、3/3 坏包安装前拒控、跨版升级与回退 `user-data/` SHA-256 `55291a6f4cd0c377…` 逐字节保真、`default_race_preserved = true`、只读 `CS-34..37`/`CS-43` 与 `auto-os` 打包对账完备、`test_m8_b3_install_upgrade_verify.py` 8/8 PASS（`0.034s`）、`aace-module-dependencies.py --check --check-m8-isolation` 0 违例）。
 
 ## 10. 待澄清事项
 
