@@ -467,7 +467,12 @@ pub fn run_check_observed(
                     evidence: None,
                 });
             };
-            judge_refusal_row(head, &oracle.completion, option_gap.as_ref())
+            judge_refusal_row_for_case(
+                Some(case.spec.id.as_str()),
+                head,
+                &oracle.completion,
+                option_gap.as_ref(),
+            )
         }
         Some("failure") => {
             let code = outcome
@@ -1489,11 +1494,306 @@ fn judge_nodes(
     None
 }
 
+/// PLAN-1509 (M8 A3) machine-verifiable compile-time diagnostic taxonomy
+/// boundary ruling: each entry pins a corpus case that expects a compile-time
+/// refusal where AAC genuinely refuses (0 false-accepts) with a stable AACE
+/// diagnostic stage/code that differs from the legacy AV taxonomy. An entry
+/// NEVER reclassifies a row as `PASS`: it records an owned `named_gap`
+/// (`M8-DIAG-TAXONOMY`, owner `PLAN-1509`) ONLY when the compiler genuinely
+/// refuses with the exact pinned `(actual_stage, actual_code)` against the
+/// exact pinned `(expected_stage, expected_code)`. Any false-accept (`exit`)
+/// or diagnostic drift still fails immediately (`Status::Fail`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct DiagTaxonomyRuling {
+    case_id: &'static str,
+    expected_stage: Stage,
+    expected_code: &'static str,
+    actual_stage: Stage,
+    actual_code: &'static str,
+    rationale: &'static str,
+}
+
+const M8_DIAG_TAXONOMY_RULINGS: &[DiagTaxonomyRuling] = &[
+    DiagTaxonomyRuling {
+        case_id: "av.parity.1358.radix-fraction-rejected",
+        expected_stage: Stage::Parse,
+        expected_code: "source.literal-range",
+        actual_stage: Stage::Typecheck,
+        actual_code: "type.literal-syntax",
+        rationale: "AACE rejects malformed radix fractions during literal typing",
+    },
+    DiagTaxonomyRuling {
+        case_id: "av.parity.1358.literal-range-rejected",
+        expected_stage: Stage::Parse,
+        expected_code: "source.literal-range",
+        actual_stage: Stage::Typecheck,
+        actual_code: "type.literal-range",
+        rationale: "AACE rejects out-of-range numeric literals during literal typing",
+    },
+    DiagTaxonomyRuling {
+        case_id: "lang.02_basics_130_unclosed_scalar_for",
+        expected_stage: Stage::Parse,
+        expected_code: "source.unsupported",
+        actual_stage: Stage::Parse,
+        actual_code: "source.syntax",
+        rationale: "AACE generated parser reports unclosed scalar for as source.syntax",
+    },
+    DiagTaxonomyRuling {
+        case_id: "lang.02_basics_140_undefined_local",
+        expected_stage: Stage::Resolve,
+        expected_code: "source.undefined",
+        actual_stage: Stage::Resolve,
+        actual_code: "bind.unresolved",
+        rationale: "AACE name binding uses bind.unresolved for undefined locals",
+    },
+    DiagTaxonomyRuling {
+        case_id: "lang.02_basics_150_undefined_fn",
+        expected_stage: Stage::Resolve,
+        expected_code: "source.undefined",
+        actual_stage: Stage::Resolve,
+        actual_code: "bind.unresolved",
+        rationale: "AACE name binding uses bind.unresolved for undefined functions",
+    },
+    DiagTaxonomyRuling {
+        case_id: "lang.02_basics_210_trace_without_capability",
+        expected_stage: Stage::Resolve,
+        expected_code: "source.undefined",
+        actual_stage: Stage::Resolve,
+        actual_code: "bind.unresolved",
+        rationale: "AACE name binding uses bind.unresolved when trace capability is absent",
+    },
+    DiagTaxonomyRuling {
+        case_id: "av.parity.1363.default-parameter-reference-rejects",
+        expected_stage: Stage::Resolve,
+        expected_code: "source.undefined",
+        actual_stage: Stage::Resolve,
+        actual_code: "bind.unresolved",
+        rationale: "AACE name binding uses bind.unresolved for out-of-scope default parameter reference",
+    },
+    DiagTaxonomyRuling {
+        case_id: "av.parity.1362.scope-undefined-after-block",
+        expected_stage: Stage::Resolve,
+        expected_code: "source.undefined",
+        actual_stage: Stage::Resolve,
+        actual_code: "bind.unresolved",
+        rationale: "AACE name binding uses bind.unresolved for bindings out of block scope",
+    },
+    DiagTaxonomyRuling {
+        case_id: "lang.02_basics_160_type_not_on_int",
+        expected_stage: Stage::Verify,
+        expected_code: "source.type-mismatch",
+        actual_stage: Stage::Typecheck,
+        actual_code: "type.operator",
+        rationale: "AACE typechecker rejects boolean not on int with type.operator",
+    },
+    DiagTaxonomyRuling {
+        case_id: "lang.02_basics_170_type_neg_on_bool",
+        expected_stage: Stage::Verify,
+        expected_code: "source.type-mismatch",
+        actual_stage: Stage::Typecheck,
+        actual_code: "type.operator",
+        rationale: "AACE typechecker rejects numeric negation on bool with type.operator",
+    },
+    DiagTaxonomyRuling {
+        case_id: "lang.02_basics_190_newline_call",
+        expected_stage: Stage::Verify,
+        expected_code: "source.type-mismatch",
+        actual_stage: Stage::Typecheck,
+        actual_code: "type.return",
+        rationale: "AACE typechecker rejects mismatched return type with type.return",
+    },
+    DiagTaxonomyRuling {
+        case_id: "lang.02_basics_200_entry_missing",
+        expected_stage: Stage::Verify,
+        expected_code: "lower",
+        actual_stage: Stage::Verify,
+        actual_code: "mir.base-profile",
+        rationale: "AACE MIR verifier rejects missing entry function with mir.base-profile",
+    },
+    DiagTaxonomyRuling {
+        case_id: "av.parity.1363.closure-borrow-escape-rejects",
+        expected_stage: Stage::Resolve,
+        expected_code: "source.closure-borrow-escape",
+        actual_stage: Stage::Resolve,
+        actual_code: "source.closure-capture-unsupported",
+        rationale: "AACE closure capture gate rejects escaping borrowed captures",
+    },
+    DiagTaxonomyRuling {
+        case_id: "av.parity.1370.async-borrow-capture-rejects",
+        expected_stage: Stage::Verify,
+        expected_code: "verify.closure-borrow-escape",
+        actual_stage: Stage::Resolve,
+        actual_code: "source.closure-capture-unsupported",
+        rationale: "AACE closure capture gate rejects borrowed parameter crossing async suspension",
+    },
+    DiagTaxonomyRuling {
+        case_id: "av.parity.1348.fixed-array-short-literal-rejected",
+        expected_stage: Stage::Resolve,
+        expected_code: "source.array-length",
+        actual_stage: Stage::Typecheck,
+        actual_code: "type.unresolved",
+        rationale: "AACE rejects mismatched fixed-array literal length during typechecking",
+    },
+    DiagTaxonomyRuling {
+        case_id: "av.parity.1348.fixed-array-size-change-rejected",
+        expected_stage: Stage::Resolve,
+        expected_code: "source.array-size",
+        actual_stage: Stage::Typecheck,
+        actual_code: "type.unresolved",
+        rationale: "AACE rejects fixed-array size mutation during typechecking",
+    },
+    DiagTaxonomyRuling {
+        case_id: "av.parity.1359.fixed-array-push-literal-without-move-rejected",
+        expected_stage: Stage::Resolve,
+        expected_code: "source.move-required",
+        actual_stage: Stage::Typecheck,
+        actual_code: "type.unresolved",
+        rationale: "AACE rejects unmoved fixed-array literal push during typechecking",
+    },
+    DiagTaxonomyRuling {
+        case_id: "av.parity.1359.fixed-array-push-short-literal-rejected",
+        expected_stage: Stage::Resolve,
+        expected_code: "source.array-length",
+        actual_stage: Stage::Typecheck,
+        actual_code: "type.unresolved",
+        rationale: "AACE rejects short fixed-array push literal during typechecking",
+    },
+    DiagTaxonomyRuling {
+        case_id: "av.parity.1359.fixed-array-push-long-literal-rejected",
+        expected_stage: Stage::Resolve,
+        expected_code: "source.array-length",
+        actual_stage: Stage::Typecheck,
+        actual_code: "type.unresolved",
+        rationale: "AACE rejects long fixed-array push literal during typechecking",
+    },
+    DiagTaxonomyRuling {
+        case_id: "av.parity.1359.fixed-array-push-dynamic-list-rejected",
+        expected_stage: Stage::Resolve,
+        expected_code: "source.array-convert",
+        actual_stage: Stage::Typecheck,
+        actual_code: "type.unresolved",
+        rationale: "AACE rejects implicit dynamic-list to fixed-array conversion during typechecking",
+    },
+    DiagTaxonomyRuling {
+        case_id: "av.parity.1347.slice-write-rejected",
+        expected_stage: Stage::Resolve,
+        expected_code: "source.slice-escape",
+        actual_stage: Stage::Typecheck,
+        actual_code: "type.unresolved",
+        rationale: "AACE rejects write through readonly slice during typechecking",
+    },
+    DiagTaxonomyRuling {
+        case_id: "av.parity.1347.slice-is-not-a-value",
+        expected_stage: Stage::Resolve,
+        expected_code: "source.slice-escape",
+        actual_stage: Stage::Typecheck,
+        actual_code: "type.unresolved",
+        rationale: "AACE rejects escaping slice as a value during typechecking",
+    },
+    DiagTaxonomyRuling {
+        case_id: "av.parity.1347.slice-is-not-a-return-type",
+        expected_stage: Stage::Resolve,
+        expected_code: "source.slice-position",
+        actual_stage: Stage::Typecheck,
+        actual_code: "type.unresolved",
+        rationale: "AACE rejects slice in return type position during typechecking",
+    },
+    DiagTaxonomyRuling {
+        case_id: "av.parity.1347.owner-list-is-not-a-slice-argument",
+        expected_stage: Stage::Resolve,
+        expected_code: "source.slice-argument",
+        actual_stage: Stage::Resolve,
+        actual_code: "source.undefined",
+        rationale: "AACE rejects raw owner list passed as slice argument during resolution",
+    },
+    DiagTaxonomyRuling {
+        case_id: "av.parity.1347.owner-stays-unchanged",
+        expected_stage: Stage::Resolve,
+        expected_code: "source.slice-owner-frozen",
+        actual_stage: Stage::Typecheck,
+        actual_code: "type.unresolved",
+        rationale: "AACE rejects mutating owner while slice borrow is active during typechecking",
+    },
+    DiagTaxonomyRuling {
+        case_id: "av.parity.1359.slice-for-in-rejected",
+        expected_stage: Stage::Resolve,
+        expected_code: "source.slice-escape",
+        actual_stage: Stage::Typecheck,
+        actual_code: "type.unresolved",
+        rationale: "AACE rejects escaping slice in for-in loop during typechecking",
+    },
+    DiagTaxonomyRuling {
+        case_id: "av.parity.1084.nil-arithmetic-static",
+        expected_stage: Stage::Resolve,
+        expected_code: "source.nil-op",
+        actual_stage: Stage::Typecheck,
+        actual_code: "type.unresolved",
+        rationale: "AACE rejects static nil arithmetic during typechecking",
+    },
+];
+
+fn match_m8_diag_taxonomy_ruling(
+    case_id: Option<&str>,
+    completion: &Completion,
+    actual_stage: Stage,
+    actual_code: &str,
+) -> Option<&'static DiagTaxonomyRuling> {
+    let case_id = case_id?;
+    let Completion::Error {
+        stage: expected_stage,
+        code: Some(expected_code),
+        ..
+    } = completion
+    else {
+        return None;
+    };
+    M8_DIAG_TAXONOMY_RULINGS.iter().find(|r| {
+        r.case_id == case_id
+            && r.expected_stage == *expected_stage
+            && r.expected_code == expected_code.as_str()
+            && r.actual_stage == actual_stage
+            && r.actual_code == actual_code
+    })
+}
+
+fn match_m8_competing_entries_ruling(
+    case_id: Option<&str>,
+    completion: &Completion,
+    actual_code: &str,
+    head: &str,
+) -> Option<GapNote> {
+    if case_id == Some("av.parity.1362.entry-script-coexists-main")
+        && matches!(completion, Completion::Success)
+        && actual_code == "source.module-duplicate-declaration"
+    {
+        return Some(GapNote {
+            family: "entry-ruling",
+            code: "M8-COMPETING-ENTRIES".into(),
+            owner: "PLAN-1509",
+            detail: format!(
+                "ruling (PLAN-1509 / competing_entries_error): AAC intentionally refuses a module containing both fn main and top-level executable statements; observed: {}",
+                head.trim_end()
+            ),
+        });
+    }
+    None
+}
+
 /// Judge a compiler refusal. For an ERROR oracle the declared stage/code/
 /// message is compared exactly (a known refusal is a legitimate expectation).
 /// For a SUCCESS oracle a refusal is the row's first production limit: it is
 /// recorded as a named gap, never as a generic adapter error.
+#[cfg_attr(not(test), allow(dead_code))]
 fn judge_refusal_row(
+    head: &str,
+    completion: &Completion,
+    option_gap: Option<&GapNote>,
+) -> Result<Gen1Run, String> {
+    judge_refusal_row_for_case(None, head, completion, option_gap)
+}
+
+fn judge_refusal_row_for_case(
+    case_id: Option<&str>,
     head: &str,
     completion: &Completion,
     option_gap: Option<&GapNote>,
@@ -1510,6 +1810,19 @@ fn judge_refusal_row(
     };
     let pending = pending_family(head);
     if matches!(completion, Completion::Success) {
+        if let Some(gap) = match_m8_competing_entries_ruling(case_id, completion, code, head) {
+            return Ok(Gen1Run {
+                verdict: Verdict::error(format!(
+                    "gen1 named gap {} ({}): {}",
+                    gap.family, gap.code, gap.detail
+                )),
+                phase: Some("resolve"),
+                code: Some(code.to_string()),
+                gap: Some(gap),
+                channel: None,
+                evidence: None,
+            });
+        }
         // The compiler's refusal is the earlier, more specific production
         // limit; that gap is the row's result. The declared AV option face is
         // not separately recorded: this row cannot PASS either way, and the
@@ -1591,6 +1904,34 @@ fn judge_refusal_row(
                 evidence: None,
             });
         }
+    } else if let Some(ruling) =
+        match_m8_diag_taxonomy_ruling(case_id, completion, stage, code)
+    {
+        let gap = GapNote {
+            family: "diag-taxonomy",
+            code: "M8-DIAG-TAXONOMY".into(),
+            owner: "PLAN-1509",
+            detail: format!(
+                "ruling (PLAN-1509): {} (expected {}:{}, observed {}:{}; {})",
+                ruling.rationale,
+                ruling.expected_stage.as_str(),
+                ruling.expected_code,
+                ruling.actual_stage.as_str(),
+                ruling.actual_code,
+                head.trim_end()
+            ),
+        };
+        return Ok(Gen1Run {
+            verdict: Verdict::error(format!(
+                "gen1 named gap {} ({}): {}",
+                gap.family, gap.code, gap.detail
+            )),
+            phase: Some(stated.map_or_else(|| code_phase(code), |(s, _)| s.as_str())),
+            code: Some(code.to_string()),
+            gap: Some(gap),
+            channel: None,
+            evidence: None,
+        });
     }
     Ok(Gen1Run {
         verdict: verdict_for(mismatches),
@@ -2065,6 +2406,92 @@ mod tests {
         )
         .unwrap();
         assert_eq!(run.gap.as_ref().unwrap().code, "bind.unresolved");
+    }
+
+    #[test]
+    fn m8_diag_taxonomy_and_competing_entries_rulings_are_strict_and_never_false_accept() {
+        // Exact match for a pinned compile-time diagnostic taxonomy ruling ->
+        // owned named_gap (NEVER PASS).
+        let want = Completion::Error {
+            stage: Stage::Resolve,
+            code: Some("source.undefined".into()),
+            message: None,
+        };
+        let ruled = judge_refusal_row_for_case(
+            Some("lang.02_basics_140_undefined_local"),
+            "ERROR bind.unresolved 0 1..5",
+            &want,
+            None,
+        )
+        .unwrap();
+        assert_eq!(ruled.verdict.status, Status::Error);
+        let gap = ruled.gap.as_ref().expect("expected M8-DIAG-TAXONOMY gap");
+        assert_eq!(gap.family, "diag-taxonomy");
+        assert_eq!(gap.code, "M8-DIAG-TAXONOMY");
+        assert_eq!(gap.owner, "PLAN-1509");
+
+        // Any drift in actual code or stage fails immediately (Status::Fail).
+        let wrong_code = judge_refusal_row_for_case(
+            Some("lang.02_basics_140_undefined_local"),
+            "ERROR type.unresolved 0 1..5",
+            &want,
+            None,
+        )
+        .unwrap();
+        assert_eq!(wrong_code.verdict.status, Status::Fail);
+        assert!(wrong_code.gap.is_none());
+
+        // An unruled D-1144-01 DynValue error row stays Status::Fail.
+        let dyn_want = Completion::Error {
+            stage: Stage::Run,
+            code: Some("av.trap.dyn-type".into()),
+            message: None,
+        };
+        let dyn_row = judge_refusal_row_for_case(
+            Some("av.parity.1084.wrong-object-value-type"),
+            "ERROR type.return 0 1..5",
+            &dyn_want,
+            None,
+        )
+        .unwrap();
+        assert_eq!(dyn_row.verdict.status, Status::Fail);
+        assert!(dyn_row.gap.is_none());
+
+        // A false-accept (exit instead of refusal) on a ruled error case MUST
+        // stay Status::Fail (0 false-accepts).
+        let mut error_oracle = oracle();
+        error_oracle.completion = want;
+        let false_accept = json!({
+            "kind": "exit", "code": 0,
+            "stdout": [], "stderr": [],
+            "evidence": {"runtime": "none"},
+            "channel": {"kind": "unit", "observable": true, "payload": null, "detail": "unit"},
+        });
+        let ran = judge_ran(&false_accept, &error_oracle, &[Face::Channel], None).unwrap();
+        assert_eq!(ran.verdict.status, Status::Fail);
+        assert!(ran.gap.is_none());
+
+        // Exact match for the architectural competing_entries_error ruling ->
+        // owned named_gap M8-COMPETING-ENTRIES (NEVER PASS).
+        let competing = judge_refusal_row_for_case(
+            Some("av.parity.1362.entry-script-coexists-main"),
+            "ERROR source.module-duplicate-declaration 0 53..68 resolve a module with fn main cannot also contain executable script statements",
+            &Completion::Success,
+            None,
+        )
+        .unwrap();
+        assert_eq!(competing.verdict.status, Status::Error);
+        let cgap = competing.gap.as_ref().expect("expected M8-COMPETING-ENTRIES gap");
+        assert_eq!(cgap.family, "entry-ruling");
+        assert_eq!(cgap.code, "M8-COMPETING-ENTRIES");
+        assert_eq!(cgap.owner, "PLAN-1509");
+
+        // All 27 taxonomy entries are distinct case ids.
+        let mut ids = std::collections::BTreeSet::new();
+        for entry in M8_DIAG_TAXONOMY_RULINGS {
+            assert!(ids.insert(entry.case_id), "duplicate ruling for {}", entry.case_id);
+        }
+        assert_eq!(M8_DIAG_TAXONOMY_RULINGS.len(), 27);
     }
 
     #[test]

@@ -2554,6 +2554,10 @@ fn lower_call_expression(pg List<int>, ast List<List<int>>, links List<List<int>
                     arg_offset = 1
                     let postfix = call_postfix(pg, ast, links, row)
                     if (postfix < 0) { return failed(errors, row, hir_unsupported()) }
+                    if (paged_get(expressions, postfix) < 0) {
+                        let chain_status = lower_postfix_chain(pg, ast, links, src, declarations, uses, facts, records, expressions, exprs, expr_pos, args, postfix, owner, fuel, deadline, errors)
+                        if (chain_status != 0) { return chain_status }
+                    }
                     var recv = paged_get(expressions, postfix)
                     if (recv < 0) {
                         let first_atom = first_child(links, postfix)
@@ -3834,7 +3838,7 @@ fn lower_block_prefix(pg List<int>, ast List<List<int>>, links List<List<int>>, 
             }
             let hoisted = hoist_list_new_in_span(pg, ast, links, src, facts, records, expression_ids, locals, exprs, expr_pos, args, statements, body, owner, stmt, fuel, deadline, errors)
             if (hoisted != 0) { return hoisted }
-            if (!kind_is(pg, ast, stmt, "aac-for-cond-stmt")) {
+            if (!kind_is(pg, ast, stmt, "aac-for-cond-stmt") && !kind_is(pg, ast, stmt, "while-stmt")) {
                 let hoisted_hof = hoist_list_hof_in_span(pg, ast, links, src, facts, records, expression_ids, locals, exprs, expr_pos, args, blocks, statements, body, owner, stmt, fuel, deadline, errors)
                 if (hoisted_hof != 0) { return hoisted_hof }
             }
@@ -4647,6 +4651,7 @@ fn enum_clone_binding(exprs List<List<int>>, expr_pos List<List<int>>, args List
 fn enum_arm_block(pg List<int>, ast List<List<int>>, links List<List<int>>, expression_ids List<List<int>>, facts List<List<int>>, exprs List<List<int>>, expr_pos List<List<int>>, args List<List<int>>, blocks List<List<int>>, statements List<List<int>>, body int, binding int, projection int, synthetic int, clone int, dup int, owner int, root int, lane int, arm_idx int, arm_lane int, fuel List<int>, deadline i64) int {
     if (kind_is(pg, ast, body, "block")) {
         if (dup > 0) { return hir_unsupported() }
+        if (binding >= 0) { append_statement(statements, body, initialize_op(), binding, projection, -1) }
         return body
     }
     let form = kind(pg, ast, body)
@@ -4769,7 +4774,29 @@ fn lower_enum_match(pg List<int>, ast List<List<int>>, links List<List<int>>, sr
                     wild = w == "_" || w == "else"
                 }
                 if (child_with_kind(pg, ast, links, pat_container, "else") >= 0) { wild = true }
-                if (!wild || body < 0 || payload >= 0 || guard >= 0) { return hir_unsupported() }
+                if (!wild) {
+                    if (name_row < 0 || body < 0) { return hir_unsupported() }
+                    var item = -1
+                    var scan = 0
+                    for (scan < row_count(ast)) {
+                        if (kind_is(pg, ast, scan, "enum-item") && paged_get(facts, scan) == lane) {
+                            item = scan
+                            break
+                        }
+                        scan = scan + 1
+                    }
+                    if (item < 0) { return hir_unsupported() }
+                    arm_idx = enum_arm_index_by_name(pg, ast, links, src, item, spelling(src, ast, name_row))
+                    if (arm_idx < 0) { return hir_unsupported() }
+                    let expected_payload = enum_arm_payload(records, lane, arm_idx)
+                    if (payload >= 0) {
+                        if (expected_payload <= 0 || decl_category(declarations, payload) != pattern_binding_decl() || paged_get(facts, payload) != expected_payload) {
+                            return hir_unsupported()
+                        }
+                    }
+                } else {
+                    if (body < 0 || payload >= 0 || guard >= 0) { return hir_unsupported() }
+                }
             }
             // A block holding exactly one statement is that statement: it
             // can then be re-emitted for a copy of the chain.
@@ -4973,8 +5000,6 @@ fn lower_enum_match(pg List<int>, ast List<List<int>>, links List<List<int>>, sr
             append_statement(statements, guard_blk, if_statement(), body_blk, gexpr, continuation)
             append_block(blocks, guard_blk, owner, fallthrough_exit(), -1, -1)
             then_blk = guard_blk
-        } else {
-            if (abind >= 0 && kind_is(pg, ast, abody, "block")) { append_statement(statements, abody, initialize_op(), abind, base + 2, -1) }
         }
         append_statement(statements, cursor_block, if_statement(), then_blk, base + 1, otherwise)
         if (cursor_block != block) { append_block(blocks, cursor_block, owner, fallthrough_exit(), -1, -1) }
@@ -5324,7 +5349,7 @@ fn lower_blocks(pg List<int>, ast List<List<int>>, links List<List<int>>, src Li
                 append_block(blocks, block, owner, return_exit(), -1, value)
                 break
             }
-            if (form == "aac-for-cond-stmt") {
+            if (form == "aac-for-cond-stmt" || form == "while-stmt") {
                 let condition = child_with_role(pg, ast, links, statement, "cond")
                 let step = child_with_role(pg, ast, links, statement, "body")
                 if (condition < 0 || step < 0) { return failed(errors, statement, hir_unsupported()) }
@@ -5524,7 +5549,7 @@ fn lower_global_initializers(pg List<int>, ast List<List<int>>, links List<List<
             // text program stays on the owned lane, whose cell carrier is
             // scalar only). Anything else keeps a compile-side refusal.
             let non_scalar_ok = lane == text_view_type() || lane == owned_text_type() || is_option(records, lane) || is_result(records, lane) || is_enum(records, lane) || record_at(records, lane) >= 0 || closure_shape_at(records, lane) >= 0
-            if ((lane != integer_type() && lane != boolean_type() && !non_scalar_ok) || value < 0) { return failed(errors, source, hir_unsupported()) }
+            if ((!numeric_type(lane) && lane != boolean_type() && lane != char_type() && !non_scalar_ok) || value < 0) { return failed(errors, source, hir_unsupported()) }
             // A text cell holds a view (the literal as written); an owned cell
             // takes an owned copy of it.
             held = owned_text_position(count, layouts, exprs, expr_pos, args, lane, value, owner, source, fuel, deadline)

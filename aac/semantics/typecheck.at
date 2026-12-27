@@ -2963,7 +2963,7 @@ fn validate(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<L
                 }
             }
         }
-        if (node_kind == "if-stmt" || node_kind == "aac-for-cond-stmt") {
+        if (node_kind == "if-stmt" || node_kind == "aac-for-cond-stmt" || node_kind == "while-stmt") {
             let condition = child_with_role(pg, ast, links, row, "cond")
             if (condition >= 0 && paged_get(facts, condition) != boolean_type()) { return failure(errors, condition, type_condition()) }
         }

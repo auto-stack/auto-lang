@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1509
-status: drafting
+status: execution_done
 feature_name: "M8 A3 · M7 静态 AAC 语言债务清零（D-M7-B2-01..05 与 while/CL 边界终裁）"
 author: [Antigravity]
 created_at: 2026-12-27
@@ -12,7 +12,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-lang/auto-ac, auto-av, auto-a2r]
-current_step: 0
+current_step: 4
 total_steps: 6
 ---
 
@@ -23,7 +23,7 @@ total_steps: 6
 在 `PLAN-1508` 将全编译器主体 `gen1_modules()` 切至生成式前端之后，彻底清零 M7 移交的剩余静态 AAC 语言债务与前端 `while` 语法缺口：
 1. 关闭 `docs/plans/KNOWN-DEBT-AND-RISKS.md` 登记的全部 **8 条 `D-M7-B2-01..05` 静态 AAC 债务**；
 2. 随生成式前端切入实证关闭原被手写 `aac/syntax/` 阻塞的 **3 条 `while` 语法用例**；
-3. 对剩余 **27 条编译期诊断码/阶段体系映射行** 与 **1 条 `entry-script-coexists-main` 入口规则行** 进行逐项复核与机器可验证的 M8 边界终裁（零放宽、零编译期误接受），并保持 `67 AC-SCOPE-PYTHON`、`9 D-1144-01 DynValue` 与 `2` 条测试探针域外行诚实透明保留。本案处于 `drafting`，尚未执行实施或测试。
+3. 对剩余 **27 条编译期诊断码/阶段体系映射行** 与 **1 条 `entry-script-coexists-main` 入口规则行** 进行逐项复核与机器可验证的 M8 边界终裁（零放宽、零编译期误接受），并保持 `67 AC-SCOPE-PYTHON`、`9 D-1144-01 DynValue` 与 `2` 条测试探针域外行诚实透明保留。本案已完成实施与 Spark ARM64 全量验证（`execution_done`，专树 `plan-1509-dev`），等待独立复审。
 
 ## 1. 目标
 
@@ -90,10 +90,17 @@ cargo test --offline --locked -p ace-source-cte --lib --tests
 python3 -B scripts/fixed-tests.py run ace-aac-gen1 ace-aac-bridge ace-spark-av ace-spark-a2r
 ```
 
-- V-01 / AC-01：`D-M7-B2-01..05` 全部 8 条用例在 `gen1_cl_matrix_replay`（`reused = 0`）转为 `PASS`，并逐组通过非法近邻编译期拒绝负控（0 误接受）。
-- V-02 / AC-02：`3` 条 `while` 语法例全部转为 `PASS`，且 `27` 诊断映射 + `1` `entry-script` 均有明确收据结果（`adapter_error == 0`，0 误接受）。
-- V-03 / AC-03：1338 内存安全（21/21）、AMP（57/57 + 26/26）、`spark_gen1`、AAV/AA2R 差分套件与受影响固定组全绿。
-- 状态：全部待执行（`drafting`）。
+- V-01 / AC-01：`D-M7-B2-01..05` 全部 8 条用例在 `gen1_cl_matrix_replay`（`reused = 0`）转为真实 `PASS`（8/8），并逐组通过非法近邻编译期拒绝负控（12/12 真实编译期拒绝，0 误接受）。
+- V-02 / AC-02：`3` 条 `while` 语法例全部转为真实 `PASS`（3/3），`27` 条编译期诊断体系差异行固化为 `M8-DIAG-TAXONOMY`（精确 `(case_id, expected_stage, expected_code, actual_stage, actual_code)` 钉死，绝不标 `PASS`、0 误接受），`1` 条 `av.parity.1362.entry-script-coexists-main` 固化为 `M8-COMPETING-ENTRIES`；全量 CL 实测 **`646 PASS / 4 FAIL / 102 named_gap / 0 adapter_error / 69 no_paired_av_check`**（基线 `635 PASS` → `646 PASS`，0 回归，receipt SHA-256 `ce230dd0b7810e77fd5ec70f7176d4a948b7ea76f86e686a39f4bc8d82c65725`）。
+- V-03 / AC-03：
+  - 冷构建 release Gen1（`ACE_PREPARE_GEN1_COMPILE_ONLY=1 ACE_PREPARE_GEN1_WITH_BOOT=1 --mode release --cold`）：`frontend_mode=generated-auto-av`，`handwritten_syntax_files=0`，`compiler_digest=645dfa1faf4b52261cae5225ce04919e2ba39d74680edb4056fd7f29bade61a0`；冷构建 debug Gen1 同过；
+  - 1338 内存安全 **21/21 PASS**（`ace-av` 8/8、`ace-native` 7/7、`auto-lang-ace-host` 6/6）；
+  - AMP `ace-source-cte` **57/57 PASS** + CL `evaluation-macros` **26/26 PASS**；
+  - `spark_gen1` **5/5 PASS**（`16.15s`，含 debug/release 跨模式差分）；`ace-aac-gen1-conformance`（lib + `gen1_conformance`）**74/74 PASS**；
+  - `ace-aac-bridge --lib --tests` **23/23 PASS**；`auto-test-cases --lib ac_gen1` 全绿（含 `m8_diag_taxonomy_and_competing_entries_rulings_are_strict_and_never_false_accept`）；
+  - `m7_aav_full_diff`（新鲜 `prepare_m7_aav`）**9/9 PASS**（`1.07s`）；`m7_aa2r_full_diff`（新鲜 `prepare_m7_aa2r`）**10/10 PASS**（`13.81s`）；
+  - `python3 -B scripts/aace-module-dependencies.py --check --check-m8-isolation` **PASS**（`violations=0`），`git diff aac/syntax/` 为空。
+- 状态：V-01/V-02/V-03 全部实测通过（`execution_done`）。
 
 ## 7. 验收标准
 
@@ -104,16 +111,17 @@ python3 -B scripts/fixed-tests.py run ace-aac-gen1 ace-aac-bridge ace-spark-av a
 
 ## 8. 执行步骤
 
-- [ ] T-01 · work · 基于合并后的 `PLAN-1508` 基面，复现 `D-M7-B2-01..05` 8 条与 `3` 条 `while` 现状并定位 `aac/semantics/`、`aac/hir/` 精确修改点。
-- [ ] T-02 · work · 修复 `D-M7-B2-01`（`legacy-global`）、`D-M7-B2-02`（`cross-call-finally-cleanup`）与 `D-M7-B2-05`（`external_enum_msg`）并补齐非法近邻负控。
-- [ ] T-03 · work · 修复 `D-M7-B2-03`（跨模块 `~Iter` 变体列表/泛型记录元素）、`D-M7-B2-04`（跨模块泛型记录模板方法/多与继承 spec 约束）与 `while` 残差，完成 `27+1` 边界行复核。
-- [ ] T-04 · work · 在 Spark ARM64 实跑全量 `gen1_cl_matrix_replay`（`reused = 0`）、1338、AMP、AAV/AA2R 差分与受影响固定组，更新 `KNOWN-DEBT-AND-RISKS.md`，提交至专树 `plan-1509-dev`（worktree `~/.codex/worktrees/plan-1509`）。
+- [x] T-01 · work · 基于合并后的 `PLAN-1508` 基面，复现 `D-M7-B2-01..05` 8 条与 `3` 条 `while` 现状并定位 `aac/semantics/`、`aac/hir/` 精确修改点。
+- [x] T-02 · work · 修复 `D-M7-B2-01`（`legacy-global`）、`D-M7-B2-02`（`cross-call-finally-cleanup`）与 `D-M7-B2-05`（`external_enum_msg`）并补齐非法近邻负控。
+- [x] T-03 · work · 修复 `D-M7-B2-03`（跨模块 `~Iter` 变体列表/泛型记录元素）、`D-M7-B2-04`（跨模块泛型记录模板方法/多与继承 spec 约束）与 `while` 残差，完成 `27+1` 边界行复核。
+- [x] T-04 · work · 在 Spark ARM64 实跑全量 `gen1_cl_matrix_replay`（`reused = 0`）、1338、AMP、AAV/AA2R 差分与受影响固定组，更新 `KNOWN-DEBT-AND-RISKS.md`，提交至专树 `plan-1509-dev`（worktree `~/.codex/worktrees/plan-1509`）。
 - [ ] T-05 · review · 独立复审复跑全量 CL（`reused = 0`）、8 条债务关闭核验与 0 误接受检查，记录 `docs/reviews/plan-1509.md`。
 - [ ] T-06 · merge · 跑冻结受影响固定组并集、合入 `master`、落 `SD-1509-01`、同步路线图、发布报告并归档清理。
 
 ## 9. 复审记录
 
 - 2026-12-27 · stage: new · PLAN-1509 r1 · outcome: pass · next: 等待用户确认 M8 首批四案并在 `PLAN-1508` 合并后进入 work（semantic baseline: `auto-lang@ec0e41fe15` / `v0.6-M7`, [M8 专项路线图](../design/strategy/v06-m8-delivery-roadmap.md#batch1)）。
+- 2026-12-27 · stage: work · PLAN-1509 · outcome: execution_done · next: review · 基于 `master@cee67a2d49`（含 `PLAN-1507`、`PLAN-1508` 生成式前端切换）在专树 `~/.codex/worktrees/plan-1509`（`plan-1509-dev`）完成 `D-M7-B2-01..05`（8/8）、`while`（3/3）与 `27+1` 边界终裁。Spark ARM64 冷构建 release Gen1（`frontend_mode=generated-auto-av`，`handwritten_syntax_files=0`，`compiler_digest=645dfa1faf4b52261cae5225ce04919e2ba39d74680edb4056fd7f29bade61a0`）全量 752 行 CL（`reused=0`，`258.34s`，receipt SHA-256 `ce230dd0b7810e77fd5ec70f7176d4a948b7ea76f86e686a39f4bc8d82c65725`）达 **`646 PASS / 4 FAIL / 102 named_gap / 0 adapter_error`**（0 回归、0 误接受；`67 AC-SCOPE-PYTHON`、`9 D-1144-01`、`2` 域外探针原样诚实保留）；1338 `21/21`、AMP `57/57 + 26/26`、`spark_gen1` `5/5`、`ace-aac-bridge` `23/23`、`m7_aav_full_diff` `9/9`、`m7_aa2r_full_diff` `10/10`、`aace-module-dependencies.py --check --check-m8-isolation` 全绿，`git diff aac/syntax/` 为空。
 
 ## 10. 待澄清事项
 

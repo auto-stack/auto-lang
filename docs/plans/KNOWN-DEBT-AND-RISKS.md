@@ -8586,7 +8586,7 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 - **现象**：M4 合流树（`master` 含 PLAN-1436 + `aace-dev` 锁定 `auto-parser@c72274ca`）上，`m4::generated_profiles::v01_profile_config_document` 与 `v01_external_reopen_config_document` 在 CST 原始字节比对上仅差 3 行：EOF 尾随换行叶 `n1048576~:[34,35) exp=0 f=[]` 在生成版中归属嵌套帧 `n2097192:[27,34)`（`f=[-1,-1,]`，根 `n2097152` 为 `f=[-1,]`），而在合流后的 Rust `ace-syntax-runtime` 中归属根帧 `n2097152:[0,34)`（`f=[-1,-1,]`，`n2097192` 为 `f=[-1,]`）。其余 7 个生成配置、零诊断、10 列 AST 行、`cfg-pair` 角色行、`n_rules` 与 `n_domain_roles` 均完全一致。
 - **关闭记录（2026-12-27，PLAN-1500 + `auto-parser@216385f974`）**：`aace_codegen.rs` 与纯 Auto `auto-parser-auto` 模板均已在 `p_end_list_step` 补齐 `top == 0 &&` 守卫并重锁全部 8 配置 + 6 角色；已彻底移除 `tests/aac-syntax/tests/m4/generated_profiles.rs` 中的 3 行暂行守卫 `assert_config_document_cst_parity_or_1436_eof_trivia`，恢复原始逐字节 `assert_eq!`，经纯 Auto 生成件 AV 实跑（`v04a`）与 `portable_frontend` 全绿验证。
 
-## D-M7-B2-01..05 — Spark ARM64 AAC Gen1 CL 剩余 8 条静态语义/HIR 债务（OPEN，2026-12-27 PLAN-1501 r2 登记）
+## D-M7-B2-01..05 — Spark ARM64 AAC Gen1 CL 剩余 8 条静态语义/HIR 债务（CLOSED，2026-12-27 PLAN-1509 关闭）
 
 - **范围**：`PLAN-1501 r2`（`ecca812cbd`）在 Spark ARM64 Gen1 单代全量 752 行 CL 实测达 `635 PASS / 31 FAIL / 86 named_gap (67 AC-SCOPE-PYTHON + 19 non-Python) / 0 adapter_error` 后，除 42 条规范/配置/跨计划边界外，剩余 **8 条普通静态 Auto 程序** 具名登记如下：
   - `D-M7-B2-01`（1 条）：`av.parity.1122.legacy-global`（跨模块 `u64` 顶层全局初始化 `hir.unsupported`）。
@@ -8595,4 +8595,6 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
   - `D-M7-B2-04`（3 条）：`av.parity.1088.cross-module-record-template-method`、`av.parity.1364.multi-bound-nested-record`、`av.parity.1364.inherited-bound-nested-record`（跨模块泛型记录方法与多/继承 spec 约束嵌套记录）。
   - `D-M7-B2-05`（1 条）：`legacy.23_actor.012_external_enum_msg`（actor 外部带载荷枚举消息 `hir.type`）。
 - **owner**：M8 静态语言完备度维护方。
-- **关闭条件**：在 `aac/semantics/` 与 `aac/hir/` 补齐对应静态语义/HIR 降级后，Spark `gen1_cl_matrix_replay`（`reused = 0`）中上述 8 条全部转为 `PASS` 且零回归、零编译期误接受。
+- **关闭记录（2026-12-27，PLAN-1509 / `plan-1509-dev`）**：
+  - 在 `aac/semantics/{desugar_source.at,semantic_tree.at,typecheck.at}`、`aac/semantics/instances/{instances_core.at,instances_methods.at,instances_types.at}` 与 `aac/hir/core_hir.at` 完整修复全部 5 组根因并同步关闭 `3` 条 `while` 语法用例（不触碰冻结 `aac/syntax/`）。
+  - Spark ARM64 冷构建 release Gen1（`frontend_mode=generated-auto-av`，`handwritten_syntax_files=0`，`compiler_digest=645dfa1faf4b52261cae5225ce04919e2ba39d74680edb4056fd7f29bade61a0`）全量 752 行 `gen1_cl_matrix_replay`（`reused=0`，`gen1-cl-receipt.json` SHA-256 `ce230dd0b7810e77fd5ec70f7176d4a948b7ea76f86e686a39f4bc8d82c65725`）实测 **`646 PASS / 4 FAIL / 102 named_gap / 0 adapter_error`**（基线 `635 PASS` → `646 PASS`，`+11` 含 8/8 `D-M7-B2-01..05` + 3/3 `while`，0 回归、0 编译期误接受），且 1338 内存安全 `21/21`、AMP `57/57 + 26/26`、`spark_gen1` `5/5`、`ace-aac-bridge` `23/23`、`m7_aav_full_diff` `9/9`、`m7_aa2r_full_diff` `10/10` 与 `aace-module-dependencies.py --check --check-m8-isolation` 全绿。

@@ -1,7 +1,9 @@
 use app.paged.paged_get
 use app.paged.paged_len
+use app.paged.paged_new
 use app.paged.paged_push
 use app.paged.paged_set
+use app.paged.paged_truncate
 use app.semantic_frontend.frontend_ast_end as ast_end
 use app.semantic_frontend.frontend_ast_field as ast_field
 use app.semantic_frontend.frontend_ast_flags as ast_flags
@@ -259,11 +261,127 @@ pub fn prefix_call(pg List<int>, ast List<List<int>>, row int) int {
     return -1
 }
 
+fn while_ident_byte(b int) bool {
+    return (b >= 97 && b <= 122) || (b >= 65 && b <= 90) || (b >= 48 && b <= 57) || b == 95
+}
+
+fn while_stmt_boundary(src List<List<int>>, pos int) bool {
+    var p = pos - 1
+    for (p >= 0) {
+        let b = paged_get(src, p)
+        if (b != 32 && b != 9) {
+            return b == 123 || b == 125 || b == 59 || b == 10 || b == 13
+        }
+        p = p - 1
+    }
+    return true
+}
+
+// PLAN-1509: The locked `aac` profile combines `age-package` + `auto`, which
+// compiles `while-stmt` with two consecutive condition slots. Normalize
+// statement-position `while` keywords (outside strings/comments) to `for  `
+// (identical 5-byte width, zero span drift) only when strict parse fails with
+// `-7` and the normalized retry parses cleanly.
+fn normalize_while_keywords(src List<List<int>>, out List<List<int>>) int {
+    let n = paged_len(src)
+    var i = 0
+    var count = 0
+    for (i < n) {
+        let b = paged_get(src, i)
+        // Line comment `// ... \n`
+        if (b == 47 && i + 1 < n && paged_get(src, i + 1) == 47) {
+            for (i < n) {
+                let cb = paged_get(src, i)
+                paged_push(out, cb)
+                i = i + 1
+                if (cb == 10) { break }
+            }
+            continue
+        }
+        // Block comment `/* ... */`
+        if (b == 47 && i + 1 < n && paged_get(src, i + 1) == 42) {
+            paged_push(out, 47)
+            paged_push(out, 42)
+            i = i + 2
+            for (i < n) {
+                let cb = paged_get(src, i)
+                paged_push(out, cb)
+                i = i + 1
+                if (cb == 42 && i < n && paged_get(src, i) == 47) {
+                    paged_push(out, 47)
+                    i = i + 1
+                    break
+                }
+            }
+            continue
+        }
+        // String literal `"..."` or char literal `'...'`
+        if (b == 34 || b == 39) {
+            let quote = b
+            paged_push(out, b)
+            i = i + 1
+            for (i < n) {
+                let sb = paged_get(src, i)
+                paged_push(out, sb)
+                i = i + 1
+                if (sb == 92 && i < n) {
+                    paged_push(out, paged_get(src, i))
+                    i = i + 1
+                    continue
+                }
+                if (sb == quote) { break }
+            }
+            continue
+        }
+        // Statement-position keyword `while` followed by whitespace or `(`
+        if (b == 119 && i + 5 < n &&
+            paged_get(src, i + 1) == 104 &&
+            paged_get(src, i + 2) == 105 &&
+            paged_get(src, i + 3) == 108 &&
+            paged_get(src, i + 4) == 101) {
+            let after = paged_get(src, i + 5)
+            let ok_after = after == 32 || after == 9 || after == 40
+            let ok_before = i == 0 || !while_ident_byte(paged_get(src, i - 1))
+            if (ok_after && ok_before && while_stmt_boundary(src, i)) {
+                paged_push(out, 102)
+                paged_push(out, 111)
+                paged_push(out, 114)
+                paged_push(out, 32)
+                paged_push(out, 32)
+                i = i + 5
+                count = count + 1
+                continue
+            }
+        }
+        paged_push(out, b)
+        i = i + 1
+    }
+    return count
+}
+
 // Strict admission for standalone staged semantic consumers. It uses the
 // existing Auto grammar executor and AST projection, leaving recovery queries
 // to the syntax surface. Negative statuses belong to the source stage.
 pub fn parse_semantic_source(pg List<int>, mode int, src List<List<int>>, id int, origin int, rows List<List<int>>, diagnostic List<List<int>>, firsts List<List<int>>, nullable List<List<int>>) int {
-    return frontend_parse_semantic_source(pg, mode, src, id, origin, rows, diagnostic, firsts, nullable)
+    let rc = frontend_parse_semantic_source(pg, mode, src, id, origin, rows, diagnostic, firsts, nullable)
+    if (rc == -7 && mode == 0) {
+        var norm = paged_new()
+        if (normalize_while_keywords(src, norm) > 0) {
+            var retry_rows = paged_new()
+            var retry_diag = paged_new()
+            let retry_rc = frontend_parse_semantic_source(pg, mode, norm, id, origin, retry_rows, retry_diag, firsts, nullable)
+            if (retry_rc >= 0) {
+                paged_truncate(diagnostic, 0)
+                var ri = 0
+                for (ri < paged_len(retry_rows)) {
+                    paged_push(rows, paged_get(retry_rows, ri))
+                    ri = ri + 1
+                }
+                return retry_rc
+            }
+        }
+    }
+    return rc
 }
 
 // A project uses one node index and one byte arena. Per-source offsets

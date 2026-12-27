@@ -317,6 +317,34 @@ fn resolve_receiver_expr(pg List<int>, ast List<List<int>>, links List<List<int>
                     let hname = spelling(src, ast, head)
                     if (is_declared_type_name(pg, ast, links, src, hname.clone())) { return hname }
                 }
+                let step = next_sibling(links, atom)
+                if (step >= 0 && kind_is(pg, ast, step, "postfix-step") && next_sibling(links, step) < 0) {
+                    let member = child_with_role(pg, ast, links, step, "member")
+                    if (member >= 0 && kind_is(pg, ast, member, "ident")) { head = member }
+                }
+                if (head >= 0 && kind_is(pg, ast, head, "ident")) {
+                    let hname = spelling(src, ast, head)
+                    if (is_declared_type_name(pg, ast, links, src, hname.clone())) { return hname }
+                    // PLAN-1509: resolve return type of plain or module-qualified function calls (e.g. `lib.make_i32(19)` -> `Box_i32`).
+                    var fr = 0
+                    for (fr < row_count(ast)) {
+                        if (!take_step(fuel, deadline)) { return "" }
+                        if (kind_is(pg, ast, fr, "fn-item")) {
+                            let ftail = child_with_kind(pg, ast, links, fr, "fn-tail")
+                            var fsig = fr
+                            if (ftail >= 0) { fsig = ftail }
+                            let fnm = child_with_role(pg, ast, links, fsig, "name")
+                            if (fnm >= 0 && spelling(src, ast, fnm) == hname) {
+                                let fret = child_with_role(pg, ast, links, fsig, "ty")
+                                if (fret >= 0) {
+                                    let rty = resolve_type_name_from_ann(pg, ast, links, src, fret)
+                                    if (rty.len() > 0) { return rty }
+                                }
+                            }
+                        }
+                        fr = fr + 1
+                    }
+                }
             }
         }
     }

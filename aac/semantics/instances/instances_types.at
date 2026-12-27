@@ -21,6 +21,7 @@ use app.binding.call_postfix
 use app.binding.take_step
 use app.digest.utf8_bytes
 use app.instances_core.application_code
+use app.instances_core.check_type_param_bounds_names
 use app.instances_core.collect_type_decls
 use app.instances_core.concrete_type_spelling
 use app.instances_core.instance_arity
@@ -274,7 +275,8 @@ fn ctor_inferred_code(pg List<int>, ast List<List<int>>, links List<List<int>>, 
 }
 
 // The conservative lane code of one field initializer expression.
-fn ctor_value_code(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, dir List<List<int>>, value int, rec_dir List<List<int>>, rec_args List<List<int>>, rec_arena List<List<int>>, fuel List<int>, deadline i64) int {
+fn ctor_value_code_depth(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, dir List<List<int>>, value int, rec_dir List<List<int>>, rec_args List<List<int>>, rec_arena List<List<int>>, depth int, fuel List<int>, deadline i64) int {
+    if (depth > 8) { return -1 }
     var node = value
     var unwrap = 0
     for (unwrap < 8) {
@@ -292,6 +294,11 @@ fn ctor_value_code(pg List<int>, ast List<List<int>>, links List<List<int>>, src
     let nk = kind(pg, ast, node)
     if (nk == "affix-num" || nk == "int-lit") { return ty_i32() }
     if (nk == "true-kw" || nk == "false-kw") { return ty_bool() }
+    if (nk == "ctor-expr") {
+        let head = child_with_role(pg, ast, links, node, "ty")
+        if (head < 0) { return -1 }
+        return nominal_decl_code(pg, ast, links, src, dir, spelling(src, ast, head), rec_dir, rec_args, rec_arena, fuel, deadline)
+    }
     if (nk == "typed-ctor-expr") {
         let targs = child_with_role(pg, ast, links, node, "args")
         if (targs < 0) { return -1 }
@@ -303,7 +310,50 @@ fn ctor_value_code(pg List<int>, ast List<List<int>>, links List<List<int>>, src
         if (head < 0) { return -1 }
         return application_code(spelling(src, ast, head), codes, rec_dir, rec_args, rec_arena, fuel, deadline)
     }
+    if (nk == "ident") {
+        let nm = spelling(src, ast, node)
+        let pos = start_of(ast, node)
+        var at = parent(ast, node)
+        for (at >= 0) {
+            if (!take_step(fuel, deadline)) { return -100 }
+            if (kind_is(pg, ast, at, "block")) {
+                var matched = -1
+                var stmt = first_child(links, at)
+                for (stmt >= 0) {
+                    if (start_of(ast, stmt) >= pos) { break }
+                    var decl = stmt
+                    if (kind_is(pg, ast, stmt, "stmt")) {
+                        let inner = first_child(links, stmt)
+                        if (inner >= 0) { decl = inner }
+                    }
+                    let dk = kind(pg, ast, decl)
+                    if (dk == "let-stmt" || dk == "var-stmt") {
+                        let dnm = child_with_role(pg, ast, links, decl, "name")
+                        if (dnm >= 0 && spelling(src, ast, dnm) == nm) { matched = decl }
+                    }
+                    stmt = next_sibling(links, stmt)
+                }
+                if (matched >= 0) {
+                    let ann = child_with_role(pg, ast, links, matched, "ann")
+                    if (ann >= 0) {
+                        return resolve_type_code(pg, ast, links, src, dir, ann, paged_new(), 0, -1, paged_new(), paged_new(), paged_new(), rec_dir, rec_args, rec_arena, 0, fuel, deadline)
+                    }
+                    let val = child_with_role(pg, ast, links, matched, "value")
+                    if (val >= 0) {
+                        return ctor_value_code_depth(pg, ast, links, src, dir, val, rec_dir, rec_args, rec_arena, depth + 1, fuel, deadline)
+                    }
+                    return -1
+                }
+            }
+            if (kind_is(pg, ast, at, "fn-item")) { break }
+            at = parent(ast, at)
+        }
+    }
     return -1
+}
+
+fn ctor_value_code(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, dir List<List<int>>, value int, rec_dir List<List<int>>, rec_args List<List<int>>, rec_arena List<List<int>>, fuel List<int>, deadline i64) int {
+    return ctor_value_code_depth(pg, ast, links, src, dir, value, rec_dir, rec_args, rec_arena, 0, fuel, deadline)
 }
 
 fn use_matches_suffix(text Str, full_suffix Str) bool {
@@ -565,6 +615,33 @@ fn enclosing_fn_template(tpls List<List<int>>, tpl_stride int, ast List<List<int
         at = at + 1
     }
     return -1
+}
+
+fn is_builtin_generic_ty(name Str) bool {
+    return name == "Iter" || name == "List" || name == "Option" || name == "Result" || name == "Future" || name == "Slice" || name == "TaskRef"
+}
+
+fn nested_user_application(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, row int, fuel List<int>, deadline i64) int {
+    let start = start_of(ast, row)
+    var at = parent(ast, row)
+    for (at >= 0) {
+        if (!take_step(fuel, deadline)) { return -100 }
+        let node_kind = kind(pg, ast, at)
+        if (node_kind == "generic-ty") {
+            let head = child_with_role(pg, ast, links, at, "name")
+            if (head >= 0 && is_builtin_generic_ty(spelling(src, ast, head))) {
+                at = parent(ast, at)
+                continue
+            }
+            return 1
+        }
+        if (node_kind == "typed-ctor-expr" || node_kind == "generic-atom") {
+            let args = child_with_role(pg, ast, links, at, "args")
+            if (args >= 0 && start >= start_of(ast, args) && start < end_of(ast, args)) { return 1 }
+        }
+        at = parent(ast, at)
+    }
+    return 0
 }
 
 // A use site nested in another type application is materialized through the
@@ -1147,7 +1224,7 @@ pub fn run_type_pass(pg List<int>, ast List<List<int>>, links List<List<int>>, s
                 let tpl = match_template(pg, tts, src, ast, modules, head, fuel, deadline)
                 if (tpl == -100) { return bind_budget() }
                 if (tpl >= 0) {
-                    let nested = nested_application(pg, ast, links, row, fuel, deadline)
+                    let nested = nested_user_application(pg, ast, links, src, row, fuel, deadline)
                     if (nested < 0) { return bind_budget() }
                     let guarded = within_type_template(tts, ast, open, fuel, deadline)
                     if (guarded < 0) { return bind_budget() }
@@ -1293,7 +1370,7 @@ pub fn run_type_pass(pg List<int>, ast List<List<int>>, links List<List<int>>, s
                         let tpl = match_template(pg, tts, src, ast, modules, head, fuel, deadline)
                         if (tpl == -100) { return bind_budget() }
                         if (tpl >= 0) {
-                            let nested = nested_application(pg, ast, links, row, fuel, deadline)
+                            let nested = nested_user_application(pg, ast, links, src, row, fuel, deadline)
                             if (nested < 0) { return bind_budget() }
                             if (nested == 0) {
                                 var parts = paged_new()
@@ -1318,7 +1395,7 @@ pub fn run_type_pass(pg List<int>, ast List<List<int>>, links List<List<int>>, s
                             let tpl = match_template(pg, tts, src, ast, modules, head, fuel, deadline)
                             if (tpl == -100) { return bind_budget() }
                             if (tpl >= 0 && template_field(tts, tpl, 4) == 1 && paged_len(values) > 0) {
-                                let nested = nested_application(pg, ast, links, row, fuel, deadline)
+                                let nested = nested_user_application(pg, ast, links, src, row, fuel, deadline)
                                 if (nested < 0) { return bind_budget() }
                                 if (nested == 0) {
                                     let concrete = concrete_type_spelling(rec_dir, rec_arena, paged_get(values, 0))
@@ -1472,6 +1549,9 @@ pub fn run_type_pass(pg List<int>, ast List<List<int>>, links List<List<int>>, s
     var at = 0
     for (at < paged_len(tis)) {
         if (!take_step(fuel, deadline)) { return bind_budget() }
+        let inst_tpl = paged_get(tis, at)
+        let bstatus = check_type_param_bounds_names(pg, ast, links, src, dir, template_field(tts, inst_tpl, 2), tis, tarena, at, lines, fuel, deadline)
+        if (bstatus != 0) { return bstatus }
         let text = decl_text(pg, ast, links, src, tts, params, tis, tarena, at, fuel, deadline)
         if (text.len() == 0) { return instance_unsupported() }
         let ofs = push_bytes(inst_texts, text.clone())
