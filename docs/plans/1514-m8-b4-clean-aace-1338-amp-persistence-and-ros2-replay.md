@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1514
-status: executing
+status: execution_done
 feature_name: "M8 B4 · 脱 RACE 净仓下的 1338 内存安全、AMP 持久化/故障恢复与 ROS2 ForeignView 重放"
 author: [Antigravity]
 created_at: 2026-12-27
@@ -12,7 +12,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-lang/auto-ac, auto-av, auto-a2r, auto-host-runtime]
-current_step: 0
+current_step: 4
 total_steps: 6
 ---
 
@@ -78,6 +78,15 @@ python3 -B scripts/aace-module-dependencies.py --check --check-m8-isolation
 - V-02 / AC-02：AMP 三路径区分、`cte.foreign-forbidden`（`EXTERNAL_CALLS=0`）、持久化与损坏缓存恢复、`ace-source-cte` 57/57 全绿。
 - V-03 / AC-03：ROS2 `p1007_foreign_views` 7/7 + `m7_aa2r_full_diff`（RAII `6/6/0`）全绿，`test_m8_b4_safety_amp_verify.py` `<= 10.000s` 全绿。
 
+### 实测证据（2026-12-27 · Spark Linux ARM64 · `plan-1514-dev`）
+
+- **全量三阶段实跑**（`python3 -B scripts/m8_b4_safety_amp_verify.py --run --out "$P/m8-b4"`，耗时 `49s`）：产出 `$P/m8-b4/b4-safety-amp-report.json`（`schema = "m8.b4-safety-amp/1"`，`--validate-report` `valid = true, errors = []`），绑定 `sdk-v1`（`sdk_digest = 2d33ca91844c6757880b4a3da26598b2d65101c4aa275ea4fafca555bf127bf7`），`replay_receipt_sha256 = 48461a5dd6f2679a1181b029ac37f649a6a4a7ee7ce874768b2f155e3064499d`（与 `--replay-only` 模式逐字一致），全程 `race_invocations = 0`、`project_rs_invocations = 0`、`handwritten_syntax_files = 0`、`race_crates_count = 0`。
+  - **阶段 1（1338 净仓三端 + 21/21 对照）**：`s1338_move_reinit` 三端（`aac` `806,088 B` 静态 ARM64 ELF64 / `aav` `steps=22` / `aa2r` 离线 Rust）均得 `12`（`live_allocs = 0`）；`s1338_try_finally_cleanup` 三端（`aac` `1,238,944 B` 静态 ARM64 ELF64 `MN-COLL allocs=6/frees=6/live=0` / `aav` `steps=28` `live_allocs=0` / `aa2r` 离线 Rust）均得 `20`；`s1338_neg_use_after_move`（`mir.use-after-move`）与 `s1338_neg_immutable_write`（`verify.immutable-write`）均编译期拒控（`false_accepts = 0`）；`cli_four_command_parity` 四命令均得 `42`；既有 1338 参照 **21/21 PASS**（`ace-av` 8/8、`ace-native` 7/7、`auto-lang-ace-host::m6_inprocess_service` 6/6）。
+  - **阶段 2（AMP 持久化、故障恢复与真 `aav` CTE）**：`samp_cte_foreign_forbidden` 区分静态展开（`aav_cte_invocations=0`）、真 `aav` CTE（`AR01/OK/i32:42`, `STEPS=4`, `EXTERNAL_CALLS=0`, `LIVE_ALLOCS=0`）与新进程缓存命中（`aav_cte_invocations=0`），`print("forbidden")` 触发 `cte.foreign-forbidden`（`rc=3`, `EXTERNAL_CALLS=0`, `LIVE_ALLOCS=0`），死循环限步触发 `av.resource.instr-steps`（`rc=2`, `EXTERNAL_CALLS=0`）；`samp_cache_persist_and_tamper_recover` 完成 RACE 隔离冷建持久化 → 新进程暖命中（`recomputed=false`）→ 源码变更失效重算（`i32:49`）→ 盘上 `s.abc` 1B 翻转 fail-closed 拒控（`aace.cache/corrupt-artifact`）→ 清理重建逐字节恢复原 `hir_sha256` 与 `abc_sha256`（`live_allocs = 0`）；既有 `ace-source-cte` **57/57 PASS** + `m7_aav_full_diff` **9/9 PASS**。
+  - **阶段 3（ROS2 `ForeignView` 与 M6 FFI RAII）**：`p1007_foreign_views` **7/7 PASS** + `m7_aa2r_full_diff` **10/10 PASS**（含 M6 FFI RAII `created=6/drops=6/live=0`），收据与指南均诚实登记 ROS2 实板归 ROS2 专项（`R06-01..12`）、新 IPC 归 M13。
+- **快速单测与负控**（`python3 -B scripts/test_m8_b4_safety_amp_verify.py`）：**11/11 PASS**（`<= 0.05s << 10.000s`，零隐式构建）。
+- **M8 依赖与隔离门禁**（`python3 -B scripts/aace-module-dependencies.py --check --check-m8-isolation`）：**PASS**（`violations = 0`）。
+
 ## 7. 验收标准
 
 - AC-01 · work：脱 RACE 净仓三端（`aac`/`aav`/`aa2r`）通过 1338 P0/P1 正反例重放（0 误接受、`live=0`、`race_invocations=0`）+ 既有 1338 21/21 全绿。
@@ -87,16 +96,17 @@ python3 -B scripts/aace-module-dependencies.py --check --check-m8-isolation
 
 ## 8. 执行步骤
 
-- [ ] T-01 · work · 依 Design 78 §6 与 `PLAN-1510` SDK 冻结 1338 / AMP / ROS2 统一样本集与 `m8.b4-safety-amp/1` Schema。
-- [ ] T-02 · work · 实现 `scripts/m8_b4_safety_amp_verify.py`（支持 `--sdk`/`--cli` 供 `M8-C1` 三路恢复复用）与 `scripts/test_m8_b4_safety_amp_verify.py`（`<= 10.000s`）。
-- [ ] T-03 · work · 在 Spark Linux ARM64 实跑 `m8_b4_safety_amp_verify.py --run --out "$P/m8-b4"`，取证全部 1338、AMP 持久化/恢复与 ROS2 `ForeignView` 实测收据。
-- [ ] T-04 · work · 编写 `docs/guides/m8-safety-amp-recovery-replay.md`，复核 `test_m8_b4_safety_amp_verify.py` 与 `--check-m8-isolation`，提交至专树 `plan-1514-dev`（worktree `~/.codex/worktrees/plan-1514`）。
+- [x] T-01 · work · 依 Design 78 §6 与 `PLAN-1510` SDK 冻结 1338 / AMP / ROS2 统一样本集与 `m8.b4-safety-amp/1` Schema。
+- [x] T-02 · work · 实现 `scripts/m8_b4_safety_amp_verify.py`（支持 `--sdk`/`--cli` 供 `M8-C1` 三路恢复复用）与 `scripts/test_m8_b4_safety_amp_verify.py`（`<= 10.000s`）。
+- [x] T-03 · work · 在 Spark Linux ARM64 实跑 `m8_b4_safety_amp_verify.py --run --out "$P/m8-b4"`，取证全部 1338、AMP 持久化/恢复与 ROS2 `ForeignView` 实测收据。
+- [x] T-04 · work · 编写 `docs/guides/m8-safety-amp-recovery-replay.md`，复核 `test_m8_b4_safety_amp_verify.py` 与 `--check-m8-isolation`，提交至专树 `plan-1514-dev`（worktree `~/.codex/worktrees/plan-1514`）。
 - [ ] T-05 · review · 独立复审复跑脚本与负控，核查 0 误接受、`live=0`、`EXTERNAL_CALLS=0`，记录 `docs/reviews/plan-1514.md`。
 - [ ] T-06 · merge · 合入 `master`、落 `SD-1514-01`、同步路线图、发布报告并归档清理。
 
 ## 9. 复审记录
 
 - 2026-12-27 · stage: new · PLAN-1514 r1 · outcome: pass · next: work（semantic baseline: `auto-lang@f9608acf78`, Batch 1 4/4 archived, authorized by user `/goal` + `启动实施`）。
+- 2026-12-27 · stage: work · PLAN-1514 r1 · outcome: execution_done · next: review（worktree: `~/.codex/worktrees/plan-1514`, branch: `plan-1514-dev`, base: `f7943b9dbb`; full `--run` PASS `49s`, `replay_receipt_sha256=48461a5dd6f2679a...`, 1338 3-component + 21/21, AMP 3-path + tamper recovery + 57/57 + 9/9, ROS2 `p1007_foreign_views` 7/7 + `m7_aa2r_full_diff` 10/10, `test_m8_b4_safety_amp_verify.py` 11/11 `<=0.05s`, `--check-m8-isolation` PASS `violations=0`）。
 
 ## 10. 待澄清事项
 
