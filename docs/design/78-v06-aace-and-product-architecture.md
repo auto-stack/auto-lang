@@ -276,15 +276,15 @@ M4 用显式选择并行运行生成版和手写版。共同能力按相同输�
 
 <a id="bootstrap"></a>
 
-## 4. M7 两条构建路径（[M7 专项路线图](strategy/v06-m7-delivery-roadmap.md)）
+## 4. M7 两条构建路径（[M7 专项路线图](strategy/v06-m7-delivery-roadmap.md) · Spark Linux ARM64 签收 `v0.6-M7`）
 
-Gen 表示一次构建中的代次。首次种子可以来自 RAC 工具链，稳定后由上一版已验证的 ACE 担任 Gen0。编译器自身采用新语法前，先让上一代种子支持它并保存可回放快照。绑定源码树、语法、标准库、目标、运行库、ABI、provider、构建器和链接选项。M7 已在 `v0.6-M6` 基础上正式启动首批四案（`PLAN-1496`～`1499`），同步推进共享生成式前端、AAC、AAV 与 AA2R。
+Gen 表示一次构建中的代次。首次种子可以来自 RAC 工具链，稳定后由上一版已验证的 ACE 担任 Gen0。编译器自身采用新语法前，先让上一代种子支持它并保存可回放快照。绑定源码树、语法、标准库、目标、运行库、ABI、provider、构建器和链接选项。**M7 已于 Spark Linux ARM64 完成三批 11 案（`PLAN-1496`～`1506` + `auto-parser@216385f974`）双路径自举与联合签收（`v0.6-M7`）**，权威证据、实测性能对照、最终 `verified` 双清单与 M8/M8.5 交接边界见 [m7-bootstrap-signoff-checklist.md](../guides/m7-bootstrap-signoff-checklist.md)（全期保持产品默认 RACE、AACE 显式启用、`aace-dev` 只读，主仓盘上 4 份手写语法机文件零改动保留供 RACE 参考至 M8.5-E）。
 
-**生成器与编译器共同自举。** 绑定 `auto-parser-auto` 源码、Grammar 与方言 Schema 版本、profile、Overlay 顺序、运行底座和生成模块摘要。用上一已验种子构建 Auto 生成器，直接读取语法源并生成这一代前端，再用含该前端的编译器重建下一代生成器和编译器。逐代记录实际执行者，验证同输入生成源码字节一致。Parser-019 的 Rust 预处理 `APIR1` 结果仅作历史对照。隔离旧语法机和 Rust 生成器后两条路径均可复建，才删除手写语法机与旧表。删除后再从干净树复验。
+**生成器与编译器共同自举（已实证）。** 绑定 `auto-parser-auto`（`auto-parser@216385f974`，10 模块 7,033 行）、Grammar 与方言 Schema 版本、profile、Overlay 顺序、运行底座和生成模块摘要。`PLAN-1500` 将生成式五模块（`generated-auto-av`）设为 AACE 默认并严格隔离 4 份手写文件；`PLAN-1504` 完成三代隔离重生成 5/5 `aac` 与 40/40 多配置逐字节一致及 1B 篡改检出；`PLAN-1506` 在零手写语法机 80 文件隔离闭包上完成清缓存干净重建（5/5 套件 48/48 PASS，0 手写文件、0 `use app.syntax_*` 导入）。
 
-1. **Native 自举。** 种子构建 Gen1，Gen1 从同一源码生成 Gen2，Gen2 再生成 Gen3。逐模块核对、执行三代独立语料与真实产物。固定点比较 ABC 与机器产物，任何可忽略字段必须预先列明。每代验证 CTE、FFI 及失败路径，不能回落 RACE。AV 可用于执行模块及差分测试，不额外强制在解释器内嵌套运行整条编译链。
-2. **Rust 源码恢复。** AA2R 转译包含自身、AAC、AAV、共享层及 Auto 生成器的源码，保存生成的 Rust 工程、依赖锁、工具链版本、生成绑定、原生服务与构建清单、哈希及说明。在没有 Auto 二进制和手写 RACE 的环境用 Rust 工具链及声明的原生依赖重建，再用所得 ACE 编译同源 AACE，复验行为与 Native 固定点。从恢复的工具重新生成前端并核对模块摘要，禁止手改生成源码。不同构建路径的宿主二进制可不同，共享算法仍需独立预期。
-3. **性能选择。** 沿用[M4 的两种模式](#m4-gen1)，对比相同输入下 Cranelift 原生构建与优化构建。rustc 优化级 1、3、ThinLTO、按需 PGO 是优化选型实验，均归入 `release`。保持溢出、陷阱、资源和 ABI 语义一致。分报构建 ACE、用 ACE 编译用户工程、运行用户产物的耗时，另测冷构建、增量 P90、内存、包大小和自编译时间。A2R 可间接使用 LLVM 优化 Gen1，不能据此推定 Gen2 或用户原生产物提速。高性能发行选择以实测为准，直接 LLVM 后端不列为本版前置。
+1. **Native 自举（已实证，`PLAN-1497` / `1501` / `1504`）。** 种子构建 Gen1，Gen1 从同一源码生成 Gen2，Gen2 再生成 Gen3。Spark ARM64 实测 `Gen2 == Gen3` Compiler（`12,983,416 B`）与 Boot（`1,279,696 B`，退出码 `1713488671`）及 `s.abc` 均 **0 字节原始差异**，821/821 三代全量 CL 逐行 0 差异（`635 PASS / 31 FAIL / 86 named_gap / 0 adapter_error`），AMP（57/57+26/26）、1338（21/21）与 `aac-cert` 8 类篡改反控全绿。
+2. **Rust 源码恢复（已实证，`PLAN-1498` / `1499` / `1502` / `1503` / `1505`）。** 纯 Auto `aa2r/`（5 文件 6,726 行，静态 ELF64 `3,391,640 B`）转译四组件全闭包共 **120 文件**为零外部依赖、零手写 RACE、零手改 `.rs` 离线 Rust 快照（`Cargo.lock` `e37fb7ea8a1e3fca…`），在最小 `PATH` 零 Auto 二进制隔离环境经 `CARGO_NET_OFFLINE=true cargo build --offline --locked --release`（`53.72s`）重建并通过四向自证（5/5 前端重生成逐字节一致、120/120 `gen1==gen2` 逐字节一致、AAC 788 B `gcd` ABC 逐字节一致、AAV 全语义/AGE/CTE 等价）。
+3. **性能选择（已实测，`PLAN-1506`）。** 沿用[M4 的两种模式](#m4-gen1)，Spark ARM64 实测同源 `debug`（Direct AC / Cranelift）冷建 `38.785s` vs `release`（A2R / rustc-LLVM）`87.105s`（`debug` 冷建快 `2.25×`），暖命中均 `< 0.20s`；5 项代表负载直接编译中位数合计 `debug` `7,210.045ms` vs `release` `94.687ms`（`release` 快 **`76.15×`**，ABC 与诊断 100% 逐字节等价）。开发默认 `debug`，全量语料/吞吐显式 `release`，直接 LLVM 后端仍不列为本版前置。
 
 <a id="cutover"></a>
 

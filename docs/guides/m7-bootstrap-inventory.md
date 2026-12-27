@@ -1,6 +1,6 @@
 # M7 AACE 自举统一台账、Spark CL/CS 基线与双清单合同（Spark Linux ARM64）
 
-[PLAN-1496](../plans/1496-m7-aace-bootstrap-baseline-and-dual-manifests.md) · [M7 专项路线图](../design/strategy/v06-m7-delivery-roadmap.md) · [M6 统一服务签收清单](m6-service-signoff-checklist.md) · [平台分工与双清单](../design/strategy/v06-m4-m13-platforms.md#m7) · [1143/1375 认证基线](../specs/auto-ac/aac-certification.md)
+[PLAN-1496](../plans/1496-m7-aace-bootstrap-baseline-and-dual-manifests.md) · [**M7 统一自举签收清单 (`v0.6-M7`)**](m7-bootstrap-signoff-checklist.md) · [M7 专项路线图](../design/strategy/v06-m7-delivery-roadmap.md) · [M6 统一服务签收清单](m6-service-signoff-checklist.md) · [平台分工与双清单](../design/strategy/v06-m4-m13-platforms.md#m7) · [1143/1375 认证基线](../specs/auto-ac/aac-certification.md)
 
 > **基线声明与诚实边界**：本台账是联合 **v0.6-M7（共享生成式前端 + AAC + AAV + AA2R 完整自举）** 在 **Spark Linux ARM64（`aarch64-unknown-linux-gnu`）** 上的单点事实起点，冻结于 `auto-lang@0546e27070620bd1666ce4854d1b07bcd01dc9fb`、`Cargo.lock` SHA-256 `bc95528dd5016c3ac8e8f6f448b34fdd688511bf1d9de48a4f1932917b22e784` 与只读 `auto-parser@1f0973b43a43837f3229ef71b751ac5a1a14ff1c`。所有 CL/CS 与双清单数字均为本机 Spark ARM64 实测产出，**绝不以 Windows `PLAN-1375` 数据冒充 Spark 基线**。产品默认保持 **RACE**、AACE 显式启用、`aace-dev` 只读保留。
 
@@ -158,7 +158,7 @@
 | `source_baseline` | `auto_lang_commit=0546e27070620bd1666ce4854d1b07bcd01dc9fb`、`cargo_lock_sha256=bc95528dd5016c3ac8e8f6f448b34fdd688511bf1d9de48a4f1932917b22e784`、`auto_parser_commit=1f0973b43a43837f3229ef71b751ac5a1a14ff1c` |
 | `compilers` | `gen0`（`prepare-gen1` SHA-256 `f8fb9d1b09f80426...`）、`gen1_debug`（`direct-ac`/`cranelift`，`compile_exe_sha256=08926f7037f314b0...`）、`gen1_release`（`a2r`/`rustc-llvm`，`compile_exe_sha256=0177f42288f9a4fa...`），共享源指纹 BLAKE3 `86b844fc5727a59e...` |
 | `seed_provenance` | `policy="dual-path-bootstrap"`, `default_product_impl="RACE"`, `aace_activation="explicit-opt-in"`, `aace_dev_readonly=true` |
-| `aa2r_recovery_snapshot` | 基线起点 `state="not_yet_generated"`（`owner="M7-C2"`）；**现已于 `PLAN-1505`（`M7-C2` ✅，`a5f1b4ea85`）推进至 `state="verified"`**（四组件 120 文件零外依离线快照 `Cargo.lock` `e37fb7ea8a1e3fca…`，零 Auto 种子 `cargo build --offline --locked --release` 四向自证通过，待 `M7-C3` 写入最终发布版双清单） |
+| `aa2r_recovery_snapshot` | 基线起点 `state="not_yet_generated"`（`owner="M7-C2"`）；**现已于 `PLAN-1505`（`M7-C2` ✅，`a5f1b4ea85`）推进至 `state="verified"`，并由 `PLAN-1506`（`M7-C3`）写入最终签收双清单**（见 [m7-bootstrap-signoff-checklist.md](m7-bootstrap-signoff-checklist.md) §6：四组件 120 文件零外依离线快照 `Cargo.lock` `e37fb7ea8a1e3fca…`，零 Auto 种子 `cargo build --offline --locked --release` 四向自证通过，5/5 跨目标与状态负控全拒） |
 
 ### 5.2 目标清单 `m7.target-manifest/1`（`$P/run/target-manifest.json`）
 
@@ -215,3 +215,5 @@ python3 -B scripts/test_m7_baseline_audit.py
 # 3. AACE 模块依赖与 M7 零 RACE 回落门禁
 python3 -B scripts/aace-module-dependencies.py --check
 ```
+
+> **M7-C3 终验与签收入口（`PLAN-1506`）**：完整双路径自举收据、无手写语法机 80 文件干净重建（48/48 PASS）、Spark ARM64 `debug` vs `release` 实测对照、最终 `verified` 双清单与 M8/M8.5 交接边界详见 [m7-bootstrap-signoff-checklist.md](m7-bootstrap-signoff-checklist.md)（校验入口：`scripts/m7_c3_joint_verify.py` & `scripts/test_m7_c3_joint_verify.py`）。
