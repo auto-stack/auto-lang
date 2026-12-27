@@ -2,6 +2,8 @@
 
 ## v0.6 联合设计（2026-12-13）
 
+**2026-12-28 · [Design 85 · AACE 原生优化](85-aace-native-optimization.md)**　后续优化直接在 AAC 和它调用的共享机器后端实施。1483、1490 按原案继续。见[专项取舍与待确认分案](strategy/v06-ace-performance-roadmap.md#order)。
+
 **2026-12-24 · AACE 研发与切换。** [M4～M8 仅 Spark 签收](78-v06-aace-and-product-architecture.md#platform-scope)，[M5 实现选择](78-v06-aace-and-product-architecture.md#ace-impl)与执行后端分开。[M8.5](strategy/v06-m4-m13-platforms.md#m85)按 Spark、ARM64 来宾、Windows、x64 来宾、正式替换的顺序验收。
 
 **2026-12-21 · M4 提前开展**　[Design 78 的独立研发线](78-v06-aace-and-product-architecture.md#aace-dev)与[生成式前端](78-v06-aace-and-product-architecture.md#generated-frontend)规定 AutoParser、AACE 和领域实现的职责。[首批基础](strategy/v06-m4-delivery-roadmap.md#spark-first)之后，[第二批工程与事件验证](strategy/v06-m4-delivery-roadmap.md#spark-second)按[生成模块的消费边界](78-v06-aace-and-product-architecture.md#m4-generated-consumers)在 Spark 独立开展。
@@ -298,9 +300,9 @@ plans 记录过程并在收尾时经 `/auto-plan:merge` 把知识沉淀回 specs
 | [auto-hir-atom-text](strategy/auto-hir-atom-text.md) | HIR Atom 文本映射与完整样例：双槽简写、类型化引用、函数、控制流、参数求值顺序及反例矩阵 | 📝 Draft（2026-10-04；尚未经 parser/verifier 验收） |
 | [auto-ac-subset-and-target](strategy/auto-ac-subset-and-target.md) | AC 计算核心、文本/数据工具与 AAC 子集分期；Windows x64 原生目标文件、链接与执行闭环 | 📝 Draft（2026-10-04；Cranelift/自举分期已确认，具体子集待验收） |
 | [auto-native-backend-evolution](strategy/auto-native-backend-evolution.md) | **ACE架构及AAC/AAV规划总入口**（原AC/AV/AJ总路线）；§0汇总Design39–44、增量/cache/热重载和block演进、AV程序/替换路线与Plan核验流程 | 路线方向已确认；2026-10-20补ACE称谓与导航，技术合同与交付证据按专题/Spec/Plan核实 |
-| [ACE · Cranelift 使用优化](strategy/ace-cranelift-optimization.md) | 用 Gen1 短迭代与批量验证选择编译配置，核对原生发射、缓存与消费准入 | v0.6 与 M6 并行，[1481–1489 草案](strategy/v06-ace-performance-roadmap.md#order) |
-| [ACE · Auto 中端优化](strategy/ace-middle-end-optimization.md) | 受检 MIR 局部变换的选择、合法性、复验与跨代采用 | v0.6 与 M6 并行，[1490–1491 草案](strategy/v06-ace-performance-roadmap.md#order) |
-| [ACE · Spark 性能专项分案](strategy/v06-ace-performance-roadmap.md) | 两方向共用的实测口径、优先级、依赖和组合复验 | PLAN-1481～1492 待确认 |
+| [ACE · Cranelift 使用优化](strategy/ace-cranelift-optimization.md) | Gen1 原案与 AACE 的 Bridge 配置、发射、复用和驻留 | [1483 在途，后续改案待确认](strategy/v06-ace-performance-roadmap.md#order) |
+| [ACE · Auto 中端优化](strategy/ace-middle-end-optimization.md) | 在 Auto 内选取、实现和重验一条原生 MIR 规则 | [1490 在途，1491 r2 条件实施](strategy/v06-ace-performance-roadmap.md#order) |
+| [AACE · Spark 原生优化专项](strategy/v06-ace-performance-roadmap.md) | 既有计划取舍、执行依赖、指标、组合及三代恢复 | [Design 85](85-aace-native-optimization.md) · 1520～1522 与改案待确认 |
 | [ace-implementation-handoff](strategy/ace-implementation-handoff.md) | ACE长会话决策、有限交付基线、862–866/870/871任务及S/N/H交接 | 2026-10-28续接快照；current Spec与revision绑定交付收据为准，附新会话prompt |
 | [shared-a2x-and-hir-to-rust-roadmap](strategy/shared-a2x-and-hir-to-rust-roadmap.md) | 892标量→902 record/text→904集合/变体；type片段修复同包与S/P/H | 规划r4（2026-11-01）；904 drafting r2/0-of-14，与893/903分窗，其他后继未编号 |
 | [auto-acc-bootstrap-contract](strategy/auto-acc-bootstrap-contract.md) | ACC 自举主体与公共 HIR 阶段契约：S0–S6 阶段表、pass 合同模板与非法变换反例、后端桥候选矩阵、Gen1–3 代际判据（PLAN-743 T-04） | 📝 Draft（2026-10-04；契约未冻结，实施计划按节认领） |

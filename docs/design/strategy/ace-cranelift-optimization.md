@@ -1,6 +1,8 @@
 # ACE · 用 Cranelift 加快 Gen1 重建与开发验证
 
-2026-12-26 · v0.6 专题设计，[Spark 分案与共同验收](v06-ace-performance-roadmap.md#order)已确认。[1481 基线](../../reports/plan-1481.md)已交，配置身份见[制备指南 §9](../../guides/gen1-build-modes.md#spark-identity)，性能选型归 1483。配套 [原生性能路线](auto-native-backend-evolution.md#ace-native-performance) · [Auto 中端](ace-middle-end-optimization.md) · [Gen1 构建指南](../../guides/gen1-build-modes.md)
+2026-12-28 · [Design 85 §3](../85-aace-native-optimization.md#bridge) · [专项分案与验收](v06-ace-performance-roadmap.md#order) · [原生性能路线](auto-native-backend-evolution.md#ace-native-performance) · [Auto 中端](ace-middle-end-optimization.md)
+
+**后续优化转向 AACE 实际调用的 Bridge，见 [§6](#aace-bridge)。** 新案与改案待确认。§1～5 保留 2026-12-26 的 Gen1 实验依据。[1481 基线](../../reports/plan-1481.md)和 [1482 配置身份](../../guides/gen1-build-modes.md#spark-identity)已交。[1483](../../plans/1483-ace-cranelift-config-trials.md) 继续按 r1 选型，[1490](../../plans/1490-ace-mir-hotspots.md) 继续按 r1 采样与复核，均保持原样本、分母和门槛。两案只证明各自测过的路径。
 
 **首先回答一个问题。** 修改 AACE 之后，用哪种 Cranelift 配置能最早看到正确结果？同一份 Gen1 如果要运行整批回归，最省时间的配置可能不同。因此同时记录一次修改的等待时间、跑完整批的总时间和构建峰值内存。
 
@@ -40,9 +42,11 @@
 
 ## 4. 判断下一处优化该做在哪里
 
+**Gen1 历史分析。** 下表保留最初的瓶颈假设。Rust 直接 AC 的降级、扫描与裁剪专案 1484、1487 拟取消，旧实施安排停止调度。AAC 的降级成本由 1520 在 Auto 实现中重测。
+
 当前收据中的直接 AC 合计包含 `lowering`、`authorize`、`units_admit`、`emit`。保留现有计时口径，在发射内部再拆出布局、ISA 与上下文构造、CLIF 构造、`define_function`、对象完成与写出。记录总墙钟、CPU 时间、真实峰值内存和在途对象字节。嵌套阶段不重复相加，重叠阶段以端到端墙钟为准。
 
-| 主要耗时或峰值 | 下一项单独验证的改动 | 防止误判 |
+| 主要耗时或峰值 | 原设想 | 防止误判 |
 |---|---|---|
 | 重复降级、扫描或裁剪 | 先试模块定义索引与复用校验事实，再试减少克隆和提前计算可达集 | 对照入口、初始化、闭包边、诊断和权限。统计扫描、降级、可达及实际发射单元数。 |
 | ISA、布局或上下文 | 在目标和参数相同时复用 ISA。仅在输入与校验条件完全相同时复用布局。逐函数重置状态 | 变换后失效、跨函数符号、重定位和故障恢复须有反例。 |
@@ -54,4 +58,33 @@
 - 批量验证在同一源码版本上跑同一批用例，分列需重建与可复用的总时间。制备只计一次。明确列出覆盖与排除项，避免把跳过的样本算成速度提升。
 - 复用 [mode_diff](../../../tests/aac-gen1/src/mode_diff.rs) 和 [Spark 正反例](../../../tests/aac-gen1/tests/spark_gen1.rs)，另补同一 `debug` 模式下的配置差分。逐例核对独立期望、诊断位置、报告、ABC、AV 值、原生结果与失败清理。重放 1449 的五例、`missing_name` 和真实消费入口。跨模式对照不能替代同模式对照。
 - 按触面运行 [固定组](../../../scripts/test-groups.toml)，至少核对直接影响的 `ace-native`、`ace-aac-gen1` 及实际清单消费者。保留平台排除和未执行项。Gen1 计时单列，正式压力另按原 `cargo t ace-perf` 合同执行。
-- 按[统一指标](auto-native-backend-evolution.md#ace-perf-metrics)分别给出短迭代、批量和内存的取舍。若只缩短局部发射、整轮未受益，保持默认值。向 M7 交付能复建的组合、原配置、变更原因和失败样本。按同一配置验证完整自举，M8 再验工程复建。
+- 按[统一指标](auto-native-backend-evolution.md#ace-perf-metrics)分别给出短迭代、批量和内存的取舍。若只缩短局部发射、整轮未受益，保持默认值。原定移交 M7、M8 的复建配方、原配置、变更原因和失败样本由新专项承接。两里程碑已独立签收，新增优化须重新验证。
+
+<a id="aace-bridge"></a>
+
+## 6. AACE 原生后端的配置与对象发射（拟）
+
+**先确定谁调用了哪个发射器。** 在 Spark Linux ARM64 上，[1520](../../plans/1520-aace-native-baseline.md) 拟分别测量 SDK 多模块工程与编译器自举。两者均由 Auto AAC 产生 ABC，Rust Bridge 复验后输出对象，宿主链接并验证。使用同版同负载重建 A/A，记录实际调用、耗时、进程树峰值及链接输入。Gen1 直接 AC 的 `none + backtracking` 与其历史时长不能作为以下路径的默认值和分母。
+
+| 当前路径（`master@2753f8ddfe`） | 实际发射与边界 |
+|---|---|
+| [M8 CLI](../../../crates/auto-lang-ace-host/examples/m8-aace-cli.rs) 显式 `--ace-impl=auto build` | `route_abc_header` 把 profile 4、6 送托管集合，1、2、3、7 送普通原生对象。用真实集合工程见证命中。标量工程作对照。`run` 经 AAV，单独核回归 |
+| [gen-next](../../../tests/aac-gen1/src/bin/gen-next.rs) 编译 Compiler 与 Boot | Spark 将 NativeCollections 转为 NativeHostedCollections。关闭 seed、stage1 和 stage2 后确认 Bridge 实际执行，逐代报告父子编译器、ABC、对象、ELF 和运行断言 |
+| [Bridge](../../../crates/aac-bridge/src/execution.rs) 的 `spark_collections_objects` | 全体准入后按序发射。[集合发射器](../../../crates/native/src/collections_lower.rs) 的托管函数使用 `make_isa_for_target_speed`，普通集合用 `make_isa_for_target`，即 `speed` 和 `none`。二者均未显式指定分配器，须读回实际值。普通集合若仅服务测试覆盖则单列 |
+
+### 6.1 配置如何到达对象
+
+[1521](../../plans/1521-aace-bridge-codegen.md) 拟由受信实验宿主显式选择隔离的 worker，绑定本次用途、SDK、父代工具、输入、目标、ABI、权限、预算、规则版本与原生配置。保持 AQ01/AR01 公开格式。用户源码、请求内容和继承环境均不能指定实验选项或输出根。先用显式同值与原路对照，再分别固定分配器切换优化级、固定优化级切换分配器。保持输入 ABC 一致，关闭中端候选。
+
+在实际 ObjectModule 处逐函数读取 ISA。两种宿主都须核回复 ID、请求摘要、独立配置记录、单元顺序及载荷摘要，再追到 LLD 和实际运行。故意改首函数选项、交换合法回复或错配工具时，在链接前拒绝。标量、外部调用、包装、shim 和运行库各按原配置单列。错误候选不隐式回落，回到原配置须另轮实证。
+
+### 6.2 按同一发射循环的生命周期验证
+
+| 提案 | 约束与验收依据 |
+|---|---|
+| [1485 请求内复用](../../plans/1485-ace-native-emission-reuse.md) | 分测只读 ISA、布局和上下文。普通集合两次布局参数均为 `(false,true)`，托管先 `(true,false)` 再 `(true,true)`，须保留不同条件的检查。单元各有独立对象模块，恢复失败即丢弃状态 |
+| [1486 跨请求缓存](../../plans/1486-ace-gen1-function-cache.md) | 受信宿主显式限定私有库。核单元、调用接口、全局与调度依赖、规则和有效后端配置。整包命中、函数命中和强冷分列，以实际跳过发射及链接消费相同字节为证。原请求仍须完整准入，坏件拒用后复验重开 |
+| [1488 单线程驻留](../../plans/1488-ace-streaming-objects.md) | 量单元最后使用、对象追加、扩容及父子同驻。保留完整 AR01、累计预算和原错误次序，计算额外在途工作的可证余量 |
+| [1489 有界并行](../../plans/1489-ace-bounded-emission.md) | 只有内存上界与可并行发射占比均支持时才试验。用原序协调发放、验收、缓存提交、错误与回收。确定性和资源上限独立验收 |
+
+各案按[专项顺序](v06-ace-performance-roadmap.md#order)串行接入，先核可省上限，依据[同版日常与批量判据](v06-ace-performance-roadmap.md#gates)逐项保留或定量否决。缺证保持待验。1492 组合复验后由 1522 验证同配置固定点、逐代语料、隔离 SDK 和恢复。保持普通入口、认证及 M8.5 冻结件不变。

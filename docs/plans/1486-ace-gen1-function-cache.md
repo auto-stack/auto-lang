@@ -4,10 +4,10 @@ status: drafting
 feature_name: ace-gen1-function-cache
 author: [Codex]
 created_at: 2026-12-26
-updated_at: 2026-12-26
-plan_revision: 1
+updated_at: 2026-12-28
+plan_revision: 2
 priority: P1
-depends_on: [PLAN-1483]
+depends_on: [PLAN-1485]
 supersedes_spec_components: [docs/specs/auto-ac/mir-native-cache.md]
 new_spec_components: []
 touched_goals: []
@@ -16,90 +16,92 @@ current_step: 0
 total_steps: 6
 ---
 
-# [PLAN-1486] Gen1 直接 AC 的函数级 ELF 复用与精确失效
+# [PLAN-1486] AACE · 跨 Bridge 请求复用已验函数对象与精确失效
 
 ## 0. 变更摘要
 
-整件制备未命中时，验证能否只重发真正受影响的 ARM64 函数对象。先计收益上限，再决定是否保留实验通道。
+**调整，r2 待确认。** 既有编号与文件名保留。将函数级复用移到 AACE 自举和工程构建的 Spark 集合对象路径。只有上层未跳过本次请求、发射器真的少编函数且链接器消费了对应对象，才计函数命中。
 
 ## 1. 目标
 
-降低真实函数编辑、重启和撤销成本。把“命中”落实到没有再次构造 CLIF、没有调用机器码发射、链接确实读取了核验过的对象。保留授权、原始检查、接口准入、链接与结果判定。
+降低工程函数体编辑、重开和撤销成本，另报编译器重建。独立验证命中、精确失效、冷建等价、失败后恢复以及多付的键计算、校验、磁盘和常驻内存代价。
 
 ## 2. 架构方案
 
-整件制备键维持完整闭包。其未命中后，在受检单元和接口产生之后、`emit_unit_elf_for` 之前增加可关闭的查找层。优先复用现有 store 的分页、冲突处理与 ELF 检查。缓存不得授予权限、替代原始验证或持久化测试通过状态。
+宿主核配置与工具，显式授权实验私有库 → Bridge 校验当次 ABC、能力、入口及全部单元 → 为可证明独立的集合函数推导对象键 → 校验命中载荷或按原路发射 → 原序组装 AR01 → 宿主验当前响应并链接、运行。每个请求重建 wrapper、shim 和支持对象。
 
 ## 3. 技术栈
 
-`crates/native/src/{linux_lang,closures_layout,closures_lower,cache,link_driver}.rs`、`crates/av/src/elf_admission.rs`、`tests/aac-gen1/src/{lib,direct_ac,preparation_cache}.rs`。ARM64 ELF64、ManagedStore、BLAKE3、1482 实际原生配置。不修改 Windows COFF 或原有 x86/ARM 控制台对象格式。
+Spark Linux ARM64、Auto AAC、Rust Bridge、Cranelift、BLAKE3、ELF64 AArch64、LLD。只在 auto-lang 的隔离实验启用，保持 AQ01/AR01、SDK 格式、公开模式、认证、RACE 默认与 M8.5 验收不变。
 
 ## 4. 需求分析与背景调查
 
-[专项路线与依赖](../design/strategy/v06-ace-performance-roadmap.md#order) · [测量约定](../design/strategy/v06-ace-performance-roadmap.md#measure) · [Cranelift 专题](../design/strategy/ace-cranelift-optimization.md) · [仓库总览](../specs/overview.md) · [Gen1 交付合同](../specs/auto-ac/aac-service-boundary.md)。代码审计基面 `master@595d7013f1`，仅本仓 Spark Linux ARM64。生产默认 RACE，显式 AACE。M6 同文件改动串行对齐，不改变 M6～M8.5 签收或现有认证。
+[Design 85 §3](../design/85-aace-native-optimization.md#bridge) · [分案顺序](../design/strategy/v06-ace-performance-roadmap.md#order) · [规范总览](../specs/overview.md) · [单元缓存](../specs/auto-ac/mir-native-cache.md) · [服务契约](../specs/auto-ac/aac-service-boundary.md) · [M8 SDK](../guides/m8-aace-cli-and-sdk.md)
 
-[单元缓存合同](../specs/auto-ac/mir-native-cache.md)及 `spark_object_1390` 已验证目标隔离。当前 `CoffMeta::for_unit_elf_target` 仍有固定 flags/backend/runtime 标签，Gen1 的 `build_stdlib_ac_linux_inner` 直接逐个发射。`closures_layout::unit_fp` 基于克隆后清空 spans 的 ABC 编码，要核目标适用性和成本。前置为 1483 结论，若 1484/1485 已交需按实际入口重定基线，冻结单一配置。与 1487、1491 的键边界串行协调。
+- 在 `master@2753f8ddfe`，`tests/aac-gen1/src/bin/gen-next.rs::run_for_target` 可命中 stage1 ABC、已验 seed 或 stage2 整包。`crates/auto-lang-ace-host/examples/m8-aace-cli.rs::invoke_sdk_bridge` 对 build 用单次 worker 并核响应分段。其 `AaceCacheNamespace` 目录存在不能证明函数对象曾被消费。
+- `crates/av/src/cache.rs::split_units` 重映射类型、常量和调用签名，携带全局表及能力。`crates/aac-bridge/src/execution.rs::spark_collections_objects` 还传入语言错误开关和调度目标表。`crates/native/src/cache.rs::CoffMeta::for_unit_elf_target` 绑定固定 flags 和运行库标签，旧 `mn-elf 1` 不足以描述本案。
+- 接 [1485](1485-ace-native-emission-reuse.md) 的实际发射与准入证据。若 1485 全部否决，使用已验逐单元原路。沿 1520 负载和 1521 的身份要求，按 1491 实际结果绑定规则或明确关闭。与 1488、1489 串行变更同一循环，不动 1483、1490。
 
 ## 5. 详细设计
 
-1. **先分账。** 观察整件 miss 后变更函数比例、依赖扇出、逐对象发射时间和峰值。比较关闭、空库、热库和读写开销。禁止用重复打开整件代替对象命中。限定专树、P 内独立 namespace、可删除容量和逐次读写预算。
-2. **键与可信来源。** 从当前受检结果计算 owner、逻辑符号、签名及环境布局、MIR 语义与编码版本、函数体、实际引用的类型/常量/静态数据、被调签名及重定位目标。逐项记录代码生成器实现与依赖指纹、Cranelift、有效 flags/分配器、CPU 特性、目标、ABI、运行库内容、授权条件、错误通道、调试及位置策略、中端规则版本/参数、变换后结果摘要。仅在证明位置无关后才可去 spans。若将来读到被调函数体或特化假设，必须纳入真实依赖。
-3. **分开两层失效。** 整件键仍含嵌入全源的 preparer_digest。函数层单独绑定发射实现、锁与编译特性，不能直接用整件摘要让局部编辑全部失效，也不能删掉生产者身份。遇到不透明输入或身份不完整则禁用该项复用，记录原因。`--cold` 强制两层都绕过读取，另设仅测试的整件 miss 控制。装配、授权、手动回退及旧清单隔离仍照 1482。
-4. **读、写和消费。** 先核 `admit_elf_unit_meta` 所需目标三轴。若现有键不能表达新域，新增隔离的版本和前缀，不重解释 `mn-elf 1`。用当前外部预期核清单、页、对象摘要、机器号、导出、导入及 RELA。结构检查无法证明任意指令语义，限本案受信本地生产者，不接外来裸对象。命中直接送同一载荷给链接器，包装、shim 与运行库独立核对。
-5. **故障。** 坏件拒绝、隔离，按原策略冷重建，校验下一次重开。并发同键冲突不覆盖原件，暂存失败、取消、预算满均保留旧发布指针。记录已写页、活引用和回收结果。负收益撤回接线、保留可复跑结论。
+1. **先算可省上限。** 追整包未命中后的逐函数变更集、依赖扇出、可复用函数的发射时间。按同版原路、空库、热库、强冷分别计量。先冻结 1520 的样本、D 主指标、磁盘容量、单项和累计读写预算。
+2. **隔离访问。** 仅可信父进程在实验入口显式指定本案 `$P` 下受管私有根及期望生产者。拒绝从用户程序、AQ01、环境默认值或陌生目录取得对象。工程和自举按用途隔离。先验证授权、ABI、所有输入和单元，含托管模式两种不同布局条件。不能依赖 1485 已保留某种复用。外部 provider、标量、CT、非 Spark 通道不尝试命中。
+3. **对象键。** 由当前已验单元复算 owner、逻辑符号、函数体、签名、类型与常量、布局、调用接口、重定位目标、平台导入及全局表。绑定 MIR 语义与编码版本、规则版本与参数及变换结果、实际读到的调度表、错误模式、权限、目标和 ABI、CPU、有效 ISA、分配器、编译工具、运行库和调试策略。签名外读到的被调体也纳入。只有证明函数对象不读时才可排除 nonce、跨度等字段。工具与 SDK 身份独立于用户编辑。整源、完整 ABC 与请求摘要仍核当前绑定，不把它们一律塞入函数键。缺事实不复用。
+4. **存储和发布。** 先核现有 ManagedStore 的分页、校验和冲突处理可否在净仓服务中复用。使用独立版本及命名空间，不重释旧键。由可信生产记录绑定键和对象摘要，核页、长度、符号、导入、ELF 机器号 183 与 RELA。先确认 `crates/av/src/elf_admission.rs::check_elf_unit` 覆盖真实集合对象。不能证明相容的载荷不缓存，不放宽既有校验。仅校验 ELF 结构不足以证明语义。
+5. **消费与故障。** 复用同一份已核字节，经 `append_object` 送完整 AR01。宿主核本轮请求 ID、请求摘要、响应、逐段摘要及实际交给 LLD 的对象。候选仅写私有暂存，成功后原子发布，冲突不覆盖有效映射。可恢复坏件须拒用并隔离，按原路重建，复核下一次重开命中。取消、超限和写失败不发布半套结果，清理暂存及活引用。禁用缓存后原路可用。向 1488 交释放边界，向 1492 交各层命中、失效和回退数据，更新路线。
 
 ### 规范增量
 
 | delta_id | add/modify/retire | target | before/after | rationale | acceptance IDs |
 |---|---|---|---|---|---|
-| SD-01 | modify | docs/specs/auto-ac/mir-native-cache.md | 原 ELF 单元域未覆盖 Gen1 closures，若保留则增列专用身份、真实跳过、强冷与坏件恢复边界 | 防止跨域错用 | AC-01、AC-02、AC-03 |
+| SD-01 | modify | docs/specs/auto-ac/mir-native-cache.md | 保持原 Linux 单元域。若采用，增列 Spark AACE 集合对象实验域的身份、失效、强冷和恢复 | 隔离旧键，防止错件消费 | AC-01、AC-02、AC-03 |
 
-否决时不沉淀未交能力，复审清空对应影响字段。路线记录覆盖率与是否接入。
+若否决，复审记录 SD-01 不适用并清空相应影响字段。
 
 ## 6. 测试设计
 
-work 待跑。沿 1481 准备两模式与工具，T-02 扩展 `tests/aac-gen1/examples/gen1-cycle.rs` 的内部 `--suite objects --root "$P/objects"`。T-03 在 `crates/native` 已注册测试或显式注册的新目标补真实 closures；复用控制台检查作旁证。
+全部待执行。按 [M8 指南 §3](../guides/m8-aace-cli-and-sdk.md) 和 1520 在本案 `$P` 独立复建。显式指定同版 Bridge、已准入父代及各轮独立绝对路径。实验组的 gen-next 由驱动另传 1520 拟设的 `--experiment-parent "$RECEIPT"`。T-02 拟加 `crates/aac-bridge/tests/conformance.rs` 的 Spark 对象用例，T-03 拟为 `scripts/aace_native_cycle.py` 加 `cache` 套件。保留 `gen-next --no-cache` 作为全层冷建，预置热函数库并核实际零读取、零写入。函数热测仅在独立实验中禁用 seed、stage1 和 stage2，留下函数库，另测上层实际命中。
 
-| 编号 | 真实入口与控制 | 判据 |
+| 用例 | 入口与反控 | 判定 |
 |---|---|---|
-| V-01 · AC-01 | 新库 → 仅整件 miss → 重启 → body-only → 撤销 → 双层强冷 | 已热且未改时禁发射探针不触发，命中对象摘要与链接输入逐个一致。独立 caller/helper/旁支三函数中只改 helper 仅重发 1，撤销命中旧对象重发 0。强冷全发射 |
-| V-02 · AC-01 | 改签名并合法改调用者、错签名、改环境捕获、换版本、换配置、缩权 | 按独立依赖表精确失效，旁支复用。非法调用与越权在发射前拒绝，未命中不掩盖错误。真实 AACE 编辑另报变化集，不套三函数数字 |
-| V-03 · AC-02 | 换机型、错符号、改 RELA/页/清单、同名换体、并发写入、取消、磁盘失败 | 拒绝错误载荷，未提交的代次不可见。旧件可运行；复原后首读重建、再次重开命中，无重复残留 |
-| V-04 · AC-03 | 同配置开关，1481 成功/拒绝、真实编辑和批量 | 与双层强冷的 ABC、原生值、诊断、首错及清理一致；计键计算、验证、I/O、发射、链接、全链与峰值 |
+| V-01 · AC-01 | 新增集合工程以 caller 调 helper 和独立旁支。显式 `--ace-impl=auto build --verify-run`，空库、跨进程重开、同宽只改 helper 常量、撤销、强冷 | 真实 hosted 入口，预期 42→43→42。非内联且接口与其他有效依赖未变时，编辑重发 1、撤销重发 0。热命中禁调 CLIF 和机器码的探针通过，强冷必触发。逐个比对链接输入 |
+| V-02 · AC-01 | 合法改签名并改 caller，另投错签名、换模式、改规则、换 SDK、缩权、改调度表及全局布局。再用 `gen-next --target linux-arm64 --compiler-entry` 编译 Compiler | 按独立手写依赖表核失效。非法调用和越权仍按原阶段拒绝，无缓存写入。另去掉 --compiler-entry 冷建 Boot 并核 `expected_boot_reduction()`。子编译器实编 42 探针，按实际受影响集合计数，不套用三函数数字 |
+| V-03 · AC-02 | 更换同名函数体、页、导出、机器号、RELA 或整份旧响应，模拟并发同键冲突、取消、磁盘满、容量淘汰 | 首读不消费错误对象。旧良品可运行，恢复后强冷等价并再次命中。冲突、清理和淘汰可追踪，半成品不可见 |
+| V-04 · AC-03 | 1520 原工程、集合工程和自举，分别跑编辑成功、准确拒绝、撤销、重启、批量 | 对照当次冷建的 ABC、诊断首错、ELF 行为与清理。分层列全量、可用、查询、命中、拒绝、重发、实链数和净耗时，整包命中时不计函数命中 |
 
 ~~~bash
-cargo test -p ace-native --test spark_object_1390 -- --test-threads=1
-cargo test -p ace-aac-gen1-conformance --features spark-integration --test spark_gen1 -- --test-threads=1
-cargo t ace-native ace-aac-gen1 ace-aac-bridge
+cargo test --offline --locked -p ace-native --test spark_object_1390 -- --test-threads=1
+cargo test --offline --locked -p ace-aac-gen1-conformance --bin gen-next stage2_cache_roundtrip_and_tamper_rejection
+cargo t ace-native ace-aac-bridge ace-aac-gen1 ace-facade
+python3 -B scripts/aace_native_cycle.py --suite cache --root "$P"
 ~~~
 
-若改 ELF 验证器，追加 `ace-spark-av` 及实际使用方。保留 Spark 与原平台覆盖差异。
+旧对象和整包用例仅核兼容。按实际触面追加 `cargo t auto-host-runtime` 或 `cargo t ace-av ace-spark-av`。核真实选中数，平台排除和工具受限分列，不计通过。
 
 ## 7. 验收标准
 
-若 T-01 证明上限不足，AC-01/02 仅复核原路径、对照灵敏度与否决依据，候选专属检查逐条标明未实施和不适用。缺测或正确性故障不能作为无收益结论。
-
-- AC-01 · work · V-01/02 逐键对账分母，命中与实际跳过一致率 100%，无陈旧复用。保留实现至少在一组真实 AACE 编辑证明未变对象被消费，非内联单变夹具满足 1/0 重发。
-- AC-02 · work · V-03 错误对象、越权、半套发布和旧件损坏各 0。下一次读取与双层强冷结果一致。关闭实验仍能正常重建。
-- AC-03 · work · 按[判据 D](../design/strategy/v06-ace-performance-roadmap.md#gates)先冻结。参考编辑 P90 或峰值降 ≥15%，另一项和冷建各退 ≤5%，另列批量、磁盘增长与拒绝 P90。仅高命中无净收益则否决。上限不足时交分解与定量否决，未实现路径均列未验。
-- AC-04 · review · 独立按 §6 分辨真实成功与错误对照，漏项、债务、告警和 Spec 影响有结论，未闭阻断为 0。
-- AC-05 · merge · 冻结并集、主线落点与归档可追溯，核清证据和目录，未知残留为 0。
+- **AC-01 · work** V-01/02 证明真实 AACE 编辑复用、失效和重启。分母无缺失，函数命中与实际跳过、消费逐个一致，合法配置和权限不串用。
+- **AC-02 · work** V-03 坏件消费、越权和错误发布均为零。下一次真实重开与强冷行为一致，无未解释写入或资源残留。
+- **AC-03 · work** V-04 按[门槛 D](../design/strategy/v06-ace-performance-roadmap.md#gates)核同版 A/A 噪声。成功编辑 P90 或峰值降 ≥15%，另一项和冷建各退 ≤5%。另报批量、磁盘和拒绝尾部。上限不足时复验原路和定量否决，未执行的候选专属检查显式列不适用。缺证或正确性失败不能作否决。
+- **AC-04 · review** 独立复核实际跳过与链接载荷、负控灵敏度、恢复、遗漏、债务、警告、格式与 SD-01。
+- **AC-05 · merge** 冻结受影响组并集和真实消费者复验，记录执行、排除、分段时间、提交与清理结果。
 
 ## 8. 执行步骤
 
-仅授权起草。确认后按[工作流](../design/strategy/v06-ace-performance-roadmap.md#workflow)从最新已验 master 建 `~/autostack/.wt/lang-1486/auto-lang`（`plan-1486-dev`），登记 `P=~/autostack/plan-artifacts/plan-1486`。不得在树内创建链接。
+r2 确认后从 Spark 已验 `master` 建 `~/autostack/.wt/lang-1486/auto-lang`、`plan-1486-dev`。登记 `$P=~/autostack/plan-artifacts/plan-1486` 及任务，簿记留主检出。
 
-- [ ] T-01 · work · 复核 1483 与 `linux_lang.rs`，追实际依赖和缓存上限，冻结 V-01～04、负载、容量与 D（AC-01/03）。
-- [ ] T-02 · work · 接 T-01，核 `cache.rs`、`closures_layout.rs` 的域隔离与键，新增对象实验及手写失效表，先跑 V-01/02（AC-01）。
-- [ ] T-03 · work · 接 T-02，连接 §3 制备/发射/链接，验证真实载荷和事务恢复，跑 V-01～03（AC-01/02）。
-- [ ] T-04 · work · 接 T-03，跑 V-04 和 §6 适用命令，逐项决定保留或撤销并核原路（AC-01～03）。若 T-01 已证无空间，T-02/03 仅核失效表和否决依据。
-- [ ] T-05 · review · T-04 后独立逐条复核 AC-01～03 和 §6 反例、实际消费者、未跑项、告警与规范增量，记录冻结提交和结论。修复退回原树重验（AC-04）。
-- [ ] T-06 · merge · T-05 通过后复验冻结并集，核真实子项与批量回归到期，合回 master，更新本案[路线条目](../design/strategy/v06-ace-performance-roadmap.md#order)、报告与适用 Spec，归档并按 guard 和登记清理专树、分支与材料（AC-05）。
+- [ ] T-01 work · 接 1485。在 `execution.rs` 与 `gen-next.rs` 复核准入、整包命中和可省上限，冻结 V-01～04、容量与 D，AC-01/03。
+- [ ] T-02 work · 接 T-01。在 `cache.rs`、`collections_lower.rs` 和 Bridge 核 §5 键、域、真实对象及失效表，V-01/02，AC-01。
+- [ ] T-03 work · 接 T-02。串接 `m8-aace-cli.rs`、`gen-next.rs`、Bridge 实验和链接，实测 V-01～03，AC-01/02。已证上限不足时 T-02/03 仅核否决依据与原路。
+- [ ] T-04 work · 接 T-03。执行 §6 适用组与 V-04，核关闭与恢复，决定保留范围，AC-01～03。
+- [ ] T-05 review · 接 T-04。同树独立复核冻结提交、故障和成本归因，AC-04。
+- [ ] T-06 merge · 接独立通过。执行 AC-05、核批量到期，合回 master、更新路线、报告及适用 Spec，归档，守卫 clean 后清理专树与材料并对账。
 
 ## 9. 复审记录
 
-`stage: new` · `PLAN-1486 r1` · `outcome: pass`（草案编制） · `next: work`（用户确认及前置满足后）。未执行、未复审，无性能结论。work 在 §7 追加命令、样本、首败、重试与排除，独立复审在此绑定提交、反例与处置。
+- `stage: new` · `PLAN-1486 r1` · `outcome: pass`（草案编制）· `next: work`（当时待确认及前置满足）。原快照 `00e2119348`，调查基面 `595d7013f1`。原批获确认，未执行、未复审，无性能结论。旧路径停止调度。
+- `stage: new` · `PLAN-1486 r2` · `outcome: pass`（仅编制）· `next: work` 须先确认 r2 并核 1485 结论。用户已决定转向 AACE，本案未获实施授权。确认时登记批准快照。
 
 ## 10. 待澄清事项
 
-T-01 由本案核可独立于嵌入源码变化的发射实现身份。若不能可靠隔离，停止跨编辑复用并报告边界，不放松身份校验。
+T-01/02 由 Bridge 和缓存负责人核可信生产者、对象格式及净仓依赖。无法证明身份或需要改变公开协议时，在改动前提出具体缺口并另行裁定。不得靠跳过验证、扩容或引入 RACE 源码前端实现复用。

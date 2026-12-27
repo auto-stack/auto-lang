@@ -11,7 +11,7 @@
 
 > [Auto ROS2 SDK](design/57-auto-ros2-sdk.md) 属于 v0.6 专项，初步 SDK 已交付。官方示例、真实工作流和发行验收见[专项路线](design/strategy/ros2-sdk-delivery-roadmap.md)。多版本扩展、系统适配与机器人新算法仍按各自范围后续选择。
 
-> **2026-12-26 · ACE 性能排期。** Cranelift 使用与编译流水线优化、Auto 中端首个变换已提前列入 [v0.6 自举期间的工作](roadmap-v0.6.md#joint-m4-m13)。本页只保留后续扩展，阶段目标和指标见 [ACE 后端路线 §5](design/strategy/auto-native-backend-evolution.md#ace-native-performance)。
+> **2026-12-28 · ACE 性能排期。** [v0.6 AACE 原生专项](design/strategy/v06-ace-performance-roadmap.md#order)负责当前 AAC 与共享 Bridge 的同源测量、单项与组合复验。后续扩展按[实际瓶颈和收益](design/strategy/auto-native-backend-evolution.md#ace-native-performance)另行决策。
 
 ## 1. 如何使用
 

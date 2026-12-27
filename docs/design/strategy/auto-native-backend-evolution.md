@@ -1,6 +1,6 @@
 # ACE架构总路线：统一编译、解释、JIT、转译与增量热重载
 
-> **2026-12-26 · [v0.6 启动两项原生优化](#ace-native-performance)。** 现在就用 Spark 上已有的 Gen1 缩短 AACE 修改、重建和验证的总时间。先测 Cranelift 的现有配置和编译流水线，同期在 Auto 中端验证首个高频变换。M7 用真实自举验证，M8 用工程复建验证。v0.7 及以后按剩余瓶颈扩展。
+> **2026-12-28 · [AACE 原生优化](#ace-native-performance)。** 1483、1490 按原案继续。后续编译优化直接进入 Auto 写成的 AAC 和可独立运行的共享 Rust 后端。新计划与取舍见[专项路线](v06-ace-performance-roadmap.md#order)。
 
 > **2026-12-13 · v0.6 联合路线。** [Design 78](../78-v06-aace-and-product-architecture.md#bootstrap)和[版本路线](../../roadmap-v0.6.md#joint-m4-m13)取代以下旧版次。M6 验 Rust 服务，M7 同验 AAC、AAV、AA2R，M8 在 Spark 独立复建，M8.5 接管。Cranelift 继续发射用户原生程序。先用 AA2R → rustc 验证高性能 Gen1，区分编译器构建、编译用户工程和目标程序运行三类成本。§5 的深入优化按实测排期，直接 LLVM 后端不阻塞本版。
 
@@ -334,20 +334,17 @@ Rust AC 可直接调用库；Auto ACC 通过明确桥接继续调用它。
 
 ### 5.1 实施顺序与阶段出口
 
-**Spark 实施入口。** [Cranelift 使用优化](ace-cranelift-optimization.md)先交同一源码版本的基线、配置传递和分段计时。[Auto 中端优化](ace-middle-end-optimization.md)可并行分析热点与反例，再复用同一验证集和配置记录。两项各自验证、最后组合复测。[Spark 专项路线](v06-ace-performance-roadmap.md#order)维护 PLAN-1481～1492 的依赖、证据与采用条件。
+**2026-12-28 · [Design 85](../85-aace-native-optimization.md) 与 [Spark 专项路线](v06-ace-performance-roadmap.md#order)。** 保留直接 AC 生成 Gen1 的既有实验。后续不在 RACE 另做优化，所有改动都须追到 AAC 自举或真实用户工程的生产者。下列新安排待确认。
 
-**首要目标是缩短一次真实开发循环。** 从修改 AACE 源码开始，计入必要的工具重编、Gen1 制备或复用、运行选定验证集，直到拿到正确结果或准确诊断。已有 Gen1 能执行这些工作，优化可以立即开始。先固定同源基线，再分别验证 Cranelift 使用方式和 Auto 中端，最后测组合效果。
-
-| 阶段 | 目标与技术选择 | 何时可以结束本阶段 |
+| 阶段 | 实施位置 | 出口 |
 |---|---|---|
-| v0.6 现在 · Spark 基线 | 复用 Gen1 的 `debug` 直接 AC 和 `release` A2R 两条路径。锁定同一源码、工具和验证集，复测冷建、命中、实际函数体修改及撤销。 | 能逐段解释制备、编译器执行、Worker 全链和内存峰值。保留可重放的正确与拒绝样本。 |
-| v0.6 与 M6 并行 · 先测 Cranelift | 先对比 §5.2 的三组配置。若准入和降级占主导，优先复用分析与对象，减少重复扫描、复制和常驻数据。 | 对短迭代和批量验证分别给出总耗时、重编函数数和峰值内存。能明确挑出可用配置，或说明维持原配置的原因。 |
-| v0.6 与 M6 并行 · 同期做中端 | 根据同一批 Gen1 热点，在受检 HIR 或 Typed MIR 上实现一个可独立开关、有语义证明的变换，先由直接 AC 消费。 | 对照关闭和开启，给出操作次数、运行收益、编译代价和失效范围。正反例、清理与缓存恢复通过后，才组合验证。见 §5.3。 |
-| v0.6 M7 · 真实自举 | 接入已通过 M6 验证的服务。用合规种子跑 `Gen0 → Gen1 → Gen2 → Gen3`，对照 AAC 实际采用与关闭优化的结果。 | 分报各代耗时、总时间和峰值内存。每种配置内独立验固定点，配置间核语义、独立语料及恢复。Gen1 的局部收益不能替后继代签收。 |
-| v0.6 M8 · 独立工程复建 | 用候选工具链干净重建真实 CLI、SDK 和应用，复测编辑、增量、批量验证及用户产物。 | 核实收益能在真实开发和发行流程重现。保留未获益项、资源代价和回退路径，按 M8.5 平台顺序再验证。 |
+| 已交与在途 | 1481、1482 已交。1483 测 Gen1 函数对象配置，1490 核实动态热点 | 保留原 r1 口径和反例，分别说明成本与证据边界 |
+| 真实基线与首条规则 | 当前 AAC 原生 build 和自编译重测，按证据选取最多一条 [Auto MIR 规则](ace-middle-end-optimization.md) | 受检输入、候选重验、实际消费及关闭路径均有证据。无合法候选则不实施 |
+| AACE 共享后端 | [Bridge 的 Cranelift 配置](ace-cranelift-optimization.md#aace-bridge)、发射状态、函数缓存、驻留与有界并行 | 逐项核实际采用、可省上界、失败顺序和独立收益，允许实测否决 |
+| 组合与跨代复验 | 1492 核相互影响，1522 用同版配置冷建后继两代和净仓 SDK | 组内固定点、逐代回归、三路恢复、用户工程、回退和 M8.5 差异清单 |
 | v0.7 及以后 · 按瓶颈扩展 | 扩大已证实的中端变换与跨模块优化。若发布程序仍受指令质量限制，试直接 LLVM。若编辑仍受发射限制，试单目标快速后端。 | 对照优化后的 Cranelift，按 §5.4 和 §6 决定是否采用。若热点在前端、链接、Worker 或运行库，优先改对应环节。 |
 
-**依赖与范围。** [M4、M5 的 Spark 复验](https://github.com/auto-stack/auto-lang/blob/0a43610bb3dadfc53702012d24da7b014427ad34/docs/reports/plan-1467.md#L13-L20)已有两种 Gen1 产物。现在可以优化种子构建 Gen1 的路径和 Gen1 自身执行，先在 Spark Linux ARM64 验证。[Spark 原生对象服务](../../specs/auto-ac/aac-service-boundary.md#spark-linux-arm64-的本机服务plan-1406)仍有能力边界。后继代所需宿主服务、真实三代认证与恢复沿用 [Design 78](../78-v06-aace-and-product-architecture.md#bootstrap) 和[平台分工](v06-m4-m13-platforms.md#m7)。[既有固定点](../../specs/auto-ac/aac-certification.md)和[1143 未通过项](../../plans/archive/1143-aac-cl-three-generation-certification.md)分别保留。首批实验可随验证结果分项采用，未获益时保留原配置，不把试验百分比或新机器后端列为 M6 退出条件。
+[M7](../../guides/m7-bootstrap-signoff-checklist.md) 与 [M8](../../guides/m8-candidate-signoff-checklist.md) 已在 Spark 签收。上述新组合独立复验，不重开旧案，不改变默认或 M8.5 站点验收。下列 Gen1 历史实测保留作 1483、1490 的背景。
 
 #### Spark 实例 · 构建 Gen1 和运行 Gen1 的成本
 
@@ -377,7 +374,7 @@ Rust AC 可直接调用库；Auto ACC 通过明确桥接继续调用它。
 
 **先用同一批受检 MIR 比配置。** 固定目标 CPU、ABI、运行库、链接方式和制备器。每次只改变一个因素，测发射时间、峰值内存、寄存器溢出、代码尺寸和程序运行时间。下表是内部实验配置，保持 [Gen1 的两个公开模式](../78-v06-aace-and-product-architecture.md#m4-gen1)。
 
-首轮在 Spark 的 `debug` 直接 AC 路径比较前三行，`release` 保持原样作外部对照。先固定寄存器分配器比较 `none` 与 `speed`，看多花的制备时间能否由更快的 Gen1 收回。再固定 `none` 试 `single_pass`，看快速重建是否牺牲过多执行性能。体积敏感时再测第四行。
+1483 在 Spark 的 `debug` 直接 AC 路径比较前三组，`release` 仅作外部参照。候选体积触发原约定时再测第四组。AACE 的 hosted 发射已有 speed，后续以每条 Bridge 通路实际读回的设置为对照，并独立核分配器。
 
 | `opt_level` | `regalloc_algorithm` | 要验证的问题 |
 |---|---|---|
@@ -388,12 +385,12 @@ Rust AC 可直接调用库；Auto ACC 通过明确桥接继续调用它。
 
 [Cranelift 设置](https://docs.wasmtime.dev/api/src/cranelift_codegen_meta/shared/settings.rs.html)说明算法取舍。核对 ARM64 函数对象实际采用的设置。把原生参数和中端版本写入制备清单、消费校验和[对象缓存键](../../specs/auto-ac/mir-native-cache.md)，独立于 rustc 参数。两层缓存分别验证命中、错配拒绝和恢复。沿用 [Gen1 认证准入](https://github.com/auto-stack/auto-lang/blob/0a43610bb3dadfc53702012d24da7b014427ad34/docs/guides/gen1-build-modes.md#L81-L84)，`aac-cert` 读取 Gen1 仍要求 v3 清单和 `release`。开发配置的提速不会改变认证资格。
 
-**再减少需要编译的工作。** 下列候选来自代码检查，按实测占比选择首项，不预设哪一项最慢。
+**AACE 的实测候选。** 分开核 AAC 和机器后端。旧的 Rust 直接 AC 重复扫描与二次降级不再立项。
 
 | 观察位置 | 首个实验 | 判别收益的计数 |
 |---|---|---|
-| [单元构造与裁剪](../../../crates/native/src/closures_driver.rs)和[逐函数降级](../../../crates/lowering/src/hir_adapter.rs) | 复用模块索引和一次校验的定义事实。先避免重复搜索和克隆，再验证从入口、全局初始化、闭包等根按需生成可达单元。保留全程序诊断和权限检查。 | 扫描的定义数、实际降级与可达函数数、复制字节、准入时间 |
-| [Linux 原生入口](../../../crates/native/src/linux_lang.rs)和[对象发射](../../../crates/native/src/closures_lower.rs) | 对比逐单元构造与按目标复用 ISA、重置上下文、复用已核布局。比较串行、限制并发和分批写出后及时释放。 | ISA 构造次数、在途单元峰值、分阶段内存、CPU 时间、墙钟和 I/O |
+| [AAC 原生降级](../../../aac/hir/core_hir.at) | 1520 分测可达性、降级、验证与编码。如有新的 Auto 热点，再按证据立题 | 原始定义、到达集合、生成单元、动态扫描和实际复制量 |
+| [Bridge](../../../crates/aac-bridge/src/execution.rs)和[集合发射](../../../crates/native/src/collections_lower.rs) | 在相同准入条件下试复用 ISA、布局或 Context，先验峰值上界再试并行 | 实际 ISA、创建及准入次数、发射时间、在途字节、峰值和失败回收 |
 | [已有函数级缓存](../../specs/auto-ac/mir-native-cache.md)与实际产品入口 | 核对命中后跳过了哪些步骤。分开测常驻会话、重启、函数体变更、签名变更和撤销。若链接在关键路径上，再试增量链接。 | 真正跳过的阶段、对象命中与重发数、失效调用方、链接与加载时间 |
 
 <a id="ace-middle-end"></a>
@@ -419,17 +416,17 @@ Checked HIR ── 类型、借用、效果、调用目标等事实 ──→ A2
 | 用范围与借用事实消除重复检查、冗余读取 | 调用、写入或循环迭代不会破坏证明，保留首次失败和副作用顺序 | 运行时检查次数、访存、循环吞吐、边界失败与异常清理 |
 | 已知调用目标去虚拟化、有界内联和容器特化 | 被调函数体、类型参数与热重载假设可追踪，变更后能精确失效 | 间接调用数、运行时间、代码膨胀、编译耗时和调用方重编数 |
 
-**v0.6 首例。** 先看 Gen1 验证集的热点和实际 MIR。例如 [`use_matches_suffix`](https://github.com/auto-stack/auto-lang/blob/0a43610bb3dadfc53702012d24da7b014427ad34/aac/semantics/instances/instances_types.at#L309-L319) 多次读取文本长度。只有在重复读取仍存在、频度足够、同一借用未变化且首读已成功时，才试复用长度。按[中端设计 §3](ace-middle-end-optimization.md#3-首个实验如何选)核对多字节文本、长度单位、错误顺序、资源计量和跟踪事件。不能证明等价时保留原操作。
+**1490 的调查起点。** 后续须在当前 AAC 重验实际 MIR 和执行成本。例如 [`use_matches_suffix`](https://github.com/auto-stack/auto-lang/blob/0a43610bb3dadfc53702012d24da7b014427ad34/aac/semantics/instances/instances_types.at#L309-L319) 多次读取文本长度。只有在重复读取仍存在、频度足够、同一借用未变化且首读已成功时，才试复用长度。按[中端设计 §3](ace-middle-end-optimization.md#3-首个实验如何选)核对多字节文本、长度单位、错误顺序、资源计量和跟踪事件。不能证明等价时保留原操作。
 
-若 [closures 路径](../../../crates/native/src/closures_lower.rs)的传参成本更高，改查 `mn_coll_frame_open`、`mn_coll_share`、`mn_coll_move`、`mn_coll_clone` 和实际堆分配。[运行库](../../../crates/collections-runtime/src/lib.rs)可复用帧存储，调用次数和堆分配要分开看。首批择一验证，保留变换前后的受检表示与反例。M7 由 Auto 主体实际执行和重验变换。首轮保持公开 ABI、MIR/ABC 格式和 AV、CTE、A2X 默认行为不变。
+必要时追踪 [AAC 集合发射](../../../crates/native/src/collections_lower.rs)的帧、share、move、clone 与真实分配，区分运行库调用次数与堆分配。新规则由 Auto 选择并重验，经 ABC 交由 Bridge 复核。保持公开 ABI、MIR/ABC 格式和 AAV、CT、AA2R 默认行为不变。
 
 <a id="ace-perf-metrics"></a>
 
 ### 5.4 性能验证与取舍
 
-**v0.6 首轮计时。** 对每个候选分别测两条真实路径。短迭代从修改一个 AACE 函数体到首个正确结果或预期拒绝，核对产物已反映新源码。批量验证从一次制备到跑完固定用例集，另报已有 Gen1 时的复用成本。先重放 1449 的五例、`missing_name` 和实际消费方的回归，再扩至代表性工程。分列制备、Gen1 纯执行和 Worker 全链。Worker 已含 Gen1 执行时间，总计只加一次。只改注释无法证明语义变更后的增量收益。
+**v0.6 计时。** 1483、1490 按已冻结 Gen1 工作量收尾。后续从真实工程源码编辑计至新 ELF 的独立断言；另测当前 AAC 重建下一代到最后一次批量验证，分列已有编译器复用成本、可执行文件运行和峰值。见[完整口径](v06-ace-performance-roadmap.md#measure)。
 
-**对照方法。** 固定同机、目标与 CPU 特性、工具链、源码闭包、输入、运行库、检查策略和缓存初态。M6～M8 先在 Spark 上做同机对照，其他平台按[既定顺序](v06-m4-m13-platforms.md#m85)分别验证。先测 AC 原配置，再单改 Cranelift 配置、单改流水线、单开中端变换，最后测组合。固定其余条件，交错重放基线与候选，记录样本数、中位数、离散范围、长尾、失败和回退。差异落在基线波动内时保留原配置。
+**对照方法。** 同机固定目标、CPU、源闭包、工具、运行库、权限、预算、链接和缓存初态。Spark 上以当前 AACE 原路为对照，依次单测中端、Cranelift 和流水线，再测组合。交错重放并核样本数、中位数、离散程度、尾部、失败与回退。其他平台分别验收。
 
 | 分开计量的工作 | 样本与指标 | 参考目标及适用范围 |
 |---|---|---|
@@ -441,8 +438,8 @@ Checked HIR ── 类型、借用、效果、调用目标等事实 ──→ A2
 
 | 决策 | 参照 | 值得扩大试验的信号 |
 |---|---|---|
-| 采用日常开发配置或流水线改进 | 同入口现行 AC | 函数体修改到首个结果的 P90 或构建峰值内存下降 ≥15%，另一项及冷建耗时回退均 ≤5% |
-| 在 AACE 批量验证中采用候选配置 | 同一份 Gen1 源码、同一验证集、现行直接 AC | 从制备到验证结束的总耗时中位数下降 ≥10%，峰值内存增幅 ≤5%。分别报告需重建与可复用的结果。仅批量受益时保持日常默认不变。 |
+| 采用日常开发配置或流水线改进 | 同入口现行 AACE | 函数体修改到首个结果的 P90 或构建峰值内存下降 ≥15%，另一项及冷建耗时回退均 ≤5% |
+| 在 AACE 批量验证中采用候选配置 | 同版 AAC、同一验证集、实际 Bridge 默认配置 | 从制备到验证结束的总耗时中位数下降 ≥10%，峰值内存增幅 ≤5%。分别报告需重建与可复用的结果。仅批量受益时保持日常默认不变。 |
 | 保留一个中端变换 | 同一后端、同一配置关闭该变换 | 目标负载运行时间或分配字节下降 ≥10%，同时有端到端收益，编译耗时和峰值内存增幅各 ≤5% |
 | 扩大直接 LLVM 发布试验 | 已优化的 Cranelift 发布配置 | 代表性发布负载的耗时比 `几何平均(T_直接LLVM / T_优化后Cranelift) ≤ 0.85`，列明额外构建时间、内存、工具链和包体积成本 |
 | 扩大自研快速后端试验 | 已优化的 Cranelift 开发配置 | 真实编辑到结果 P90 下降 ≥25%，构建峰值内存不增加，另报运行减速、调试与平台缺口 |

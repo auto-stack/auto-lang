@@ -14,7 +14,7 @@ Stage 0.5 fork-rustc 方案"（当日在 auto-musk 会话推导定案）；同�
 
 ## 当前路线更新（2026-10-04，优先于下文历史阶段顺序）
 
-2026-12-26 更新。v0.6 以 Cranelift 支持原生自举，同期优化其使用方式并验证 Auto 中端首个变换。
+2026-12-28 更新。v0.6 在 1483、1490 的原有对照后直接优化 [AACE 与共享 Cranelift 服务](../85-aace-native-optimization.md)，不为 RACE 另做优化。
 v0.7 及以后按[自举和开发验证结果](auto-native-backend-evolution.md#ace-native-performance)决定低层 IR、SSA 和新后端实验的范围。
 具体版本、Windows ABI/对象/展开/模块能力仍按探针和独立 Plan 验证。
 完整比较、接口、自举与切换门槛见 [AC/ACC 后端演进](auto-native-backend-evolution.md)。

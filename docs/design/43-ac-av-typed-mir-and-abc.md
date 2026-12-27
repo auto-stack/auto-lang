@@ -77,9 +77,9 @@ MIR verifier 检查引用及类型、块终结和控制流、定义与初始化�
 
 ### 3.1 v0.6 自举期间的 MIR 与 CLIF 优化（2026-12-26）
 
-v0.6 即用 Spark Gen1 验证两项优化。[AC 对比 Cranelift 现有配置](strategy/ace-cranelift-optimization.md)，包括优化级、寄存器分配选项与单元复用。[Auto 中端](strategy/ace-middle-end-optimization.md)从同一验证集选择一项高频、可独立关闭的变换，验证等价后先供直接 AC 使用。保留受检输入，变换后重跑 MIR 校验和必要的接口检查。A2X 可共享 HIR 分析事实，AV 与 CTE 分别验证后才采用改写。
+**2026-12-28 更新。** Spark 上的 1483、1490 仍按 r1 测量 Rust 直接 AC 生成的 Gen1。后续只优化 AACE。按 [Design 85](85-aace-native-optimization.md) 的提案，先在当前 AAC 原生自举与工程上重核候选，再决定是否由 [Auto 中端](strategy/ace-middle-end-optimization.md) 实现一条局部规则。此后单独验证 [Bridge 的 Cranelift 配置与复用](strategy/ace-cranelift-optimization.md)。
 
-M7 在 AAC 主体重验变换与真实三代固定点，M8 验证工程复建。现有自举功能、正确性、资源和周转要求保持。v0.7 及以后再按剩余瓶颈决定是否扩大优化集、引入低层 IR 或增加机器后端。阶段目标与测量见 [ACE 后端总路线 §5](strategy/auto-native-backend-evolution.md#ace-native-performance)。
+拟由 AAC 在原始 MIR 验证后、ABC 编码前用 Auto 改写并重验。仅显式原生实验可启用，Bridge 仍核输入与布局。A2X 可共享 HIR 分析事实，AV 和 CTE 沿用原路。M7、M8 已签收的自举与工程能力未覆盖本批提案，新增规则须另验同配置固定点、恢复与真实工程。见[专项顺序与验收](strategy/v06-ace-performance-roadmap.md#order)。v0.7 及以后按[剩余瓶颈](strategy/auto-native-backend-evolution.md#ace-native-performance)决定是否扩大优化集、引入低层 IR 或增加机器后端。
 
 | 层级 | 表示与优化职责 |
 |---|---|
