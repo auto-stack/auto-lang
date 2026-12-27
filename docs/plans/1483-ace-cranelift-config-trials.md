@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1483
-status: execution_done
+status: reviewed
 feature_name: ace-cranelift-config-trials
 author: [Codex]
 created_at: 2026-12-26
@@ -12,7 +12,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-ac/aac-service-boundary]
-current_step: 4
+current_step: 5
 total_steps: 6
 ---
 
@@ -179,6 +179,7 @@ d107ca97cb4a6ac8ba9057f0ff8d468e84c93146。在控制根 control2 之后，以 `t
 - 重建 13.012 s。cargo test --offline --locked 的 -p ace-native --lib gen1_trace::tests 与 -p ace-aac-gen1-conformance --lib mode_diff 分别 2/2、5/5，过滤 67、41，构建 8.90、5.69 s，运行 0.07、<0.01 s，整命令 9.022、5.733 s。原组对照加 ELF 复核重算 0.796 s，AB 和 AC 各 256/350 项度量与详细结果未变。重复、缺段负控拒绝，配置自检含两个环与未知目标 0.041 s。
 - 全新 control4 用时 790.715 s，21 行完成，controls.json SHA256 7a077abbd13f20c027bf2b0e5b65b1c81d457f4802ef9592591879697ba49cc2。A/B/C 原始与改后分别同序 MIR 8480986377cb、a2625e300507，均 3828/3828 ISA。原始剥符号 ELF 为 13997240、13706520、19509240 B。48 例快照及 6 次比较每次 0.341～3.274 s，首单元错配、错件、切回 A、事件均符合。独立读取 0.382 s。compare 副本 1 正 8 负 2.705 s，错原因、漏证据、旧响应、截短通道、错退出码、换 nonce 传输、换执行件摘要、成功伪报 trap 均拒绝。以上为合流验证，与 59d3909446 的正式配对分列，未据此另作排名。
 
+
 ## 8. 执行步骤
 
 确认且 1482 合回后从已验 `master` 建 `$HOME/autostack/.wt/lang-1483/auto-lang`（`plan-1483-dev`），登记 `P=$HOME/autostack/plan-artifacts/plan-1483`。主检出只作簿记，按任务号同步可用跟踪器。
@@ -187,7 +188,7 @@ d107ca97cb4a6ac8ba9057f0ff8d468e84c93146。在控制根 control2 之后，以 `t
 - [✅] T-02 work · 接 T-01，扩充 `tests/aac-gen1/examples/gen1-cycle.rs` 和 `src/mode_diff.rs` 复用入口，跑身份、独立预期与变异，V-01/02、AC-01/02。
 - [✅] T-03 work · 接 T-02，按 §6 的 `configs` 顺序先比较 A/B 再 A/C，按条件补 S，核首个结果、整批与资源，V-03、AC-03。
 - [✅] T-04 work · 接 T-03，重放最差项和退回 A，按 §6 回归，记录分场景结论与未获益项，提交专树，V-01～04、AC-01～03。
-- [ ] T-05 review · 接 T-04，同树独立重算收益并重放错件、语义变异和代表性对照，核遗漏、告警及 AC-01～04，写 `docs/reviews/plan-1483.md`。
+- [✅] T-05 review · 接 T-04，同树独立重算收益并重放错件、语义变异和代表性对照，核遗漏、告警及 AC-01～04，写 `docs/reviews/plan-1483.md`。
 - [ ] T-06 merge · 独立通过后冻结 §6 并集，核批次到期，合回 `master`，写 `docs/reports/plan-1483.md` 与路线，归档、按守卫清理及对账，AC-04。
 
 ## 9. 复审记录
@@ -207,6 +208,8 @@ stage: review · final pass · PLAN-1483 r1，原树审定 21d03e653690c64898cea
 stage: merge · PLAN-1483 r1 原专树 c7361af8cd → master@74f234bb3f。组内三仓 clean、无链接，rebase 首提交在 gen1-worker.rs 与 M8 冲突。保留主线认证与 trap 解码，补做新前端身份、实件、反例、独立复审和冻结并集，原 59d3909446 测量不与新树拼样。next: work。
 
 stage: work · PLAN-1483 r1 · M8 补验 5432d9b49cb4f0e86fd5ffa788e768769c7ee82f · execution_done。原排名不变，§7 记录合流前后实件。固定并集含 M7 三代认证新前置，制备核查中。next: review。
+
+stage: review · final pass · M8 合流审定 5432d9b49cb4f0e86fd5ffa788e768769c7ee82f，复审提交 54b7c11631442322802649a5aabaee7f84419845。重算旧汇总不变。独立核 6 张图各 1 根 14308 边、10/10 图反例通过（整段 2.116044 s），48 份快照含 42 个不同 nonce，compare 3 正 21 负符合（7.310691 s）。无 Spec 增量。next: merge，仍需冻结组。
 
 ## 10. 待澄清事项
 
