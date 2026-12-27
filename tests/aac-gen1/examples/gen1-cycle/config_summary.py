@@ -2,17 +2,99 @@
 import argparse
 import json
 import math
+import re
 import sys
 from collections import defaultdict
 from pathlib import Path
 
-from configs import ARMS, CASES, events, identity, inputs, invariant, tools, verify
+from cycle import sha
+from unit_checks import _ordered_mir
+from configs import ARMS, CASES, CHECKS, events, identity, inputs, invariant, tools, verify
 from meter import validate
 from summary import RESOURCE, measurements, observation, project_samples, require, stats
 
 PHASES = {"batches": (6, ("four", "hit", "warm_batch", "pure")),
           "edits": (10, ("seed", "project", "initial_success", "edit_success", "undo_success",
                          "initial_refusal", "edit_refusal", "undo_refusal"))}
+
+
+def read(path):
+    return json.loads(path.read_text())
+
+
+def check_prepared(path, row):
+    r = row["receipt"]
+    report = read(path / "prepare.stdout")
+    require(report == dict(pin=row["pin"], hit=r["cache_hit"], key=r["key"],
+                           fingerprint=r["fingerprint"]), "preparer output differs")
+    require(re.fullmatch(r"[0-9a-f]{64}:exp1-[0-9a-f]{64}(?::[0-9a-f]{64}){4}", row["pin"])
+            and row["pin"].split(":")[1:3] == [r["key"], r["compiler_digest"]], "invalid pin")
+    require(r == read(path / "debug" / "preparation.receipt.json"), "receipt differs from disk")
+
+
+def bind_controls(root, proof):
+    # The site-specific readback contains ISA identity. Compare it to its own
+    # producer. Only the ordered MIR and semantic observations cross arms.
+    require(read(root / "manifest.json")["phase"] in ("all", "controls"), "missing control phase")
+    seen = set()
+    with (root / "rows.jsonl").open() as stream:
+        for line in stream:
+            row = json.loads(line)
+            if row["scene"] not in ("detail", "changed"):
+                continue
+            arm = row["arm"]
+            version = "base" if row["scene"] == "detail" else "edit"
+            require(arm in ARMS and (arm, version) not in seen, "unknown or duplicate control")
+            seen.add((arm, version))
+            path = root / f'control-{arm}-0-debug-{row["scene"]}'
+            check_prepared(path, row)
+            r = row["receipt"]
+            ref = proof["arms"][arm][version]
+            direct = r["generation_details"]["direct_ac"]
+            require(row["commit"] == proof["inputs"]["commit"]
+                    and identity(r) == ref["identity"] and invariant(r) == ref["invariant"]
+                    and not r["cache_hit"] and r["forced_cold"]
+                    and row["units"] == ref["units"] and tools(row["tools_sha256"]) == ref["tools"]
+                    and events(row["projects"][0]) == ref["events"], "changed control")
+            if version == "base":
+                require(row["elf"]["stripped"] == proof["arms"][arm]["stripped"], "wrong S trigger")
+            ref["reads"] = verify(r, *ARMS[arm], ref["identity"]["fingerprint"])
+            trace = read(path / "native.json")
+            require(_ordered_mir(trace, direct) == ref["units"]["mir"]
+                    == proof["arms"]["A"][version]["units"]["mir"], "MIR/ISA join differs")
+            snapshots = path / "semantic.json"
+            data = read(snapshots)
+            require(sha(snapshots) == row["semantic_sha256"]
+                    and tuple(o["case"] for o in data) == CHECKS
+                    and row["diff"] == {"cases": len(CHECKS), "controls": [
+                        "positions", "abc", "executed", "exit_channel"]}, "incomplete controls")
+            ref["abc"] = {o["case"]: o["abc_blake3"] for o in data}
+    require(seen == {(a, v) for a in proof["arms"] for v in ("base", "edit")},
+            "missing configuration control")
+    for arm in proof["arms"].values():
+        for version in ("base", "edit"):
+            ref = proof["arms"]["A"][version]
+            require(all(arm[version][key] == ref[key] for key in ("tools", "abc", "invariant", "events"))
+                    and arm[version]["reads"]["symbols"] == ref["reads"]["symbols"],
+                    "different control inputs or semantics")
+
+
+def cross_check(root, name, row):
+    require(re.fullmatch(r"(?:AB|AC|BS)-[ABCS]-[0-9]+-debug-[a-z_]+", name), "unknown sample")
+    path = root / name
+    if row["receipt"] is not None:
+        check_prepared(path, row)
+    obs, projects = [], []
+    for step in row["steps"]:
+        label = step["name"]
+        require(re.fullmatch(r"[a-z0-9_-]+", label), "invalid step name")
+        require({k: v for k, v in step.items() if k not in ("name", "cmd")}
+                == read(path / (label + ".metrics.json")), "measurement differs from disk")
+        if re.fullmatch(r"(?:[0-3]-)?(?:worker|compile)-.+", label):
+            obs.append(read(path / (label + ".stdout")))
+        elif re.fullmatch(r"(?:[0-3]-)?(?:events|native)", label):
+            projects.append(read(path / (label + ".stdout")))
+    require(obs == row["observations"] and projects == row["projects"], "consumer outputs differ")
 
 
 def checked_rows(root, frozen):
@@ -35,6 +117,7 @@ def checked_rows(root, frozen):
                 require(row["scene"] in PHASES[phase][1] and row["round"] == manifest["round"]
                         and row["group"] == manifest["pair"] + "-" + row["arm"],
                         "wrong campaign partition")
+            cross_check(root, name, row)
             yield row
 
 
@@ -52,7 +135,7 @@ def check_row(row, proof, parent):
         require(r["cache_hit"] is hit and r["forced_cold"] is (scene == "four")
                 and row["pin"].split(":")[1:3] == [r["key"], r["compiler_digest"]], "wrong pin/cache")
         reads = verify(r, *ARMS[arm], target["identity"]["fingerprint"])
-        require(reads["isa_reads"] == target["units"]["units"] == row["isa_reads"], "ISA count")
+        require(reads == target["reads"] and reads["isa_reads"] == target["units"]["units"] == row["isa_reads"], "ISA readback")
     require(identity(r) == target["identity"] and invariant(r) == target["invariant"],
             "different configuration or ELF")
     if scene.startswith(("edit_", "undo_")):
@@ -61,6 +144,7 @@ def check_row(row, proof, parent):
         require(o["fingerprint"] == r["fingerprint"] and o["compiler_blake3"] == r["compiler_digest"]
                 and all(o[k + "_blake3"] == r["tools"][k]["digest"] for k in ("worker", "bridge")),
                 "observation drift")
+        require(o["abc_blake3"] == target["abc"][o["case"]], "ABC differs from control")
         observation(row, o)
     for project in row["projects"]:
         if project["lane"] == "events":
@@ -214,7 +298,10 @@ def selection(changes, noise):
 
 
 def frozen(reference):
-    require(reference["counts"]["selected"] == 160 and not reference["partial"], "partial A/A")
+    require(reference["schema"] == "gen1-cycle-summary/1"
+            and re.fullmatch(r"[0-9a-f]{40}", reference.get("commit", ""))
+            and reference["counts"]["selected"] == reference["counts"]["expected"] == 160
+            and reference["counts"]["missing"] == 0 and reference["partial"] is False, "invalid A/A")
     noise = {}
     for scene in ("edit_success", "cold", "hit", "batch", "warm_batch"):
         for field in ("wall_ns", "tree_peak_kib"):
@@ -232,6 +319,7 @@ def run(baseline, control, parts):
     require((control / "complete").read_text().strip() == proof["inputs"]["commit"]
             and inputs(control) == proof["inputs"] and not (control / "failures.jsonl").exists()
             and proof["schema"] == "gen1-configs/1", "incomplete controls")
+    bind_controls(control, proof)
     arms = proof["arms"]
     size = 100 * arms["B"]["stripped"] > 105 * arms["A"]["stripped"]
     pairs = ["AB", "AC"] + (["BS"] if size else [])
@@ -264,12 +352,56 @@ def self_test():
     require(paired([1, 3, 5], [2, 1, 9])["delta"] == [3, 1, 4, -2, 4], "pair order")
     print("configuration gates OK")
 
+
+def test_evidence(baseline, control, part):
+    """Replay the review's four counterexamples in memory, leaving the originals intact."""
+    from copy import deepcopy
+
+    def reject(message, check, *args):
+        try:
+            check(*args)
+        except ValueError as exc:
+            require(message in str(exc), f"unexpected rejection: {exc}")
+        else:
+            raise AssertionError(f"accepted invalid evidence: {message}")
+
+    reference = read(baseline)
+    frozen(reference)
+    del reference["commit"]
+    reject("invalid A/A", frozen, reference)
+
+    proof = read(control / "controls.json")
+    bind_controls(control, proof)
+    row = next(r for r in checked_rows(part, proof["inputs"])
+               if r["scene"] == "four" and r["arm"] == "B")
+    arm = proof["arms"]["B"]
+    check_row(row, arm, None)
+    name = f'AB-B-{row["round"]}-debug-four'
+    cross_check(part, name, row)
+    bad = deepcopy(row)
+    bad["observations"][1]["abc_blake3"] = bad["observations"][0]["abc_blake3"]
+    reject("consumer outputs differ", cross_check, part, name, bad)
+    reject("ABC differs", check_row, bad, arm, None)
+    bad = deepcopy(row)
+    bad["pin"] = ":".join(bad["pin"].split(":")[:3])
+    reject("preparer output differs", cross_check, part, name, bad)
+    bad = deepcopy(row)
+    direct = bad["receipt"]["generation_details"]["direct_ac"]
+    direct["stage_trace"]["isa_readback"]["symbols"][0] = "UNREAD"
+    reject("receipt differs", cross_check, part, name, bad)
+    reject("ISA readback", check_row, bad, arm, None)
+    print("rejected missing commit, wrong ABC, truncated pin and changed ISA symbol")
+
+
 if __name__ == "__main__":
     if sys.argv[1:] == ["--self-test"]:
         sys.exit(self_test())
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--check-evidence", action="store_true", help="exercise negative controls on AB batch 1")
     parser.add_argument("baseline", type=Path, help="frozen complete A/A summary")
     parser.add_argument("controls", type=Path)
     parser.add_argument("parts", type=Path, nargs="+", help="timed roots in collection order")
     args = parser.parse_args()
-    print(json.dumps(run(args.baseline, args.controls, args.parts), allow_nan=False))
+    if args.check_evidence:
+        sys.exit(test_evidence(args.baseline, args.controls, args.parts[0]))
+    print(json.dumps(run(args.baseline, args.controls, args.parts), sort_keys=True, allow_nan=False))
