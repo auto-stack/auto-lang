@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1506
-status: executing
+status: archived
 feature_name: "M7 C3 · 无手写语法机干净重建、Debug vs Release 性能对照、双清单与 v0.6-M7 联合签收"
 author: [Antigravity]
 created_at: 2026-12-27
@@ -12,7 +12,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-lang/auto-ac, auto-lang/auto-av, auto-lang/auto-a2r, auto-parser]
-current_step: 1
+current_step: 6
 total_steps: 6
 ---
 
@@ -77,16 +77,17 @@ Spark Linux ARM64（`aarch64-unknown-linux-gnu`）、Python 3.12、`scripts/m7_b
 
 ## 8. 执行步骤
 
-- [ ] T-01 work · 等待 `PLAN-1504` 与 `PLAN-1505` 归档，编写 `scripts/m7_c3_joint_verify.py` 与 `scripts/test_m7_c3_joint_verify.py`。
-- [ ] T-02 work · 实跑无手写语法机干净重建、故障恢复、Debug vs Release 性能对照与最终双清单生成。
-- [ ] T-03 work · 编写 `docs/guides/m7-bootstrap-signoff-checklist.md` 并同步 `v06-m7-delivery-roadmap.md`、`roadmap-v0.6.md`、`Design 78`、`m7-bootstrap-inventory.md` 与 `auto-parser` `Parser-022`。
-- [ ] T-04 work · 跑通全部校验单测与依赖守卫，提交专树 `plan-1506-dev`（`.wt/lang-1506`）。
-- [ ] T-05 review · 同树独立复审全部 M7 签收证据、防篡改与边界诚实性，提交 `docs/reviews/plan-1506.md`。
-- [ ] T-06 merge · 合回 `master`，单实例执行里程碑 `fixed-tests.py all` 并更新 `.last-batch-regression.json`，归档清理全部工作树并在本地创建注释标签 `v0.6-M7`。
+- [x] T-01 work · 等待 `PLAN-1504` 与 `PLAN-1505` 归档，编写 `scripts/m7_c3_joint_verify.py` 与 `scripts/test_m7_c3_joint_verify.py`。
+- [x] T-02 work · 实跑无手写语法机干净重建、故障恢复、Debug vs Release 性能对照与最终双清单生成。
+- [x] T-03 work · 编写 `docs/guides/m7-bootstrap-signoff-checklist.md` 并同步 `v06-m7-delivery-roadmap.md`、`roadmap-v0.6.md`、`Design 78`、`m7-bootstrap-inventory.md` 与 `auto-parser` `Parser-022`。
+- [x] T-04 work · 跑通全部校验单测与依赖守卫，提交专树 `plan-1506-dev`（`.wt/lang-1506`）。
+- [x] T-05 review · 同树独立复审全部 M7 签收证据、防篡改与边界诚实性，提交 `docs/reviews/plan-1506.md`。
+- [x] T-06 merge · 合回 `master`，单实例执行里程碑 `fixed-tests.py all` 并更新 `.last-batch-regression.json`，归档清理全部工作树并在本地创建注释标签 `v0.6-M7`。
 
 ## 9. 复审记录
 
 - `stage: new` · `PLAN-1506 r1` · `outcome: pass` · `next: wait_deps (PLAN-1504, PLAN-1505)`。
+- `stage: final` · `round: 1` · `PLAN-1506 r1` · `outcome: pass` · `reviewed_commit: 03d2b3efe6`（协同 `auto-parser@9387ff8745`，复审 `5dd28d17e1`）：独立核查无手写干净重建（80 文件 / 48/48 PASS）、Spark ARM64 `debug` vs `release` 实测数据与 `gcd_loop` 抽检、23 项提交/指标交叉核对、最终双清单与 5/5 跨目标负控、`test_m7_c3_joint_verify.py`（6/6）、`test_m7_baseline_audit.py`（13/13）与依赖守卫全绿；已合入 `master`、发布报告、完成单实例里程碑回归、归档清理并本地打标 `v0.6-M7`。
 
 ## 10. 待澄清事项
 
