@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1508
-status: execution_done
+status: reviewed
 feature_name: "M8 A2 · 全编译器主体生成式前端切入与 auto-parser-auto AAC 原生直编自举"
 author: [Antigravity]
 created_at: 2026-12-27
@@ -12,7 +12,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-lang/auto-ac, auto-parser]
-current_step: 4
+current_step: 5
 total_steps: 6
 ---
 
@@ -125,7 +125,7 @@ test -z "$(git diff aac/syntax/)"
 - [x] T-02 · work · 修复 `aac/semantics/typecheck.at` 与 `aac/mir/lower_base.at`，验证 `auto-parser-auto` 全 10 模块 AAC 原生静态编译及 5/5 & 40/40 逐字节发射。
 - [x] T-03 · work · 刷新 `tests/aac-syntax/` 40 份生成式锁定产物与身份钉；将 `tests/aac-gen1/` 的 `gen1_modules()`/`gen1_compile_modules()` 与 `gen1_main.at` 切至生成式五模块（`generated-auto-av`），补齐闭包零手写门禁与清单字段。
 - [x] T-04 · work · 升级 `gen-next`（`--build-generator` + 16 文件 `std/` 并集）/ `certification.rs` / `aac-cert` 接入纯 AAC 直编三代生成器路径与新增负控，在 Spark ARM64 实跑三代 0 字节固定点、11 类负控与受影响测试组，提交至专树 `plan-1508-dev`（worktree `~/.codex/worktrees/plan-1508`）。
-- [ ] T-05 · review · 独立复审复跑双模式制备、三代直编固定点、全部负控及盘上源码零删改校验，记录 `docs/reviews/plan-1508.md`。
+- [x] T-05 · review · 独立复审复跑双模式制备、三代直编固定点、全部负控及盘上源码零删改校验，记录 `docs/reviews/plan-1508.md`。
 - [ ] T-06 · merge · 跑冻结受影响固定组并集、合入 `master`、落 `SD-1508-01`、同步路线图、发布报告并归档清理。
 
 ## 9. 复审与实测记录
@@ -153,7 +153,8 @@ test -z "$(git diff aac/syntax/)"
     - `cargo test -p ace-aac-gen1-conformance --lib --bins --test certification --test gen1`：`74/74` PASS（13 ignored）
     - `scripts/aace-module-dependencies.py --check --check-m8-isolation`：`pass`（`violations=0`, `generated-frontend=41 .at (0 forbidden)`）
     - 盘上 5 份旧手写语法源码零改动（`git diff aac/syntax/` 为空）：`syntax_program.at` (`73dcd191...`), `syntax_lexer.at` (`1b34ab83...`), `syntax_parse.at` (`fc08f468...`), `syntax_grammar_data.at` (`50aba80e...`), `syntax_frontend.at` (`e7702ba0...`)。
+- 2026-12-27 · stage: review · PLAN-1508 r2 · review_scope: final · outcome: **pass** · next: **merge** · baseline: `reviewed_commit=10de5fcf47a0e3a56b673ee3e4fe5a02e2e9cb6d`, `base=f0a15887714cb321034e8faa7c2cdcfbf858c8a0`, `auto-parser@58dfaa8437e86ce0dab69cc2ab81883684975d03` · affected: `AC-01`, `AC-02`, `AC-03`, `AC-04`(review), `SD-1508-01` · 详见正式复审记录 [docs/reviews/plan-1508.md](../reviews/plan-1508.md)（独立复跑全盘落盘至 `$HOME/autostack/plan-artifacts/plan-1508/review-r1`：冷制备 `gen1-debug` 0 字节可复现、活跑 `gen-next --build-generator` 与三代 `auto-parser-auto.elf` 0 字节一致、`Gen3` 发射 40/40 逐字节匹配与 1B 篡改检出、`aac-cert` 正控及 4 项独立篡改探针全绿、`ace-aac-gen1-conformance` 74/74、`spark_gen1` 5/5、`fixed-tests.py` `ace-aac-bridge` 12/12 + `ace-aac-frontend` 155/155、`aace-module-dependencies.py --check-m8-isolation` `violations=0`、`git diff aac/syntax/` 为空）。
 
 ## 10. 待澄清事项
 
-- 无阻断性未决问题；待 T-05 独立复审与 T-06 合流。
+- 无阻断性未决问题；T-05 独立终审已通过，待 T-06 合流与规范落盘。
