@@ -43,10 +43,10 @@
 
 <a id="batch3"></a>
 
-## 4. 第三批 · 双路径自举认证与 M7 Spark 联合签收（规划切片，待第二批后取号）
+## 4. 第三批 · 双路径自举认证与 M7 Spark 联合签收（已正式取号 `PLAN-1504`～`1506`）
 
-1. **`M7-C1` · 生成器 + 前端 + AAC 全闭环三代固定点认证**：每代用刚生成的编译器重建 `auto-parser-auto`、重读同份语法源重生成五模块（验证 Gen1/Gen2/Gen3 逐字节一致与单字节篡改检出）、编译下一代并实跑全 CL/CS/AMP/内存安全，通过 `aac-cert` 独立父门。
-2. **`M7-C2` · AA2R 全闭包自译与无 Auto 种子离线 Rust 源码恢复**：AA2R 转译自身 + 共享生成式前端 + AAC + AAV + `auto-parser-auto` 生成离线 Rust 快照工程；在零 Auto 二进制、零手写 RACE 隔离目录中用 `cargo build --offline --locked` 重建出 AACE，再用恢复出的 AACE 重生成前端、重自译自身并复验三代固定点与行为一致（禁止手改生成源码）。
-3. **`M7-C3` · 移除手写语法机/旧表后的干净重建、性能对照与 M7 联合签收 (`v0.6-M7`)**：从 AACE 隔离闭包移除手写语法机与旧表（保留 RACE 源码），清缓存干净重建并重放全语言/工程/性能（`debug` vs `release`）与故障恢复，发布宿主/目标双清单与 M7 交接报告交给 M8，更新总路线与 Design 78，单实例里程碑 `fixed-tests.py all` 对账并在本地打标 `v0.6-M7`。
+1. **`M7-C1` · [PLAN-1504 生成器 + 生成式前端 + AAC 全闭环三代固定点认证](../../plans/1504-m7-c1-three-gen-generator-frontend-aac-certification.md)**（`executing`）：每代用刚生成的编译器链路重建 `auto-parser-auto`、重读同份语法源重生成五模块（验证 Gen1/Gen2/Gen3 逐字节一致与单字节篡改检出）、达成 Compiler/Boot 零字节差三代固定点并实跑三代全量 CL（逐行 0 差异）/CS/AMP/1338，通过扩展 `aac-cert` 独立父门。
+2. **`M7-C2` · [PLAN-1505 AA2R 全闭包自译与无 Auto 种子离线 Rust 源码恢复](../../plans/1505-m7-c2-full-aace-aa2r-zero-seed-offline-recovery.md)**（`executing`）：AA2R 转译自身 + `aav/` + `auto-parser-auto` + 共享生成式前端/`aac/` 编译器核生成零外部依赖离线 Rust 快照工作区；在零 Auto 二进制、零手写 RACE 隔离目录中用 `cargo build --offline --locked --release` 重建出四组件原生二进制并完成四向逐字节/行为自证（禁止手改生成源码）。
+3. **`M7-C3` · [PLAN-1506 无手写语法机干净重建、性能对照与 M7 联合签收 (`v0.6-M7`)](../../plans/1506-m7-c3-clean-rebuild-perf-dual-manifests-and-m7-signoff.md)**（`drafting`，待 `1504`/`1505` 归档）：从隔离构建闭包彻底剔除 4 份手写语法机与旧表（保留主仓源码供 RACE 对照），清缓存干净重建并重放全语言/工程/性能（`debug` vs `release`）与故障恢复，发布最终宿主/目标双清单与 M7 统一签收清单交给 M8，更新总路线、Design 78 与 `Parser-022`，单实例里程碑 `fixed-tests.py all` 对账并在本地打标 `v0.6-M7`。
 
 **交接界线**　M7 保留 RACE 作参考、保持产品默认 RACE 与 `aace-dev` 只读；脱 RACE 净仓与产品全能力候选归 **M8**，Windows/Aunix 跨端回签、产品默认切换与旧主体物理清理归 **M8.5**。
