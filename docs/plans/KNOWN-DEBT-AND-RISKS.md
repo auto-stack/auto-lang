@@ -75,9 +75,11 @@ S3e 的 AV 实跑中，1093 Rust 文本视图三键、Python 帧 67 键在 forei
 
 `crates/auto-lang/test/cases/language/migration/legacy-map.tsv`（SHA-256 `3a0c303bbc93ab0e5196240e2459765f5e1bef36687c5f1b1cf1070bb283f5e5`，A01/W3/当前基点相同）的 572 条非注释物理行里，4 条记录（首行 102/116/120/123）在旧 oracle/reason 内嵌原始换行，朴素逐行 TSV 只得到 14 个不足 12 列的片段；重拼后是 562 条 12 列逻辑记录。末列有时是 `mapped`/`research-hold` 等分类、有时是 `T-0x/T-0y` 任务戳，真正分类以 `reason` 前缀为准；这不是可直接机器解析的稳定 schema。562 条旧身份键无重复且旧 ID/check 均非空，490 条的 `canonical_case_id` 能直接命中 W3 公共 inventory；**30 条**指向真实 Rust AV conformance 模块（`av.parity.1131.public-types`×14、`av.parity.1121.map-set`×15、`av.parity.1120.generic-list-hof`×1）而非 `language.suite` 的 Case/check 键，另外 42 条是非单目标占位（`-`×30、`av`×1、描述性文案×11）。旧路径 17 条仍在 A01 树内，余 545 中 530 条可在 PLAN-1318 退役前父树 `c5bdd80c9381844874e4d4e36fd7029acb627337` 找到，剩 15 条找不到（8 条 `legacy L-*` 文档标签、7 条早先被改名/退役的路径）。**owner**：AV/A05 测试语料维护者。**关闭条件**：逐条裁定 30 个非公共目标（给公共 Case/check 映射，或明写 Rust-AV-only/人工 lookup 并保旧 ID）；明确 multiline/混合状态列的编码或提供稳定审计入口，确保原始 oracle/旧 ID 不丢。1375 不重写旧 oracle、不把 Rust 测试冒充公共检查；此债仅 traceability，当前不得计 30 行为公共 PASS。证据：`D:/autostack/plan-artifacts/plan-1375/auto-lang/t02-01/legacy-map-audit.json`（合并前折叠）。
 
-## D-1375-02 — Gen1 标量浮点取余的 `fmod/fmodf` 支持库未被链接（OPEN，2026-12-18，PLAN-1375 T-04 单代重放发现）
+## D-1375-02 — Gen1 标量浮点取余的 `fmod/fmodf` 支持库未被链接（CLOSED，2026-12-27，PLAN-1501）
 
 `gen1_cl_matrix_replay` 在最终 A08 候选上首跑：必验 752，PASS 552 / FAIL 50 / named_gap 147 / adapter_error 3 / no_paired_av_check 69。其中 `av.parity.1358.float-nan-signed-zero-and-trunc`、`av.parity.1358.nan-to-int-trap` 两条在 `gen1.link` 报 `undefined symbol: fmod`/`fmodf`；`ACE_AAC_TEXT_LIB` 对应 `ac_text_runtime.lib` 已证实导出 `fmod`/`fmodf`（llvm-nm 显示 T fmod/T fmodf，库 SHA-256 `d8aa16cf…`），但这两例的 bridge 返回标量 `NativeRuntime::None`，`gen1-worker` 的 `native_runtime_libraries(None)` 返回空表，因而没有链接提供该符号的文本运行时；native lowering 仍为标量 float `%` 发 fmod import。第三例 `legacy.99_idiom2.m07_ext_method` 的 compile 8.499s 超时在单文件隔离重放 63/63 PASS 中恢复 PASS，属负载瞬时首败，保留原记录、不计产品缺陷。
+
+- **关闭记录（2026-12-27，PLAN-1501，提交 `87187dbd61` / 复审 `ecca812cbd`）**：`crates/native/src/{emit.rs,linux_lang.rs,lower.rs}` 与 `crates/text-runtime/src/lib.rs` 在 AArch64 原生标量/浮点降层自动检测 `ac_rt_*` / `fmod` / `fmodf` 符号并链接 `NativeRuntime::Text`；Spark ARM64 全量 `gen1_cl_matrix_replay` 独立复跑实证 `float-boundaries.case.ad` **5/5 PASS**、`gen1.link.fmod = 0`（Windows 跨端回签随 M8.5 复核）。
 
 **处置（不是把缺口改绿）**：PLAN-1375 提交 `9615f627ea` 只在 `crates/auto-test-cases/src/ac_gen1.rs` 将该 `gen1.link`/fmod 缺符号分类为有 owner 的 `named_gap`（family `runtime`, code `gen1.link.fmod`, owner `PLAN-1142`），并加单测；它仍是非 PASS 缺口，不修语言实现或运行时。首跑原始 receipt 与 rows 保留在 `D:/autostack/plan-artifacts/plan-1375/auto-lang/t04-01/prefreeze-dabf7/gen1-run-01/current`。**owner**：AAC Gen1 native lane / PLAN-1142、M7 后继。**关闭条件**：为标量 float `%` 的 fmod/fmodf import 链接正确支持库或生成不依赖 fmod 的等价实现，以原 752 必验重放两行取得真实 PASS/FAIL 且不再需要此 named gap，并更新回执与矩阵；不得通过改 oracle 或提升为 PASS 关闭。
 
@@ -8574,17 +8576,23 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 - **owner**：PLAN-1430 负责人 / `fixed-tests.py` 维护方。
 - **关闭条件**：`aace-dev` 上按成文步骤一步准备即可让 `ace-aac-frontend` 全绿，且步骤记录在仓内文档而非材料目录。
 
-## D-M4-1454-LOCKED-PROFILE-SUBSET — 锁定生成 profile 是手写 `aac` 文法的子集（OPEN，2026-12-25 PLAN-1454 r3 登记）
+## D-M4-1454-LOCKED-PROFILE-SUBSET — 锁定生成 profile 是手写 `aac` 文法的子集（PARTIALLY CLOSED / BOUNDARY VERIFIED，2026-12-27 PLAN-1500）
 
 - **现象**：1450 的 `tests/aac-syntax/examples/m4-checked-events/samples/component-selectday/main.at` 含组件旁 `type Cell { … }` 记录声明、`child { onclick: … }`、`if` 表达式作发送实参等写法。逐个实测 1429/1451 锁定的 8 个生成 profile（含 `age-component`、`age-package`）均拒绝该样本：`age-h0` 13.8 s 返回 4 条语法错误，其余 7 个在错误恢复上撞 30 s 执行墙。
-- **归因**：该样本在 1450 中由 Gen1 的手写 `aac` 文法接受，与 1429/1451 锁定的生成 profile 同名不同物；而手写通道在 AV 解释执行宿主（`m4-project-check`）中不可运行（最简 `fn main() int { return 1 }` 亦在约 77 s 耗尽 20 亿步 `InstrSteps`；原生夹具编译后为 17 ms）。
-- **owner**：1429/1451 文法与生成包重锁维护方。
-- **关闭条件**：在独立跟进计划中补齐 `grammars/auto-source.at` 缺失写法并重新生成、重锁八配置与六角色样本（40+30 文件），随后通过 `m4-project-check --config rules-age-component-v1` 重放 1450 `component-selectday` 样本并通过。当前 `component-selectday` 继续由 1450 `m4-checked-events`（84/84）与 UI-291（10/10）验收。
+- **进展与诚实边界（2026-12-27，PLAN-1500，提交 `4cdff0a4d1` + `auto-parser@216385f974`）**：经纯 Auto `auto-parser-auto` 重锁全部 8 配置（40 文件）与 6 角色（30 文件）后，`component-selectday/main.at`（完整 7 发送）在生成式默认 **`aac`** 与 **`age-package`** 前端上已实现 **0 语法诊断与逐字节 0-diff CST/10 列 AST**（`m7_generated_frontend_default::v04` 实证）；`age-component` 拒绝 `$event` 系 `grammars/auto-source.at:174` 显式作用域 `child-event-payload(profiles: [age-package])`，生成式与 Rust `ace-syntax-runtime` 保持逐字节一致。
 
-## D-M4-1455-AUTOPARSER-1436-EOF — 冻结 `auto-parser@c72274ca` 未移植 PLAN-1436 根帧 EOF 尾随 trivia flush（OPEN，2026-12-25 PLAN-1455 r2 登记）
+## D-M4-1455-AUTOPARSER-1436-EOF — 冻结 `auto-parser@c72274ca` 未移植 PLAN-1436 根帧 EOF 尾随 trivia flush（CLOSED，2026-12-27 PLAN-1500）
 
 - **现象**：M4 合流树（`master` 含 PLAN-1436 + `aace-dev` 锁定 `auto-parser@c72274ca`）上，`m4::generated_profiles::v01_profile_config_document` 与 `v01_external_reopen_config_document` 在 CST 原始字节比对上仅差 3 行：EOF 尾随换行叶 `n1048576~:[34,35) exp=0 f=[]` 在生成版中归属嵌套帧 `n2097192:[27,34)`（`f=[-1,-1,]`，根 `n2097152` 为 `f=[-1,]`），而在合流后的 Rust `ace-syntax-runtime` 中归属根帧 `n2097152:[0,34)`（`f=[-1,-1,]`，`n2097192` 为 `f=[-1,]`）。其余 7 个生成配置、零诊断、10 列 AST 行、`cfg-pair` 角色行、`n_rules` 与 `n_domain_roles` 均完全一致。
-- **归因**：`master` 的 PLAN-1436（`e0ed4efab2`，D-1435-02）将 `crates/syntax-runtime/src/parse/mod.rs` 的 `end_list_step` 改为仅 `self.stack.len() == 1 && self.peek().is_none()` 时在 EOF flush 尾随 trivia；而冻结消费的 `auto-parser@c72274ca` 中 `crates/auto-parser-dialect/src/aace_codegen.rs:5260` 的 `p_end_list_step` 仍为无条件 `if (ti < 0 && mc.get(12) > 0)`（缺少 `top == 0 &&`）。
-- **owner**：`auto-parser` AACE codegen 维护方 + `auto-lang` 生成包重锁维护方。
-- **暂行守卫（PLAN-1455 r2，用户裁定选项 1）**：仅对 `config == "config-document"` 使用精确 3 行守卫 `assert_config_document_cst_parity_or_1436_eof_trivia`（正向兼容原始相等，且单测 `v01_config_document_1436_eof_trivia_guard_rejects_other_diffs` 证明任何其他 CST 差异立即拒绝）；其余 7 个配置与所有 10 列 AST/角色断言保持不变。
-- **关闭条件**：在 `auto-parser` 另案为 `p_end_list_step` 补齐 `top == 0 &&`，重新生成并重锁 `auto-lang` 八配置与六角色样本（40+30 文件），随后移除 `tests/aac-syntax/tests/m4/generated_profiles.rs` 中的暂行守卫并恢复 `config-document` 原始逐字节 `assert_eq!`。
+- **关闭记录（2026-12-27，PLAN-1500 + `auto-parser@216385f974`）**：`aace_codegen.rs` 与纯 Auto `auto-parser-auto` 模板均已在 `p_end_list_step` 补齐 `top == 0 &&` 守卫并重锁全部 8 配置 + 6 角色；已彻底移除 `tests/aac-syntax/tests/m4/generated_profiles.rs` 中的 3 行暂行守卫 `assert_config_document_cst_parity_or_1436_eof_trivia`，恢复原始逐字节 `assert_eq!`，经纯 Auto 生成件 AV 实跑（`v04a`）与 `portable_frontend` 全绿验证。
+
+## D-M7-B2-01..05 — Spark ARM64 AAC Gen1 CL 剩余 8 条静态语义/HIR 债务（OPEN，2026-12-27 PLAN-1501 r2 登记）
+
+- **范围**：`PLAN-1501 r2`（`ecca812cbd`）在 Spark ARM64 Gen1 单代全量 752 行 CL 实测达 `635 PASS / 31 FAIL / 86 named_gap (67 AC-SCOPE-PYTHON + 19 non-Python) / 0 adapter_error` 后，除 42 条规范/配置/跨计划边界外，剩余 **8 条普通静态 Auto 程序** 具名登记如下：
+  - `D-M7-B2-01`（1 条）：`av.parity.1122.legacy-global`（跨模块 `u64` 顶层全局初始化 `hir.unsupported`）。
+  - `D-M7-B2-02`（1 条）：`av.parity.1372.cross-call-finally-cleanup`（跨调用 `mut` 记录 `finally` 清理 `resource.semantic`）。
+  - `D-M7-B2-03`（2 条）：`av.parity.1089.module-owned-variant-list`、`av.parity.1089.module-generic-record-items`（跨模块 `~Iter` 变体列表载荷与泛型记录元素）。
+  - `D-M7-B2-04`（3 条）：`av.parity.1088.cross-module-record-template-method`、`av.parity.1364.multi-bound-nested-record`、`av.parity.1364.inherited-bound-nested-record`（跨模块泛型记录方法与多/继承 spec 约束嵌套记录）。
+  - `D-M7-B2-05`（1 条）：`legacy.23_actor.012_external_enum_msg`（actor 外部带载荷枚举消息 `hir.type`）。
+- **owner**：M8 静态语言完备度维护方。
+- **关闭条件**：在 `aac/semantics/` 与 `aac/hir/` 补齐对应静态语义/HIR 降级后，Spark `gen1_cl_matrix_replay`（`reused = 0`）中上述 8 条全部转为 `PASS` 且零回归、零编译期误接受。

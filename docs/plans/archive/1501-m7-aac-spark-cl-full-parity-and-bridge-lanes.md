@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1501
-status: executing
+status: archived
 feature_name: "M7 B2 · AAC Spark ARM64 6 项桥/Worker 车道清零与 Gen1 CL 语义清债"
 author: [Antigravity]
 created_at: 2026-12-26
@@ -12,7 +12,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-lang/auto-ac, auto-native]
-current_step: 4
+current_step: 6
 total_steps: 6
 ---
 
@@ -95,14 +95,15 @@ Spark Linux ARM64（`aarch64-unknown-linux-gnu`）、Rust（`ace-aac-bridge`、`
 - [x] T-02 work · 逐桶修复 `aac/` 的数组/切片、`objects-null` 静态子集、闭包、命名参数、异常与溢出/浮点缺口，消除全部编译期误接受（0 false-accept）。
 - [x] T-03 work · 补齐 `json-csv` 纯 Auto 标准库接枝与 AMP 宏缺口，验证 1338 内存安全（21/21）与 AMP（57/57）全绿。
 - [x] T-04 work · 全量重跑 Spark ARM64 Gen1 `gen1_cl_matrix_replay`（`reused_rows = 0`）与全部受影响固定组，提交专树 `plan-1501-dev`。
-- [ ] T-05 review · 同树独立复审全量回执、分桶裁定、负控与固定组，提交 `docs/reviews/plan-1501.md`（Round 1 `needs_replan` 后经 `r2` 聚焦复审转 `pass`）。
-- [ ] T-06 merge · 变基跑通冻结并集，合回 `master`，沉淀 `SD-01`，发布报告并归档清理。
+- [x] T-05 review · 同树独立复审全量回执、分桶裁定、负控与固定组，提交 `docs/reviews/plan-1501.md`（Round 1 `needs_replan` 后经 `r2` 聚焦复审转 `pass`）。
+- [x] T-06 merge · 变基跑通冻结并集，合回 `master`，沉淀 `SD-01`，发布报告并归档清理。
 
 ## 9. 复审记录
 
 - `stage: new` · `PLAN-1501 r1` · `outcome: pass` · `next: work`（待 `PLAN-1497` 归档后立即启动）。
 - `stage: final` · `round: 1` · `PLAN-1501 r1` · `outcome: needs_replan`（`5a2532fe4b`，受审实现 `5ccf5156e7`）：独立重建 `debug`/`release` + Boot、全量 752 行 CL 复跑（`635 PASS / 31 FAIL / 86 named_gap / 0 adapter_error`，0 差异/0 误接受/0 回归）及全部 11 组 AC-02/AC-03 门禁均通过；因 `r1` §5 `SD-01` 与 §1 `685/685` / 三代 CL 口径宽于实测边界，退回做有界 `plan_revision: 2` 定界修订（代码无需回滚）。
 - `stage: new (replan)` · `PLAN-1501 r2` · `outcome: pass` · `next: review (focused round 2)`：按 Round 1 逐行取证完成 §0/§1/§5.1/`SD-01`/§6/§7 定界修订（锁定 Gen1 单代 `635 PASS / 0 adapter_error`、42 条规范/跨计划边界与 `D-M7-B2-01..05` 8 条具名债务、Spark 三代 CL 交接 `M7-C1`），提交 `plan-1501-dev` 进入 Round 2 聚焦终审。
+- `stage: final` · `round: 2` · `PLAN-1501 r2` · `outcome: pass`（`09fcd17ce4` / 变基 `ecca812cbd`，零代码漂移）：确认全部 4 项 Round 1 阻塞项均在 `r2` 闭合，变基后双模式 `prepare-gen1`（含 Boot）与冻结固定组并集（`ace-aac-bridge`/`ace-semantics`/`ace-foreign-contract`/`ace-aac-gen1-conformance`/`spark_gen1`）全绿；已合入 `master`、沉淀 `SD-01` 至 `aac-certification.md`、更新债务台账、发布报告并归档清理。
 
 ## 10. 待澄清事项
 

@@ -76,4 +76,16 @@
 
 - **静态 ELF64 运行时导入审计**：对 Gen1 Boot 及全部 Gen2/Gen3 产物强制要求小端 `ELF64` + `EM_AARCH64` + `ET_EXEC`、**零 `PT_INTERP`**、**零 `PT_DYNAMIC`**，并拒绝任何隐式 Rust/RACE 语义回落符号（`ace_core`/`ace_semantics`/`ace_syntax_runtime`/`ace_source_query`/`ace_lowering`）；`verify_declared_gen0_host_elf_runtime` 严格仅适用于 `GenerationId::Gen1` 编译器宿主映像。
 - **有界确定性规范化**：`normalize_elf_for_determinism` 仅对与全部可执行 `PT_LOAD (PF_X)` 互不重叠的 `SHT_NOTE` `.note.gnu.build-id`（`NT_GNU_BUILD_ID=3`）载荷做清零；链接阶段显式传入 `ld.lld -static --build-id=none --gc-sections`，任意 `.text`/`.rodata`/`.data`/重定位单字节篡改均返回 `cert.determinism-code-diff`。
-- **Spark ARM64 零字节差三代物理固定点**：经 `Gen0 → Gen1 → Gen2 → Gen3`（`Domains::spark(Mode::NativeHostedCollections)` + `sysplat_lnx*` + `ct_domains_lnx.at`）实证，`Gen2` 与 `Gen3` Compiler（`s.abc` `6,238,350 B`，`aac1053-compile.exe` `12,384,872 B`，2,377 对象）及 Boot（`s.abc` `764,040 B`，`aac1054-gen{2,3}.exe` `1,273,208 B`，159 对象）均为 **0 字节原始差异**；仓外重定位运行 Boot 经 `MN-LANG-EXIT` 返回精确 32 位值 `1713488671`，Compiler 编译 `14/257/43/17` 三代逐字节一致。`aac-cert evaluate --target linux-arm64` 通过全部 6 类篡改反控；全量 `language.suite.ad`（752 行）Spark CL 清零由 `PLAN-1501`（`M7-B2`）承接。
+- **Spark ARM64 零字节差三代物理固定点**：经 `Gen0 → Gen1 → Gen2 → Gen3`（`Domains::spark(Mode::NativeHostedCollections)` + `sysplat_lnx*` + `ct_domains_lnx.at`）实证，`Gen2` 与 `Gen3` Compiler（`s.abc` `6,238,350 B`，`aac1053-compile.exe` `12,384,872 B`，2,377 对象）及 Boot（`s.abc` `764,040 B`，`aac1054-gen{2,3}.exe` `1,273,208 B`，159 对象）均为 **0 字节原始差异**；仓外重定位运行 Boot 经 `MN-LANG-EXIT` 返回精确 32 位值 `1713488671`，Compiler 编译 `14/257/43/17` 三代逐字节一致。`aac-cert evaluate --target linux-arm64` 通过全部 6 类篡改反控。
+
+<a id="spark-gen1-cl"></a>
+
+## 8. Spark Linux ARM64 Gen1 单代 CL 车道清零与语义清债（SD-01，PLAN-1501 r2，2026-12-27）
+
+本节记录 Spark Linux ARM64（`aarch64-unknown-linux-gnu`）**Gen1 单代**实测进展（Spark 三代链全量 CL 认证正式交接至 `M7-C1`，不以单代冒充三代签发）：
+
+- **6 项 Spark 桥/Worker 车道全清零（`adapter_error`: `407 → 0`）**：`Domains::spark` 真实开放 `Mode::NativeCollections`、`Mode::NativeHostedCollections` 与零 libc Freestanding AArch64 `NativeScheduler` 协程；`linux_lang.rs` 解除 `i32`/`bool`-only 标量限制并接入 `fmod`/`fmodf` 运行库链接（关闭 **`D-1375-02`**，`float-boundaries` 5/5 PASS）；`gen1-worker.rs` 开放 Spark 多文件工程、结构化 `scalar_trap` `1..=9` 证据回传（`overflow-traps` 10/10 PASS）、Spark 1093 provider 布局对齐（5/5 PASS）及不篡改源身份的纯 Auto `std.json`/`std.csv` 接枝（11/11 PASS）。
+- **全量 752 行 Gen1 CL 实测结果（`language.suite.ad` `939069704eed…`，`reused = 0`）**：从 `PLAN-1496` 基线（`169 PASS / 40 FAIL / 136 named_gap / 407 adapter_error`）推进至 **`635 PASS / 31 FAIL / 86 named_gap (67 AC-SCOPE-PYTHON + 19 non-Python) / 0 adapter_error`**（`+69 no_paired_av_check = 821` 总行，`635 / 685 = 92.7%`，净增 `+466 PASS`，超过 Windows `PLAN-1375` 基线 `553` 共 `+82` 行；**`0` 编译期误接受（0 false-accept）**、**`0` 回归**）。1338 内存安全 **21/21 PASS**，AMP `ace-source-cte` **57/57 PASS**，`debug`（16 MiB 预算内）与 `release`（含静态 ELF64 Boot `1713488671`）双模式制备通过。
+- **剩余 50 条非 Python 非 PASS 行具名边界与交接**：
+  - **42 条规范/配置/跨计划边界**：27 `FAIL` 诊断阶段/码体系与冻结 AAC 一致性套件差异（27/27 均在编译期真实拒绝）、9 条 `D-1144-01` 动态 `DynValue`/`auto-script` 对象模型、3 条冻结 `aac/syntax/` 缺 `while` 关键字、2 条域外能力（`hir.test.trace.v1`、`gen1.nodes`）、1 条 `av.parity.1362.entry-script-coexists-main` 与 `competing_entries_error` 显式冲突。
+  - **8 条具名静态 AAC 债务**：登记于 [KNOWN-DEBT-AND-RISKS.md](../../plans/KNOWN-DEBT-AND-RISKS.md)（`D-M7-B2-01..05`：`legacy-global`、`cross-call-finally-cleanup`、跨模块 `~Iter` 载荷/泛型记录、跨模块/多约束/继承约束泛型记录模板、`external_enum_msg`），正式分流 M8；`67` 条 `AC-SCOPE-PYTHON` 沿 `PLAN-1164` 保留。
