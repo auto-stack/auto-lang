@@ -33,13 +33,13 @@
 
 <a id="station-b"></a>
 
-## 2. Station B · Spark 上的 Aunix ARM64 KVM/QEMU 验证（`auto-os`）
+## 2. Station B · Spark 上的 Aunix ARM64 KVM/QEMU 验证（`PLAN-1523` · ✅ 内核/应用/生命周期/OS-112 执行层实测通过，COSMIC Wayland 图形层诚实留边界）
 
-待 **Station A** 全部通过并冻结 ARM64 应用包后启动：
-- 严格遵循 [OS 仓 M8.5 交付路线](../../../../auto-os/docs/design/strategy/aace-m85-delivery.md) 与 [Spark Aunix ARM64 隔离验证指南](../../../../auto-os/docs/guides/aunix-arm64-kvm.md)，在 `auto-os/main` 的干净隔离 worktree 上执行（严禁触碰 `spark-desktop-parity` WIP）。
-- 核对并准备 Spark 私有 KVM/QEMU + Nix 工具链（`/dev/kvm` + `bwrap` 私有命名空间）；若环境离线或需网络下载 ~2.1 GiB NixOS ARM64 桌面镜像依赖，必须如实上报环境前置状态，绝不伪造来宾启动结果。
-- 冷启新写层 KVM/QEMU Aunix ARM64 来宾：核内核与系统包确为 `aarch64`、核目标 ELF/解释器/动态库来源、COSMIC 原生 Wayland 实测 Counter 与 5 款首发应用的首帧/输入/业务/服务断连重连/重开持久化/更新保数据与故障恢复，并逐项重验 OS-112 原 10 项 AV 排除在 AACE（AAC/AAV/AA2R）下的真实适用性。
-- A、B 均通过后，冻结一套可从 Git 实际领取的跨仓候选与复建说明，交 **Station C（Windows x64）**。
+- **交付与证据**：[PLAN-1523](../../plans/1523-m85-b-spark-aunix-arm64-kvm-aace-guest-verification.md) · [Station B KVM 实测报告](../../guides/m85-station-b-kvm-verification.md) · `scripts/m85_b_kvm_guest_verify.py` · `scripts/test_m85_b_kvm_guest_verify.py` · 收据 `$HOME/autostack/plan-artifacts/plan-1523/m85-b/station-b-kvm-receipt.json`（`m85.station-b-kvm-receipt/1`，SHA-256 `454c9fd1a24d…`，`passed: true`，0 符号链接）。
+- **无 `sudo` 私有 KVM/QEMU 与真实 KVM 加速**：经 Ubuntu APT `SHA512SUMS` 校验 24 个 `.deb` 包解包 `qemu-system-aarch64 8.2.2`（`819ec1020c52…`）+ `linux-image-6.8.0-163-generic` + `busybox-static` + `libc6` + `libgcc-s1`；在 `bwrap` 私有命名空间挂载 `/dev/kvm` 实跑 `-machine virt -accel kvm -cpu host` 无盘 QMP 探针（`present=true`, `enabled=true`, `0.063s`）。
+- **真实 KVM 来宾 3 轮启动与 6×3=18 次 AACE 实跑**：通过只读 virtio `/dev/vda` 挂载 Station A 冻结 30 文件 ARM64 应用包与离线静态 `aav`、通过 qcow2 写层 `/dev/vdb` 完成 `cold`（`1.538s`）→ `reopen`（`1.218s`）→ `fresh`（`1.281s`）三轮启动（3 个独立 `boot_id`、`uname -m == aarch64`、PID 1 `EM_AARCH64`、无 `rustc`/`cargo`、只读载体与只读基盘 SHA-256 全程零变动）；`cold` 与 `fresh` 双轮均完成全部 6 款代表应用（`counter=32, notes=47, explorer=53, launcher=61, autoterm=74, settings=88`）AAC 静态 ELF64 + AA2R 动态 ELF64 + AAV 字节码 **18/18 PASS**（`aav` 全部 `LIVE_ALLOCS=0`），并实证跨重启 UTF-8 数据持久化、`v1 -> v2` 原子升级保数据、1B 篡改包激活前拒控、`v2 -> v1` 回退保数据及本地后台服务 `SIGKILL` 断连重连恢复（`orphans=0`）。
+- **OS-112 10 项 AV 排除重核与诚实图形边界**：将 OS-112 历史 10 项 AV 排除（5 款首发应用 × `av-independent`/`av-rq`，另含 `counter`）的纯 Auto 执行层实测重核为 `AACE_AAV_VERIFIED_IN_KVM_GUEST`（证明 AACE `aav` 在无 `rustc` ARM64 来宾内真实可运行）；同时诚实声明本轮采用 `spark-kvm-arm64-minimal-linux-guest`（未下载 ~2.1 GiB NixOS `sparkCosmic` 桌面镜像），完整 COSMIC Wayland 桌面窗口交互明确标注为 `DEFERRED_TO_COSMIC_DESKTOP_SESSION`（留待 `auto-os` NixOS `sparkCosmic` 桌面会话与 Station D VMware Wayland 验收）。
+- **只读跨仓锁定与红线守恒**：默认保持 `RACE`、5/5 盘上手写语法源码 0 字节未变、`auto-os` 工作区 `spark-desktop-parity` 零触碰，只读锁定 `auto-os/main@5c9024a85b4b` 与 `auto-os-distro@dba24061a431`，准备向 **Station C（Windows x64）** 交接。
 
 ---
 
