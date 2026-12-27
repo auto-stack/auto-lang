@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1512
-status: executing
+status: execution_done
 feature_name: "M8 B2 · UI/AGE 宿主与 Spark 代表应用 AACE 候选复验（Counter/Notes/Explorer/Launcher/AutoTerm/Settings）"
 author: [Antigravity]
 created_at: 2026-12-27
@@ -12,7 +12,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-lang/auto-ac, auto-av, auto-a2r, auto-ui, auto-os]
-current_step: 0
+current_step: 4
 total_steps: 6
 ---
 
@@ -77,9 +77,9 @@ python3 -B scripts/test_m8_b2_apps_host_verify.py
 python3 -B scripts/aace-module-dependencies.py --check --check-m8-isolation
 ```
 
-- V-01 / AC-01：`m6_inprocess_service`、`m4_checked_events`、`m7_aav_full_diff`、`m7_aa2r_full_diff` 全绿。
-- V-02 / AC-02：只读隔离 `auto-ui@7628a783` UI-295 与 UI-296（显式 AACE + 默认 RACE）全绿且 `leftover_worktrees=0`。
-- V-03 / AC-03：6 款代表应用核心业务在净仓 SDK `aac`/`aav`/`aa2r` 三端实跑等价、`race_invocations=0`、`project_rs_invocations=0`，`test_m8_b2_apps_host_verify.py` `<= 10.000s` 全绿。
+- V-01 / AC-01：`m6_inprocess_service`（6/6 PASS，`live_instances=0`、`live_owned_bytes=0`、`external_process_spawns=0`）、`m4_checked_events`（12/12 PASS，对接 M8 `PLAN-1509/gen1-release`）、`m7_aav_full_diff`（9/9 PASS）、`m7_aa2r_full_diff`（10/10 PASS）全绿（共 37/37）。
+- V-02 / AC-02：只读隔离 `auto-ui@7628a783`（`$P/ro-ui-b2`）UI-295（`ui295_m6_age_session` 8/8、`ui295_legacy_m4ce` 9/9 + PLAN-1482 严格前移拒控核验、`ui295_default_race` 79/79）与 UI-296（`ui296_m6_component_session` 8/8、`ui296_legacy_ui291` 10/10、`ui296_default_race` 1231/1231）全绿（共 1,345 PASS），结束自动销毁并核验 `leftover_worktrees=0`、`lingering_processes=0`。
+- V-03 / AC-03：6 款代表应用（`counter=32`、`notes=47`、`explorer=53`、`launcher=61`、`autoterm=74`、`settings=88`）核心业务在净仓 SDK（`PLAN-1510/sdk-v1`，`sdk_digest=2d33ca91844c…`）`check`/`run`/`build --verify-run`/`emit-rust --cargo-build-and-run` 全 24 次调用三端实跑 100% 等价、`aav_live_allocs=0`、`race_invocations=0`、`project_rs_invocations=0`，且默认省略 `--ace-impl` 保持 RACE（`sdk_probed=false`、`aace_invocations=0`）；收据见 `$P/m8-b2/b2-apps-host-report.json`（`schema=m8.b2-apps-host-verify/1`，`655.801s`）。
 
 ## 7. 验收标准
 
@@ -90,16 +90,17 @@ python3 -B scripts/aace-module-dependencies.py --check --check-m8-isolation
 
 ## 8. 执行步骤
 
-- [ ] T-01 · work · 盘点只读 `auto-ui@7628a783` 及 5 个应用仓提交与核心业务场景，锁定 `m8.b2-apps-host-verify/1` Schema。
-- [ ] T-02 · work · 实现 `scripts/m8_b2_apps_host_verify.py` 与 `scripts/test_m8_b2_apps_host_verify.py`（零隐式构建负控自测 `<= 10.000s`）。
-- [ ] T-03 · work · 在 Spark Linux ARM64 实跑 `m8_b2_apps_host_verify.py --run --out "$P/m8-b2"`，取证全部宿主与 6 款应用三端实测收据。
-- [ ] T-04 · work · 编写 `docs/guides/m8-ui-host-and-apps-candidate.md`，复核 `test_m8_b2_apps_host_verify.py` 与 `--check-m8-isolation`，提交至专树 `plan-1512-dev`（worktree `~/.codex/worktrees/plan-1512`）。
+- [x] T-01 · work · 盘点只读 `auto-ui@7628a783` 及 5 个应用仓提交与核心业务场景，锁定 `m8.b2-apps-host-verify/1` Schema。
+- [x] T-02 · work · 实现 `scripts/m8_b2_apps_host_verify.py` 与 `scripts/test_m8_b2_apps_host_verify.py`（零隐式构建负控自测 `<= 10.000s`）。
+- [x] T-03 · work · 在 Spark Linux ARM64 实跑 `m8_b2_apps_host_verify.py --run --out "$P/m8-b2"`，取证全部宿主与 6 款应用三端实测收据。
+- [x] T-04 · work · 编写 `docs/guides/m8-ui-host-and-apps-candidate.md`，复核 `test_m8_b2_apps_host_verify.py` 与 `--check-m8-isolation`，提交至专树 `plan-1512-dev`（worktree `~/.codex/worktrees/plan-1512`）。
 - [ ] T-05 · review · 独立复审复跑脚本与负控，核查 `leftover_worktrees=0` 与外仓零修改，记录 `docs/reviews/plan-1512.md`。
 - [ ] T-06 · merge · 合入 `master`、落 `SD-1512-01`、同步路线图、发布报告并归档清理。
 
 ## 9. 复审记录
 
 - 2026-12-27 · stage: new · PLAN-1512 r1 · outcome: pass · next: work（semantic baseline: `auto-lang@f9608acf78`, Batch 1 4/4 archived, authorized by user `/goal` + `启动实施`）。
+- 2026-12-27 · stage: work · PLAN-1512 r1 · outcome: execution_done · next: review（Spark ARM64 全量三阶段实跑 `b2-apps-host-report.json` `all_passed=true` `655.801s`：Stage 1 37/37 PASS、Stage 2 `auto-ui@7628a783` UI-295/296 1,345 PASS & `leftover_worktrees=0`、`lingering_processes=0`、Stage 3 6/6 代表应用 `aac`/`aav`/`aa2r` 三端等价 & `race_invocations=0`、`project_rs_invocations=0`；`test_m8_b2_apps_host_verify.py` 9/9 PASS `<= 10.000s`、`aace-module-dependencies.py --check --check-m8-isolation` PASS）。
 
 ## 10. 待澄清事项
 
