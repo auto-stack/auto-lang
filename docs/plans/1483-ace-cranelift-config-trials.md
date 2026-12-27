@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1483
-status: executing
+status: execution_done
 feature_name: ace-cranelift-config-trials
 author: [Codex]
 created_at: 2026-12-26
@@ -12,7 +12,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-ac/aac-service-boundary]
-current_step: 3
+current_step: 4
 total_steps: 6
 ---
 
@@ -170,6 +170,15 @@ d107ca97cb4a6ac8ba9057f0ff8d468e84c93146。在控制根 control2 之后，以 `t
 
 
 
+### T-04 · 2026-12-28 M8 合流复验
+
+同组 auto-down ec81459e1b、auto-parser 58dfaa8437，三树无链接且干净。rebase 到 74f234bb3f 后 range-diff 除首提交 cc8d3691c7 → 42a25be2a4 解 Worker 冲突外五提交等价（d107ca97cb → bbc8fcca2e、bf7a6e17ec → 5d9ffecbb4、d390b298cc → 932cdc4c7e、21d03e6536 → c4f48174f3、c7361af8cd → 6ad65931b6）。保留 M8 的 GenNext 准入与原始解码，仅显式模式经 exp1 准入且有本轮探针时保留快照。3fd5cee243 对齐编译器指纹、生成前端锁和 5 个输入文件，核生产者、消费收据与清单。V-02 在此基面按 M8 现行 oracle 验 exit 70、可观察通道 70、准确 scalar_trap.native_reason、空输出和带 nonce 的原始传输。旧 failure 响应拒收。仍核 AV 与完整 257，不改预算。
+
+- 专树 ARM64 runtime-dev、调试工具、release 制备器与例程分别 0.763、14.834、39.448 s。§6 普通强冷 debug/release 各一次命令 33.638/63.322 s，指纹 453857c7c40d，两者均 generated-auto-av、手写 0。spark_gen1 + spec_param_hir 的构建、运行、整命令分别为 debug 17.57、52.24+12.29、82.152 s，release 0.14、47.16+5.26、52.592 s。各 5+4 通过。m4::checked_events 各 12 通过、146 过滤，debug 16.93、17.12、34.110 s，release 0.17、0.53、0.749 s。共 42 通过，发现和清理在整命令内。后续观测变更另核。
+- 首次 configs --phase controls（control3）109.809 s 失败，nm 在单元 397 发现发射序与 ELF 序不一致。逐项核 3828 个函数对象，LLD --gc-sections 后 3825 个进入 ELF。5432d9b49c 在原有详细观测内核每个实际输入摘要、定义和大小，从包装及支持对象重定位建根，核 ac8 引用闭包，独立要求所有留存定义按原序与 ELF 地址、大小及反汇编一一对应。仅 ctx_is_domain、其 _0_16 与 _16_32 不可达。全序 MIR、ISA、发射大小仍计 3828，栈访问与搬移只计 3825。未改链接、生成与缓存。
+- 重建 13.012 s。cargo test --offline --locked 的 -p ace-native --lib gen1_trace::tests 与 -p ace-aac-gen1-conformance --lib mode_diff 分别 2/2、5/5，过滤 67、41，构建 8.90、5.69 s，运行 0.07、<0.01 s，整命令 9.022、5.733 s。原组对照加 ELF 复核重算 0.796 s，AB 和 AC 各 256/350 项度量与详细结果未变。重复、缺段负控拒绝，配置自检含两个环与未知目标 0.041 s。
+- 全新 control4 用时 790.715 s，21 行完成，controls.json SHA256 7a077abbd13f20c027bf2b0e5b65b1c81d457f4802ef9592591879697ba49cc2。A/B/C 原始与改后分别同序 MIR 8480986377cb、a2625e300507，均 3828/3828 ISA。原始剥符号 ELF 为 13997240、13706520、19509240 B。48 例快照及 6 次比较每次 0.341～3.274 s，首单元错配、错件、切回 A、事件均符合。独立读取 0.382 s。compare 副本 1 正 8 负 2.705 s，错原因、漏证据、旧响应、截短通道、错退出码、换 nonce 传输、换执行件摘要、成功伪报 trap 均拒绝。以上为合流验证，与 59d3909446 的正式配对分列，未据此另作排名。
+
 ## 8. 执行步骤
 
 确认且 1482 合回后从已验 `master` 建 `$HOME/autostack/.wt/lang-1483/auto-lang`（`plan-1483-dev`），登记 `P=$HOME/autostack/plan-artifacts/plan-1483`。主检出只作簿记，按任务号同步可用跟踪器。
@@ -196,6 +205,8 @@ stage: work · F-01 修复 21d03e6536 · T-04 execution_done。只修改离线�
 stage: review · final pass · PLAN-1483 r1，原树审定 21d03e653690c64898cea4b38818340aef651e1b，独立复审 c7361af8cd5863b060ad014b23222b8819065904。F-01 关闭，CLI 副本 2 正 18 负均符合，含准备清理 4.199 s。全量重算 0.742 s 与修复数据逐字节一致，缺段、重复、乱序均拒绝。无 Spec 增量。next: merge。主线 M8 的实质变动将按工作、补审及冻结并集另行验证。
 
 stage: merge · PLAN-1483 r1 原专树 c7361af8cd → master@74f234bb3f。组内三仓 clean、无链接，rebase 首提交在 gen1-worker.rs 与 M8 冲突。保留主线认证与 trap 解码，补做新前端身份、实件、反例、独立复审和冻结并集，原 59d3909446 测量不与新树拼样。next: work。
+
+stage: work · PLAN-1483 r1 · M8 补验 5432d9b49cb4f0e86fd5ffa788e768769c7ee82f · execution_done。原排名不变，§7 记录合流前后实件。固定并集含 M7 三代认证新前置，制备核查中。next: review。
 
 ## 10. 待澄清事项
 
