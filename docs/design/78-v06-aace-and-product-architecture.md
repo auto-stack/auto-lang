@@ -288,9 +288,9 @@ Gen 表示一次构建中的代次。首次种子可以来自 RAC 工具链，�
 
 <a id="cutover"></a>
 
-## 5. M8 完成 Spark 全能力候选，M8.5 验证后替换
+## 5. M8 完成 Spark 全能力候选，M8.5 验证后替换（[M8 专项路线图](strategy/v06-m8-delivery-roadmap.md)）
 
-**M8 的出口。** 只在 Spark 对 AAC、AAV、AA2R 验完整能力，隔离旧实现及缓存，验编译器、工程、CLI、SDK、IDE、宿主、应用、安装与恢复。以下三路恢复先在隔离环境演练，交付可复建的候选。产品线和 Windows 保留 RACE。M7、M8 的移除指候选的构建输入、运行路径和依赖闭包，保留独立对照及生产所需源码。
+**M8 的出口与当前规划（2026-12-27 已立项首批 `PLAN-1507`～`1510`，`drafting`）。** 只在 Spark 对 AAC、AAV、AA2R 验完整能力，隔离旧实现（手写 RACE、Rust `project.rs`、`ace-frontend-autoparser` 过渡桥、Rust 生成器与手写语法机）及缓存，验全主体生成式前端切入与 `auto-parser-auto` AAC 直编、M7 遗留静态债务清零（`D-M7-B2-01..05` 8 案 + `3` 条 `while`）、CLI、离线 SDK、IDE/LSP、宿主、应用、安装升级与 1338/AMP 持久化恢复。以下三路恢复先在隔离环境演练，交付可复建的候选。产品线和 Windows 保留 RACE。M7、M8 的移除指候选的构建输入、运行路径和依赖闭包，保留独立对照及生产所需源码。详细分批与首批四案见 [M8 专项路线图](strategy/v06-m8-delivery-roadmap.md#batch1)。
 
 **M8.5 的出口。** 依[统一顺序](strategy/v06-m4-m13-platforms.md#m85)在 Spark 本机、Aunix ARM64 KVM、Windows x64、VMware Aunix x64 取得同版结果，完成下列正式切换与验证。B 通过才集中交接 Windows，E 通过后才进入 M9。
 
