@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1483
-status: executing
+status: execution_done
 feature_name: ace-cranelift-config-trials
 author: [Codex]
 created_at: 2026-12-26
@@ -12,7 +12,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-ac/aac-service-boundary]
-current_step: 3
+current_step: 4
 total_steps: 6
 ---
 
@@ -65,7 +65,7 @@ Spark Linux ARM64、Cranelift 0.126.2、regalloc2 0.13.5、LLD、ELF、受检 AB
 
 ## 6. 测试设计
 
-均待执行。按[流程](../design/strategy/v06-ace-performance-roadmap.md#workflow)和[指南 §2～3](../guides/gen1-build-modes.md)准备同版本运行库与工具，显式构建 `--bin ace-aac-bridge`，在 `$P` 下并列制备正式 `debug`、`release`。以下 `configs` 为 T-02 拟增套件，包含实验消费路径，公开模式集成另跑。
+原定验证如下，实测与排除见 §7。按[流程](../design/strategy/v06-ace-performance-roadmap.md#workflow)和[指南 §2～3](../guides/gen1-build-modes.md)准备同版本运行库与工具，显式构建 `--bin ace-aac-bridge`，在 `$P` 下并列制备正式 `debug`、`release`。以下 `configs` 为 T-02 拟增套件，包含实验消费路径，公开模式集成另跑。
 
 ~~~bash
 set -e
@@ -157,6 +157,15 @@ d107ca97cb4a6ac8ba9057f0ff8d468e84c93146。在控制根 control2 之后，以 `t
 
 成功编辑配对差范围 AB −3.609～+7.107 s（中位 +1.448），AC −12.121～+9.685 s（−0.154）。树峰值中位 MiB 2015.98 → 2037.91、2019.32 → 2012.23，内核单进程高水位约 1595，Cargo 阶段最多同时 17 进程。整批各臂树峰值中位约 1595 MiB，最多 3 进程，不按单次共享页重计推断节省。四臂每臂 82 次请求含 6 强冷，可查 76 命中 46，跳过 138 阶段。暖批 B 节省落在噪声内，C 负节省，冷建与命中均不报回收批数。开发和两档批量均未过门。T-04 整对重放 AB 编辑 8、AC 编辑 5（成功最差 +24.39/+33.02%），AB/AC 批量 4（四批树峰值最差 +51.75/+50.91%），AC 批量 3（四批墙钟最差 +2.34%）。保留原分母。
 
+### T-04 · 重放与交接（2026-12-28，work）
+
+定量数据仍取 d107ca97cb。按 T-03 原命令与控制根，仅换新根，05:12:36～05:45:03 额外 6 个整对（5 个有效，AB 批量 4 首次因 7 次采样占用排除）。A/候选墙钟秒，AB 编辑 8 为 32.55/30.21，AC 编辑 5 为 29.82/28.79，原最慢差均反向。AB 批量 4 四批 144.51/141.84，AC 批量 3、4 分别 145.30/143.54、139.32/141.84。AB 第四轮 B 的树峰值再现 2419.90 MiB，内核最大进程仅 1595.31 MiB，最多 3 进程。AC 第四轮 A/C 均约 1595，未复现离群峰。保持初始全量分母，D、B 全部否决。没有可证明的回收期。T-02 两组错件后的回 A 都已用普通语义执行，实验根与正式根不混用。
+
+- bf7a6e17ec93920e388a50542f3f81e5cf484d54 只新增离线汇总器。`python3 -B tests/aac-gen1/examples/gen1-cycle/config_summary.py "$P/self.json" "$P/control2" "${parts[@]}"`（按 32 个有效根顺序）0.382 s，输出 SHA256 ed95960177d09ad5805be183a709146d68b329efcaa75cdeafef43edc041df0a。与原探针 2 × (256 + 350) 个统计逐项一致，百分比改按差值先除以基准，规避阈值相减误差。--self-test 0.063 s，重复根和缺段分别 0.271/0.388 s 非零拒绝。按实际 commit、无 failures、步骤、预期、内核及顺序重算，未将嵌套时长相加。
+- 每个成功编辑 Cargo 预制工具组与 dev Worker 中位分别约 4.8、4.0 s，AB CPU 用户/系统中位 43.65/5.36 → 45.05/5.49 s，输出块 1076176 → 1075360。四批用户/系统中位 AB 131.46/6.71 → 132.61/6.65，AC 131.15/6.64 → 133.17/7.32，输入中位 0 块，输出 305504 → 304688、305504 → 340688。AB 事件工程冷编译 1.669/1.672 s，AC 1.662/1.683 s。独立直接 AC 工程 entry 编译约 77 ms，启动到退出约 2.2 ms，文本集合 128 约 29 ms。43 的单次诊断 A/B/C 准入 1569/1577/1647 ms、Gen1 编译 733/733/735、Bridge 31/31/31、链接 58/61/63、运行 4.51/5.27/6.40，ABC/对象/ELF 均 210/6888/3800 B。后两条均不代表更改了用户后端。
+- 按指南 §2 重建 runtime-dev 0.141、dev 4.469、release 1.126 s；普通 debug/release 强冷 17.636/68.068 s。按 §6 两模式分别跑 spark_gen1、spec_param_hir，均 5+4 全过，执行 47.37+16.17/38.33+4.46 s、整 69.399/42.947 s。m4::checked_events 各 12 过，另各过滤 147，执行 31.16/1.04、整 73.189/1.259 s。制备/发现与清理差额含在整命令。共 42 项，0 失败。原 1482 `--suite identity` 重放 186.897 s，14 控制行，14 错载荷拒绝、14 事件准入控制、同键竞争一冷一热。专树 clean，rustfmt、diff 检查过，变更文件无新警告。
+- 当前主线 d232a2dfe6 已进入 M8.5，路线 d2b6d3074b 保留原树 r1 结题，后续原生工程归 1520。当前结论仅限 59d3909446 产品输入。无公开契约或 Spec 增量。交独立原树终审。合流时必须复核 M8 已变更的前端、Worker 与认证。实质适配再交独立复审，冻结并集 ace-native、ace-aac-gen1、ace-aac-bridge、ace-aac-frontend 及必要集成由 merge 执行。锁版依赖树同组 auto-parser@58dfaa8437e86ce0dab69cc2ab81883684975d03 detached。
+
 ## 8. 执行步骤
 
 确认且 1482 合回后从已验 `master` 建 `$HOME/autostack/.wt/lang-1483/auto-lang`（`plan-1483-dev`），登记 `P=$HOME/autostack/plan-artifacts/plan-1483`。主检出只作簿记，按任务号同步可用跟踪器。
@@ -164,7 +173,7 @@ d107ca97cb4a6ac8ba9057f0ff8d468e84c93146。在控制根 control2 之后，以 `t
 - [✅] T-01 work · 接 1482，复跑 `(ulimit -s 32768 && target/release/examples/gen1-cycle --suite baseline --root "$P/cycle")` 对照，在 §7 登记 §5 的试验表、样本与判据，V-01、AC-01/03。
 - [✅] T-02 work · 接 T-01，扩充 `tests/aac-gen1/examples/gen1-cycle.rs` 和 `src/mode_diff.rs` 复用入口，跑身份、独立预期与变异，V-01/02、AC-01/02。
 - [✅] T-03 work · 接 T-02，按 §6 的 `configs` 顺序先比较 A/B 再 A/C，按条件补 S，核首个结果、整批与资源，V-03、AC-03。
-- [ ] T-04 work · 接 T-03，重放最差项和退回 A，按 §6 回归，记录分场景结论与未获益项，提交专树，V-01～04、AC-01～03。
+- [✅] T-04 work · 接 T-03，重放最差项和退回 A，按 §6 回归，记录分场景结论与未获益项，提交专树，V-01～04、AC-01～03。
 - [ ] T-05 review · 接 T-04，同树独立重算收益并重放错件、语义变异和代表性对照，核遗漏、告警及 AC-01～04，写 `docs/reviews/plan-1483.md`。
 - [ ] T-06 merge · 独立通过后冻结 §6 并集，核批次到期，合回 `master`，写 `docs/reports/plan-1483.md` 与路线，归档、按守卫清理及对账，AC-04。
 
@@ -173,6 +182,8 @@ d107ca97cb4a6ac8ba9057f0ff8d468e84c93146。在控制根 control2 之后，以 `t
 `stage: new` · `PLAN-1483 r1` · `outcome: pass`（草案已备）· `next: work`（待确认及 1482 合回）。未实施、未实测、未复审。确认时登记批准快照。后续分别记首败、重放、阶段耗时、覆盖、排除与债务。
 
 用户已确认 00e2119348 r1 批次。1481 与 1482 交付后在 Spark 进入 T-01。基面、窗口与依赖实核见 §7。
+
+stage: work · PLAN-1483 r1 · execution_done · reviewed candidate bf7a6e17ec · next: review。完整实测与选型见 §7。
 
 ## 10. 待澄清事项
 
