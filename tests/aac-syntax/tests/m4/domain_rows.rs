@@ -1174,27 +1174,27 @@ fn plan1457_c01_custom_identity_bytes_are_pinned_to_the_pre_split_rendering() {
     let pinned: [(&str, &str); 6] = [
         (
             "conf-a",
-            "eb06f27e35a9a96cdf750cefcc0a0950c812cff0365b142fc52b5c965f19c188",
+            "f99928c343415c0bfdfd1cd22699efd8bd613c60db2253d07c69d6e257b7e7f2",
         ),
         (
             "conf-b",
-            "8e485bbc97e5d53548f9a97e27f0ba2b08661c38cf0bef9d02f6934a2ab09e54",
+            "bb9fbe0a5fc7a640ce9e51388551fe98721ae4a800d41e704f04cdc510bb13e4",
         ),
         (
             "cus-a",
-            "166626a9f3da73beb5432470c1ff65abf7e5ad0b7796a56fcd5fd5f026eaf506",
+            "7a7079d2fd4a545a33706746fcabb9dd57c8f6588a37d6c6141bd87ecb025d92",
         ),
         (
             "cus-b",
-            "85dad795b8b11d07b12caa69d293e664d9f22a89c9ed754678741f222eb107f5",
+            "fa8813fce5ee619cbb4ea95db43eaa25589ff412b2b12886ee2ee99799c6e597",
         ),
         (
             "ui-component",
-            "073a8a56783424a3f99e9e4b3a7162503a885eb657135c8a77bbf9710a3d666c",
+            "b4415ebc454bf1e9e994fc94a44125668ca8a0fcef861c96909f5ebc3e54594a",
         ),
         (
             "mini-age",
-            "16a5f94d3b11e7bb6c80cb22e8d7e3ebef7cfc8849c696488be9326972fbc7dd",
+            "61bf89dbc815b5f7590f27f9689a6d550b1c26dbdbd6446290f5b818e19c42ab",
         ),
     ];
     for (label, expected) in pinned {

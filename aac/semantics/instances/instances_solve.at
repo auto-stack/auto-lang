@@ -106,8 +106,8 @@ fn explicit_iargs(pg List<int>, ast List<List<int>>, links List<List<int>>, src 
                 is parsed {
                     Some(value) -> {
                         if (value < 0) { return instance_const_range() }
-                        paged_push(kinds, tp_const())
-                        paged_push(values, value)
+                        let _k = paged_push(kinds, tp_const())
+                        let _v = paged_push(values, value)
                     }
                     None -> { return instance_const_range() }
                 }
@@ -122,8 +122,8 @@ fn explicit_iargs(pg List<int>, ast List<List<int>>, links List<List<int>>, src 
                 is parsed {
                     Some(value) -> {
                         if (value < 0) { return instance_const_range() }
-                        paged_push(kinds, tp_const())
-                        paged_push(values, value)
+                        let _k = paged_push(kinds, tp_const())
+                        let _v = paged_push(values, value)
                     }
                     None -> { return instance_const_range() }
                 }

@@ -49,7 +49,7 @@
   },
   "generated_frontend": {
     "generator": "auto-parser 0.1.0",
-    "generator_commit": "882196f3ec74b3ea76c49adce593da125b41c339",
+    "generator_commit": "216385f9746183bf38e6feb41d301dfe882d15ca",
     "contract_version": 2,
     "codec_version": 6,
     "source_hash": "ec3349ccd3afe4c2aed2f79fe1ad73dd4f5869328e15c0092bdbc73233222711",

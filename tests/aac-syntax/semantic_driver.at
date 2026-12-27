@@ -182,19 +182,20 @@ use app.semantic_tree.spelling
 use app.semantic_tree.start_of
 use app.semantic_tree.span_text
 use app.source_catalog.identifier
-use app.source_ast.ast_kind
-use app.source_ast.ast_stride
-use app.source_ast.find_ast_kind
-use app.syntax_cst.join_rows
-use app.syntax_frontend.fetch_parts
-use app.syntax_frontend.format_mode
-use app.syntax_frontend.str_to_bytes
-use app.syntax_program.decode_program_parts
-use app.syntax_program.n_rules
-use app.syntax_program.pg_err
-use app.syntax_program.pg_ok
-use app.syntax_program.rule_kind
-use app.syntax_program.rule_name
+use app.semantic_frontend.frontend_ast_kind as ast_kind
+use app.semantic_frontend.frontend_ast_stride as ast_stride
+use app.semantic_frontend.frontend_catalog_program
+use app.semantic_frontend.frontend_find_ast_kind as find_ast_kind
+use app.semantic_frontend.frontend_format_mode as format_mode
+use app.semantic_frontend.frontend_grammar_name
+use app.semantic_frontend.frontend_id
+use app.semantic_frontend.frontend_join_rows as join_rows
+use app.semantic_frontend.frontend_n_rules as n_rules
+use app.semantic_frontend.frontend_program_err as pg_err
+use app.semantic_frontend.frontend_program_ok as pg_ok
+use app.semantic_frontend.frontend_rule_kind as rule_kind
+use app.semantic_frontend.frontend_rule_name as rule_name
+use app.semantic_frontend.frontend_str_to_bytes as str_to_bytes
 use app.typecheck.infer_source
 use app.typecheck.mismatch_compare
 use app.typecheck.verify_explicit_applications
@@ -1288,6 +1289,9 @@ fn checked_event_report(pg List<int>, ast List<List<int>>, links List<List<int>>
 fn project(steps int) Str {
     var ct_deadline = 0i64
     let mode = get("AAC1047_HIR")
+    if (mode == "frontend-id") {
+        return frontend_id() + "\n" + frontend_grammar_name() + "\n"
+    }
     if (mode == "ct-mir") {
         if (get("AAC1055_CT_TARGET").len() == 0) { return "ERROR ct.entry\n" }
         var budget = 10000
@@ -1304,7 +1308,7 @@ fn project(steps int) Str {
         if (now < 0i64) { return "ERROR os.clock\n" }
         ct_deadline = now + budget.to(i64)
     }
-    let pg = decode_program_parts(fetch_parts("aac"))
+    let pg = frontend_catalog_program("aac")
     if (!pg_ok(pg)) { return "ERROR internal.grammar " + from_int(pg_err(pg)) + "\n" }
     // All authored, projected and generated modules use this one grammar.
     let firsts = paged_new()

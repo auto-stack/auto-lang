@@ -42,11 +42,13 @@ use app.syntax_program.find_rule_kind
 use app.syntax_program.find_token_kind
 use app.syntax_program.n_tokens
 use app.syntax_program.n_rules as program_n_rules
+use app.syntax_program.pg_err
 use app.syntax_program.pg_ok
 use app.syntax_program.rule_kind as program_rule_kind
 use app.syntax_program.rule_name as program_rule_name
 
 pub fn frontend_id() Str { return "handwritten-auto-av" }
+pub fn frontend_grammar_name() Str { return "handwritten" }
 pub fn frontend_contract_version() int { return 2 }
 pub fn frontend_page_elems() int { return 32768 }
 pub fn frontend_host_page_elems() int { return 32768 }
@@ -93,6 +95,7 @@ pub fn frontend_catalog_program(profile Str) List<int> {
     return decode_program_parts(fetch_parts(profile))
 }
 pub fn frontend_program_ok(pg List<int>) bool { return pg_ok(pg) }
+pub fn frontend_program_err(pg List<int>) int { return pg_err(pg) }
 pub fn frontend_ast_report(pg List<int>, ast List<List<int>>) Str {
     return ast_canonical(pg, ast)
 }

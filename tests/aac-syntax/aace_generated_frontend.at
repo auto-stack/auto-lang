@@ -160,6 +160,10 @@ pub fn frontend_program_ok(pg List<int>) bool {
     let _p = pg.len()
     return true
 }
+pub fn frontend_program_err(pg List<int>) int {
+    let _p = pg.len()
+    return 0
+}
 pub fn frontend_ast_report(pg List<int>, ast List<List<int>>) Str {
     let _p = pg.len()
     return frontend_ast_canonical(ast)

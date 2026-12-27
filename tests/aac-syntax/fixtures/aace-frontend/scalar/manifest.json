@@ -1,6 +1,6 @@
 {
   "schema": "m4-aace-frontend-pin/1",
-  "auto_parser_commit": "882196f3ec74b3ea76c49adce593da125b41c339",
+  "auto_parser_commit": "216385f9746183bf38e6feb41d301dfe882d15ca",
   "grammar_name": "auto-source/scalar",
   "grammar_path": "grammars/auto-source.at",
   "grammar_source_sha256": "f5d5b424d6fb98207410b9eab2d0864fd2b5ab8d7f977f0bfdef66fa1a55a988",

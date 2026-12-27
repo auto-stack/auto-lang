@@ -18,22 +18,16 @@ pub fn builtin_source_module() -> String {
     format!("pub fn u64_parser_source() Str {{ return {source:?} }}\n")
 }
 
-pub fn semantic_modules() -> Vec<(String, String)> {
-    let mut files = syntax_av_modules();
-    files.extend([
+fn semantic_compiler_tail_modules() -> Vec<(String, String)> {
+    let mut files = vec![
         ("builtin_source.at".into(), builtin_source_module()),
-        ("platform_data.at".into(), crate::platform_signatures_source()),
+        (
+            "platform_data.at".into(),
+            crate::platform_signatures_source(),
+        ),
         (
             "atom_data.at".into(),
             include_str!("../../../aac/support/atom_data.at").into(),
-        ),
-        (
-            "semantic_frontend.at".into(),
-            include_str!("../../../aac/semantics/semantic_frontend.at").into(),
-        ),
-        (
-            "semantic_tree.at".into(),
-            include_str!("../../../aac/semantics/semantic_tree.at").into(),
         ),
         (
             "binding.at".into(),
@@ -203,17 +197,71 @@ pub fn semantic_modules() -> Vec<(String, String)> {
             "core_atom_bound.at".into(),
             include_str!("../../../aac/hir/core_atom_bound.at").into(),
         ),
-    ]);
+    ];
     files.push(("hir_schema_data.at".into(), hir_schema_source()));
+    files
+}
+
+/// PLAN-1500 (M7 B1): Default AACE semantic compiler module closure.
+///
+/// Assembles the locked generated five-module frontend (`aac`) + `aace_generated_frontend.at`
+/// (under `semantic_frontend.at`, reporting `frontend_id() == "generated-auto-av"`) via
+/// `m4_profiles::assemble_default_aace_frontend()` and enforces `assert_strict_handwritten_isolation`
+/// (ZERO `syntax_{program,lexer,parse,grammar_data}.at`, ZERO `syntax_frontend.at`, ZERO
+/// `use app.syntax_*` imports anywhere in the closure).
+///
+/// Boundary note: `tests/aac-gen1/src/lib.rs::gen1_modules()` is intentionally kept untouched in
+/// M7-B1 (owned by parallel PLAN-1501 for Spark CL; full 3-gen Gen1 compiler subject switch is
+/// scheduled for M7-C1/M7-C3). For explicit RACE/handwritten reference comparison tests, call
+/// [`handwritten_semantic_modules`] instead.
+pub fn semantic_modules() -> Vec<(String, String)> {
+    let (_bundle, mut files) = crate::m4_profiles::assemble_default_aace_frontend()
+        .expect("PLAN-1500 default generated AACE frontend assembly");
+    files.extend([
+        ("digest.at".into(), crate::DIGEST_SOURCE.into()),
+        ("paged_file.at".into(), crate::PAGED_FILE_SOURCE.into()),
+        ("source_position.at".into(), crate::SOURCE_POSITION.into()),
+        ("source_catalog.at".into(), crate::SOURCE_CATALOG.into()),
+    ]);
+    files.extend(semantic_compiler_tail_modules());
+    crate::m4_profiles::assert_strict_handwritten_isolation(&files)
+        .expect("PLAN-1500 strict handwritten isolation gate on default semantic_modules()");
+    files
+}
+
+/// Explicit legacy handwritten-syntax semantic module closure, preserved strictly for
+/// RACE / handwritten differential reference tests (never used by default `semantic_modules()`).
+pub fn handwritten_semantic_modules() -> Vec<(String, String)> {
+    let mut files = syntax_av_modules();
+    files.extend([
+        (
+            "semantic_frontend.at".into(),
+            include_str!("../../../aac/semantics/semantic_frontend.at").into(),
+        ),
+        (
+            "semantic_tree.at".into(),
+            include_str!("../../../aac/semantics/semantic_tree.at").into(),
+        ),
+    ]);
+    files.extend(semantic_compiler_tail_modules());
     files
 }
 
 /// Build the descriptor module shared by the native stage and boot inputs.
 pub fn hir_schema_source() -> String {
     [
-        ("core_schema", include_str!("../../../crates/core/schema/core-i32.atom")),
-        ("scalar_schema", include_str!("../../../crates/core/schema/scalar-i32.atom")),
-        ("global_schema", include_str!("../../../crates/core/schema/text-record.atom")),
+        (
+            "core_schema",
+            include_str!("../../../crates/core/schema/core-i32.atom"),
+        ),
+        (
+            "scalar_schema",
+            include_str!("../../../crates/core/schema/scalar-i32.atom"),
+        ),
+        (
+            "global_schema",
+            include_str!("../../../crates/core/schema/text-record.atom"),
+        ),
     ]
     .into_iter()
     .map(|(name, source)| (name, source.to_owned()))
@@ -234,9 +282,15 @@ pub fn hir_schema_source() -> String {
 // Atom's structural validator consumes the canonical descriptor's node
 // tags and field keys. The HIR binder below it owns variant and type rules.
 fn schema_nodes(descriptor: &str) -> String {
-    let (header, _) = descriptor.split_once("\n    enums {").expect("descriptor header");
-    let (_, rest) = descriptor.split_once("\n    nodes {").expect("descriptor nodes");
-    let (nodes, _) = rest.split_once("\n    branches {").expect("descriptor branches");
+    let (header, _) = descriptor
+        .split_once("\n    enums {")
+        .expect("descriptor header");
+    let (_, rest) = descriptor
+        .split_once("\n    nodes {")
+        .expect("descriptor nodes");
+    let (nodes, _) = rest
+        .split_once("\n    branches {")
+        .expect("descriptor branches");
     format!("{header}\n    nodes {{{nodes}\n}}\n")
 }
 

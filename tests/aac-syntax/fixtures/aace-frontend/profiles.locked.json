@@ -5,7 +5,7 @@
       "config": "scalar",
       "profile": "scalar",
       "overlays": [],
-      "auto_parser_commit": "882196f3ec74b3ea76c49adce593da125b41c339",
+      "auto_parser_commit": "216385f9746183bf38e6feb41d301dfe882d15ca",
       "generator": "auto-parser 0.1.0",
       "grammar_name": "auto-source/scalar",
       "grammar_path": "grammars/auto-source.at",
@@ -60,7 +60,7 @@
       "overlays": [
         "auto-file-mode"
       ],
-      "auto_parser_commit": "882196f3ec74b3ea76c49adce593da125b41c339",
+      "auto_parser_commit": "216385f9746183bf38e6feb41d301dfe882d15ca",
       "generator": "auto-parser 0.1.0",
       "grammar_name": "auto-source/auto+auto-file-mode",
       "grammar_path": "grammars/auto-source.at",
@@ -113,7 +113,7 @@
       "config": "auto-plain",
       "profile": "auto",
       "overlays": [],
-      "auto_parser_commit": "882196f3ec74b3ea76c49adce593da125b41c339",
+      "auto_parser_commit": "216385f9746183bf38e6feb41d301dfe882d15ca",
       "generator": "auto-parser 0.1.0",
       "grammar_name": "auto-source/auto",
       "grammar_path": "grammars/auto-source.at",
@@ -166,7 +166,7 @@
       "config": "aac",
       "profile": "aac",
       "overlays": [],
-      "auto_parser_commit": "882196f3ec74b3ea76c49adce593da125b41c339",
+      "auto_parser_commit": "216385f9746183bf38e6feb41d301dfe882d15ca",
       "generator": "auto-parser 0.1.0",
       "grammar_name": "auto-source/aac",
       "grammar_path": "grammars/auto-source.at",
@@ -221,7 +221,7 @@
       "overlays": [
         "auto-config"
       ],
-      "auto_parser_commit": "882196f3ec74b3ea76c49adce593da125b41c339",
+      "auto_parser_commit": "216385f9746183bf38e6feb41d301dfe882d15ca",
       "generator": "auto-parser 0.1.0",
       "grammar_name": "auto-source/config-document+auto-config",
       "grammar_path": "grammars/auto-source.at",
@@ -276,7 +276,7 @@
       "overlays": [
         "auto-age"
       ],
-      "auto_parser_commit": "882196f3ec74b3ea76c49adce593da125b41c339",
+      "auto_parser_commit": "216385f9746183bf38e6feb41d301dfe882d15ca",
       "generator": "auto-parser 0.1.0",
       "grammar_name": "auto-source/age-h0+auto-age",
       "grammar_path": "grammars/auto-source.at",
@@ -331,7 +331,7 @@
       "overlays": [
         "auto-ui-component"
       ],
-      "auto_parser_commit": "882196f3ec74b3ea76c49adce593da125b41c339",
+      "auto_parser_commit": "216385f9746183bf38e6feb41d301dfe882d15ca",
       "generator": "auto-parser 0.1.0",
       "grammar_name": "auto-source/age-component+auto-ui-component",
       "grammar_path": "grammars/auto-source.at",
@@ -386,7 +386,7 @@
       "overlays": [
         "auto-ui-component"
       ],
-      "auto_parser_commit": "882196f3ec74b3ea76c49adce593da125b41c339",
+      "auto_parser_commit": "216385f9746183bf38e6feb41d301dfe882d15ca",
       "generator": "auto-parser 0.1.0",
       "grammar_name": "auto-source/age-package+auto-ui-component",
       "grammar_path": "grammars/auto-source.at",

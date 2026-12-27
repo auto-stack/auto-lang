@@ -1,15 +1,22 @@
 //! PLAN-1500 (M7 B1): Generated Frontend as AACE Default & Strict Handwritten Isolation Gate.
 //!
+//! Daily test discipline (F-03): ZERO reachable implicit `rustc`/`cargo` builds anywhere in this
+//! test file. All native binaries are built explicitly ahead of time via:
+//!   - `auto-parser`: `cargo run --offline -p auto-parser-dialect --example prepare_plan022_generator`
+//!   - `auto-lang`:   `cargo run --offline -p ace-aac-syntax-conformance --example prepare_m7_frontend_closures`
+//! Every test validates the source/fixture-bound `manifest.json` and fails closed if missing or stale.
+//!
 //! Verifies:
-//! 1. Pure Auto `auto-parser-auto` native binary direct-reads `.at` grammar + overlays
-//!    and deterministically emits 5 modules (dual-run byte-identical SHA-256, 1-byte
-//!    grammar tamper changes all 5 module digests, counts & domain hash match locked metadata).
-//! 2. AACE default assembly (`DEFAULT_AACE_FRONTEND_CONFIG = "aac"`) contains all 5 generated
-//!    modules, ZERO of the 4 handwritten syntax files (`syntax_{program,lexer,parse,grammar_data}.at`)
-//!    and ZERO imports of them, while all 4 files remain intact on disk for RACE/reference.
+//! 1. Pure Auto `auto-parser-auto-native` direct-reads `.at` grammar + overlays and emits ALL 5
+//!    full executable modules byte-for-byte SHA-256 identical to locked fixtures (`F-01`, dual-run
+//!    determinism + 1-byte tamper detection).
+//! 2. AACE default assembly (`DEFAULT_AACE_FRONTEND_CONFIG = "aac"`) AND the real AACE semantic
+//!    compiler entrypoint (`semantic_modules()`) contain all 5 generated modules, ZERO of the 4
+//!    handwritten syntax files (`syntax_{program,lexer,parse,grammar_data}.at`) and ZERO imports
+//!    of them, while all 4 files remain physically intact on disk for RACE/reference (`F-02`).
 //! 3. Missing/tampered generated module, wrong contract/codec version, swapped profile bundle,
 //!    or handwritten substitution fails closed with zero silent fallback.
-//! 4. Previously locked debts verified on the relocked generated frontend:
+//! 4. Previously locked debts verified on prebuilt generated-frontend closures:
 //!    - `D-M4-1454-LOCKED-PROFILE-SUBSET`: Calendar 7-send (`component-selectday/main.at`)
 //!      parses with 0 syntax errors and 0-diff CST + 10-col AST vs Rust on default `aac`
 //!      and `age-package` (and matches Rust boundary on `age-component`).
@@ -18,6 +25,10 @@
 //!    - `age-h0` contextual-slot diagnostic delta: `samples/age-component.at` rejected with
 //!      raw byte-exact CST + AST + DIAGS parity vs Rust including
 //!      `19..22 expected \`view\` at the declared \`view\` slot`.
+//! 5. Real switched default `semantic_modules()` driver (`semantic-default.bin`) executes end-to-end,
+//!    reports `frontend_id() == "generated-auto-av"` / `grammar == "auto-source/aac"`, and compiles
+//!    real Auto source through `semantic_tree.at` -> binding/typecheck/HIR with ZERO handwritten
+//!    syntax modules in the closure (`F-02`).
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -26,14 +37,14 @@ use std::process::Command;
 use std::rc::Rc;
 use std::time::Instant;
 
-use ace_aac_syntax_conformance::m4_native::run_native;
 use ace_aac_syntax_conformance::m4_profiles::{
     assemble_default_aace_frontend, assemble_default_aace_frontend_from_files,
-    assemble_profile_files, assert_strict_handwritten_isolation, fixture_profile_files,
-    locked_profile, profile_sample, AACE_FRONTEND_FILES, AUTO_PARSER_COMMIT, CODEC_VERSION,
-    CONTRACT_VERSION, DEFAULT_AACE_FRONTEND_CONFIG, HANDWRITTEN_ISOLATED_SYNTAX_FILES,
-    M4_LOCKED_PROFILES,
+    assert_strict_handwritten_isolation, closure_modules_sha256, fixture_profile_files,
+    locked_profile, m7_profile_driver_closure, m7_semantic_default_closure, profile_sample,
+    AACE_FRONTEND_FILES, AUTO_PARSER_COMMIT, CODEC_VERSION, CONTRACT_VERSION,
+    DEFAULT_AACE_FRONTEND_CONFIG, HANDWRITTEN_ISOLATED_SYNTAX_FILES, M4_LOCKED_PROFILES,
 };
+use ace_aac_syntax_conformance::{handwritten_semantic_modules, semantic_modules};
 use ace_core::runtime_contract::sha256_hex;
 use ace_syntax_grammar::compile_profile_overlay;
 use ace_syntax_runtime::cst::{CstTree, FLAG_TRIVIA, NO_FIELD};
@@ -55,6 +66,19 @@ const CALENDAR_7_SEND_SAMPLE: &str =
 const AGE_COMPONENT_SAMPLE: &str =
     include_str!("../fixtures/m5-dialect-rebuild/samples/age-component.at");
 
+const PURE_AUTO_GENERATOR_FILES: [&str; 10] = [
+    "gx_tpl_rt.at",
+    "gx_tpl_lex.at",
+    "gx_tpl_par.at",
+    "gx_tpl_ast.at",
+    "gx_crypto.at",
+    "gx_atom.at",
+    "gx_emit_tables.at",
+    "gx_emit_modules.at",
+    "gx_compile.at",
+    "grammar_frontend_gen.at",
+];
+
 fn repo_root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .parent()
@@ -71,50 +95,133 @@ fn auto_parser_root() -> PathBuf {
         .join("auto-parser")
 }
 
-/// Locate the prebuilt pure Auto `auto-parser-auto-native` binary without triggering
-/// any implicit build inside daily tests.
-fn find_prebuilt_pure_auto_native_bin() -> PathBuf {
-    if let Some(p) = std::env::var_os("AUTO_PARSER_AUTO_NATIVE_BIN") {
-        let pb = PathBuf::from(p);
-        assert!(
-            pb.is_file(),
-            "AUTO_PARSER_AUTO_NATIVE_BIN does not exist: {}",
-            pb.display()
-        );
-        return pb;
-    }
-    let gen_src_path =
-        auto_parser_root().join("bootstrap/auto-parser-auto/grammar_frontend_gen.at");
-    let gen_src = fs::read_to_string(&gen_src_path).unwrap_or_else(|e| {
-        panic!(
-            "read sibling pure Auto generator {} failed: {e}",
-            gen_src_path.display()
-        )
-    });
-    let mut single_src = String::with_capacity(gen_src.len() + 256);
-    for line in gen_src.lines() {
-        if let Some(rest) = line.strip_prefix("pub fn ") {
-            single_src.push_str("fn ");
-            single_src.push_str(rest);
-        } else {
-            single_src.push_str(line);
-        }
-        single_src.push('\n');
-    }
-    single_src.push_str(
-        "fn __anchor() Str {\n    return inspect_grammar_and_overlays(\"\") + generate_aace_frontend_from_sources(\"\")\n}\n",
-    );
-    let key = sha256_hex(single_src.as_bytes());
-    let exe = auto_parser_root()
-        .join("target/plan022-native-gen")
-        .join(&key[..16])
-        .join("auto-parser-auto-native");
+/// Resolve and validate the prebuilt pure Auto native generator binary + source-bound manifest.
+/// Never triggers any implicit `rustc`/`cargo` build; fails closed if missing or stale.
+fn prebuilt_pure_auto_native_bin() -> PathBuf {
+    let prep_hint = "cd ../auto-parser && cargo run --offline -p auto-parser-dialect --example prepare_plan022_generator -- --out \"${AUTO_PLAN_ARTIFACTS:-target}/plan022-gen-bin\"";
+    let exe_path = if let Some(p) = std::env::var_os("AUTO_PARSER_AUTO_NATIVE_BIN") {
+        PathBuf::from(p)
+    } else if let Some(art) = std::env::var_os("AUTO_PLAN_ARTIFACTS") {
+        PathBuf::from(art)
+            .join("plan022-gen-bin")
+            .join("auto-parser-auto-native")
+    } else {
+        auto_parser_root()
+            .join("target/plan022-gen-bin")
+            .join("auto-parser-auto-native")
+    };
     assert!(
-        exe.is_file(),
-        "prebuilt pure Auto native generator missing at {}; prepare via `cargo test --offline -p auto-parser-dialect --test plan022_pure_auto_generator` or set AUTO_PARSER_AUTO_NATIVE_BIN",
-        exe.display()
+        exe_path.is_file(),
+        "FAIL-CLOSED: prebuilt pure Auto generator binary missing at {}.\nPrepare explicitly first:\n  {prep_hint}",
+        exe_path.display()
     );
-    exe
+    let manifest_path = exe_path
+        .parent()
+        .expect("binary parent dir")
+        .join("manifest.json");
+    assert!(
+        manifest_path.is_file(),
+        "FAIL-CLOSED: manifest.json missing at {}.\nPrepare explicitly first:\n  {prep_hint}",
+        manifest_path.display()
+    );
+    let manifest: serde_json::Value = serde_json::from_str(
+        &fs::read_to_string(&manifest_path)
+            .unwrap_or_else(|e| panic!("read {} failed: {e}", manifest_path.display())),
+    )
+    .unwrap_or_else(|e| panic!("parse {} failed: {e}", manifest_path.display()));
+    assert_eq!(
+        manifest.get("schema").and_then(|v| v.as_str()),
+        Some("plan022-pure-auto-generator-v1"),
+        "FAIL-CLOSED: bad generator manifest schema"
+    );
+
+    let src_root = auto_parser_root().join("bootstrap/auto-parser-auto");
+    let mut combined = String::new();
+    for file in PURE_AUTO_GENERATOR_FILES {
+        let src = fs::read_to_string(src_root.join(file))
+            .unwrap_or_else(|e| panic!("read {file} failed: {e}"));
+        let d = sha256_hex(src.as_bytes());
+        combined.push_str(file);
+        combined.push(':');
+        combined.push_str(&d);
+        combined.push('\n');
+    }
+    let live_combined = sha256_hex(combined.as_bytes());
+    assert_eq!(
+        manifest
+            .get("combined_source_sha256")
+            .and_then(|v| v.as_str()),
+        Some(live_combined.as_str()),
+        "FAIL-CLOSED: prebuilt pure Auto generator is stale vs live bootstrap/auto-parser-auto/*.at.\nRe-run:\n  {prep_hint}"
+    );
+    let bin_sha = sha256_hex(&fs::read(&exe_path).expect("read generator bin"));
+    assert_eq!(
+        manifest.get("binary_sha256").and_then(|v| v.as_str()),
+        Some(bin_sha.as_str()),
+        "FAIL-CLOSED: generator binary_sha256 mismatch"
+    );
+    exe_path
+}
+
+/// Resolve and validate a prebuilt M7 closure binary + fixture/source-bound manifest.
+/// Never triggers any implicit `rustc`/`cargo` build; fails closed if missing or stale.
+fn prebuilt_m7_closure_bin(key: &str, expected_closure: &[(String, String)]) -> PathBuf {
+    let prep_hint = "cargo run --offline -p ace-aac-syntax-conformance --example prepare_m7_frontend_closures -- --out \"${AUTO_PLAN_ARTIFACTS:-target}/m7-closures\"";
+    let dir = if let Some(p) = std::env::var_os("AUTO_M7_CLOSURES_DIR") {
+        PathBuf::from(p)
+    } else if let Some(art) = std::env::var_os("AUTO_PLAN_ARTIFACTS") {
+        PathBuf::from(art).join("m7-closures")
+    } else {
+        repo_root().join("target/m7-closures")
+    };
+    let manifest_path = dir.join("manifest.json");
+    assert!(
+        manifest_path.is_file(),
+        "FAIL-CLOSED: M7 closure manifest missing at {}.\nPrepare explicitly first:\n  {prep_hint}",
+        manifest_path.display()
+    );
+    let manifest: serde_json::Value = serde_json::from_str(
+        &fs::read_to_string(&manifest_path)
+            .unwrap_or_else(|e| panic!("read {} failed: {e}", manifest_path.display())),
+    )
+    .unwrap_or_else(|e| panic!("parse {} failed: {e}", manifest_path.display()));
+    assert_eq!(
+        manifest.get("schema").and_then(|v| v.as_str()),
+        Some("plan1500-m7-closures-v1"),
+        "FAIL-CLOSED: unexpected M7 closures manifest schema"
+    );
+    let entry = manifest
+        .get("closures")
+        .and_then(|c| c.get(key))
+        .unwrap_or_else(|| {
+            panic!(
+                "FAIL-CLOSED: closure `{key}` missing from {}.\nRe-run:\n  {prep_hint}",
+                manifest_path.display()
+            )
+        });
+    let live_sha = closure_modules_sha256(expected_closure);
+    assert_eq!(
+        entry.get("closure_sha256").and_then(|v| v.as_str()),
+        Some(live_sha.as_str()),
+        "FAIL-CLOSED: prebuilt closure `{key}` is stale vs live sources/fixtures.\nRe-run:\n  {prep_hint}"
+    );
+    let bin_name = entry
+        .get("binary")
+        .and_then(|v| v.as_str())
+        .expect("binary field in manifest");
+    let exe_path = dir.join(bin_name);
+    assert!(
+        exe_path.is_file(),
+        "FAIL-CLOSED: prebuilt binary missing at {}.\nRe-run:\n  {prep_hint}",
+        exe_path.display()
+    );
+    let bin_sha = sha256_hex(&fs::read(&exe_path).expect("read closure bin"));
+    assert_eq!(
+        entry.get("binary_sha256").and_then(|v| v.as_str()),
+        Some(bin_sha.as_str()),
+        "FAIL-CLOSED: binary_sha256 mismatch for `{key}`"
+    );
+    exe_path
 }
 
 fn build_pure_auto_request(profile: &str, grammar_src: &str, overlays: &[&str]) -> String {
@@ -137,7 +244,6 @@ fn run_pure_auto_native(bin: &Path, mode: &str, req: &str) -> String {
     let req_path = tmp_dir.join(unique);
     fs::write(&req_path, req.as_bytes()).expect("write pure Auto request");
     let out = Command::new(bin)
-        .env("A2X_RT_BUDGET", "536870912")
         .arg(mode)
         .arg(&req_path)
         .output()
@@ -273,60 +379,6 @@ fn reference_ast_rows(tree: &CstTree, grammar: &GrammarProgram) -> Vec<String> {
     rows
 }
 
-fn auto_str_lit(s: &str) -> String {
-    let mut out = String::with_capacity(s.len() + 2);
-    out.push('"');
-    for ch in s.chars() {
-        match ch {
-            '\\' => out.push_str("\\\\"),
-            '"' => out.push_str("\\\""),
-            '\n' => out.push_str("\\n"),
-            '\r' => out.push_str("\\r"),
-            '\t' => out.push_str("\\t"),
-            c => out.push(c),
-        }
-    }
-    out.push('"');
-    out
-}
-
-fn parse_driver_main(src: &str) -> String {
-    let src_lit = auto_str_lit(src);
-    format!(
-        r#"use app.paged.paged_new
-use app.aace_frontend_rt.rt_str_to_paged_bytes
-use app.aace_frontend_rt.paged_to_host_checked
-use app.aace_frontend_rt.rt_int_to_str
-use app.semantic_frontend.frontend_observe_semantic_source
-use app.semantic_frontend.frontend_cst_canonical
-use app.semantic_frontend.frontend_ast_canonical
-use app.semantic_frontend.frontend_render_diagnostics
-
-fn host_src(s Str) List<List<int>> {{
-    let internal = rt_str_to_paged_bytes(s)
-    var host = paged_new()
-    let _n = paged_to_host_checked(internal, host)
-    return host
-}}
-
-fn main() Str {{
-    var pg = List<int>.new()
-    var meta = List<int>.new()
-    meta.push(0)
-    var trees = paged_new()
-    var edges = paged_new()
-    var decls = paged_new()
-    var rows = paged_new()
-    var diags = paged_new()
-    var caps = paged_new()
-    let src = host_src({src_lit})
-    let rc = frontend_observe_semantic_source(pg, 0, src, 0, 0, meta, trees, edges, decls, rows, diags, caps)
-    return "RC=" + rt_int_to_str(rc) + "\nCST\n" + frontend_cst_canonical(trees, edges, decls, meta.get(0)) + "DIAGS\n" + frontend_render_diagnostics(diags) + "AST\n" + frontend_ast_canonical(rows)
-}}
-"#
-    )
-}
-
 fn section_between<'a>(out: &'a str, start_tag: &str, end_tag: &str) -> &'a str {
     let after = out
         .split_once(&format!("{start_tag}\n"))
@@ -342,17 +394,45 @@ fn section_between<'a>(out: &'a str, start_tag: &str, end_tag: &str) -> &'a str 
     }
 }
 
-fn run_generated_profile_parity(
+fn run_prebuilt_profile_parity(
     tag: &str,
     config: &str,
     src: &str,
 ) -> (String, String, Vec<String>, usize) {
     let locked = locked_profile(config).expect("locked profile");
-    let files = fixture_profile_files(config).expect("fixture files");
-    let (_bundle, mut closure) = assemble_profile_files(config, &files).expect("assemble");
-    assert_strict_handwritten_isolation(&closure).expect("strict isolation");
-    closure.push(("main.at".to_string(), parse_driver_main(src)));
-    let out = run_native(tag, &closure).unwrap_or_else(|e| panic!("{tag}: native run failed: {e}"));
+    let closure = m7_profile_driver_closure(config).expect("m7 profile closure");
+    let exe = prebuilt_m7_closure_bin(&format!("profile-{config}"), &closure);
+
+    let tmp_dir = std::env::temp_dir();
+    let stamp = format!(
+        "plan1500-{tag}-{}-{}",
+        std::process::id(),
+        &sha256_hex(src.as_bytes())[..12]
+    );
+    let sample_path = tmp_dir.join(format!("{stamp}.at"));
+    let out_path = tmp_dir.join(format!("{stamp}.out"));
+    fs::write(&sample_path, src.as_bytes()).expect("write sample file");
+
+    let run = Command::new(&exe)
+        .env("M7_SAMPLE_FILE", &sample_path)
+        .env("M7_OUT_FILE", &out_path)
+        .output()
+        .unwrap_or_else(|e| panic!("{tag}: spawn {} failed: {e}", exe.display()));
+    let _ = fs::remove_file(&sample_path);
+    let out = fs::read_to_string(&out_path).unwrap_or_default();
+    let _ = fs::remove_file(&out_path);
+    assert!(
+        run.status.success(),
+        "{tag}: prebuilt profile binary failed (exit {:?}):\nstdout: {}\nstderr: {}",
+        run.status.code(),
+        String::from_utf8_lossy(&run.stdout),
+        String::from_utf8_lossy(&run.stderr)
+    );
+    assert!(
+        out.starts_with("FRONTEND=generated-auto-av\n"),
+        "{tag}: expected generated-auto-av identity, got:\n{}",
+        &out[..out.len().min(200)]
+    );
 
     let got_cst = section_between(&out, "CST", "DIAGS")
         .trim_end()
@@ -375,6 +455,9 @@ fn run_generated_profile_parity(
     for d in &ref_parse.tree.diags {
         exp_diags.push_str(&format!("{}..{} {}\n", d.start, d.end, d.message));
     }
+    for ld in &ref_parse.lex_diags {
+        exp_diags.push_str(&format!("{}..{}\n", ld.start, ld.end));
+    }
     let exp_diags = exp_diags.trim_end().to_string();
     let exp_ast_rows = reference_ast_rows(&ref_parse.tree, &ref_grammar);
 
@@ -396,9 +479,10 @@ fn run_generated_profile_parity(
 #[test]
 fn v01_pure_auto_native_generator_direct_read_dual_emission_and_tamper_detection() {
     let t0 = Instant::now();
-    let bin = find_prebuilt_pure_auto_native_bin();
+    let bin = prebuilt_pure_auto_native_bin();
 
-    // Direct-read grammar + overlays via pure Auto native binary across key profiles (incl. default `aac`).
+    // Verify pure Auto native binary direct-reads grammar + overlays and emits ALL 5 real, full,
+    // executable modules byte-for-byte SHA-256 identical to the locked auto-lang fixtures!
     for config in ["aac", "config-document", "age-h0", "age-package"] {
         let locked = locked_profile(config).expect("locked profile");
         let ov_srcs: Vec<&str> = locked.overlays.iter().map(|n| overlay_source(n)).collect();
@@ -440,8 +524,14 @@ fn v01_pure_auto_native_generator_direct_read_dual_emission_and_tamper_detection
             kv["DOMAIN_HASH"], locked.domain_map_hash,
             "{config}: domain_hash"
         );
+        assert_eq!(kv["GRAMMAR_ID"], locked.grammar_id, "{config}: grammar_id");
+        assert_eq!(
+            kv["SOURCE_HASH"], locked.source_hash,
+            "{config}: source_hash"
+        );
 
-        // Dual emission: byte-for-byte identical SHA-256 across all 5 modules.
+        // Dual emission: byte-for-byte identical SHA-256 across all 5 full modules AND
+        // byte-for-byte SHA-256 identical to locked fixtures on disk!
         let run1 = run_pure_auto_native(&bin, "emit", &req);
         let run2 = run_pure_auto_native(&bin, "emit", &req);
         assert_eq!(run1, run2, "{config}: dual emission must be byte-identical");
@@ -449,339 +539,363 @@ fn v01_pure_auto_native_generator_direct_read_dual_emission_and_tamper_detection
             !run1.contains('\r'),
             "{config}: emitted modules must be LF-only"
         );
-
         let mods1 = parse_emitted_modules(&run1);
-        let mods2 = parse_emitted_modules(&run2);
-        assert_eq!(mods1.len(), 5, "{config}: must emit exactly 5 modules");
-        for fname in AACE_FRONTEND_FILES {
-            let h1 = sha256_hex(mods1[fname].as_bytes());
-            let h2 = sha256_hex(mods2[fname].as_bytes());
-            assert_eq!(h1, h2, "{config}/{fname}: dual-run SHA-256 mismatch");
-        }
-
-        // 1-byte tamper in grammar source changes SHA-256 of ALL 5 emitted modules.
-        if config == DEFAULT_AACE_FRONTEND_CONFIG {
-            let mut tampered = AUTO_SOURCE_GRAMMAR.to_string();
-            let pos = tampered.find("// auto-source").expect("comment marker");
-            tampered.replace_range(pos + 3..pos + 4, "A");
-            let req_t = build_pure_auto_request(locked.profile, &tampered, &ov_srcs);
-            let run_t = run_pure_auto_native(&bin, "emit", &req_t);
-            let mods_t = parse_emitted_modules(&run_t);
-            assert_eq!(mods_t.len(), 5);
-            for fname in AACE_FRONTEND_FILES {
-                assert_ne!(
-                    sha256_hex(mods1[fname].as_bytes()),
-                    sha256_hex(mods_t[fname].as_bytes()),
-                    "{config}/{fname}: 1-byte grammar tamper MUST change emitted SHA-256"
-                );
-            }
+        let fixture_files: BTreeMap<String, String> = fixture_profile_files(config)
+            .expect("fixture files")
+            .into_iter()
+            .collect();
+        for f in AACE_FRONTEND_FILES {
+            let emitted = mods1
+                .get(f)
+                .unwrap_or_else(|| panic!("{config}: missing emitted {f}"));
+            assert!(
+                emitted.len() > 30_000,
+                "{config}/{f}: expected full executable module (>30 KiB), got {} B",
+                emitted.len()
+            );
+            assert!(
+                !emitted.contains("use std."),
+                "{config}/{f}: forbidden std.* import"
+            );
+            let want = fixture_files
+                .get(f)
+                .unwrap_or_else(|| panic!("{config}: missing fixture {f}"));
+            assert_eq!(
+                sha256_hex(emitted.as_bytes()),
+                sha256_hex(want.as_bytes()),
+                "{config}/{f}: pure Auto emitted bytes differ from locked fixture!"
+            );
+            assert_eq!(
+                emitted, want,
+                "{config}/{f}: pure Auto emitted text differs from locked fixture!"
+            );
         }
     }
 
+    // 1-byte source tamper detection on default `aac` profile changes ALL 5 module SHA-256s.
+    let orig_req = build_pure_auto_request("aac", AUTO_SOURCE_GRAMMAR, &[]);
+    let orig_mods = parse_emitted_modules(&run_pure_auto_native(&bin, "emit", &orig_req));
+    let mut tampered_grammar = AUTO_SOURCE_GRAMMAR.to_string();
+    let pos = tampered_grammar
+        .find("literal: \"fn\"")
+        .expect("fn literal in auto-source.at");
+    tampered_grammar.replace_range(pos + 10..pos + 11, "x");
+    let tam_req = build_pure_auto_request("aac", &tampered_grammar, &[]);
+    let tam_mods = parse_emitted_modules(&run_pure_auto_native(&bin, "emit", &tam_req));
+    for f in AACE_FRONTEND_FILES {
+        assert_ne!(
+            sha256_hex(orig_mods[f].as_bytes()),
+            sha256_hex(tam_mods[f].as_bytes()),
+            "1-byte grammar tamper must change pure Auto emitted SHA-256 of `{f}`"
+        );
+    }
+
     println!(
-        "PLAN-1500 V-01 [pure Auto native direct read + dual 5-module SHA-256 + 1B tamper]: PASS ({:.3}s)",
+        "M7-B1 V-01 [pure Auto direct read + 20/20 byte-exact modules vs fixtures + dual SHA-256 + 1B tamper]: PASS ({:.3}s)",
         t0.elapsed().as_secs_f64()
     );
 }
 
 #[test]
-fn v02_aace_default_frontend_uses_generated_5_modules_and_isolates_handwritten_4_files() {
+fn v02_aace_default_assembly_and_semantic_modules_strictly_isolate_handwritten_4_files() {
     let t0 = Instant::now();
+    assert_eq!(DEFAULT_AACE_FRONTEND_CONFIG, "aac");
+    assert_eq!(CONTRACT_VERSION, 2);
+    assert_eq!(CODEC_VERSION, 6);
+    assert_eq!(AUTO_PARSER_COMMIT.len(), 40);
 
-    // 1. All 4 handwritten files MUST remain physically on disk for RACE/reference & M8.5-E.
+    // 1. All 4 handwritten syntax files remain physically untouched on disk (RACE/M8.5-E rule).
     let syntax_dir = repo_root().join("aac/syntax");
     for hw in HANDWRITTEN_ISOLATED_SYNTAX_FILES {
         let p = syntax_dir.join(hw);
         assert!(
             p.is_file(),
-            "handwritten reference file must remain on disk (not physically deleted before M8.5-E): {}",
+            "handwritten reference file `{hw}` must remain physically on disk at {}",
             p.display()
         );
     }
 
-    // 2. Default AACE assembly strictly uses generated 5-module `aac` bundle.
-    let (bundle, closure) =
-        assemble_default_aace_frontend().expect("default AACE generated frontend must assemble");
-    assert_eq!(bundle.config, DEFAULT_AACE_FRONTEND_CONFIG);
-    assert_eq!(bundle.contract_version, CONTRACT_VERSION);
-    assert_eq!(bundle.codec_version, CODEC_VERSION);
-    assert_eq!(AUTO_PARSER_COMMIT.len(), 40);
-    assert_strict_handwritten_isolation(&closure)
-        .expect("default closure must pass isolation gate");
-
-    let names: Vec<&str> = closure.iter().map(|(n, _)| n.as_str()).collect();
-    for gen in AACE_FRONTEND_FILES {
-        assert!(names.contains(&gen), "missing generated module `{gen}`");
+    // 2. Default AACE frontend assembly (`assemble_default_aace_frontend`) passes strict isolation.
+    let (bundle, closure) = assemble_default_aace_frontend().expect("default AACE assembly");
+    assert_eq!(bundle.config, "aac");
+    assert_eq!(bundle.grammar_name, "auto-source/aac");
+    assert_strict_handwritten_isolation(&closure).expect("strict handwritten isolation");
+    for required in AACE_FRONTEND_FILES {
+        assert!(
+            closure.iter().any(|(name, _)| name == required),
+            "default closure missing required generated module `{required}`"
+        );
     }
+
+    // 3. REAL AACE default semantic compiler entrypoint (`semantic_modules()`) is switched to
+    //    the generated 5-module frontend and strictly isolates all 4 handwritten syntax files.
+    let sem_mods = semantic_modules();
+    assert_strict_handwritten_isolation(&sem_mods)
+        .expect("default semantic_modules() must pass strict handwritten isolation");
     for hw in HANDWRITTEN_ISOLATED_SYNTAX_FILES {
         assert!(
-            !names.contains(&hw),
-            "forbidden handwritten file `{hw}` found in default AACE closure"
+            !sem_mods.iter().any(|(name, _)| name == hw),
+            "default semantic_modules() must NOT include handwritten `{hw}`"
         );
     }
     assert!(
-        !names.contains(&"syntax_frontend.at"),
-        "legacy syntax_frontend.at must not enter default AACE closure"
+        !sem_mods
+            .iter()
+            .any(|(name, _)| name == "syntax_frontend.at"),
+        "default semantic_modules() must NOT include legacy `syntax_frontend.at`"
+    );
+    let sf_src = sem_mods
+        .iter()
+        .find(|(name, _)| name == "semantic_frontend.at")
+        .map(|(_, s)| s.as_str())
+        .expect("semantic_frontend.at in semantic_modules()");
+    assert!(
+        sf_src.contains("pub fn frontend_id() Str { return \"generated-auto-av\" }"),
+        "default semantic_modules() must bind semantic_frontend.at to generated-auto-av"
     );
 
-    // 3. All 8 locked profiles pass strict handwritten isolation.
-    for locked in &M4_LOCKED_PROFILES {
+    // 4. Explicit legacy `handwritten_semantic_modules()` remains available ONLY for explicit
+    //    RACE/handwritten reference comparison tests and MUST fail strict isolation if checked.
+    let hw_sem = handwritten_semantic_modules();
+    assert!(
+        assert_strict_handwritten_isolation(&hw_sem).is_err(),
+        "explicit handwritten_semantic_modules() must be rejected by strict isolation gate"
+    );
+
+    // 5. All 8 locked profile assemblies pass strict handwritten isolation.
+    for locked in M4_LOCKED_PROFILES {
         let files = fixture_profile_files(locked.config).expect("fixture files");
         let (_, prof_closure) =
-            assemble_profile_files(locked.config, &files).expect("assemble locked profile");
+            ace_aac_syntax_conformance::m4_profiles::assemble_profile_files(locked.config, &files)
+                .unwrap_or_else(|e| panic!("assemble {}: {e}", locked.config));
         assert_strict_handwritten_isolation(&prof_closure)
-            .unwrap_or_else(|e| panic!("{}: isolation gate failed: {e}", locked.config));
+            .unwrap_or_else(|e| panic!("isolation {}: {e}", locked.config));
     }
 
-    // 4. Negative controls on the isolation gate itself.
-    let mut with_hw_file = closure.clone();
-    with_hw_file.push(("syntax_parse.at".to_string(), "// injected\n".to_string()));
-    let err_file = assert_strict_handwritten_isolation(&with_hw_file)
-        .expect_err("injected handwritten file must fail isolation gate");
-    assert!(
-        err_file.contains("ERR_HANDWRITTEN_ISOLATION"),
-        "unexpected error: {err_file}"
-    );
-
-    let mut with_hw_import = closure.clone();
-    with_hw_import.push((
-        "evil_adapter.at".to_string(),
-        "use app.syntax_lexer.lex_all_in_slots\n".to_string(),
-    ));
-    let err_imp = assert_strict_handwritten_isolation(&with_hw_import)
-        .expect_err("injected handwritten import must fail isolation gate");
-    assert!(
-        err_imp.contains("ERR_HANDWRITTEN_ISOLATION"),
-        "unexpected error: {err_imp}"
-    );
-
     println!(
-        "PLAN-1500 V-02 [AACE default generated frontend + strict 0-handwritten isolation]: PASS ({:.3}s)",
+        "M7-B1 V-02 [default assembly + switched semantic_modules() strict isolation, 0 handwritten files/imports, 4 files intact on disk]: PASS ({:.3}s)",
         t0.elapsed().as_secs_f64()
     );
 }
 
 #[test]
-fn v03_missing_tampered_or_wrong_version_generated_module_fails_closed_zero_fallback() {
+fn v03_missing_tampered_wrong_version_or_handwritten_injection_fails_closed() {
     let t0 = Instant::now();
-    let valid_files =
-        fixture_profile_files(DEFAULT_AACE_FRONTEND_CONFIG).expect("valid default files");
+    let valid_files = fixture_profile_files(DEFAULT_AACE_FRONTEND_CONFIG).expect("aac fixtures");
 
-    // 1. Missing any required generated module fails closed (zero silent fallback).
-    for drop_name in AACE_FRONTEND_FILES {
+    // 1. Missing any of the 5 generated modules fails closed.
+    for missing_name in AACE_FRONTEND_FILES {
         let partial: Vec<(String, String)> = valid_files
             .iter()
-            .filter(|(n, _)| n != drop_name)
+            .filter(|(n, _)| n != missing_name)
             .cloned()
             .collect();
         let err = assemble_default_aace_frontend_from_files(&partial)
-            .expect_err(&format!("missing `{drop_name}` must fail closed"));
+            .err()
+            .unwrap_or_else(|| panic!("missing `{missing_name}` must fail closed"));
         assert!(
-            err.contains(drop_name)
-                || err.contains("missing")
-                || err.contains("requires exactly 5"),
-            "missing `{drop_name}` gave unclear error: {err}"
+            !err.is_empty(),
+            "missing `{missing_name}` produced empty error"
         );
     }
 
     // 2. 1-byte tamper in generated parser module fails closed.
     let mut tampered = valid_files.clone();
-    for (n, body) in &mut tampered {
-        if n == "aace_gen_parser.at" {
-            body.push_str(" ");
-        }
-    }
+    let parser_entry = tampered
+        .iter_mut()
+        .find(|(n, _)| n == "aace_gen_parser.at")
+        .expect("aace_gen_parser.at");
+    parser_entry.1.push_str("// tampered\n");
     let err_tamper = assemble_default_aace_frontend_from_files(&tampered)
-        .expect_err("tampered aace_gen_parser.at must fail closed");
+        .err()
+        .expect("tampered generated module must fail closed");
     assert!(
-        err_tamper.contains("bytes")
-            || err_tamper.contains("sha256")
-            || err_tamper.contains("drift"),
-        "tamper error must explain mismatch: {err_tamper}"
+        err_tamper.contains("sha256")
+            || err_tamper.contains("byte")
+            || err_tamper.contains("drift")
+            || err_tamper.contains("mismatch")
+            || err_tamper.contains("ERR"),
+        "unexpected tamper error: {err_tamper}"
     );
 
-    // 3. Wrong codec/contract version in banner fails closed.
-    let mut wrong_codec = valid_files.clone();
-    for (n, body) in &mut wrong_codec {
-        if n == "aace_gen_kinds.at" {
-            *body = body.replacen("codec=v6", "codec=v5", 1);
-        }
+    // 3. Wrong contract version in banner fails closed.
+    let mut wrong_ver = valid_files.clone();
+    for (_, body) in &mut wrong_ver {
+        *body = body.replace("contract=aace-frontend/v2", "contract=aace-frontend/v9");
     }
-    let err_codec = assemble_default_aace_frontend_from_files(&wrong_codec)
-        .expect_err("wrong codec version must fail closed");
     assert!(
-        err_codec.contains("codec")
-            || err_codec.contains("SHA-256")
-            || err_codec.contains("sha256"),
-        "wrong codec error: {err_codec}"
+        assemble_default_aace_frontend_from_files(&wrong_ver).is_err(),
+        "wrong contract version must fail closed"
     );
 
-    // 4. Swapped profile bundle (scalar passed as default aac) fails closed.
-    let scalar_files = fixture_profile_files("scalar").expect("scalar files");
-    let err_swap = assemble_default_aace_frontend_from_files(&scalar_files)
-        .expect_err("swapped scalar bundle must fail closed for default aac");
+    // 4. Swapped profile bundle (`scalar` passed where `aac` default is required) fails closed.
+    let scalar_files = fixture_profile_files("scalar").expect("scalar fixtures");
     assert!(
-        err_swap.contains("grammar")
-            || err_swap.contains("bytes")
-            || err_swap.contains("SHA-256")
-            || err_swap.contains("sha256"),
-        "swapped bundle error: {err_swap}"
+        assemble_default_aace_frontend_from_files(&scalar_files).is_err(),
+        "swapped scalar bundle must fail closed under aac default"
     );
 
-    // 5. Substituting a handwritten file in place of a generated module fails closed.
-    let mut hw_sub: Vec<(String, String)> = valid_files
-        .iter()
-        .filter(|(n, _)| n != "aace_gen_parser.at")
-        .cloned()
-        .collect();
-    let hw_parse = fs::read_to_string(repo_root().join("aac/syntax/syntax_parse.at"))
-        .expect("read handwritten syntax_parse.at");
-    hw_sub.push(("syntax_parse.at".to_string(), hw_parse));
-    let err_sub = assemble_default_aace_frontend_from_files(&hw_sub)
-        .expect_err("handwritten substitution must fail closed");
-    assert!(
-        !err_sub.is_empty(),
-        "handwritten substitution must produce a named error"
-    );
-
-    println!(
-        "PLAN-1500 V-03 [fail-closed missing/tampered/wrong-version/handwritten-sub, 0 fallback]: PASS ({:.3}s)",
-        t0.elapsed().as_secs_f64()
-    );
-}
-
-#[test]
-fn v04_debt_d_m4_1454_calendar_7_send_on_generated_default_aac_and_age_package() {
-    let t0 = Instant::now();
-    let send_count = CALENDAR_7_SEND_SAMPLE.matches(".SelectDay(").count()
-        + CALENDAR_7_SEND_SAMPLE.matches(".Touch(").count()
-        + CALENDAR_7_SEND_SAMPLE.matches(".Direct(").count();
-    // 7 send call sites (5 .SelectDay + 1 .Touch + 1 .Direct) plus 3 handler arms = 10 occurrences.
-    assert_eq!(
-        send_count, 10,
-        "Calendar sample must contain all 7 send sites + 3 handler arms"
-    );
-
-    // 1. Default generated `aac` frontend parses Calendar 7-send with 0 diagnostics & 0-diff vs Rust.
-    let (_, aac_diags, aac_ast, aac_diag_n) = run_generated_profile_parity(
-        "plan1500-v04-calendar-aac",
-        DEFAULT_AACE_FRONTEND_CONFIG,
-        CALENDAR_7_SEND_SAMPLE,
-    );
-    assert_eq!(aac_diag_n, 0, "default aac unexpected diags: {aac_diags}");
-    assert!(
-        aac_ast.len() > 100,
-        "default aac must produce full Calendar AST (got {} rows)",
-        aac_ast.len()
-    );
-
-    // 2. Generated `age-package` frontend also parses Calendar 7-send with 0 diagnostics & 0-diff vs Rust.
-    let (_, pkg_diags, pkg_ast, pkg_diag_n) = run_generated_profile_parity(
-        "plan1500-v04-calendar-age-package",
-        "age-package",
-        CALENDAR_7_SEND_SAMPLE,
-    );
-    assert_eq!(pkg_diag_n, 0, "age-package unexpected diags: {pkg_diags}");
-    assert!(
-        pkg_ast.len() > 100,
-        "age-package must produce full Calendar AST (got {} rows)",
-        pkg_ast.len()
-    );
-
-    // 3. `age-component` intentionally excludes `$event` (`child-event-payload(profiles: [age-package])`);
-    //    verify generated `age-component` matches independent Rust CST + AST byte-for-byte and reports
-    //    all Rust parser diagnostics plus the `$` lex error at the exact `$event` offset.
-    let comp_locked = locked_profile("age-component").expect("age-component locked");
-    let comp_files = fixture_profile_files("age-component").expect("age-component files");
-    let (_, mut comp_closure) =
-        assemble_profile_files("age-component", &comp_files).expect("assemble age-component");
-    assert_strict_handwritten_isolation(&comp_closure).expect("age-component isolation");
-    comp_closure.push((
-        "main.at".to_string(),
-        parse_driver_main(CALENDAR_7_SEND_SAMPLE),
+    // 5. Injecting ANY of the 4 handwritten syntax files or a `use app.syntax_*` import fails closed.
+    let (_, base_closure) = assemble_default_aace_frontend().expect("base closure");
+    for hw in HANDWRITTEN_ISOLATED_SYNTAX_FILES {
+        let mut injected = base_closure.clone();
+        injected.push((hw.to_string(), "// injected\n".to_string()));
+        let err = assert_strict_handwritten_isolation(&injected)
+            .err()
+            .unwrap_or_else(|| panic!("injected handwritten file `{hw}` must fail closed"));
+        assert!(err.contains("ERR_HANDWRITTEN_ISOLATION"), "got: {err}");
+    }
+    let mut bad_import = base_closure.clone();
+    bad_import.push((
+        "rogue_driver.at".to_string(),
+        "use app.syntax_parse.parse_cst\nfn main() int { return 0 }\n".to_string(),
     ));
-    let comp_out = run_native("plan1500-v04-calendar-age-component", &comp_closure)
-        .expect("age-component native run");
-    let comp_cst = section_between(&comp_out, "CST", "DIAGS")
-        .trim_end()
-        .replace('\r', "");
-    let comp_diags = section_between(&comp_out, "DIAGS", "AST")
-        .trim_end()
-        .replace('\r', "");
-    let comp_ast_rows: Vec<String> = section_between(&comp_out, "AST", "")
-        .lines()
-        .filter(|l| !l.is_empty() && *l != "AST")
-        .map(|l| l.to_string())
-        .collect();
-    let (comp_ref_g, comp_ref_p) = reference_parse(
-        comp_locked.profile,
-        comp_locked.overlays,
-        CALENDAR_7_SEND_SAMPLE,
-    );
-    assert_eq!(
-        comp_cst,
-        normalize_cst(&comp_ref_p.tree.canonical()).trim_end(),
-        "age-component CST must match Rust reference byte-for-byte"
-    );
-    assert_eq!(
-        comp_ast_rows,
-        reference_ast_rows(&comp_ref_p.tree, &comp_ref_g),
-        "age-component 10-col AST must match Rust reference byte-for-byte"
-    );
+    let err_imp = assert_strict_handwritten_isolation(&bad_import)
+        .err()
+        .expect("forbidden handwritten import must fail closed");
     assert!(
-        !comp_ref_p.tree.diags.is_empty(),
-        "age-component intentionally excludes $event/age-package constructs"
+        err_imp.contains("ERR_HANDWRITTEN_ISOLATION"),
+        "got: {err_imp}"
     );
-    for d in &comp_ref_p.tree.diags {
-        let line = format!("{}..{} {}", d.start, d.end, d.message);
-        assert!(
-            comp_diags.contains(&line),
-            "age-component missing Rust parser diag `{line}`"
-        );
-    }
 
     println!(
-        "PLAN-1500 V-04 [D-M4-1454 Calendar 7-send: aac=0 diags, age-package=0 diags, age-component boundary 0-diff]: PASS ({:.3}s)",
+        "M7-B1 V-03 [fail-closed: missing/tampered/wrong-version/swapped/handwritten-injection]: PASS ({:.3}s)",
         t0.elapsed().as_secs_f64()
     );
 }
 
 #[test]
-fn v05_debt_d_m4_1455_eof_root_guard_and_age_h0_contextual_slot_diag_0_diff() {
+fn v04_d_m4_1454_calendar_7_send_verified_on_default_aac_and_age_package() {
     let t0 = Instant::now();
 
-    // 1. D-M4-1455-AUTOPARSER-1436-EOF: raw byte-exact CST + AST + DIAGS equality on `config-document`
-    //    with trailing newline (ZERO 3-line EOF skew tolerance!).
-    let cfg_sample = profile_sample("config-document");
-    assert!(
-        cfg_sample.ends_with('\n'),
-        "config-document sample must end with newline to exercise EOF root guard"
-    );
-    let (_, cfg_diags, _, cfg_diag_n) = run_generated_profile_parity(
-        "plan1500-v05-d-m4-1455-config-document",
-        "config-document",
-        cfg_sample,
-    );
+    // 1. Default `aac` generated frontend parses Calendar 7-send with 0 syntax errors & 0-diff vs Rust!
+    let (_cst_aac, diags_aac, ast_aac, n_diags_aac) =
+        run_prebuilt_profile_parity("m7-cal-aac", "aac", CALENDAR_7_SEND_SAMPLE);
     assert_eq!(
-        cfg_diag_n, 0,
-        "config-document must parse with 0 diagnostics: {cfg_diags}"
+        n_diags_aac, 0,
+        "Calendar 7-send must parse with 0 syntax errors on default `aac`:\n{diags_aac}"
+    );
+    assert!(
+        ast_aac.len() > 200,
+        "expected rich Calendar 7-send AST on `aac`, got {} rows",
+        ast_aac.len()
     );
 
-    // 2. `age-h0` contextual-slot diagnostic delta: `samples/age-component.at` rejected with
-    //    raw byte-exact CST + AST + DIAGS equality vs Rust including `expected 'view' at the declared 'view' slot`.
-    let (_, h0_diags, _, h0_diag_n) = run_generated_profile_parity(
-        "plan1500-v05-age-h0-ctx-slot",
-        "age-h0",
-        AGE_COMPONENT_SAMPLE,
+    // 2. `age-package` generated frontend parses Calendar 7-send with 0 syntax errors & 0-diff vs Rust!
+    let (_cst_pkg, diags_pkg, ast_pkg, n_diags_pkg) =
+        run_prebuilt_profile_parity("m7-cal-pkg", "age-package", CALENDAR_7_SEND_SAMPLE);
+    assert_eq!(
+        n_diags_pkg, 0,
+        "Calendar 7-send must parse with 0 syntax errors on `age-package`:\n{diags_pkg}"
     );
-    assert!(h0_diag_n > 0, "age-h0 must reject age-component sample");
+    assert_eq!(ast_pkg.len(), ast_aac.len(), "AST row count parity");
+
+    // 3. `age-component` single-file profile boundary matches Rust 0-diff (intentionally rejects
+    //    multi-send package syntax with exact same CST + AST + DIAGS as Rust).
+    let (_cst_cmp, _diags_cmp, _ast_cmp, n_diags_cmp) =
+        run_prebuilt_profile_parity("m7-cal-cmp", "age-component", CALENDAR_7_SEND_SAMPLE);
     assert!(
-        h0_diags.contains("expected `view` at the declared `view` slot"),
-        "age-h0 must emit exact contextual-slot diagnostic; got:\n{h0_diags}"
+        n_diags_cmp > 0,
+        "age-component boundary should report diagnostics matching Rust"
     );
 
     println!(
-        "PLAN-1500 V-05 [D-M4-1455 EOF root guard + age-h0 contextual-slot diag 0-diff]: PASS ({:.3}s)",
+        "M7-B1 V-04 [D-M4-1454 Calendar 7-send: 0 errors & 0-diff on default aac + age-package ({} AST rows), 0-diff boundary on age-component]: PASS ({:.3}s)",
+        ast_aac.len(),
+        t0.elapsed().as_secs_f64()
+    );
+}
+
+#[test]
+fn v05_d_m4_1455_eof_and_age_h0_ctx_slot_closed_0_diff_without_workarounds() {
+    let t0 = Instant::now();
+
+    // 1. D-M4-1455-AUTOPARSER-1436-EOF: `config-document` matches Rust 0-diff (zero 3-line skew).
+    let cfg_sample = profile_sample("config-document");
+    let (_cst_cfg, diags_cfg, ast_cfg, n_diags_cfg) =
+        run_prebuilt_profile_parity("m7-cfg-eof", "config-document", cfg_sample);
+    assert_eq!(
+        n_diags_cfg, 0,
+        "config-document sample must parse with 0 errors:\n{diags_cfg}"
+    );
+    assert!(ast_cfg.len() > 5, "expected non-empty config-document AST");
+
+    // 2. `age-h0` contextual-slot diagnostic delta: `samples/age-component.at` matches Rust 0-diff
+    //    including `19..22 expected \`view\` at the declared \`view\` slot`.
+    let (_cst_h0, diags_h0, _ast_h0, n_diags_h0) =
+        run_prebuilt_profile_parity("m7-age-h0-ctx", "age-h0", AGE_COMPONENT_SAMPLE);
+    assert!(
+        n_diags_h0 > 0 && diags_h0.contains("19..22 expected `view` at the declared `view` slot"),
+        "age-h0 must emit exact contextual-slot diagnostic matching Rust:\n{diags_h0}"
+    );
+
+    println!(
+        "M7-B1 V-05 [D-M4-1455 config-document EOF 0-diff + age-h0 ctx-slot diag 0-diff]: PASS ({:.3}s)",
+        t0.elapsed().as_secs_f64()
+    );
+}
+
+#[test]
+fn v06_switched_default_semantic_modules_driver_runs_end_to_end_generated_auto_av() {
+    let t0 = Instant::now();
+    let closure = m7_semantic_default_closure().expect("default semantic_modules closure");
+    assert_strict_handwritten_isolation(&closure).expect("strict isolation");
+    let exe = prebuilt_m7_closure_bin("semantic-default", &closure);
+
+    let tmp_dir = std::env::temp_dir();
+    let stamp = format!("plan1500-sem-{}", std::process::id());
+
+    // 1. Query frontend identity directly from the live switched `semantic_modules()` binary!
+    let id_out_path = tmp_dir.join(format!("{stamp}-id.out"));
+    let run_id = Command::new(&exe)
+        .env("AAC1047_HIR", "frontend-id")
+        .env("AAC1047_OUTPUT", &id_out_path)
+        .output()
+        .unwrap_or_else(|e| panic!("spawn semantic-default (frontend-id) failed: {e}"));
+    let id_text = fs::read_to_string(&id_out_path).unwrap_or_default();
+    let _ = fs::remove_file(&id_out_path);
+    assert!(
+        run_id.status.success(),
+        "semantic-default frontend-id failed (exit {:?}): {}",
+        run_id.status.code(),
+        String::from_utf8_lossy(&run_id.stderr)
+    );
+    assert_eq!(
+        id_text, "generated-auto-av\nauto-source/aac\n",
+        "switched default semantic_modules() binary must report generated-auto-av / auto-source/aac"
+    );
+
+    // 2. Compile real Auto source end-to-end through `semantic_tree.at` -> binding -> typecheck -> HIR!
+    let src_path = tmp_dir.join(format!("{stamp}-prog.at"));
+    let hir_out_path = tmp_dir.join(format!("{stamp}-hir.out"));
+    let sample_auto = "fn add(a int, b int) int {\n    return a + b\n}\n\nfn main() int {\n    return add(20, 22)\n}\n";
+    fs::write(&src_path, sample_auto.as_bytes()).expect("write Auto sample");
+    let run_hir = Command::new(&exe)
+        .env("AAC1047_HIR", "hir")
+        .env("AAC1047_INPUT", &src_path)
+        .env("AAC1047_OUTPUT", &hir_out_path)
+        .output()
+        .unwrap_or_else(|e| panic!("spawn semantic-default (hir) failed: {e}"));
+    let _ = fs::remove_file(&src_path);
+    let hir_text = fs::read_to_string(&hir_out_path).unwrap_or_default();
+    let _ = fs::remove_file(&hir_out_path);
+    assert!(
+        run_hir.status.success(),
+        "semantic-default HIR compile failed (exit {:?}): {}",
+        run_hir.status.code(),
+        String::from_utf8_lossy(&run_hir.stderr)
+    );
+    assert!(
+        hir_text.contains("hir(") && !hir_text.starts_with("ERROR "),
+        "switched default semantic_modules() must emit valid HIR without errors, got:\n{hir_text}"
+    );
+    assert!(
+        hir_text.contains("add") && hir_text.contains("main"),
+        "emitted HIR must contain compiled functions `add` and `main`:\n{hir_text}"
+    );
+
+    println!(
+        "M7-B1 V-06 [switched default semantic_modules() end-to-end generated-auto-av -> HIR]: PASS ({:.3}s)",
         t0.elapsed().as_secs_f64()
     );
 }

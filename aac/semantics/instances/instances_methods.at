@@ -426,8 +426,8 @@ fn solve_method_explicit_iargs(pg List<int>, ast List<List<int>>, links List<Lis
                 let parsed = to_int(spelling(src, ast, lit))
                 is parsed {
                     Some(v) -> {
-                        paged_push(kinds, tp_const())
-                        paged_push(values, v)
+                        let _k = paged_push(kinds, tp_const())
+                        let _v = paged_push(values, v)
                     }
                     None -> { return instance_arity() }
                 }

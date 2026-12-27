@@ -27,7 +27,7 @@ use ace_av_core::program_snapshot::ProgramSnapshot;
 use ace_av_core::ExecLimits;
 use ace_syntax_runtime::lexer::CompiledScanner;
 
-pub(crate) const GENERATOR_COMMIT: &str = "882196f3ec74b3ea76c49adce593da125b41c339";
+pub(crate) const GENERATOR_COMMIT: &str = "216385f9746183bf38e6feb41d301dfe882d15ca";
 
 const AUTO_SOURCE_GRAMMAR: &str = include_str!("../../../../grammars/auto-source.at");
 const OVERLAY_AGE: &str = include_str!("../../../../grammars/overlays/auto-age.at");

@@ -1688,3 +1688,80 @@ pub fn assemble_default_aace_frontend_from_files(
     assert_strict_handwritten_isolation(&closure)?;
     Ok((bundle, closure))
 }
+
+/// PLAN-1500 (M7 B1): reusable file-based observe driver for prebuilt profile closures
+/// (`prepare_m7_frontend_closures.rs` -> `m7_generated_frontend_default.rs`, zero implicit builds).
+pub const M7_PROFILE_DRIVER_SOURCE: &str = r#"use app.paged.paged_new
+use app.aace_frontend_rt.rt_str_to_paged_bytes
+use app.aace_frontend_rt.paged_to_host_checked
+use app.aace_frontend_rt.rt_int_to_str
+use app.semantic_frontend.frontend_id
+use app.semantic_frontend.frontend_grammar_name
+use app.semantic_frontend.frontend_observe_semantic_source
+use app.semantic_frontend.frontend_cst_canonical
+use app.semantic_frontend.frontend_ast_canonical
+use app.semantic_frontend.frontend_render_diagnostics
+use std.env.get
+use std.file.read_text
+use std.file.write_text
+
+fn host_src(s Str) List<List<int>> {
+    let internal = rt_str_to_paged_bytes(s)
+    var host = paged_new()
+    let _n = paged_to_host_checked(internal, host)
+    return host
+}
+
+fn main() int {
+    let sample_path = get("M7_SAMPLE_FILE")
+    let out_path = get("M7_OUT_FILE")
+    let text = read_text(sample_path)
+    var pg = List<int>.new()
+    var meta = List<int>.new()
+    meta.push(0)
+    var trees = paged_new()
+    var edges = paged_new()
+    var decls = paged_new()
+    var rows = paged_new()
+    var diags = paged_new()
+    var caps = paged_new()
+    let src = host_src(text)
+    let rc = frontend_observe_semantic_source(pg, 0, src, 0, 0, meta, trees, edges, decls, rows, diags, caps)
+    let report = "FRONTEND=" + frontend_id() + "\nGRAMMAR=" + frontend_grammar_name() + "\nRC=" + rt_int_to_str(rc) + "\nCST\n" + frontend_cst_canonical(trees, edges, decls, meta.get(0)) + "DIAGS\n" + frontend_render_diagnostics(diags) + "AST\n" + frontend_ast_canonical(rows)
+    return write_text(out_path, report)
+}
+"#;
+
+/// Deterministic content digest over an assembled `(module_name, source)` closure.
+pub fn closure_modules_sha256(closure: &[(String, String)]) -> String {
+    let mut buf = Vec::new();
+    for (name, src) in closure {
+        buf.extend_from_slice(name.as_bytes());
+        buf.push(0);
+        buf.extend_from_slice(src.as_bytes());
+        buf.push(0);
+    }
+    sha256_hex(&buf)
+}
+
+/// Assemble a strictly isolated generated profile closure with `M7_PROFILE_DRIVER_SOURCE`.
+pub fn m7_profile_driver_closure(config: &str) -> Result<Vec<(String, String)>, String> {
+    let files = fixture_profile_files(config)?;
+    let (_bundle, mut closure) = assemble_profile_files(config, &files)?;
+    assert_strict_handwritten_isolation(&closure)?;
+    closure.push(("main.at".to_string(), M7_PROFILE_DRIVER_SOURCE.to_string()));
+    assert_strict_handwritten_isolation(&closure)?;
+    Ok(closure)
+}
+
+/// Assemble the real switched default AACE semantic compiler closure (`semantic_modules()`
+/// + `SEMANTIC_DRIVER_SOURCE`) with strict handwritten isolation verified.
+pub fn m7_semantic_default_closure() -> Result<Vec<(String, String)>, String> {
+    let mut closure = crate::semantic_modules();
+    closure.push((
+        "main.at".to_string(),
+        crate::SEMANTIC_DRIVER_SOURCE.to_string(),
+    ));
+    assert_strict_handwritten_isolation(&closure)?;
+    Ok(closure)
+}
