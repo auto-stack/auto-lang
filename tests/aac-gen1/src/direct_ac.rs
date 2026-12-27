@@ -14,7 +14,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
-use ace_aac_syntax_conformance::{semantic_modules, BUDGET};
+use ace_aac_syntax_conformance::BUDGET;
 use ace_core::source::packages::{
     AssemblyBackend, PackageAssemblyContext, ProviderChoice, TargetOs,
 };
@@ -28,7 +28,7 @@ use ace_source_query::modules::packages::{
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
-use crate::COMPILE_DRIVER_SOURCE;
+use crate::{gen1_compile_modules, COMPILE_DRIVER_SOURCE};
 
 const RECORD_SCHEMA: &str = "gen1.direct-ac/1";
 
@@ -122,7 +122,7 @@ fn assembled_key(input: &ace_core::source::packages::PackageModuleInput) -> Stri
 }
 
 pub fn closure_compare() -> Value {
-    let mut files = semantic_modules();
+    let mut files = gen1_compile_modules();
     files.push(("main.at".to_owned(), COMPILE_DRIVER_SOURCE.to_owned()));
     let input_digest = digest_module_list(&files);
     let entry = "app::main";
@@ -577,7 +577,7 @@ pub(crate) fn build_configured(
             compare_start.elapsed().as_millis() as u64,
         );
         let closure_ok = closure.get("ok").and_then(Value::as_bool).unwrap_or(false);
-        let mut files = semantic_modules();
+        let mut files = gen1_compile_modules();
         files.push(("main.at".to_owned(), COMPILE_DRIVER_SOURCE.to_owned()));
         let input_digest = digest_module_list(&files);
         if !closure_ok {

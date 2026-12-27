@@ -755,11 +755,16 @@ pub fn gen1_fingerprint() -> blake3::Hash {
     fingerprint_of(GEN1_MAIN_SOURCE, gen1_modules())
 }
 
+/// Pre-M7-C1 Gen1 compiler-entry module closure paired with [`gen1_modules`]
+/// on the `PackagesFace::AggregatesCt` lane. Switched together with
+/// [`gen1_modules`] and `auto-parser-auto` to the generated 5-module frontend
+/// (`ace_aac_syntax_conformance::semantic_modules()`) in M7-C1 (`PLAN-1504`).
+pub fn gen1_compile_modules() -> Vec<(String, String)> {
+    ace_aac_syntax_conformance::handwritten_semantic_modules()
+}
+
 pub fn compile_fingerprint() -> blake3::Hash {
-    fingerprint_of(
-        COMPILE_DRIVER_SOURCE,
-        ace_aac_syntax_conformance::semantic_modules(),
-    )
+    fingerprint_of(COMPILE_DRIVER_SOURCE, gen1_compile_modules())
 }
 
 static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
@@ -815,7 +820,7 @@ pub fn compile_gen1_compile() -> Result<PackageProduct, String> {
     };
     use ace_source_query::modules::packages::assemble_stdlib_sys_inputs;
 
-    let mut files = ace_aac_syntax_conformance::semantic_modules();
+    let mut files = gen1_compile_modules();
     files.push(("main.at".to_owned(), COMPILE_DRIVER_SOURCE.to_owned()));
     let mut ctx = PackageAssemblyContext::new(
         AssemblyBackend::A2R,
@@ -1296,7 +1301,7 @@ fn prepare_direct_debug(
         );
     }
     let codegen_args: Vec<String> = Vec::new();
-    let modules = ace_aac_syntax_conformance::semantic_modules();
+    let modules = gen1_compile_modules();
     let stdlib: Vec<(String, String)> = ace_core::source::packages::stdlib_assembled_files()
         .into_iter()
         .chain(ace_core::source::packages::stdlib_sys_files())
@@ -1517,7 +1522,7 @@ fn prepare_a2r_lane(
             .unwrap_or_else(|_| PathBuf::from(env!("CARGO_MANIFEST_DIR")))
             .display()
     )];
-    let modules = ace_aac_syntax_conformance::semantic_modules();
+    let modules = gen1_compile_modules();
     let stdlib: Vec<(String, String)> = ace_core::source::packages::stdlib_assembled_files()
         .into_iter()
         .chain(ace_core::source::packages::stdlib_sys_files())

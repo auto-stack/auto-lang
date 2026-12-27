@@ -272,7 +272,7 @@ fn frozen_cs_modules() -> Vec<(String, String)> {
         .map(|(name, src)| (format!("boot/{name}"), src))
         .collect();
     modules.extend(
-        ace_aac_syntax_conformance::semantic_modules()
+        ace_aac_gen1_conformance::gen1_compile_modules()
             .into_iter()
             .map(|(name, src)| (format!("compile/{name}"), src)),
     );

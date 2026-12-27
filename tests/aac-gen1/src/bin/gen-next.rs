@@ -242,7 +242,7 @@ fn run_for_target(
     let (subject, main_source) = match entry {
         Entry::Boot => (ace_aac_gen1_conformance::gen1_modules(), GEN1_MAIN_SOURCE),
         Entry::Compiler => (
-            ace_aac_syntax_conformance::semantic_modules(),
+            ace_aac_gen1_conformance::gen1_compile_modules(),
             COMPILE_DRIVER_SOURCE,
         ),
     };
