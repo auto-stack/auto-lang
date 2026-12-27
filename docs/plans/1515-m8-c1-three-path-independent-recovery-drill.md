@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1515
-status: execution_done
+status: reviewed
 feature_name: "M8 C1 · 三路独立恢复全链演练（上一版 ACE / AA2R 无种子快照 / 冻结兼容 RACE）"
 author: [Antigravity]
 created_at: 2026-12-27
@@ -12,7 +12,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-lang/auto-ac, auto-av, auto-a2r, auto-parser]
-current_step: 4
+current_step: 5
 total_steps: 6
 ---
 
@@ -96,13 +96,14 @@ python3 -B scripts/aace-module-dependencies.py --check --check-m8-isolation
 - [x] T-02 · work · 实现 `scripts/m8_c1_three_path_recovery.py` 与 `scripts/test_m8_c1_three_path_recovery.py`（`<= 10.000s`，零隐式构建）。
 - [x] T-03 · work · 在 Spark Linux ARM64 实跑 `m8_c1_three_path_recovery.py --run --out "$P/m8-c1"` 并通过 `m8_isolation_audit.py --validate-recovery`，验证三路 0 字节收敛、三路统一重放与 3 类负控。
 - [x] T-04 · work · 编写 `docs/guides/m8-three-path-recovery.md`，复核 `test_m8_c1_three_path_recovery.py` 与 `--check-m8-isolation`，提交至专树 `plan-1515-dev`（worktree `~/.codex/worktrees/plan-1515`）。
-- [ ] T-05 · review · 独立复审核查三路独立种子/收敛摘要/统一重放/负控与 `leftover_worktrees=0`，记录 `docs/reviews/plan-1515.md`。
+- [x] T-05 · review · 独立复审核查三路独立种子/收敛摘要/统一重放/负控与 `leftover_worktrees=0`，记录 `docs/reviews/plan-1515.md`。
 - [ ] T-06 · merge · 合入 `master`、落 `SD-1515-01`、同步路线图、发布报告并归档清理。
 
 ## 9. 复审记录
 
 - 2026-12-27 · stage: new · PLAN-1515 r1 · outcome: pass · next: work（semantic baseline: `auto-lang@3dff3d5705`, Batch 1 & 2 8/8 archived, authorized by user `/goal` + `启动实施`）。
 - 2026-12-27 · stage: work · PLAN-1515 T-01..T-04 · outcome: execution_done · next: review（Spark Linux ARM64 全量三路独立恢复实跑通过，`target_candidate_digest = 423e76159ec4d346…`、`sdk_digest = 0b0be143c79340c9…`、`replay_receipt_sha256 = d81c997f9b982964…` 三路 0 字节一致；`m8_isolation_audit.py --validate-recovery` PASS；3/3 负控 fail-closed；`leftover_worktrees=0`、`symlinks_total=0`；`test_m8_c1_three_path_recovery.py` 9/9 PASS `<= 10.000s`；`--check-m8-isolation` PASS；诚实记录 `OBS-1515-01` 移交 M8-C2）。
+- 2026-12-27 · stage: review · PLAN-1515 r1 · outcome: pass · next: merge（`review_scope: final`，`reviewed_commit: aac6c75f364119a5c12c52d5a1864da41d8e6bc7`，独立复跑于 `$HOME/autostack/plan-artifacts/plan-1515/review-r1`：实盘 inode/`sha256sum`/`readelf` 确证三路种子与 6 项产物完全独立且静态 `EM_AARCH64` 0 字节收敛至 `423e76159ec4d346…`、`symlinks=0`；三路 `m8_isolation_audit --audit-closure` 全绿（`73 files, 0 violations, 0 symlinks`）；三路并行 `m8_b4_safety_amp_verify --replay-only` 全绿且 `replay_receipt_sha256 = d81c997f9b982964…` 0 字节一致；3/3 负控与收据双重校验通过；`test_m8_c1_three_path_recovery.py` 9/9 PASS `0.003s`；`--check-m8-isolation` PASS；`leftover_worktrees=0`；详见 [docs/reviews/plan-1515.md](../reviews/plan-1515.md)）。
 
 ## 10. 待澄清事项
 
