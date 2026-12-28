@@ -6,7 +6,7 @@
 //! - V-02 (AV/C): `#[repr(C)]` structs (1B/3B/8B/all-10-scalars/nested/fixed `[i32; 3]` array),
 //!   signed & unsigned C enums (`CEnum` bitflags), Win64 register vs indirect/`sret`,
 //!   `Const`/`Mut`/`Out` pointers, fallible struct & enum returns + Traps, and negative
-//!   `foreign.bool`, `foreign.char`, `foreign.array-len` boundary checks.
+//!   `foreign.enum`, `foreign.bool`, `foreign.char`, `foreign.array-len` boundary checks.
 //! - V-03 (AV/Rust): symmetric `#[repr(C)] pub struct` + `#[repr(i32|u32)] pub enum`
 //!   across `S`, `&S`, `&mut S`, `-> S`, `-> E`, `Result<S, i32>`, `Option<S>`.
 //! - V-04 (AC Cranelift Win64 PE): compiles the exact `use.c` source from V-02 through
@@ -381,6 +381,7 @@ typedef enum {
     MODE_NEG = -5,
     MODE_ZERO = 0,
     MODE_TWO = 2,
+    MODE_FIVE = 5,
     MODE_SEVEN = 7
 } SignedMode;
 
@@ -641,6 +642,23 @@ fn v02_av_c_repr_c_structs_enums_and_boundaries() {
         matches!(ok, ExecOutcome::Success { value: Value::I32(1306), .. }),
         "AV/C expected 1306, got {ok:?}"
     );
+
+    // 6 is undeclared. Reject 6 -> 7 before calling C, and 5 -> 6 on return.
+    for (mode, expected_calls) in [(6, 0), (5, 1)] {
+        let source = format!(
+            "use.c p1306_c\nfn main() int {{ return c1306_signed_mode_step({mode}, 1) }}\n"
+        );
+        let calls = table.callee_count();
+        let rejected = table.rejected_count();
+        let out = run_foreign_lang(&source, &admitted, &mut table);
+        assert!(
+            matches!(out, ExecOutcome::Infra(ref m)
+                if m.contains("foreign.enum") && m.contains("SignedMode")),
+            "expected foreign.enum for SignedMode step({mode}, 1), got {out:?}"
+        );
+        assert_eq!(table.callee_count(), calls + expected_calls, "mode {mode}");
+        assert_eq!(table.rejected_count(), rejected + 1, "mode {mode}");
+    }
 
     // Fallible struct Trap
     let fail_struct = r#"use.c p1306_c

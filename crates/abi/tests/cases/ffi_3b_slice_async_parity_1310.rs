@@ -564,6 +564,12 @@ int32_t p1374_wait_worker_done(int32_t id, int32_t timeout_ms);
 // auto-ffi-c fn p1374_wait_idle form=pure ret=i32
 int32_t p1374_wait_idle(int32_t timeout_ms);
 
+// auto-ffi-c fn p1374_hold_exit form=pure ret=i32
+int32_t p1374_hold_exit(int32_t hold);
+
+// auto-ffi-c fn p1374_shutdown form=pure ret=i32
+int32_t p1374_shutdown(int32_t timeout_ms);
+
 // auto-ffi-c fn p1374_wait_sync_done form=pure ret=i32
 int32_t p1374_wait_sync_done(int32_t id, int32_t timeout_ms);
 
@@ -610,6 +616,9 @@ typedef struct {
 
 static AsyncJob g_async_jobs[16];
 static volatile long g_async_next = 0;
+// The AV host unloads this DLL. Neither a completed callback nor a signalled
+// event proves that the worker has returned from its DLL entry point.
+static HANDLE g_async_threads[16];
 
 static AsyncJob* alloc_async_job(void) {
     long idx = _InterlockedIncrement(&g_async_next) - 1;
@@ -632,7 +641,7 @@ int32_t c1310_async_double(int32_t x, AsyncDoneFn done, uint64_t ctx, const uint
     job->delay_ms = 25;
     HANDLE h = CreateThread(NULL, 0, async_double_worker, job, 0, NULL);
     if (!h) return -1;
-    CloseHandle(h);
+    g_async_threads[job - g_async_jobs] = h;
     return 0;
 }
 
@@ -652,7 +661,7 @@ int32_t c1310_async_slow(int32_t delay_ms, AsyncDoneFn done, uint64_t ctx, const
     job->delay_ms = delay_ms;
     HANDLE h = CreateThread(NULL, 0, async_slow_worker, job, 0, NULL);
     if (!h) return -1;
-    CloseHandle(h);
+    g_async_threads[job - g_async_jobs] = h;
     return 0;
 }
 
@@ -672,6 +681,7 @@ __declspec(dllimport) HANDLE WINAPI CreateEventA(void*, int, int, const char*);
 __declspec(dllimport) int WINAPI SetEvent(HANDLE);
 __declspec(dllimport) int WINAPI ResetEvent(HANDLE);
 __declspec(dllimport) DWORD WINAPI WaitForSingleObject(HANDLE, DWORD);
+__declspec(dllimport) DWORD WINAPI GetTickCount(void);
 
 typedef struct {
     AsyncDoneFn done;
@@ -683,6 +693,8 @@ static P1374Job g_p1374_jobs[2];
 static HANDLE g_p1374_accepted[2];
 static HANDLE g_p1374_release[2];
 static HANDLE g_p1374_worker_done[2];
+static HANDLE g_p1374_threads[2];
+static HANDLE g_p1374_allow_exit;
 static HANDLE g_p1374_sync_done[2];
 static HANDLE g_p1374_sync_continue[2];
 static volatile long g_p1374_workers = 0;
@@ -694,6 +706,8 @@ static int g_p1374_initialized = 0;
 
 static int p1374_ensure(void) {
     if (g_p1374_initialized) return 0;
+    g_p1374_allow_exit = CreateEventA(NULL, 1, 1, NULL);
+    if (!g_p1374_allow_exit) return -94;
     for (int i = 0; i < 2; ++i) {
         g_p1374_accepted[i] = CreateEventA(NULL, 1, 0, NULL);
         g_p1374_release[i] = CreateEventA(NULL, 1, 0, NULL);
@@ -721,6 +735,7 @@ static DWORD WINAPI p1374_worker(LPVOID raw_id) {
     }
     _InterlockedDecrement(&g_p1374_workers);
     SetEvent(g_p1374_worker_done[id]);
+    WaitForSingleObject(g_p1374_allow_exit, 5000);
     return 0;
 }
 
@@ -729,6 +744,7 @@ static int32_t p1374_submit_job(int32_t id, int32_t value, AsyncDoneFn done,
     if (id < 0 || id > 1 || !done) return -90;
     int init = p1374_ensure();
     if (init != 0) return init;
+    if (g_p1374_threads[id]) return -93;
     ResetEvent(g_p1374_accepted[id]);
     ResetEvent(g_p1374_release[id]);
     ResetEvent(g_p1374_worker_done[id]);
@@ -745,7 +761,7 @@ static int32_t p1374_submit_job(int32_t id, int32_t value, AsyncDoneFn done,
         _InterlockedDecrement(&g_p1374_workers);
         return -91;
     }
-    CloseHandle(h);
+    g_p1374_threads[id] = h;
     SetEvent(g_p1374_accepted[id]);
     return 0;
 }
@@ -819,12 +835,50 @@ int32_t p1374_wait_worker_done(int32_t id, int32_t timeout_ms) {
     return WaitForSingleObject(g_p1374_worker_done[id], (DWORD)timeout_ms) == 0 ? 1 : 0;
 }
 
+static int p1374_join(HANDLE* thread, DWORD start, DWORD budget) {
+    if (!*thread) return 1;
+    DWORD elapsed = GetTickCount() - start;
+    DWORD remaining = elapsed < budget ? budget - elapsed : 0;
+    if (WaitForSingleObject(*thread, remaining) != 0 || !CloseHandle(*thread)) return 0;
+    *thread = NULL;
+    return 1;
+}
+
 int32_t p1374_wait_idle(int32_t timeout_ms) {
-    for (int i = 0; i < timeout_ms; ++i) {
-        if (g_p1374_workers == 0) return 1;
-        Sleep(1);
+    if (timeout_ms < 0) return 0;
+    DWORD start = GetTickCount();
+    for (int i = 0; i < 16; ++i) {
+        if (!p1374_join(&g_async_threads[i], start, (DWORD)timeout_ms)) return 0;
+    }
+    for (int i = 0; i < 2; ++i) {
+        if (!p1374_join(&g_p1374_threads[i], start, (DWORD)timeout_ms)) return 0;
     }
     return g_p1374_workers == 0 ? 1 : 0;
+}
+
+int32_t p1374_hold_exit(int32_t hold) {
+    return (hold ? ResetEvent(g_p1374_allow_exit) : SetEvent(g_p1374_allow_exit)) ? 0 : -94;
+}
+
+int32_t p1374_shutdown(int32_t timeout_ms) {
+    if (g_p1374_initialized) {
+        SetEvent(g_p1374_allow_exit);
+        for (int i = 0; i < 2; ++i) {
+            SetEvent(g_p1374_release[i]);
+            SetEvent(g_p1374_sync_continue[i]);
+        }
+    }
+    if (!p1374_wait_idle(timeout_ms)) return 0;
+    int ok = 1;
+    for (int i = 0; i < 2; ++i) {
+        HANDLE events[] = { g_p1374_accepted[i], g_p1374_release[i], g_p1374_worker_done[i],
+                            g_p1374_sync_done[i], g_p1374_sync_continue[i] };
+        for (int n = 0; n < 5; ++n) {
+            if (events[n] && !CloseHandle(events[n])) ok = 0;
+        }
+    }
+    if (g_p1374_allow_exit && !CloseHandle(g_p1374_allow_exit)) ok = 0;
+    return ok;
 }
 
 int32_t p1374_wait_sync_done(int32_t id, int32_t timeout_ms) {
@@ -891,7 +945,12 @@ fn v03_async_ffi_completion_and_cancel_late_drop_av_and_ac() {
         .expect("admit async");
     let dll = build_c_dll_with(&provider, &av_dir, &[], &sdk_include_dirs()).expect("build async DLL");
     let mut session = ForeignSession::new();
-    let _lib = load_c_into_table(&provider, &admitted, &dll, session.table());
+    let lib = load_c_into_table(&provider, &admitted, &dll, session.table());
+    let ctl = P1374Ctl::from_lib(&lib);
+    let _cleanup = P1374Cleanup {
+        ctl,
+        library: Some(lib),
+    };
 
     let app_fast = r#"
 use.c p1310_async
@@ -937,6 +996,7 @@ fn main() int {
         &ace_av_core::av::CancelFlag::new(false),
     )
     .expect("AV async");
+    assert_eq!(ctl.wait_idle(3000), 1, "fast worker must exit");
     assert!(
         matches!(out, ExecOutcome::Success { value: Value::I32(42), .. }),
         "AV async expected 42, got {out:?}"
@@ -957,7 +1017,7 @@ fn main() int {
 "#;
     let cancel = std::sync::Arc::new(ace_av_core::av::CancelFlag::new(false));
     let cancel_t = cancel.clone();
-    std::thread::spawn(move || {
+    let canceller = std::thread::spawn(move || {
         std::thread::sleep(std::time::Duration::from_millis(30));
         cancel_t.store(true, std::sync::atomic::Ordering::SeqCst);
     });
@@ -965,7 +1025,8 @@ fn main() int {
         Ok(ExecOutcome::Cancelled) => {}
         other => panic!("slow async call must observe Cancelled, got {other:?}"),
     }
-    std::thread::sleep(std::time::Duration::from_millis(180));
+    canceller.join().expect("slow call canceller");
+    assert_eq!(ctl.wait_idle(3000), 1, "late worker must exit");
     let cancel_evs = ports.take_events();
     assert!(
         cancel_evs
@@ -1003,15 +1064,27 @@ fn main() int {
 
     // PLAN-1374 V-01/V-02/V-03: deterministic terminal-state controls through
     // the same compiled provider (no additional compiler invocation).
+    // Even on unwind all callers of DLL control functions must exit before
+    // P1374Cleanup joins the C workers and releases the module.
+    std::thread::scope(|workers| {
+        check_p1374(workers, provider, admitted, dll, caps_ok, ctl);
+    });
+}
+
+fn check_p1374<'scope>(
+    workers: &'scope std::thread::Scope<'scope, '_>,
+    provider: CProvider,
+    admitted: AdmittedForeign,
+    dll: PathBuf,
+    caps_ok: Vec<String>,
+    ctl: P1374Ctl,
+) {
     use ace_av_core::av::CancelFlag;
     use ace_foreign_contract::PortValue;
     use std::sync::atomic::Ordering;
     use std::sync::{mpsc, Arc};
     use std::time::Duration;
 
-    let ctl_lib = RawLibrary::load(&dll).expect("load p1374 control library");
-    let ctl = P1374Ctl::from_lib(&ctl_lib);
-    let _cleanup = P1374Cleanup { ctl };
     let source_a = "use.c p1310_async\n\nfn main() int {\n    return p1374_async_op(0, 21)\n}\n";
     let source_b = "use.c p1310_async\n\nfn main() int {\n    return p1374_async_op(1, 22)\n}\n";
 
@@ -1020,15 +1093,18 @@ fn main() int {
     // second callback inert (the raw A2R/A2C context is not safe to duplicate).
     assert_eq!(ctl.reset(), 0);
     assert_eq!(ctl.set_duplicate(0, 1), 0);
+    assert_eq!(ctl.hold_exit(1), 0);
     {
         let mut session = ForeignSession::new();
         let _lib = load_c_into_table(&provider, &admitted, &dll, session.table());
         let ports = session.completion_ports();
         let worker_ctl = ctl;
-        let worker = std::thread::spawn(move || {
+        let worker = workers.spawn(move || {
             assert_eq!(worker_ctl.wait_accepted(0, 3000), 1);
             assert_eq!(worker_ctl.release(0, 0, 42), 0);
             assert_eq!(worker_ctl.wait_worker_done(0, 3000), 1);
+            assert_eq!(worker_ctl.wait_idle(0), 0, "worker still executing DLL code");
+            assert_eq!(worker_ctl.hold_exit(0), 0);
         });
         let cancel = CancelFlag::new(false);
         let out = run_foreign_session_cancel(
@@ -1071,7 +1147,7 @@ fn main() int {
         let cancel_thread = cancel.clone();
         let worker_ctl = ctl;
         let (tx, rx) = mpsc::channel::<i32>();
-        let orchestrator = std::thread::spawn(move || {
+        let orchestrator = workers.spawn(move || {
             assert_eq!(worker_ctl.wait_accepted(0, 3000), 1);
             cancel_thread.store(true, Ordering::SeqCst);
             let mut seen = false;
@@ -1160,7 +1236,7 @@ fn main() int {
         let cancel = Arc::new(CancelFlag::new(false));
         let cancel_thread = cancel.clone();
         let worker_ctl = ctl;
-        let orchestrator = std::thread::spawn(move || {
+        let orchestrator = workers.spawn(move || {
             assert_eq!(worker_ctl.wait_accepted(0, 3000), 1);
             cancel_thread.store(true, Ordering::SeqCst);
             let mut seen = false;
@@ -1231,7 +1307,7 @@ fn main() int {
         let cancel = Arc::new(CancelFlag::new(false));
         let cancel_thread = cancel.clone();
         let worker_ctl = ctl;
-        let orchestrator = std::thread::spawn(move || {
+        let orchestrator = workers.spawn(move || {
             assert_eq!(worker_ctl.wait_sync_done(0, 3000), 1);
             cancel_thread.store(true, Ordering::SeqCst);
             assert_eq!(worker_ctl.continue_sync(0), 0);
@@ -1298,7 +1374,7 @@ fn main() int {
             "clean submit rejection must reclaim its port without publishing"
         );
         let worker_ctl = ctl;
-        let worker = std::thread::spawn(move || {
+        let worker = workers.spawn(move || {
             assert_eq!(worker_ctl.wait_accepted(0, 3000), 1);
             assert_eq!(worker_ctl.release(0, 0, 42), 0);
             assert_eq!(worker_ctl.wait_worker_done(0, 3000), 1);
@@ -1355,7 +1431,7 @@ fn main() int {
 }
 "#;
         let worker_ctl = ctl;
-        let worker = std::thread::spawn(move || {
+        let worker = workers.spawn(move || {
             assert_eq!(worker_ctl.wait_accepted(0, 3000), 1);
             assert_eq!(worker_ctl.release(0, -7, 999), 0);
             assert_eq!(worker_ctl.wait_worker_done(0, 3000), 1);
@@ -2060,6 +2136,8 @@ struct P1374Ctl {
     wait_accepted: unsafe extern "C" fn(i32, i32) -> i32,
     wait_worker_done: unsafe extern "C" fn(i32, i32) -> i32,
     wait_idle: unsafe extern "C" fn(i32) -> i32,
+    hold_exit: unsafe extern "C" fn(i32) -> i32,
+    shutdown: unsafe extern "C" fn(i32) -> i32,
     wait_sync_done: unsafe extern "C" fn(i32, i32) -> i32,
     continue_sync: unsafe extern "C" fn(i32) -> i32,
     cancel_seen: unsafe extern "C" fn(i32) -> i32,
@@ -2086,6 +2164,8 @@ impl P1374Ctl {
             wait_accepted: unsafe { sym(lib, "p1374_wait_accepted") },
             wait_worker_done: unsafe { sym(lib, "p1374_wait_worker_done") },
             wait_idle: unsafe { sym(lib, "p1374_wait_idle") },
+            hold_exit: unsafe { sym(lib, "p1374_hold_exit") },
+            shutdown: unsafe { sym(lib, "p1374_shutdown") },
             wait_sync_done: unsafe { sym(lib, "p1374_wait_sync_done") },
             continue_sync: unsafe { sym(lib, "p1374_continue_sync") },
             cancel_seen: unsafe { sym(lib, "p1374_cancel_seen") },
@@ -2108,6 +2188,9 @@ impl P1374Ctl {
     fn wait_idle(&self, timeout_ms: i32) -> i32 {
         unsafe { (self.wait_idle)(timeout_ms) }
     }
+    fn hold_exit(&self, hold: i32) -> i32 {
+        unsafe { (self.hold_exit)(hold) }
+    }
     fn wait_sync_done(&self, id: i32, timeout_ms: i32) -> i32 {
         unsafe { (self.wait_sync_done)(id, timeout_ms) }
     }
@@ -2127,15 +2210,19 @@ impl P1374Ctl {
 
 struct P1374Cleanup {
     ctl: P1374Ctl,
+    library: Option<RawLibrary>,
 }
 
 impl Drop for P1374Cleanup {
     fn drop(&mut self) {
-        let _ = self.ctl.release(0, 0, 0);
-        let _ = self.ctl.release(1, 0, 0);
-        let _ = self.ctl.continue_sync(0);
-        let _ = self.ctl.continue_sync(1);
-        let _ = self.ctl.wait_idle(3000);
+        if unsafe { (self.ctl.shutdown)(3000) } != 1 {
+            // A failed join must fail the test, never unload executable code
+            // beneath a live worker. The process owns this last reference.
+            std::mem::forget(self.library.take());
+            if !std::thread::panicking() {
+                panic!("async provider workers or handles did not shut down");
+            }
+        }
     }
 }
 
