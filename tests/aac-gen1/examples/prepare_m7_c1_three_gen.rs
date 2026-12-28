@@ -431,6 +431,34 @@ fn parse_test_passed_count(stdout: &str) -> usize {
     total
 }
 
+fn validate_cl_producer(
+    gen_label: &str,
+    prep_dir: &Path,
+    receipt_path: &Path,
+    cl_required: &RequiredCorpus,
+) -> Result<(), String> {
+    let expected_manifest_b3 = blake3_file(&prep_dir.join(COMPILE_MANIFEST))?;
+    let expected_comp_b3 =
+        blake3::hash(&fs::read(prep_dir.join(COMPILE_EXE)).map_err(|e| e.to_string())?);
+    let gen_id = match gen_label {
+        "gen1" => ace_aac_gen1_conformance::certification::GenerationId::Gen1,
+        "gen2" => ace_aac_gen1_conformance::certification::GenerationId::Gen2,
+        "gen3" => ace_aac_gen1_conformance::certification::GenerationId::Gen3,
+        _ => return Err("unknown generation".into()),
+    };
+    let raw = fs::read_to_string(&receipt_path).map_err(|e| e.to_string())?;
+    evaluate_corpus_ledger(
+        gen_id,
+        "CL",
+        &CorpusLedger::parse_json(&raw)?,
+        expected_comp_b3,
+        Some(&expected_manifest_b3),
+        cl_required,
+    )
+    .map_err(|e| format!("{gen_label} {}: {}", e.code, e.detail))?;
+    Ok(())
+}
+
 // Do not reuse or erase a directory whose producer is unknown. In particular
 // gen-next owns creation of each generator child, even on the first run.
 fn preflight(out: &Path, inputs: &Value, fresh: bool, source: &str) -> Result<(), String> {
@@ -466,12 +494,26 @@ fn preflight(out: &Path, inputs: &Value, fresh: bool, source: &str) -> Result<()
         if !receipt.is_file() {
             return Err("partial preparation, select a new --out".into());
         }
+        // Byte-identical copies still refer to their original absolute
+        // compiler paths. Reconcile the live suite and all three producers
+        // before deleting any completion mark, even on --fresh.
+        let cl_dir = out.join("cl");
+        let manifest = fs::read_to_string(cl_dir.join("cl-corpus-manifest.json"))
+            .map_err(|e| e.to_string())?;
+        let required = RequiredCorpus::parse_json(&manifest)?;
         for (label, parent) in [
             ("gen1", "gen1/release"),
             ("gen2", "gen2/compile"),
             ("gen3", "gen3/compile"),
         ] {
             let dir = out.join("generator").join(label);
+            cl::read(&cl_dir, label)?;
+            validate_cl_producer(
+                label,
+                &out.join(parent),
+                &cl_dir.join(format!("{label}-cl-receipt.json")),
+                &required,
+            )?;
             generator::verify(label, &out.join(parent), &dir, source)?;
         }
         if !fresh {
@@ -1171,28 +1213,7 @@ fn run_prepare(out_dir: PathBuf, fresh: bool) -> Result<(), String> {
     let run_cl_for_gen = |gen_label: &str, prep_dir: &Path| -> Result<(), String> {
         let receipt_path = cl_dir.join(format!("{gen_label}-cl-receipt.json"));
         let rows_path = cl_dir.join(format!("{gen_label}-cl-rows.jsonl"));
-        let expected_manifest_b3 = blake3_file(&prep_dir.join(COMPILE_MANIFEST))?;
-        let expected_comp_b3 =
-            blake3::hash(&fs::read(prep_dir.join(COMPILE_EXE)).map_err(|e| e.to_string())?);
-        let validate = || -> Result<(), String> {
-            let gen_id = match gen_label {
-                "gen1" => ace_aac_gen1_conformance::certification::GenerationId::Gen1,
-                "gen2" => ace_aac_gen1_conformance::certification::GenerationId::Gen2,
-                "gen3" => ace_aac_gen1_conformance::certification::GenerationId::Gen3,
-                _ => return Err("unknown generation".into()),
-            };
-            let raw = fs::read_to_string(&receipt_path).map_err(|e| e.to_string())?;
-            evaluate_corpus_ledger(
-                gen_id,
-                "CL",
-                &CorpusLedger::parse_json(&raw)?,
-                expected_comp_b3,
-                Some(&expected_manifest_b3),
-                &cl_required,
-            )
-            .map_err(|e| format!("{gen_label} {}: {}", e.code, e.detail))?;
-            Ok(())
-        };
+        let validate = || validate_cl_producer(gen_label, prep_dir, &receipt_path, &cl_required);
         if receipt_path.exists() || rows_path.exists() {
             validate()?;
             eprintln!("[m7-c1] {gen_label} CL receipt already valid and compiler-bound");
@@ -1681,6 +1702,44 @@ mod tests {
             cl::read(&dir, label).unwrap();
         }
     }
+    #[cfg(all(target_os = "linux", target_arch = "aarch64"))]
+    #[test]
+    #[ignore = "explicit V01; requires the complete prepared M7_C1_DIR"]
+    fn reject_relocated_preparation_without_writes() {
+        let original = PathBuf::from(std::env::var_os("M7_C1_DIR").expect("set M7_C1_DIR"));
+        let tmp = PathBuf::from(
+            std::env::var_os("AUTO_PLAN_ARTIFACTS").expect("set AUTO_PLAN_ARTIFACTS"),
+        )
+        .join(format!("m7-relocated-{}", std::process::id()));
+        fs::create_dir(&tmp).unwrap();
+        let copy = tmp.join("copy");
+        assert!(Command::new("cp")
+            .args(["-a", "--"])
+            .arg(&original)
+            .arg(&copy)
+            .status()
+            .unwrap()
+            .success());
+        let marker: Value =
+            serde_json::from_slice(&fs::read(copy.join("preparation-inputs.json")).unwrap())
+                .unwrap();
+        let source = marker["generator_source_sha256"].as_str().unwrap();
+        let stamp = || {
+            fs::metadata(copy.join("m7-c1-receipt.json"))
+                .unwrap()
+                .modified()
+                .unwrap()
+        };
+        let before = stamp();
+        for fresh in [false, true] {
+            let err = preflight(&copy, &marker, fresh, source).unwrap_err();
+            assert!(err.contains("stale CL producer: gen1"), "{err}");
+            assert_eq!(stamp(), before);
+        }
+        generator::check_inventory(&copy).unwrap();
+        fs::remove_dir_all(tmp).unwrap();
+    }
+
     // These are fixture consumers. They never start a build or touch the
     // production outputs. Run explicitly against the empty-root test pair.
     fn run(case: &str, modify: impl FnOnce(&Path), expected: &str) {
