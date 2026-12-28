@@ -91,6 +91,10 @@ stage: new · PLAN-1525 r1 · Spark 取号 a47ab315f0 · outcome: pass（起草�
 
 stage: work · 用户已确认 PLAN-1525 r1（e722d97299 §0～8，blob c63c9b781a25730c7d186b296835ffe5df41f824），优先恢复三代认证制备，保留认证标准和资源预算。next: T-01。
 
+stage: work · T-01 开工 · 主检出 f0e54bac1e 建 ~/autostack/.wt/lang-1525/auto-lang（plan-1525-dev），同组 auto-down@ec81459e1b、auto-parser@58dfaa8437 均 detached，三仓 clean、无链接。材料 ~/autostack/plan-artifacts/plan-1525 已登记。Cargo.lock 5cc066a37f65、profiles.locked.json 2ebec8b04e66、language.suite.ad 939069704eed636a827215f41f16c573c8f8ffbad6deca5a2764b5f7eccc66cc。保持原 8s/10s 与 25s/30s 及 Gen2/3 1200/3600s。原树 1483 的前置实跑在 1887.307 s 失败，三代固定点通过，gen-next.output 报 os error 17。本树独立冷制备复现，不取用原件。首次启动器误留 1483 分支守卫，rc=1，未构建，已改为 1525。检测到 edit-039 Cargo PID 1343763，等待期间只做静态核对。
+
+T-01 验证口径 · 对照 1501、1509 及 ac_gen1.rs，47 文件原序 821 行，含 69 无配对，752 必需。应为 635+11=646 通过、31−27=4 失败、86+27−11=102 具名缺口，其中 67 Python。144 编译期负控按 parse/resolve/verify 分别 11/110/23，运行出口误接受 0。逐行核状态和路径，单行漂移与等数互换均须拒绝。
+
 ## 10. 待澄清事项
 
 用户已确认优先执行。无权豁免固定组、改写历史签收或改变产品认证门。
