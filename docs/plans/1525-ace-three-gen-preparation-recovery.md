@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1525
-status: executing
+status: execution_done
 feature_name: ace-three-gen-preparation-recovery
 author: [Codex]
 created_at: 2026-12-28
@@ -12,7 +12,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-ac/aac-certification]
-current_step: 1
+current_step: 4
 total_steps: 6
 ---
 
@@ -79,9 +79,9 @@ cargo t ace-aac-gen1 --run-prepared "$P/prepared/prepared.json" --out "$P/valida
 ## 8. 执行步骤
 
 - [✅] T-01 work · 获确认后从 master 建独立组，冻结身份、语料及负控，复现并登记首错。
-- [ ] T-02 work · 接 T-01，修复制备器独占调用与重入，执行 V-01，核 AC-01。
-- [ ] T-03 work · 接 T-02，三代实跑并核 M8 逐项期望，保留所有拒绝，执行 V-02。
-- [ ] T-04 work · 接 T-03，跑目标组核 AC-02，记录所用制备路径、摘要与量化结果。
+- [✅] T-02 work · 接 T-01，修复制备器独占调用与重入，执行 V-01，核 AC-01。
+- [✅] T-03 work · 接 T-02，三代实跑并核 M8 逐项期望，保留所有拒绝，执行 V-02。
+- [✅] T-04 work · 接 T-03，跑目标组核 AC-02，记录所用制备路径、摘要与量化结果。
 - [ ] T-05 review · 独立审查 AC-01～03，记录规范影响，未通过则原树修复后再审。
 - [ ] T-06 merge · 接 T-05 通过，冻结组核 AC-04，合回 master、报告、归档、清理和批次检查。
 
@@ -114,6 +114,8 @@ T-04 目标验证 · 以 §6 同根重入 79.632 s，三代生成器均重新校
 stage: work · T-04 完成，execution_done，候选 9b376e838ddc2e2edb2dbf887b490fe2bd783e7e，基面 f0e54bac1e。AC-01、02 已验证。Cargo --offline --locked 原分组定向验证及新增反例见上。补跑 ace-source-cte 57（51.610 s），ace-av conformance 8（16.564 s，2080 过滤），auto-lang-ace-host m6_inprocess_service 6（84.740 s），ace-native --lib spark_1338 -- --ignored --test-threads=1 --nocapture 7（16.460 s，69 过滤，独立 stderr 142 行）。原 PE 入口复验 4.994 s，7 条 infra-blocked 未计通过。原 1338 同一函数体、样本、断言、循环的 Spark 映射 V01～06、V08 共 3/5/2/5/11/2/114 次，逐项 0.192246/0.349515/0.180659/0.392665/1.313388/0.302464/13.261381 s。最后一项为原 performance::plan1338_v08_native_sustained_memory_bounds，保留 114 次原规模与压力属性，仅显式集成，未降格日常。制备例程 15 例按 --list 名称顺序单进程 --exact 含启停 0.456225/0.314625/0.001460/0.011563/0.323240/0.178408/0.451851/0.462063/0.462964/0.458601/0.446018/0.446923/0.446309/0.455488/0.445855 s。逐文件 rustfmt --edition 2021 --config skip_children=true --check、diff --check 通过。public/{release,debug} 同版制备 27.632/58.741 s，release 命中并 cmp 冷根 Boot 及编译器，debug 未命中。待独立复审与冻结 ace-aac-gen1、ace-native 并集及实收据，按 1449 处理平台条件。无产品规范增量。
 
 stage: review · r1 独立复审 review1525，候选 9b376e838d，正式记录 45fbf80eb3，outcome: needs_fix。AC-02 已验。F-01 · AC-01，完整副本移到 review-moved/m7-c1，44.289752 s 后 rc=1，CL 记录仍绑原路径。失败前删除清单和顶层收据，另改写 84 件，原根未改。回 T-02，在任何删除或覆盖之前核三代 CL 及当前语料，覆盖 --fresh 和普通入口，复验有效重入与四例。
+
+stage: work · T-02～04 修复 F-01，候选 cfd48819660180276f0703818789293ea4fa5709。新旧路径共用 CL producer 身份及 evaluate_corpus_ledger 校验，完整清单、实际生成器、47 份源码、三代路径及语料均在删除前验证。显式 tests::reject_relocated_preparation_without_writes 在真实完整副本上同时测两种入口，2.81 s 含复制和清理，编译 2.88 s、整 5.725 s，顶层时间戳与全目录摘要不变。dev build 4.307 s。原根同命令复验 81.514 s，前后 18+18 摘要一致；独立复算 0.057 s 全同。V01～04 各 1.51/3.34/1.59/8.74 s，共 4/4，命令整 1.676/3.495/1.757/8.904 s。复用原生产者及全量冷证据，改动只提前重入校验并提取已有裁决逻辑，原命令、输入与预算不变。diff、格式检查通过。
 
 ## 10. 待澄清事项
 
