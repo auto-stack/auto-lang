@@ -5,7 +5,7 @@ use core::ptr::{read_volatile, write_volatile};
 // by-value moves in this crate lower to memcpy/memset libcalls. Keep volatile
 // or asm loops so the compiler cannot pattern-match them back into a call to
 // themselves.
-#[no_mangle]
+#[cfg_attr(not(feature = "static-host"), no_mangle)]
 pub unsafe extern "C" fn memcpy(dst: *mut c_void, src: *const c_void, n: usize) -> *mut c_void {
     #[cfg(target_arch = "x86_64")]
     {
@@ -34,7 +34,7 @@ pub unsafe extern "C" fn memcpy(dst: *mut c_void, src: *const c_void, n: usize) 
     }
 }
 
-#[no_mangle]
+#[cfg_attr(not(feature = "static-host"), no_mangle)]
 pub unsafe extern "C" fn memmove(dst: *mut c_void, src: *const c_void, n: usize) -> *mut c_void {
     if n == 0 || dst.cast_const() == src {
         return dst;
@@ -58,7 +58,7 @@ pub unsafe extern "C" fn memmove(dst: *mut c_void, src: *const c_void, n: usize)
     }
 }
 
-#[no_mangle]
+#[cfg_attr(not(feature = "static-host"), no_mangle)]
 pub unsafe extern "C" fn memset(dst: *mut c_void, val: i32, n: usize) -> *mut c_void {
     #[cfg(target_arch = "x86_64")]
     {
@@ -86,7 +86,7 @@ pub unsafe extern "C" fn memset(dst: *mut c_void, val: i32, n: usize) -> *mut c_
     }
 }
 
-#[no_mangle]
+#[cfg_attr(not(feature = "static-host"), no_mangle)]
 pub unsafe extern "C" fn memcmp(a: *const c_void, b: *const c_void, n: usize) -> i32 {
     let a = a.cast::<u8>();
     let b = b.cast::<u8>();
@@ -109,12 +109,12 @@ pub unsafe extern "C" fn memcmp(a: *const c_void, b: *const c_void, n: usize) ->
     0
 }
 
-#[no_mangle]
+#[cfg_attr(not(feature = "static-host"), no_mangle)]
 pub unsafe extern "C" fn bcmp(a: *const c_void, b: *const c_void, n: usize) -> i32 {
     memcmp(a, b, n)
 }
 
-#[no_mangle]
+#[cfg_attr(not(feature = "static-host"), no_mangle)]
 pub unsafe extern "C" fn strlen(s: *const u8) -> usize {
     let mut n = 0usize;
     while *s.add(n) != 0 {
@@ -126,5 +126,5 @@ pub unsafe extern "C" fn strlen(s: *const u8) -> usize {
 // Prebuilt `core` rlib references `rust_eh_personality` from `.eh_frame`
 // metadata on Linux targets; under `panic=abort` it is never invoked.
 #[cfg(target_os = "linux")]
-#[no_mangle]
+#[cfg_attr(not(feature = "static-host"), no_mangle)]
 pub extern "C" fn rust_eh_personality() {}

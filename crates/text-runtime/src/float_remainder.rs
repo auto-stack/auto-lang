@@ -163,12 +163,12 @@ pub fn fmodf_pure(x: f32, y: f32) -> f32 {
     f32::from_bits(uxi)
 }
 
-#[no_mangle]
+#[cfg_attr(not(feature = "static-host"), no_mangle)]
 pub extern "C" fn fmod(x: f64, y: f64) -> f64 {
     fmod_pure(x, y)
 }
 
-#[no_mangle]
+#[cfg_attr(not(feature = "static-host"), no_mangle)]
 pub extern "C" fn fmodf(x: f32, y: f32) -> f32 {
     fmodf_pure(x, y)
 }

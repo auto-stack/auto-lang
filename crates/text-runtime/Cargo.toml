@@ -15,4 +15,8 @@ publish = false
 crate-type = ["staticlib", "rlib"]
 name = "ac_text_runtime"
 
+[features]
+# Static desktop apps already have the Rust panic runtime and the system CRT.
+static-host = []
+
 [dependencies]

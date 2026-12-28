@@ -25,7 +25,7 @@ use std::{
 pub const USAGE: &str = concat!(
     "build-package <src/front> --entry <package::module> --version <version> --release ",
     "--output <dir> --support-lib <text.lib> [--support-lib <in-process-collections.lib>] ",
-    "[--theme <themes.at>] [--overlay <generated.json>]"
+    "[--theme <themes.at>] [--overlay <generated.json>] [--static]"
 );
 pub(crate) const STORAGE: [&str; 2] = ["ac_rt_storage_get", "ac_rt_storage_set"];
 
@@ -43,19 +43,24 @@ pub(crate) fn isa() -> Result<OwnedTargetIsa, MnError> {
 pub(crate) fn active() -> bool {
     PACKAGE_ISA.with(|slot| slot.borrow().is_some())
 }
-fn with_speed<T>(f: impl FnOnce() -> Result<T, MnError>) -> Result<T, MnError> {
+fn with_speed<T>(static_link: bool, f: impl FnOnce() -> Result<T, MnError>) -> Result<T, MnError> {
     struct Restore(Option<OwnedTargetIsa>);
     impl Drop for Restore {
         fn drop(&mut self) {
             PACKAGE_ISA.with(|slot| slot.replace(self.0.take()));
         }
     }
-    let speed = crate::emit::make_isa_speed()?;
+    let speed = if static_link {
+        crate::emit::static_package_isa()?
+    } else {
+        crate::emit::make_isa_speed()?
+    };
     let _restore = Restore(PACKAGE_ISA.with(|slot| slot.replace(Some(speed))));
     f()
 }
 
 pub(super) struct BuildInfo {
+    pub(super) static_link: bool,
     pub(super) authored: Vec<PackageModuleInput>,
     metadata: serde_json::Value,
 }
@@ -324,7 +329,7 @@ pub fn build(args: &[String]) -> Result<AcmodProduct, String> {
     let mut args = args.iter();
     while let Some(key) = args.next() {
         let value = match key.as_str() {
-            "--release" => "",
+            "--release" | "--static" => "",
             "--support-lib" => {
                 libs.push(PathBuf::from(args.next().ok_or(USAGE)?));
                 continue;
@@ -427,8 +432,12 @@ pub fn build(args: &[String]) -> Result<AcmodProduct, String> {
         "prepared_sha256": prepared, "theme_sha256": theme.map(|t| t.sha),
         "overlay_sha256": overlay_src.map(|s| sha256_hex(s.as_bytes()))
     });
-    let info = BuildInfo { authored, metadata };
-    with_speed(|| {
+    let info = BuildInfo {
+        authored,
+        metadata,
+        static_link: opts.contains_key("--static"),
+    };
+    with_speed(info.static_link, || {
         super::build_package_inner(
             &units,
             entry,
@@ -509,7 +518,7 @@ mod tests {
     fn package_speed_is_scoped_even_on_failure() {
         use cranelift_codegen::settings::OptLevel;
         assert!(!active());
-        let result: Result<(), MnError> = with_speed(|| {
+        let result: Result<(), MnError> = with_speed(false, || {
             assert!(active());
             assert_eq!(isa()?.flags().opt_level(), OptLevel::Speed);
             Err(MnError::Infra("simulated failure".into()))
@@ -517,6 +526,22 @@ mod tests {
         assert!(result.is_err());
         assert!(!active());
         assert_eq!(isa().unwrap().flags().opt_level(), OptLevel::None);
+    }
+
+    #[test]
+    fn static_windows_packages_probe_every_stack_page() {
+        use cranelift_codegen::settings::{OptLevel, ProbestackStrategy};
+        with_speed(true, || {
+            let target = isa()?;
+            let flags = target.flags();
+            assert_eq!(flags.opt_level(), OptLevel::Speed);
+            assert!(flags.enable_probestack());
+            assert_eq!(flags.probestack_strategy(), ProbestackStrategy::Inline);
+            assert_eq!(flags.probestack_size_log2(), 12);
+            Ok(())
+        })
+        .unwrap();
+        assert!(!active());
     }
 
     #[test]

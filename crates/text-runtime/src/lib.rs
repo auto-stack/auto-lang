@@ -2261,6 +2261,18 @@ pub extern "system" fn ac_rt_trim_range(ptr: *const u8, len: i32, out_first: *mu
     kept as i32
 }
 
+// A Rust desktop host supplies its own panic runtime. Linking the standalone
+// no_std handler here too would define rust_begin_unwind twice.
+#[cfg(feature = "static-host")]
+extern crate std;
+
+#[cfg(feature = "static-host")]
+#[no_mangle]
+pub extern "system" fn ac_rt_static_host_v1() -> i32 {
+    1
+}
+
+#[cfg(not(feature = "static-host"))]
 #[panic_handler]
 fn panic(_: &core::panic::PanicInfo) -> ! {
     // The shim never panics by construction; if it ever does, die loudly

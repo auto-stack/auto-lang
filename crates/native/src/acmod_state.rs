@@ -64,6 +64,8 @@ pub fn status_name(status: i32) -> Option<&'static str> {
 pub const STATE_SIZE_SYMBOL: &str = "acmod.state.size.v1";
 pub const STATE_OPEN_SYMBOL: &str = "acmod.state.open.v1";
 pub const STATE_RELEASE_SYMBOL: &str = "acmod.state.release.v1";
+pub const STATE_DIRTY_SYMBOL: &str = "acmod.state.dirty.v1";
+const OBSERVE_SYMBOL: &str = "acmod.state.observe.v1";
 pub const WAVE2_CHECKPOINT_SYMBOL: &str = "acmod.w2.checkpoint.v1";
 pub const GRAPHICS_HOOK_SYMBOL: &str = "acmod.graphics-hook.v1";
 pub const GRAPHICS_CANDIDATE_SYMBOL: &str = "acmod.graphics-candidate.v1";
@@ -1169,6 +1171,124 @@ pub(crate) fn emit_state_support(
     layout: &Layout,
     wave2: bool,
 ) -> Result<Vec<u8>, MnError> {
+    emit_state_support_with_dirty(module, layout, wave2, None)
+}
+
+// ABI extension for statically linked roots only. The caller sees one bit
+// per public field (receipt order), not per private MIR global. The bitmap
+// stays inside this root and accumulates until a successful drain.
+pub(crate) fn total_with_dirty(layout: &Layout, fields: usize) -> Result<u32, MnError> {
+    let words = u32::try_from(fields.div_ceil(64))
+        .map_err(|_| MnError::Resource("state", "dirty bitmap too large".into()))?;
+    words
+        .checked_mul(8)
+        .and_then(|extra| layout.total.checked_add(extra))
+        .filter(|n| *n <= i32::MAX as u32)
+        .ok_or_else(|| MnError::Resource("state", "state size overflow".into()))
+}
+
+fn emit_dirty(
+    om: &mut ObjectModule,
+    layout: &Layout,
+    fields: &[crate::acmod::AcmodCell],
+) -> Result<(), MnError> {
+    let slots = fields
+        .iter()
+        .map(|field| {
+            layout
+                .cells
+                .get(field.ordinal)
+                .ok_or_else(|| MnError::Backend("invalid dirty field ordinal".into()))
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    let offset = layout.total as i32;
+    let count = fields.len().div_ceil(8);
+    let flags = MemFlags::new();
+    // begin copied all cells; commit deferred freeing previous owners until
+    // after the new values existed. Compare pointer bits only, never follow
+    // an expired pointer. Recording on every commit avoids ABA between reads.
+    define_export!(
+        om,
+        OBSERVE_SYMBOL,
+        vec![AbiParam::new(types::I64)],
+        vec![AbiParam::new(types::I32)],
+        |fb| {
+            let root = entry_params(&fb)[0];
+            let snapshot = fb
+                .ins()
+                .iadd_imm(root, i64::from(layout.snap_off - layout.cells_off));
+            for (index, byte) in slots.chunks(8).enumerate() {
+                let at = offset + index as i32;
+                let mut bits = fb.ins().load(types::I8, flags, root, at);
+                for (bit, slot) in byte.iter().enumerate() {
+                    // Containers can mutate in place. Conservatively reread them.
+                    let dirty = if slot.is_list || slot.record_size != 0 {
+                        fb.ins().iconst(types::I8, 1)
+                    } else {
+                        let off = slot.offset as i32;
+                        let new = fb.ins().load(types::I64, flags, root, off);
+                        let old = fb.ins().load(types::I64, flags, snapshot, off);
+                        let mut diff = fb.ins().bxor(new, old);
+                        if slot.is_str {
+                            let len = fb.ins().load(types::I64, flags, root, off + 8);
+                            let prev = fb.ins().load(types::I64, flags, snapshot, off + 8);
+                            let length_diff = fb.ins().bxor(len, prev);
+                            diff = fb.ins().bor(diff, length_diff);
+                        }
+                        fb.ins().icmp_imm(IntCC::NotEqual, diff, 0)
+                    };
+                    let mask = fb.ins().ishl_imm(dirty, bit as i64);
+                    bits = fb.ins().bor(bits, mask);
+                }
+                fb.ins().store(flags, bits, root, at);
+            }
+            let ok = fb.ins().iconst(types::I32, 0);
+            fb.ins().return_(&[ok]);
+        }
+    )?;
+    define_export!(
+        om,
+        STATE_DIRTY_SYMBOL,
+        vec![
+            AbiParam::new(types::I64),
+            AbiParam::new(types::I64),
+            AbiParam::new(types::I32)
+        ],
+        vec![AbiParam::new(types::I32)],
+        |fb| {
+            let args = entry_params(&fb);
+            let fail = fb.create_block();
+            let copy = fb.create_block();
+            let small = fb
+                .ins()
+                .icmp_imm(IntCC::SignedLessThan, args[2], count as i64);
+            let null = fb.ins().icmp_imm(IntCC::Equal, args[1], 0);
+            let bad = fb.ins().bor(small, null);
+            fb.ins().brif(bad, fail, &[], copy, &[]);
+            fb.switch_to_block(fail);
+            let error = fb
+                .ins()
+                .iconst(types::I32, i64::from(FIELD_CAPACITY_STATUS));
+            fb.ins().return_(&[error]);
+            fb.switch_to_block(copy);
+            let zero = fb.ins().iconst(types::I8, 0);
+            for i in 0..count as i32 {
+                let bits = fb.ins().load(types::I8, flags, args[0], offset + i);
+                fb.ins().store(flags, bits, args[1], i);
+                fb.ins().store(flags, zero, args[0], offset + i);
+            }
+            let n = fb.ins().iconst(types::I32, count as i64);
+            fb.ins().return_(&[n]);
+        }
+    )
+}
+
+pub(crate) fn emit_state_support_with_dirty(
+    module: &MirModule,
+    layout: &Layout,
+    wave2: bool,
+    dirty: Option<&[crate::acmod::AcmodCell]>,
+) -> Result<Vec<u8>, MnError> {
     emit::admit_stateful_module(module)?;
     let isa = crate::acmod::release::isa()?;
     let builder = ObjectBuilder::new(isa, "mn8-state-root", default_libcall_names())
@@ -1177,7 +1297,10 @@ pub(crate) fn emit_state_support(
     let cells_zeros = layout.cells_size.div_ceil(8);
 
     // `acmod.state.size.v1 () -> i32`
-    let total = layout.total;
+    let total = total_with_dirty(layout, dirty.map_or(0, <[_]>::len))?;
+    if let Some(fields) = dirty {
+        emit_dirty(&mut om, layout, fields)?;
+    }
     define_export!(
         om,
         STATE_SIZE_SYMBOL,
@@ -1279,6 +1402,9 @@ pub(crate) fn emit_state_support(
                 }
                 let flags = MemFlags::new();
                 let zero = fb.ins().iconst(types::I64, 0);
+                for off in (layout.total..total).step_by(8) {
+                    fb.ins().store(flags, zero, state, off as i32);
+                }
                 for slot in 0..cells_zeros {
                     let at = fb.ins().iadd_imm(
                         state,
@@ -1394,6 +1520,9 @@ pub(crate) fn emit_state_support(
                     }
                 }
                 let zero = fb.ins().iconst(types::I64, 0);
+                for off in (layout.total..total).step_by(8) {
+                    fb.ins().store(flags, zero, state, off as i32);
+                }
                 for slot in 0..cells_zeros {
                     let at = fb.ins().iadd_imm(
                         state,
@@ -2353,6 +2482,8 @@ pub(crate) fn emit_state_support(
 /// PLAN-1172: what an entry's transaction needs beyond the text epoch.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct EntryHost {
+    /// Record field changes at committed static-root transaction boundaries.
+    pub observe: bool,
     /// The host opens and binds an AGE asset root before this init wrapper.
     pub bind_before_init: bool,
     /// The body can reach a pending host call (it may answer `SUSPENDED`).
@@ -2804,6 +2935,11 @@ fn emit_entry_wrapper(
     let open_id = i32_fn(&mut om, STATE_OPEN_SYMBOL, vec![types::I64])?;
     let begin_id = i32_fn(&mut om, "ac_rt_epoch_begin", vec![types::I64])?;
     let commit_id = i32_fn(&mut om, "ac_rt_epoch_commit", no_args.clone())?;
+    let observe = if host.observe {
+        Some(i32_fn(&mut om, OBSERVE_SYMBOL, vec![types::I64])?)
+    } else {
+        None
+    };
     let rollback_id = i32_fn(&mut om, "ac_rt_epoch_rollback", no_args.clone())?;
     let mut package_init = Vec::new();
     if is_init {
@@ -3539,6 +3675,10 @@ fn emit_entry_wrapper(
                 .brif(bad, post_fail, &[commit_status.into()], done, &[]);
             fb.switch_to_block(done);
             // The epoch is closed: the snapshots and the staged writes settle.
+            if let Some(id) = observe {
+                let record = om.declare_func_in_func(id, fb.func);
+                fb.ins().call(record, &[state]);
+            }
             if let Some((_, commit, _)) = lists {
                 let snap = fb.ins().iadd_imm(state, i64::from(layout.list_snap_off));
                 let count = fb.ins().iconst(types::I32, i64::from(layout.list_count));
@@ -3620,6 +3760,16 @@ mod tests {
         mir.types = types;
         mir.globals = globals;
         mir
+    }
+
+    #[test]
+    fn static_dirty_tail_is_aligned_and_does_not_move_cell_or_epoch_data() {
+        let module = module_with(vec![], vec![]);
+        let layout = layout(&module).unwrap();
+        for (n, extra) in [(0, 0), (1, 8), (8, 8), (9, 8), (64, 8), (65, 16)] {
+            assert_eq!(total_with_dirty(&layout, n).unwrap(), layout.total + extra);
+        }
+        assert!(total_with_dirty(&layout, usize::MAX).is_err());
     }
 
     /// PLAN-1167 T-01a: a `List` cell takes an 8-byte handle slot in the root.

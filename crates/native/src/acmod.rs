@@ -34,6 +34,7 @@ use std::path::Path;
 
 pub mod generated_world;
 pub mod release;
+mod static_link;
 
 /// Numbers the scratch dirs of one process so two concurrent builds
 /// never share one.
@@ -818,6 +819,7 @@ fn build_root_from_program(
     }
     // One transaction wrapper per non-text entry (a text leaf is already
     // wrapped by its thunk).
+    let static_link = release.is_some_and(|info| info.static_link);
     for entry in entries
         .iter()
         .filter(|entry| entry.kind != AcmodEntryKind::Text)
@@ -836,7 +838,8 @@ fn build_root_from_program(
                     format!("entry target `{target}` is absent from the lowered closure"),
                 )
             })?;
-        let transaction = entry_host(&module, &host, &root_layout, &entry.def_id, entry.kind)?;
+        let mut transaction = entry_host(&module, &host, &root_layout, &entry.def_id, entry.kind)?;
+        transaction.observe = static_link;
         let bytes = crate::acmod_state::emit_entry_wrapper_coff(
             &module,
             &target,
@@ -1006,7 +1009,12 @@ fn build_root_from_program(
     }
     objects.push(ObjectInput {
         name: "acmod-state".to_string(),
-        bytes: crate::acmod_state::emit_state_support(&module, &root_layout, wave2)?,
+        bytes: crate::acmod_state::emit_state_support_with_dirty(
+            &module,
+            &root_layout,
+            wave2,
+            static_link.then_some(cells.as_slice()),
+        )?,
     });
 
     let mut exports: Vec<String> = entries.iter().map(|e| e.symbol.clone()).collect();
@@ -1062,39 +1070,40 @@ fn build_root_from_program(
     if storage {
         exports.extend(release::STORAGE.iter().map(|name| name.to_string()));
     }
-    let size = crate::acmod_state::state_size(&module)?;
-    let (dll_path, receipt_path, receipt) = publish_root(
-        out_dir,
-        &stem,
-        &objects,
-        &exports,
-        &libs,
-        |filename, sha| {
-            let mut json = receipt_json_root(
-                &program,
-                &module,
-                &entries,
-                &cells,
-                filename,
-                sha,
-                units.len(),
-                text_lib_id.as_deref(),
-                source_sha256,
-                size,
-                package,
-                graphics_hook.as_ref().map(|(name, _)| *name),
-                root_component,
-                wave2,
-            );
-            if let Some(info) = release {
-                info.add_to_receipt(&mut json, storage);
-            }
-            json
-        },
+    let size = crate::acmod_state::total_with_dirty(
+        &root_layout,
+        if static_link { cells.len() } else { 0 },
     )?;
+    let make_receipt = |filename: &str, sha: &str| {
+        let mut json = receipt_json_root(
+            &program,
+            &module,
+            &entries,
+            &cells,
+            filename,
+            sha,
+            units.len(),
+            text_lib_id.as_deref(),
+            source_sha256,
+            size,
+            package,
+            graphics_hook.as_ref().map(|(name, _)| *name),
+            root_component,
+            wave2,
+        );
+        if let Some(info) = release {
+            info.add_to_receipt(&mut json, storage);
+        }
+        json
+    };
+    let (module_path, receipt_path, receipt) = if static_link {
+        static_link::publish(out_dir, &stem, &objects, &libs, &make_receipt("", ""))?
+    } else {
+        publish_root(out_dir, &stem, &objects, &exports, &libs, make_receipt)?
+    };
 
     Ok(AcmodProduct {
-        module_path: dll_path,
+        module_path,
         receipt_path,
         receipt_json: receipt,
         entries,

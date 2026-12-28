@@ -12,7 +12,8 @@
 //!   program as a LOADABLE module (PLAN-1097 T-02): `<stem>.acmod.dll` +
 //!   the `<stem>.acmod.json` receipt a host binds to;
 //! - `build-package <source-dir> --entry <package::module> --release ...` —
-//!   a multi-module Windows x64 AGE application with authored source hashes;
+//!   a multi-module Windows x64 AGE application with authored source hashes.
+//!   Add `--static` to emit COFF inputs and an ac.static/1 link manifest;
 //! - `backend [--json]` — the OBSERVABLE switch state (per profile).
 //!
 //! Products: the exe plus `<stem>.ac-link.txt`, a receipt carrying the old
@@ -106,6 +107,7 @@ fn usage() {
     );
     eprintln!("                    compile an AutoUI/`node` component program to <stem>.acmod.dll + <stem>.acmod.json");
     eprintln!("  {}", ace_native::acmod::release::USAGE);
+    eprintln!("    --static emits COFF + <stem>.acstatic.json; build the runtime with feature static-host");
     eprintln!("  backend [--json]   print the AC_NATIVE_BACKEND switch state (per profile)");
 }
 

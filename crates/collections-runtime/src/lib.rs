@@ -2166,6 +2166,17 @@ const EMPTY_ENTRY: StorageEntry = StorageEntry {
 static mut STORAGE: [StorageEntry; STORAGE_CAP] = [EMPTY_ENTRY; STORAGE_CAP];
 static mut STORAGE_LEN: usize = 0;
 
+// Storage is single-threaded just like the existing storage_get/set ABI.
+// Count successful applies, never attempted writes or rolled-back staging.
+#[cfg(feature = "static-host")]
+static mut STORAGE_VERSION: i64 = 0;
+
+#[cfg(feature = "static-host")]
+#[no_mangle]
+pub unsafe extern "system" fn ac_rt_storage_version() -> i64 {
+    STORAGE_VERSION
+}
+
 unsafe fn storage_find(key: &[u8]) -> Option<usize> {
     for index in 0..STORAGE_LEN {
         let entry = &STORAGE[index];
@@ -2338,6 +2349,10 @@ unsafe fn storage_apply(key: &[u8], new_value: *mut u8, value_len: usize) -> i32
         ac_rt_own_free(entry.value);
         entry.value = new_value;
         entry.value_len = value_len;
+        #[cfg(feature = "static-host")]
+        {
+            STORAGE_VERSION = STORAGE_VERSION.wrapping_add(1);
+        }
         return 0;
     }
     if STORAGE_LEN >= STORAGE_CAP {
@@ -2357,6 +2372,10 @@ unsafe fn storage_apply(key: &[u8], new_value: *mut u8, value_len: usize) -> i32
         value_len: value_len,
     };
     STORAGE_LEN += 1;
+    #[cfg(feature = "static-host")]
+    {
+        STORAGE_VERSION = STORAGE_VERSION.wrapping_add(1);
+    }
     0
 }
 

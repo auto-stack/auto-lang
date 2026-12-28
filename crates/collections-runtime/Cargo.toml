@@ -18,6 +18,7 @@ arm64-zero-crt-async = []
 # abort must not end the host process; it traps into the host's trap-to-status
 # path instead of `ExitProcess`.
 in-process = []
+static-host = ["in-process", "ace-text-runtime/static-host"]
 
 [dependencies]
 ace-text-runtime = { path = "../text-runtime" }

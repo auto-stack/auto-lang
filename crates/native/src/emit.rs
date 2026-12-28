@@ -81,12 +81,43 @@ pub(crate) fn make_isa_for_settings(
     opt_level: &str,
     algorithm: Option<&str>,
 ) -> Result<cranelift_codegen::isa::OwnedTargetIsa, MnError> {
+    configured_isa(target, opt_level, algorithm, false)
+}
+
+pub(crate) fn static_package_isa() -> Result<cranelift_codegen::isa::OwnedTargetIsa, MnError> {
+    configured_isa(
+        TargetDesc::for_target(crate::mn_target::MnOsTarget::WinMsvc),
+        "speed",
+        None,
+        true,
+    )
+}
+
+fn configured_isa(
+    target: TargetDesc,
+    opt_level: &str,
+    algorithm: Option<&str>,
+    probe: bool,
+) -> Result<cranelift_codegen::isa::OwnedTargetIsa, MnError> {
     let builder = target.isa_builder()?;
     let mut b = cranelift_codegen::settings::builder();
     b.set("opt_level", opt_level)
         .map_err(|e| MnError::Backend(format!("opt_level={opt_level}: {e}")))?;
     b.set("is_pic", "false")
         .map_err(|e| MnError::Backend(format!("flags: {e}")))?;
+    if probe {
+        // Large generated AGE functions can jump past the 4 KiB guard page
+        // of a newly created Windows thread. Probe in the prologue instead
+        // of forcing every host to precommit a large stack.
+        for (key, value) in [
+            ("enable_probestack", "true"),
+            ("probestack_strategy", "inline"),
+            ("probestack_size_log2", "12"),
+        ] {
+            b.set(key, value)
+                .map_err(|e| MnError::Backend(format!("{key}: {e}")))?;
+        }
+    }
     if let Some(algorithm) = algorithm {
         b.set("regalloc_algorithm", algorithm)
             .map_err(|e| MnError::Backend(format!("regalloc_algorithm={algorithm}: {e}")))?;
