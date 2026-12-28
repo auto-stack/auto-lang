@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1483
-status: reviewed
+status: execution_done
 feature_name: ace-cranelift-config-trials
 author: [Codex]
 created_at: 2026-12-26
@@ -12,7 +12,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-ac/aac-service-boundary]
-current_step: 5
+current_step: 4
 total_steps: 6
 ---
 
@@ -207,6 +207,7 @@ Spark ARM64，专树 5432d9b49c（后继 54b7c11631 仅复审文档）。锁 aut
 - 公开 release、M4_GENERATED_REPLAY_ROOT=$P/generated-replay，显式准备 generated 与 native-handwritten 的 scalar、auto，以及 native-generated 的 scalar、auto、age-h0、age-component。独立制备两组并执行 `cargo t ace-aac-bridge ace-aac-frontend --run-prepared "$P/prepared-two/prepared.json" --out "$P/validated-two"`，整 191.488，driver 191.219，两组执行与制备来源 e5a3635f78c2 一致，child_validation 均有效，not_run=0。前端按原条件排除 v03_handwritten_delimiter_records_native、v01_handwritten_control_native_parity_two_file、v03_generated_project_native_prepared_driver。以上保留真实分母，互相有覆盖，不合算成四组通过数。
 
 
+
 ## 8. 执行步骤
 
 确认且 1482 合回后从已验 `master` 建 `$HOME/autostack/.wt/lang-1483/auto-lang`（`plan-1483-dev`），登记 `P=$HOME/autostack/plan-artifacts/plan-1483`。主检出只作簿记，按任务号同步可用跟踪器。
@@ -215,7 +216,7 @@ Spark ARM64，专树 5432d9b49c（后继 54b7c11631 仅复审文档）。锁 aut
 - [✅] T-02 work · 接 T-01，扩充 `tests/aac-gen1/examples/gen1-cycle.rs` 和 `src/mode_diff.rs` 复用入口，跑身份、独立预期与变异，V-01/02、AC-01/02。
 - [✅] T-03 work · 接 T-02，按 §6 的 `configs` 顺序先比较 A/B 再 A/C，按条件补 S，核首个结果、整批与资源，V-03、AC-03。
 - [✅] T-04 work · 接 T-03，重放最差项和退回 A，按 §6 回归，记录分场景结论与未获益项，提交专树，V-01～04、AC-01～03。
-- [✅] T-05 review · 接 T-04，同树独立重算收益并重放错件、语义变异和代表性对照，核遗漏、告警及 AC-01～04，写 `docs/reviews/plan-1483.md`。
+- [ ] T-05 review · 接 T-04，同树独立重算收益并重放错件、语义变异和代表性对照，核遗漏、告警及 AC-01～04，写 `docs/reviews/plan-1483.md`。
 - [ ] T-06 merge · 独立通过后冻结 §6 并集，核批次到期，合回 `master`，写 `docs/reports/plan-1483.md` 与路线，归档、按守卫清理及对账，AC-04。
 
 ## 9. 复审记录
@@ -243,6 +244,8 @@ stage: merge · PLAN-1483 r1 · outcome: blocked · 2026-12-28 · reviewed_commi
 为隔离错误，保留失败目录，在 $P/m7-producer-check 下按 1508 用新子路径运行三次 `target/release/gen-next --target linux-arm64 --build-generator "$parent" "$AUTO_PARSER_DIR" "$root/$gen" 1200`。Gen1/2/3 各 rc=0，11.650/59.715/59.529 s。三份实件均为直接 AAC、无 Rust/A2R/ace-core 回落，各核父编译器 SHA256，生成器 ELF 2437048 B、SHA256 2bf101e231e82a304c21d621c8ca4a04ad1b44280a0134ab3669d29bb65a4402，cmp 全同。收据 m8.a2.generator-direct-aac-build/1 均仅写 elf_sha256，缺制备器查找的 binary_sha256。未改写或转填认证收据。
 
 next: 1525 获确认并按独立流程修复合入后，在本案原专树同步、重制并复核受影响组与审定差异，完成 T-06 后再交 1490 T-04。主树未接入候选代码，未归档或删除专树。1483 组内三树 clean、无链接，两个在途材料目录均登记为 active。批次核对 c8dcf43a21 及 92199e41b1 的 1516/M8 实际收据，之后交付 1517～1519、1523、1524，M8.5 未联合签收。1483 本次未交付，未推进批次水位。
+
+stage: merge → review · 1525 已交付 ad4690bd75 并归档清理 c78655dfe4，解除 D-1483-01。沿用 1483 原树，复核三树后重放到最新 master，既有候选 54b7c11631 相对 74f234bb3f。新基面除文档外仅 1525 的制备器、日测及 Native 测试适配。依原预算在本案独立全新 renew/m7-c1 及空缓存重制，不复用 1525 材料。提交后仅针对受影响部分补充独立复审，原实验选型及未受影响输入保留。
 
 ## 10. 待澄清事项
 
