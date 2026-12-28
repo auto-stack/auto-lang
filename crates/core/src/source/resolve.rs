@@ -19286,6 +19286,7 @@ impl<'a, 's> FnResolver<'a, 's> {
             },
             WhileArm {
                 cond: ResolvedExpr,
+                prelude: Vec<RStmt>,
                 span: Span,
                 target: LoopRef,
             },
@@ -19427,18 +19428,35 @@ impl<'a, 's> FnResolver<'a, 's> {
                                 span,
                             });
                     }
-                    RCont::WhileArm { cond, span, target } => {
+                    RCont::WhileArm { cond, mut prelude, span, target } => {
                         self.loop_stack.pop();
                         if self.profile.is_aggregates() {
                             self.ctrl_frames.pop();
                         }
                         let parent = &mut stack.last_mut().expect("parent frame").stmts;
-                        parent.push(RStmt::While {
-                            cond,
-                            body: block,
-                            span,
-                            target,
-                        });
+                        if prelude.is_empty() {
+                            parent.push(RStmt::While { cond, body: block, span, target });
+                        } else {
+                            // Mirror the adapter's while shape. Keeping the body
+                            // in the true arm preserves the false exit even if
+                            // the body unconditionally returns.
+                            let test = cond.span;
+                            prelude.push(RStmt::If {
+                                cond,
+                                then: block,
+                                els: Some(RBlock {
+                                    stmts: vec![RStmt::Break { target: Some(target), span: test }],
+                                    span: test,
+                                }),
+                                span: test,
+                            });
+                            parent.push(RStmt::Loop {
+                                body: RBlock { stmts: prelude, span },
+                                span,
+                                target,
+                                unwind: None,
+                            });
+                        }
                         if self.profile.is_aggregates() && self.has_outer_ctrl_barrier() {
                             self.emit_post_frame_dispatch(span, parent);
                         }
@@ -21706,7 +21724,11 @@ impl<'a, 's> FnResolver<'a, 's> {
                             },
                         });
                     } else {
+                        // Checked AGE short-circuit expressions emit statements.
+                        // Capture them here so pending_splice cannot hoist them
+                        // outside the loop. Every back edge must repeat them.
                         let cond = self.resolve_condition(cond);
+                        let prelude = self.drain_sink();
                         self.scopes.push(Scope {
                             names: BTreeMap::new(),
                             views: BTreeMap::new(),
@@ -21718,6 +21740,7 @@ impl<'a, 's> FnResolver<'a, 's> {
                             stmts: Vec::new(),
                             cont: RCont::WhileArm {
                                 cond,
+                                prelude,
                                 span: *span,
                                 target,
                             },

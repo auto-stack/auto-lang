@@ -48,6 +48,67 @@ fn compile(
     )
 }
 
+/// A checked package expands lazy boolean operators into a temporary and
+/// a guarded assignment. Both must run on every iteration, including the
+/// back edge from `continue`. The RHS division must be skipped at i == n.
+#[test]
+fn age_package_while_rechecks_short_circuit_conditions() {
+    use ace_core::hir::Stmt;
+    use ace_core::source::age_package::compile_age_package_event_program_with_node;
+
+    let helper = r#"pub fn count(n int) int {
+    var i int = 0
+    while i < n && 8 / (n - i) > 0 {
+        i = i + 1
+        continue
+    }
+    while i > 1 || i > 0 {
+        i = i - 1
+    }
+    while i != 0 && 12 / i > 3 {
+        return 1
+    }
+    return i
+}"#;
+    let main = r#"use helper.count
+node Counter {
+    model { value int = 0 }
+    on Inc { value = count(4) }
+    view { text "ok" {} }
+}"#;
+    let program = compile_age_package_event_program_with_node(
+        &[input("helper", helper), input("main", main)],
+        "app::main",
+        LegacyWidgetAlias::Reject,
+        &caps(),
+        None,
+        true,
+        None,
+    )
+    .expect("compile a checked AGE event with an imported helper");
+    let body = program
+        .checked
+        .bundle()
+        .modules
+        .iter()
+        .flat_map(|module| &module.bodies)
+        .find(|body| body.loops.len() == 3)
+        .expect("helper body");
+    let entry = &body.blocks[body.entry.0 as usize].stmts;
+    let mut loops = 0;
+    for stmt in entry {
+        if let Stmt::Loop { body: head, .. } = stmt {
+            loops += 1;
+            let stmts = &body.blocks[head.0 as usize].stmts;
+            assert!(
+                matches!(stmts.as_slice(), [Stmt::Let { .. }, Stmt::If { .. }, ..]),
+                "short-circuit evaluation must start inside the loop: {stmts:?}"
+            );
+        }
+    }
+    assert_eq!(loops, 3);
+}
+
 /// 两文件 AGE 工程：跨模块 helper 参与领域行为，领域行与普通项同源。
 #[test]
 fn p981_age_package_two_file_project_compiles_through_one_verifier() {
