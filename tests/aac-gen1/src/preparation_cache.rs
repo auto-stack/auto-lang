@@ -669,8 +669,26 @@ pub struct ToolRecord {
     pub bytes_len: u64,
 }
 
-fn contains_bytes(haystack: &[u8], needle: &[u8]) -> bool {
-    !needle.is_empty() && haystack.windows(needle.len()).any(|w| w == needle)
+fn contains_bytes(mut bytes: &[u8], needle: &[u8]) -> bool {
+    use std::io::BufRead;
+    let Some((&first, rest)) = needle.split_first() else {
+        return false;
+    };
+    // Search the whole binary, including non-UTF-8 sections. skip_until also
+    // returns the trailing byte count when the delimiter is absent at EOF.
+    while bytes.len() >= needle.len() {
+        let before = bytes;
+        let Ok(n) = bytes.skip_until(first) else {
+            return false;
+        };
+        if n == 0 || before[n - 1] != first {
+            return false;
+        }
+        if bytes.starts_with(rest) {
+            return true;
+        }
+    }
+    false
 }
 
 /// Read a tool source, validate its ELF/arch/header completeness and its
@@ -2058,6 +2076,27 @@ mod tests {
     use super::*;
     use std::sync::atomic::AtomicUsize;
     use std::sync::Arc;
+
+    #[test]
+    fn tool_marker_search_matches_binary_windows_including_overlaps_and_eof() {
+        for marker in [b"AQ01".as_slice(), b"AR01", b"gen1worker/1", b"aab", b"x"] {
+            let mut data = vec![0xff, 0x00, marker[0], marker[0]];
+            data.extend_from_slice(marker);
+            data.push(0x80);
+            for start in 0..=data.len() {
+                for end in start..=data.len() {
+                    let bytes = &data[start..end];
+                    assert_eq!(
+                        contains_bytes(bytes, marker),
+                        bytes.windows(marker.len()).any(|w| w == marker),
+                        "{bytes:?}, {marker:?}"
+                    );
+                }
+            }
+        }
+        assert!(!contains_bytes(b"protocol", b""));
+        assert!(!contains_bytes(b"", b""));
+    }
 
     fn synthetic_elf(extra: &[u8]) -> Vec<u8> {
         // ELF64 LE ARM64 ET_DYN with one PT_LOAD covering the whole image.

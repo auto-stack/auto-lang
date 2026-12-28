@@ -533,7 +533,7 @@ runner = "nextest"
 workspace = "."
 args = ["-p", "ace-abi", "--lib", "--tests", "--config-file", ".config/nextest-full.toml"]
 expression = "(all()) and not test(/(^|::)performance::/)"
-tools = ["case-parent", "av", "ac", "mn", "mn-collections", "cte", "abi", "sema", "a2x", "trace-runtime", "text-runtime", "data-runtime", "native-runtimes", "store-gc", "av-providers", "avrs-tls-provider", "tls-stream-provider"]
+tools = ["case-parent", "av", "ac", "mn", "mn-collections", "cte", "abi", "sema", "a2x", "trace-runtime", "text-runtime", "data-runtime", "native-runtimes", "store-gc", "av-providers", "avrs-tls-provider", "tls-stream-provider", "sqlite-provider"]
 domain = "ace"
 all = false
 

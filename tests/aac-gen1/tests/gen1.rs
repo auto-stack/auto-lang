@@ -76,10 +76,27 @@ fn gen1_exe_is_a_pe_with_manifest_identity() {
     let runtime_id = fields.next().expect("manifest runtime identity line");
     assert!(!runtime_id.is_empty());
     let tool = fields.next().expect("manifest tool identity line");
-    assert!(
-        tool.contains("rustc"),
-        "tool identity must record the linker toolchain"
-    );
+    if ace_aac_gen1_conformance::WINDOWS_MSVC {
+        use ace_aac_gen1_conformance::{admit_consumer, expected_mode_from_env};
+        assert_eq!(tool, "windows-gen0-ac-boot|target=x86_64-pc-windows-msvc");
+        assert_eq!(fields.next(), None, "unexpected boot identity suffix");
+        blake3::Hash::from_hex(runtime_id).expect("boot runtime BLAKE3");
+        // Boot uses direct AC. Only the release compiler uses rustc.
+        let (_, compiler) = admit_consumer(
+            exe.parent().expect("prep root"),
+            expected_mode_from_env().expect("valid consumer mode"),
+        )
+        .expect("admit the corresponding Gen1 preparation");
+        assert_eq!(runtime_id, compiler.runtime_identity);
+        if compiler.mode.as_deref() == Some("release") {
+            assert!(compiler.tool_identity.starts_with("rustc "));
+        }
+    } else {
+        assert!(
+            tool.contains("rustc"),
+            "tool identity must record the linker toolchain"
+        );
+    }
     eprintln!(
         "gen1 identity: {} bytes, PE ok, manifest ok, {:?}",
         bytes.len(),
@@ -1063,6 +1080,31 @@ fn gen1_relocated_package_runs_and_refuses_missing_helper() {
             .expect("parse worker JSON")
     };
 
+    if ace_aac_gen1_conformance::WINDOWS_MSVC {
+        use ace_aac_gen1_conformance::{scalar_trap::prepared_runtime, RECEIPT_FILE};
+        // The original seven files alone cannot admit a v3 consumer.
+        let stale = run_worker(&pkg);
+        assert_eq!(stale["outcome"]["kind"], "failure", "{stale}");
+        assert_eq!(stale["outcome"]["code"], "gen1.preparation", "{stale}");
+        assert!(stale["outcome"]["detail"]
+            .as_str()
+            .is_some_and(|s| s.contains("read Gen1 preparation receipt")));
+        for name in [
+            RECEIPT_FILE,
+            "scalar-trap.manifest",
+            "ace_typed_entry_runtime.lib",
+        ] {
+            std::fs::copy(src_root.join(name), pkg.join(name)).expect("copy Win64 support");
+        }
+        let digest = |dir: &std::path::Path| {
+            prepared_runtime(dir)
+                .expect("validate typed archive")
+                .expect("require typed archive")
+                .1
+        };
+        assert_eq!(digest(&pkg), digest(src_root));
+    }
+
     // Positive: complete relocated package runs outside the dev tree and exits 14.
     let ok_resp = run_worker(&pkg);
     assert_eq!(
@@ -1086,6 +1128,11 @@ fn gen1_relocated_package_runs_and_refuses_missing_helper() {
         err_resp["outcome"]["code"], "gen1.preparation",
         "missing helper must emit gen1.preparation: {err_resp}"
     );
+    if ace_aac_gen1_conformance::WINDOWS_MSVC {
+        assert!(err_resp["outcome"]["detail"]
+            .as_str()
+            .is_some_and(|s| s.contains("read bridge executable")));
+    }
 
     let _ = std::fs::remove_dir_all(&sandbox);
     eprintln!("gen1 relocated V-03 ok in {:?}", started.elapsed());

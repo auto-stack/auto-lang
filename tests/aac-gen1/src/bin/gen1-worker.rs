@@ -151,21 +151,11 @@ fn run_request(line: &str) -> String {
             return respond(json!({"kind": "failure", "code": "gen1.request", "detail": detail}));
         }
     };
-    // PLAN-1142 T-03: the daily corpus lane bounds one case at 15 s of wall
-    // clock. The measured dense/whole-tree entries need a larger admitted
-    // budget, so the cap itself is overridable by an explicit parent-side
-    // environment value; the default stays 15 s and every run still executes
-    // under the containment tree with this deadline.
-    let budget_cap = std::env::var("AAC_GEN1_BUDGET_MAX_MS")
-        .ok()
-        .and_then(|value| value.parse::<u64>().ok())
-        .filter(|cap| *cap > 0)
-        .unwrap_or(15000);
-    let budget_ms = req
-        .get("budget_ms")
-        .and_then(|v| v.as_u64())
-        .unwrap_or(8000)
-        .min(budget_cap) as u32;
+    let budget = WorkerBudget::from_request(
+        &req,
+        std::env::var_os("AAC_GEN1_BUDGET_MAX_MS").as_deref(),
+        std::env::var("AAC1054_CL_GENERATION").ok().as_deref(),
+    );
     let observe = match Observe::from_request(req.get("observe")) {
         Ok(observe) => observe,
         Err(detail) => {
@@ -237,7 +227,7 @@ fn run_request(line: &str) -> String {
             Path::new(prep_dir),
             Path::new(source_path),
             project.as_ref(),
-            budget_ms,
+            budget,
             &observe,
             caps.as_deref(),
             foreign.as_ref(),
@@ -844,12 +834,54 @@ fn try_admit_gen_next_child(
     )))
 }
 
+struct WorkerBudget {
+    stage_ms: u32,
+    explicit_child_cl: bool,
+}
+
+impl WorkerBudget {
+    fn from_request(
+        req: &serde_json::Value,
+        cap: Option<&std::ffi::OsStr>,
+        generation: Option<&str>,
+    ) -> Self {
+        // PLAN-1142: preserve the daily cap and the parent's explicit override.
+        let requested = req["budget_ms"].as_u64().unwrap_or(8_000);
+        let cap_ms = cap
+            .and_then(|v| v.to_str()?.parse::<u64>().ok())
+            .filter(|v| *v > 0)
+            .unwrap_or(15_000);
+        Self {
+            stage_ms: requested.min(cap_ms) as u32,
+            // PLAN-1504: the Windows CL caller already requests 25 s / 30 s.
+            // Even an invalid explicit cap must keep the old fallback.
+            explicit_child_cl: ace_aac_gen1_conformance::WINDOWS_MSVC
+                && cap.is_none()
+                && matches!(generation, Some("gen2" | "gen3"))
+                && requested == 25_000
+                && req["schema"] == "gen1worker/1"
+                && req["entry"] == "d_main",
+        }
+    }
+
+    fn compile_ms(&self, admitted_child: bool, admitted_bytes: u64) -> u64 {
+        let stage = u64::from(self.stage_ms);
+        if (admitted_child && self.explicit_child_cl) || admitted_bytes > 50_000 {
+            stage.max(25_000)
+        } else if admitted_bytes > 15_000 {
+            stage.max(9_500)
+        } else {
+            stage
+        }
+    }
+}
+
 fn run_chain(
     work: &Path,
     prep: &Path,
     source: &Path,
     project: Option<&ProjectInput>,
-    budget_ms: u32,
+    budget: WorkerBudget,
     observe: &Observe,
     caps: Option<&str>,
     foreign: Option<&ace_av::foreign_source::ForeignSpec>,
@@ -860,6 +892,8 @@ fn run_chain(
     let started = std::time::Instant::now();
     let admission_start = cycle.timer();
     let mut snapshot_key = None;
+    let budget_ms = budget.stage_ms;
+    let mut admitted_child = false;
     let (
         compile,
         compiler_digest,
@@ -869,6 +903,7 @@ fn run_chain(
         prep_codegen_backend,
     ) = if expected_mode.is_none() {
         if let Some(child) = try_admit_gen_next_child(prep)? {
+            admitted_child = true;
             child
         } else {
             let (compile, manifest) = ace_aac_gen1_conformance::admit_consumer(prep, None)
@@ -1092,13 +1127,7 @@ fn run_chain(
     } else {
         cmd.env("AAC1047_INPUT", source);
     }
-    let compile_budget_ms = if admitted_bytes > 50_000 {
-        u64::from(budget_ms).max(25_000)
-    } else if admitted_bytes > 15_000 {
-        u64::from(budget_ms).max(9_500)
-    } else {
-        u64::from(budget_ms)
-    };
+    let compile_budget_ms = budget.compile_ms(admitted_child, admitted_bytes);
     let compile_start = cycle.timer();
     let run = run_command_capture(
         cmd,
@@ -3143,5 +3172,94 @@ mod stdlib_graft {
         }
         m.push_str("        _out = _out + \"}\"\n        return _out\n    }\n");
         m
+    }
+}
+
+#[cfg(test)]
+mod budget_tests {
+    use super::*;
+
+    fn request(ms: u64) -> serde_json::Value {
+        json!({"schema": "gen1worker/1", "entry": "d_main", "budget_ms": ms})
+    }
+
+    #[test]
+    fn only_admitted_explicit_windows_children_restore_the_cl_compile_request() {
+        for generation in ["gen2", "gen3"] {
+            let budget = WorkerBudget::from_request(&request(25_000), None, Some(generation));
+            assert_eq!(budget.stage_ms, 15_000);
+            assert_eq!(budget.compile_ms(false, 38_000), 15_000);
+            let expected = if ace_aac_gen1_conformance::WINDOWS_MSVC {
+                25_000
+            } else {
+                15_000
+            };
+            assert_eq!(budget.compile_ms(true, 38_000), expected);
+        }
+    }
+
+    #[test]
+    fn generation_and_raw_request_must_match_before_clamping() {
+        for generation in [None, Some("gen1"), Some("gen4"), Some("Gen2")] {
+            let budget = WorkerBudget::from_request(&request(25_000), None, generation);
+            assert_eq!(budget.compile_ms(true, 38_000), 15_000);
+        }
+        for ms in [24_999, 25_001, (1_u64 << 32) + 25_000] {
+            let budget = WorkerBudget::from_request(&request(ms), None, Some("gen2"));
+            assert_eq!(budget.compile_ms(true, 38_000), 15_000);
+        }
+        for (key, expected) in [("schema", 15_000), ("entry", 15_000), ("budget_ms", 9_500)] {
+            let mut req = request(25_000);
+            req[key] = json!("invalid");
+            let budget = WorkerBudget::from_request(&req, None, Some("gen2"));
+            assert_eq!(budget.compile_ms(true, 38_000), expected);
+        }
+    }
+
+    #[test]
+    fn custom_limits_and_preexisting_source_tiers_are_unchanged() {
+        for (raw, expected) in [
+            ("12000", 12_000),
+            ("15000", 15_000),
+            ("19000", 19_000),
+            ("30000", 25_000),
+            ("0", 15_000),
+            ("bad", 15_000),
+        ] {
+            let budget =
+                WorkerBudget::from_request(&request(25_000), Some(raw.as_ref()), Some("gen3"));
+            assert_eq!(u64::from(budget.stage_ms), expected);
+            assert_eq!(budget.compile_ms(true, 38_000), expected);
+        }
+        let normal = WorkerBudget::from_request(&request(8_000), None, Some("gen1"));
+        assert_eq!(normal.stage_ms, 8_000);
+        assert_eq!(normal.compile_ms(false, 15_000), 8_000);
+        assert_eq!(normal.compile_ms(false, 15_001), 9_500);
+        assert_eq!(normal.compile_ms(false, 50_000), 9_500);
+        assert_eq!(normal.compile_ms(false, 50_001), 25_000);
+    }
+
+    #[cfg(all(target_os = "windows", target_arch = "x86_64", target_env = "msvc"))]
+    #[test]
+    fn a_child_label_cannot_admit_an_ordinary_or_stale_manifest() {
+        let result = with_workspace(|prep| {
+            let path = prep.join(ace_aac_gen1_conformance::COMPILE_MANIFEST);
+            let write =
+                |text: &str| std::fs::write(&path, text).map_err(|e| ("gen1.io", e.to_string()));
+            write("mode=release\n")?;
+            let ordinary = try_admit_gen_next_child(prep)?;
+            let budget = WorkerBudget::from_request(&request(25_000), None, Some("gen2"));
+            assert_eq!(budget.compile_ms(ordinary.is_some(), 38_000), 15_000);
+            write(
+                "stale\nimage\nruntime\nbridge\nlink-receipt=x\nbridge-source=y\n\
+                 abc=z\ntarget=windows-x64-msvc\nmode=self-hosted\nextra\n",
+            )?;
+            try_admit_gen_next_child(prep)?;
+            Err(("test", "stale child was not rejected".into()))
+        });
+        assert!(matches!(
+            result,
+            Err(("gen1.preparation", detail)) if detail.contains("stale self-hosted")
+        ));
     }
 }
