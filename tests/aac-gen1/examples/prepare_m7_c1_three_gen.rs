@@ -132,6 +132,10 @@ fn resolve_ld_lld() -> Result<PathBuf, String> {
 }
 
 fn run_checked(cmd: &mut Command, label: &str) -> Result<String, String> {
+    run_checked_io(cmd, label).map(|(stdout, _)| stdout)
+}
+
+fn run_checked_io(cmd: &mut Command, label: &str) -> Result<(String, String), String> {
     let t0 = Instant::now();
     let out = cmd
         .output()
@@ -146,7 +150,28 @@ fn run_checked(cmd: &mut Command, label: &str) -> Result<String, String> {
         ));
     }
     eprintln!("[m7-c1] {label}: OK ({elapsed:.2}s)");
-    Ok(String::from_utf8_lossy(&out.stdout).into_owned())
+    Ok((
+        String::from_utf8_lossy(&out.stdout).into_owned(),
+        String::from_utf8_lossy(&out.stderr).into_owned(),
+    ))
+}
+
+fn full_cl_command() -> Command {
+    let mut cmd = Command::new("cargo");
+    for var in [
+        "AAC1054_CL_SUITE",
+        "AAC1054_CL_RESUME",
+        "AAC1054_CL_START_CASE",
+        "AAC1054_CL_STOP_ON_FAIL",
+        "AAC1054_CL_CHECKPOINT_FILE",
+        "AAC1054_CL_BOOT_DIR",
+        "ACE_GEN1_MODE",
+        "ACE_GEN1_EXPERIMENT_EXPECT",
+        "AAC_GEN1_BUDGET_MAX_MS",
+    ] {
+        cmd.env_remove(var);
+    }
+    cmd
 }
 
 fn git_head_sha(repo: &Path) -> Result<String, String> {
@@ -1084,7 +1109,7 @@ fn run_prepare(out_dir: PathBuf, fresh: bool) -> Result<(), String> {
     fs::create_dir_all(&cl_dir).ok();
     let cl_manifest_path = cl_dir.join("cl-corpus-manifest.json");
     if !cl_manifest_path.is_file() {
-        let mut freeze_cmd = Command::new("cargo");
+        let mut freeze_cmd = full_cl_command();
         freeze_cmd
             .current_dir(&repo)
             .env("TMPDIR", &tmp_dir)
@@ -1144,7 +1169,7 @@ fn run_prepare(out_dir: PathBuf, fresh: bool) -> Result<(), String> {
                 }
             }
         }
-        let mut cmd = Command::new("cargo");
+        let mut cmd = full_cl_command();
         cmd.current_dir(&repo)
             .env("TMPDIR", &tmp_dir)
             .env("AUTO_PLAN_ARTIFACTS", cache_root)
@@ -1173,7 +1198,16 @@ fn run_prepare(out_dir: PathBuf, fresh: bool) -> Result<(), String> {
                 "--nocapture",
                 "--test-threads=1",
             ]);
-        run_checked(&mut cmd, &format!("gen1_cl_matrix_replay ({gen_label})"))?;
+        let (stdout, stderr) =
+            run_checked_io(&mut cmd, &format!("gen1_cl_matrix_replay ({gen_label})"))?;
+        let witness =
+            format!("{gen_label} CL receipt denominator=752 rows=821 reused=0 executed=752 ");
+        let summary = stderr
+            .lines()
+            .find(|line| line.starts_with(&witness))
+            .filter(|_| parse_test_passed_count(&stdout) == 1)
+            .ok_or_else(|| format!("missing clean full CL run for {gen_label}: {stderr}"))?;
+        eprintln!("[m7-c1] {summary}");
         Ok(())
     };
     run_cl_for_gen("gen1", &gen1_dir)?;
@@ -1412,19 +1446,49 @@ fn run_prepare(out_dir: PathBuf, fresh: bool) -> Result<(), String> {
         ],
         "1338 ace-av",
     )?;
-    let ms_native_passed = run_cargo_test_count(
-        &[
-            "test",
-            "--offline",
-            "--locked",
-            "-p",
-            "ace-native",
-            "--test",
-            "conformance",
-            "plan1338_memory_safety",
-        ],
-        "1338 ace-native",
+    // The PE tests return early without the Windows SDK. Require the
+    // original seven cases and all requests on Spark's Direct AC ELF path.
+    let (stdout, stderr) = run_checked_io(
+        Command::new("cargo")
+            .current_dir(&repo)
+            .env("CARGO_BUILD_JOBS", "4")
+            .env("RUSTC_WRAPPER", "")
+            .env("M35_RUNTIME_DIR", &runtime_dir)
+            .env("ACE_LINUX_ELF_LINKER", &ld_lld)
+            .args([
+                "test",
+                "--offline",
+                "--locked",
+                "-p",
+                "ace-native",
+                "--lib",
+                "spark_1338",
+                "--",
+                "--ignored",
+                "--test-threads=1",
+                "--nocapture",
+            ]),
+        "1338 ace-native Spark",
     )?;
+    let ms_native_passed = parse_test_passed_count(&stdout);
+    let requests: Vec<_> = stderr
+        .lines()
+        .filter(|s| s.starts_with("SPARK1338 "))
+        .collect();
+    let count = |marker: &str| requests.iter().filter(|s| s.contains(marker)).count();
+    let witnesses = [
+        requests.len(),
+        count(" source-reject "),
+        count(" elf return "),
+        count(" elf observation-reject cap=8192"),
+        count("status=240 code=496 "),
+    ];
+    if ms_native_passed != 7 || witnesses != [142, 8, 133, 1, 1] {
+        return Err(format!(
+            "incomplete 1338 Spark replay: {ms_native_passed} cases, {witnesses:?}"
+        ));
+    }
+    eprintln!("[m7-c1] 1338 Spark requests/rejects/returns/overflow/wide-exit: {witnesses:?}");
     let ms_host_passed = run_cargo_test_count(
         &[
             "test",
@@ -1437,6 +1501,15 @@ fn run_prepare(out_dir: PathBuf, fresh: bool) -> Result<(), String> {
         ],
         "1338 auto-lang-ace-host",
     )?;
+    if (
+        amp_cte_passed,
+        amp_eval_macro_pass,
+        ms_av_passed,
+        ms_host_passed,
+    ) != (57, 26, 8, 6)
+    {
+        return Err(format!("incomplete AMP/1338: {amp_cte_passed}+{amp_eval_macro_pass}, {ms_av_passed}+{ms_native_passed}+{ms_host_passed}"));
+    }
     let amp_1338_doc = json!({
         "schema": "m7.c1.amp-1338/1",
         "amp": {
@@ -1446,6 +1519,11 @@ fn run_prepare(out_dir: PathBuf, fresh: bool) -> Result<(), String> {
         "memory_safety_1338": {
             "ace_av_passed": ms_av_passed,
             "ace_native_passed": ms_native_passed,
+            "spark_requests":requests.len(),
+            "spark_source_rejects":witnesses[1],
+            "spark_elf_returns":witnesses[2],
+            "spark_observation_rejects":witnesses[3],
+            "spark_wide_exits":witnesses[4],
             "auto_lang_ace_host_passed": ms_host_passed,
             "total_passed": ms_av_passed + ms_native_passed + ms_host_passed,
         },

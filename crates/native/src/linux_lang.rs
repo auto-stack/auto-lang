@@ -1086,6 +1086,8 @@ fn build_closures_elf(
     let knobs = WrapperKnobs {
         lang_error: lang_err,
         lang_nonce,
+        #[cfg(all(test, target_os = "linux", target_arch = "aarch64"))]
+        observe: spark_1338::probe() == Some(true),
         ..WrapperKnobs::default()
     };
     let wrapper = collections_lower::emit_wrapper_impl(
@@ -1470,6 +1472,8 @@ fn build_collections_elf(
     let knobs = WrapperKnobs {
         lang_error: lang_err,
         lang_nonce,
+        #[cfg(all(test, target_os = "linux", target_arch = "aarch64"))]
+        observe: spark_1338::probe() == Some(true),
         ..WrapperKnobs::default()
     };
     let wrapper = collections_lower::emit_wrapper_impl(
@@ -2007,6 +2011,10 @@ fn build_stdlib_ac_linux_inner(
     drop(phase);
     link_result
 }
+
+#[cfg(all(test, target_os = "linux", target_arch = "aarch64"))]
+#[path = "../tests/cases/plan1338_spark.rs"]
+pub(crate) mod spark_1338;
 
 #[cfg(all(test, target_os = "linux"))]
 mod tests {

@@ -1224,6 +1224,24 @@ pub(crate) fn emit_language_wrapper_for(
             let off = fb.ins().iconst(ir::types::I32, 0);
             fb.ins().call(ops_ref, &[off]);
         }
+        // ARM64 text tracing defaults off. V04/V05 explicitly need the
+        // per-operation log on generic, non-erroring language programs.
+        #[cfg(all(test, target_os = "linux", target_arch = "aarch64"))]
+        if !lang_error
+            && target == TargetDesc::LINUX_AARCH64
+            && crate::linux_lang::spark_1338::probe().is_some()
+        {
+            let ops = om
+                .declare_function(
+                    crate::console::LANG_TRACE_OPS_SYMBOL,
+                    Linkage::Import,
+                    &exit_sig,
+                )
+                .map_err(|e| MnError::Backend(format!("declare trace ops: {e}")))?;
+            let ops_ref = om.declare_func_in_func(ops, fb.func);
+            let on = fb.ins().iconst(ir::types::I32, 1);
+            fb.ins().call(ops_ref, &[on]);
+        }
         let entry_ref = om.declare_func_in_func(entry_id, fb.func);
         let exit_ref = om.declare_func_in_func(exit_id, fb.func);
         let result = if unit_entry {

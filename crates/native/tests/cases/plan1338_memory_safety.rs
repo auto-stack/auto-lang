@@ -3,12 +3,7 @@
 //! Covers V-01..V-06 and V-08 (`::performance::`) through `MnDriver::request_language*`
 //! without altering language semantics, ABI, or existing test assertions.
 
-#[path = "../common/mod.rs"]
-mod common;
-
-use ace_native::collections_lower::WrapperKnobs;
-use ace_native::collections_observe::{decode, Outcome};
-use ace_native::driver::{MnDriver, MnRequest};
+use super::{decode, MnDriver, MnRequest, Outcome, WrapperKnobs};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
@@ -50,13 +45,37 @@ fn run_lang_observed(tag: &str, src: &str, caps: &[&str]) -> MnRequest {
 }
 
 fn assert_clean_collections_events(stderr: &[u8], exit: Option<i32>) -> (usize, usize) {
-    let obs = decode(exit, stderr)
-        .unwrap_or_else(|e| panic!("strict MN-EVT decode failed: {e:?}\nstderr={}", String::from_utf8_lossy(stderr)));
-    assert_eq!(obs.resources.get("live").copied(), Some(0), "live nodes must be 0");
-    assert_eq!(obs.resources.get("bytes").copied(), Some(0), "live bytes must be 0");
-    assert_eq!(obs.resources.get("invalid").copied(), Some(0), "invalid frees must be 0");
-    assert_eq!(obs.resources.get("arena_live").copied(), Some(0), "arena live must be 0");
-    assert_eq!(obs.text.get("live").copied(), Some(0), "text live must be 0");
+    let obs = decode(exit, stderr).unwrap_or_else(|e| {
+        panic!(
+            "strict MN-EVT decode failed: {e:?}\nstderr={}",
+            String::from_utf8_lossy(stderr)
+        )
+    });
+    assert_eq!(
+        obs.resources.get("live").copied(),
+        Some(0),
+        "live nodes must be 0"
+    );
+    assert_eq!(
+        obs.resources.get("bytes").copied(),
+        Some(0),
+        "live bytes must be 0"
+    );
+    assert_eq!(
+        obs.resources.get("invalid").copied(),
+        Some(0),
+        "invalid frees must be 0"
+    );
+    assert_eq!(
+        obs.resources.get("arena_live").copied(),
+        Some(0),
+        "arena live must be 0"
+    );
+    assert_eq!(
+        obs.text.get("live").copied(),
+        Some(0),
+        "text live must be 0"
+    );
     let enters = obs.events.iter().filter(|e| e.act == "frame-enter").count();
     let leaves = obs.events.iter().filter(|e| e.act == "frame-leave").count();
     assert_eq!(enters, leaves, "frame-enter/leave mismatch");
@@ -90,13 +109,10 @@ fn assert_clean_collections_events(stderr: &[u8], exit: Option<i32>) -> (usize, 
     (owns, peak_live.max(0) as usize)
 }
 
+plan1338_case! {
 /// V-01: D-962-C4 nested List `k.move` legal vs `k.get(0)`/`k.get(1)` rejected BEFORE PE on AC.
 #[test]
 fn v01_ac_nested_list_move_rejects_before_pe() {
-    if !common::tools_available() {
-        eprintln!("infra-blocked: rust-lld/SDK unavailable — skipped");
-        return;
-    }
     let legal = "fn main() int {\n    var k = [1, 2]\n    var xs = List<List<int>>.new()\n    xs.push(k.move)\n    return xs.get(0).get(0)\n}";
     let ok = run_lang("v01-ok", legal, &[]);
     assert!(ok.ok, "legal nested move failed: {:?}", ok.error);
@@ -123,14 +139,12 @@ fn v01_ac_nested_list_move_rejects_before_pe() {
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
+}
 
+plan1338_case! {
 /// V-02: Two-module AC project via `MnDriver::request_language_project` (`[40, 2]` `.move` -> 42).
 #[test]
 fn v02_ac_cross_module_list_move_and_borrow() {
-    if !common::tools_available() {
-        eprintln!("infra-blocked: rust-lld/SDK unavailable — skipped");
-        return;
-    }
     let prod = r#"
 pub fn take_sum(xs List<int>) int {
     return xs.get(0) + xs.get(1)
@@ -190,14 +204,12 @@ fn main() int {
         assert!(msg.contains("use-after-move") || msg.contains("moved"), "got: {msg}");
     }
 }
+}
 
+plan1338_case! {
 /// V-03: Branch/loop/catch-finally/rebind control flow merge on AC language lane.
 #[test]
 fn v03_ac_control_flow_move_reinit_and_catch() {
-    if !common::tools_available() {
-        eprintln!("infra-blocked: rust-lld/SDK unavailable — skipped");
-        return;
-    }
     let valid_merge = r#"
 fn consume(s Str) int { return s.len() }
 fn main() int {
@@ -251,14 +263,12 @@ fn main() int {
     let msg = format!("{:?}", bad.error);
     assert!(msg.contains("use-after-move"), "got: {msg}");
 }
+}
 
+plan1338_case! {
 /// V-04: Same-source ownership scenarios (`mut-reborrow`, `owned-transfer`, `use-after-move`, `mut-alias-rejected`) on AC.
 #[test]
 fn v04_ac_same_source_ownership_parity() {
-    if !common::tools_available() {
-        eprintln!("infra-blocked: rust-lld/SDK unavailable — skipped");
-        return;
-    }
     let reborrow = run_lang(
         "v04-reborrow",
         "type P {\n    n int\n}\nfn bump(mut p P) { p.n = p.n + 2 }\nfn main() int { var p = P(40); bump(p.mut); return p.n }",
@@ -302,15 +312,13 @@ fn v04_ac_same_source_ownership_parity() {
     );
     assert!(!mut_alias.ok && format!("{:?}", mut_alias.error).contains("mut-conflict"));
 }
+}
 
+plan1338_case! {
 /// V-05: Non-scheduler ordinary AC loop printing `f"a=${n}"` (0, 1, 2, 32 iterations),
 /// integer & control-flow controls, verifying stdout, clean stderr (off), and O(1) bounded live cleanup (on).
 #[test]
 fn v05_ac_non_scheduler_loop_text_reclaim() {
-    if !common::tools_available() {
-        eprintln!("infra-blocked: rust-lld/SDK unavailable — skipped");
-        return;
-    }
     let mut peaks = Vec::new();
     for count in [0, 1, 2, 32] {
         // Include a local List anchor so the ordinary language program takes the non-scheduler
@@ -393,14 +401,12 @@ fn v05_ac_non_scheduler_loop_text_reclaim() {
     assert_eq!(String::from_utf8_lossy(&ctrl.stdout), "k=0\nk=2\n");
     assert_clean_collections_events(&ctrl.stderr, ctrl.exit_code);
 }
+}
 
+plan1338_case! {
 /// V-06: Query purity & observation ON/OFF equivalence + strict decoder rejection of non-zero residue.
 #[test]
 fn v06_ac_query_purity_and_observation_invariance() {
-    if !common::tools_available() {
-        eprintln!("infra-blocked: rust-lld/SDK unavailable — skipped");
-        return;
-    }
     let src = "fn main() int {\n    var xs = List<Str>.new()\n    var i = 0\n    while i < 4 {\n        xs.push(f\"v=${i}\")\n        i = i + 1\n    }\n    print(f\"len=${xs.len()}\")\n    return xs.len()\n}";
     let off = run_lang("v06-off", src, &["console.stdout"]);
     let on = run_lang_observed("v06-on", src, &["console.stdout"]);
@@ -434,18 +440,16 @@ fn v06_ac_query_purity_and_observation_invariance() {
     let err_bad = decode(Some(0), &bad_stderr).unwrap_err();
     assert!(format!("{err_bad:?}").contains("collections-live"), "got: {err_bad:?}");
 }
+}
 
 /// V-08: Sustained non-scheduler native AC acceptance (`::performance::` for `ace-perf`):
 /// warmup 1 batch + 10 measured batches × 100 operations verifying bounded quiescent zero residue.
 pub mod performance {
     use super::*;
 
+    plan1338_case! {
     #[test]
     fn plan1338_v08_native_sustained_memory_bounds() {
-        if !common::tools_available() {
-            eprintln!("infra-blocked: rust-lld/SDK unavailable — skipped");
-            return;
-        }
         // Part A: Reuse ONE MnDriver::ephemeral() across warmup (1 batch) + 10 measured batches
         // of 10 cached invocations × 10 interpolated text loop iterations (= 100 ops/batch, 1,100 ops total).
         let src = "fn main() int {\n    var _anchor = List<int>.new()\n    var i = 0\n    while i < 10 {\n        print(f\"b=${i}\")\n        i = i + 1\n    }\n    return _anchor.len()\n}";
@@ -540,5 +544,6 @@ pub mod performance {
             obs200.resources.get("peak"),
             obs1000.resources.get("peak")
         );
+    }
     }
 }

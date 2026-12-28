@@ -117,9 +117,28 @@ mod platform_io_1039;
 #[cfg(all(windows, target_arch = "x86_64"))]
 #[path = "cases/linux_elf_1040_windows.rs"]
 mod linux_elf_1040_windows;
-#[path = "cases/plan1355_array_reject.rs"]
-mod plan1355_array_reject;
 #[path = "cases/plan1348_arrays_native.rs"]
 mod plan1348_arrays_native;
+#[path = "cases/plan1355_array_reject.rs"]
+mod plan1355_array_reject;
+// The PE conformance lane retains its original tool/SDK precondition.
+// The explicit Spark lane instantiates these same seven bodies in lib tests.
+#[path = "common/mod.rs"]
+mod plan1338_common;
+use ace_native::collections_lower::WrapperKnobs;
+use ace_native::collections_observe::{decode, Outcome};
+use ace_native::driver::{MnDriver, MnRequest};
+macro_rules! plan1338_case {
+    ($(#[$attr:meta])* fn $name:ident() $body:block) => {
+        $(#[$attr])*
+        fn $name() {
+            if !crate::plan1338_common::tools_available() {
+                eprintln!("infra-blocked: rust-lld/SDK unavailable — skipped");
+                return;
+            }
+            $body
+        }
+    };
+}
 #[path = "cases/plan1338_memory_safety.rs"]
 mod plan1338_memory_safety;
