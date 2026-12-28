@@ -106,3 +106,74 @@ pub fn verify(label: &str, parent: &Path, dir: &Path, source: &str) -> Result<St
     }
     Ok(actual["elf_sha256"].as_str().unwrap().to_owned())
 }
+
+// A preparation may be reopened (or explicitly replaced) only after the
+// last complete run. Include directories so even an unexpected empty child
+// prevents recursive cleanup. Never traverse links or rewrite shared inodes.
+pub const INVENTORY: &str = "preparation-inventory.json";
+
+pub fn inventory(root: &Path) -> Result<Value, String> {
+    type Links = std::collections::BTreeMap<(u64, u64), (u64, u64)>;
+    fn walk(
+        links: &mut Links,
+        root: &Path,
+        dir: &Path,
+        entries: &mut std::collections::BTreeMap<String, String>,
+    ) -> Result<(), String> {
+        for item in fs::read_dir(dir).map_err(|e| e.to_string())? {
+            let path = item.map_err(|e| e.to_string())?.path();
+            let name = path
+                .strip_prefix(root)
+                .unwrap()
+                .to_str()
+                .ok_or("non-UTF8 preparation path")?
+                .to_owned();
+            let meta = fs::symlink_metadata(&path).map_err(|e| e.to_string())?;
+            if meta.is_dir() {
+                entries.insert(name, "directory".into());
+                walk(links, root, &path, entries)?;
+            } else if meta.is_file() {
+                #[cfg(unix)]
+                {
+                    use std::os::unix::fs::MetadataExt;
+                    if meta.nlink() != 1 {
+                        // Cargo aliases libraries within the 1093 provider target.
+                        // No hard link may lead outside this private cache.
+                        if !name.starts_with("foreign/w1_ref/f0_text-crate/target/") {
+                            return Err(format!("shared preparation file: {name}"));
+                        }
+                        links
+                            .entry((meta.dev(), meta.ino()))
+                            .or_insert((meta.nlink(), 0))
+                            .1 += 1;
+                    }
+                }
+                if name != INVENTORY {
+                    let mut file = fs::File::open(&path).map_err(|e| e.to_string())?;
+                    let mut digest = Sha256::new();
+                    std::io::copy(&mut file, &mut digest).map_err(|e| e.to_string())?;
+                    entries.insert(name, format!("{:x}", digest.finalize()));
+                }
+            } else {
+                return Err(format!("unsupported preparation path: {name}"));
+            }
+        }
+        Ok(())
+    }
+    let mut entries = std::collections::BTreeMap::new();
+    let mut links = Links::new();
+    walk(&mut links, root, root, &mut entries)?;
+    if links.values().any(|(expected, seen)| expected != seen) {
+        return Err("provider cache aliases external files".into());
+    }
+    Ok(json!({"schema":"m7.c1.preparation-inventory/1","entries":entries}))
+}
+
+pub fn check_inventory(root: &Path) -> Result<(), String> {
+    let saved: Value =
+        serde_json::from_slice(&read(&root.join(INVENTORY))?).map_err(|e| e.to_string())?;
+    if saved != inventory(root)? {
+        return Err("incomplete, modified or unknown preparation contents; use a new --out".into());
+    }
+    Ok(())
+}

@@ -9,6 +9,8 @@
 //!   cargo run --offline --locked -p ace-aac-gen1-conformance --example prepare_m7_c1_three_gen -- [--out <abs-dir>] [--fresh]
 
 use std::collections::BTreeMap;
+#[path = "../support/cl.rs"]
+mod cl;
 #[path = "../support/generator.rs"]
 mod generator;
 
@@ -136,6 +138,14 @@ fn run_checked(cmd: &mut Command, label: &str) -> Result<String, String> {
 }
 
 fn run_checked_io(cmd: &mut Command, label: &str) -> Result<(String, String), String> {
+    for var in [
+        "ACE_GEN_NEXT_SEED_DIR",
+        "ACE_GEN1_MODE",
+        "ACE_GEN1_EXPERIMENT_EXPECT",
+        "AAC_GEN1_BUDGET_MAX_MS",
+    ] {
+        cmd.env_remove(var);
+    }
     let t0 = Instant::now();
     let out = cmd
         .output()
@@ -424,32 +434,24 @@ fn parse_test_passed_count(stdout: &str) -> usize {
 // Do not reuse or erase a directory whose producer is unknown. In particular
 // gen-next owns creation of each generator child, even on the first run.
 fn preflight(out: &Path, inputs: &Value, fresh: bool, source: &str) -> Result<(), String> {
-    fn reject_links(dir: &Path) -> Result<(), String> {
-        for entry in fs::read_dir(dir).map_err(|e| e.to_string())? {
-            let entry = entry.map_err(|e| e.to_string())?;
-            let kind = entry.file_type().map_err(|e| e.to_string())?;
-            if kind.is_dir() {
-                reject_links(&entry.path())?;
-            } else if !kind.is_file() {
-                return Err(format!(
-                    "unsupported path in preparation: {}",
-                    entry.path().display()
-                ));
-            }
-        }
-        Ok(())
+    if !out.is_absolute()
+        || out.ancestors().any(Path::is_symlink)
+        || out
+            .components()
+            .any(|c| c == std::path::Component::ParentDir)
+    {
+        return Err("use an absolute --out without parent components or links".into());
     }
     let marker = out.join("preparation-inputs.json");
-    if out.is_symlink() {
-        return Err("preparation output must not be a link".into());
-    }
     if out.try_exists().map_err(|e| e.to_string())?
         && fs::read_dir(out)
             .map_err(|e| e.to_string())?
             .next()
             .is_some()
     {
-        reject_links(out)?;
+        if marker.is_symlink() {
+            return Err("linked input marker".into());
+        }
         let prior: Value = serde_json::from_slice(
             &fs::read(&marker)
                 .map_err(|e| format!("unknown preparation root {}: {e}", out.display()))?,
@@ -459,18 +461,23 @@ fn preflight(out: &Path, inputs: &Value, fresh: bool, source: &str) -> Result<()
             return Err("stale preparation inputs, select a new --out directory".into());
         }
         // Refuse partial or foreign generator outputs before any stage writes.
-        let complete = out.join("m7-c1-receipt.json").exists();
+        generator::check_inventory(out)?;
+        let receipt = out.join("m7-c1-receipt.json");
+        if !receipt.is_file() {
+            return Err("partial preparation, select a new --out".into());
+        }
         for (label, parent) in [
             ("gen1", "gen1/release"),
             ("gen2", "gen2/compile"),
             ("gen3", "gen3/compile"),
         ] {
             let dir = out.join("generator").join(label);
-            if complete || dir.try_exists().map_err(|e| e.to_string())? {
-                generator::verify(label, &out.join(parent), &dir, source)?;
-            }
+            generator::verify(label, &out.join(parent), &dir, source)?;
         }
         if !fresh {
+            // A failed revalidation must never leave a reusable completion mark.
+            fs::remove_file(out.join(generator::INVENTORY)).map_err(|e| e.to_string())?;
+            fs::remove_file(receipt).map_err(|e| e.to_string())?;
             return Ok(());
         }
         fs::remove_dir_all(out).map_err(|e| format!("remove {}: {e}", out.display()))?;
@@ -496,10 +503,9 @@ fn run_prepare(out_dir: PathBuf, fresh: bool) -> Result<(), String> {
     let gen1_cache = cache_root.join("gen1-cache");
     let gen_next_cache = cache_root.join("gen-next-cache");
     let tmp_dir = cache_root.join("tmp");
-    fs::create_dir_all(&gen1_cache).ok();
-    fs::create_dir_all(&gen_next_cache).ok();
-    fs::create_dir_all(&tmp_dir).ok();
-
+    if std::env::var_os("CARGO_TARGET_DIR").is_some_and(|v| PathBuf::from(v) != target_dir) {
+        return Err("use the worktree's own cargo target".into());
+    }
     let cargo_lock_sha = sha256_file(&repo.join("Cargo.lock"))?;
     let ap_commit = git_head_sha(&ap_root)?;
     if ap_commit != AUTO_PARSER_COMMIT {
@@ -556,18 +562,6 @@ fn run_prepare(out_dir: PathBuf, fresh: bool) -> Result<(), String> {
 
     let fp_compile = compile_fingerprint().to_hex().to_string();
     let fp_boot = gen1_fingerprint().to_hex().to_string();
-    preflight(
-        &out_dir,
-        &json!({
-            "schema": "m7.c1.preparation-inputs/1", "auto_parser_commit":ap_commit,
-            "generator_source_sha256":gen_source_sha, "grammar_source_sha256":grammar_sha,
-            "locked_aac_combined_sha256":locked_aac_combined,"cargo_lock_sha256":cargo_lock_sha,
-            "compile_fingerprint":fp_compile, "boot_fingerprint":fp_boot,
-        }),
-        fresh,
-        &gen_source_sha,
-    )?;
-
     // 1. Build Spark ARM64 runtimes and release binaries (--offline --locked).
     let mut rt_cmd = Command::new("cargo");
     rt_cmd
@@ -623,6 +617,42 @@ fn run_prepare(out_dir: PathBuf, fresh: bool) -> Result<(), String> {
             "abc-av-run",
         ]);
     run_checked(&mut rel_cmd, "cargo build release tools")?;
+
+    // Fingerprints alone do not bind the Worker, Bridge, linker or runtimes.
+    let mut tool_hashes = BTreeMap::new();
+    for name in [
+        "prepare-gen1",
+        "gen-next",
+        "gen1-worker",
+        "ace-aac-bridge",
+        "aac-cert",
+        "abc-av-run",
+    ] {
+        tool_hashes.insert(name, sha256_file(&release_dir.join(name))?);
+    }
+    for name in [
+        "libace_collections_runtime.a",
+        "libac_text_runtime.a",
+        "libac_sched_runtime.a",
+    ] {
+        tool_hashes.insert(name, sha256_file(&runtime_dir.join(name))?);
+    }
+    tool_hashes.insert("ld.lld", sha256_file(&ld_lld)?);
+    preflight(
+        &out_dir,
+        &json!({
+            "schema": "m7.c1.preparation-inputs/1", "auto_parser_commit":ap_commit,
+            "generator_source_sha256":gen_source_sha, "grammar_source_sha256":grammar_sha,
+            "locked_aac_combined_sha256":locked_aac_combined,"cargo_lock_sha256":cargo_lock_sha,
+            "release_tools":tool_hashes,"compile_fingerprint":fp_compile, "boot_fingerprint":fp_boot,
+        }),
+        fresh,
+        &gen_source_sha,
+    )?;
+
+    fs::create_dir_all(&gen1_cache).ok();
+    fs::create_dir_all(&gen_next_cache).ok();
+    fs::create_dir_all(&tmp_dir).ok();
 
     // Copy prebuilt aac-cert and abc-av-run into `<out>/tools` so daily tests have zero cargo dependency.
     let tools_dir = out_dir.join("tools");
@@ -1025,7 +1055,8 @@ fn run_prepare(out_dir: PathBuf, fresh: bool) -> Result<(), String> {
                 .collect();
             canonical_map_sha256(&map)
         }
-        Err(err) => format!("ERR:{err}"),
+        Err(_) if tampered_out.starts_with("ERR ") => format!("ERR:{}", tampered_out.trim()),
+        Err(err) => return Err(err),
     };
     let tamper_detected = tamper_digest != locked_aac_combined && !tamper_digest.is_empty();
     if !tamper_detected {
@@ -1143,33 +1174,34 @@ fn run_prepare(out_dir: PathBuf, fresh: bool) -> Result<(), String> {
         let expected_manifest_b3 = blake3_file(&prep_dir.join(COMPILE_MANIFEST))?;
         let expected_comp_b3 =
             blake3::hash(&fs::read(prep_dir.join(COMPILE_EXE)).map_err(|e| e.to_string())?);
-        if receipt_path.is_file() && rows_path.is_file() {
-            if let Ok(raw) = fs::read_to_string(&receipt_path) {
-                if let Ok(ledger) = CorpusLedger::parse_json(&raw) {
-                    let gen_id = match gen_label {
-                        "gen1" => ace_aac_gen1_conformance::certification::GenerationId::Gen1,
-                        "gen2" => ace_aac_gen1_conformance::certification::GenerationId::Gen2,
-                        _ => ace_aac_gen1_conformance::certification::GenerationId::Gen3,
-                    };
-                    if evaluate_corpus_ledger(
-                        gen_id,
-                        "CL",
-                        &ledger,
-                        expected_comp_b3,
-                        Some(&expected_manifest_b3),
-                        &cl_required,
-                    )
-                    .is_ok()
-                    {
-                        eprintln!(
-                            "[m7-c1] {gen_label} CL receipt already valid and compiler-bound"
-                        );
-                        return Ok(());
-                    }
-                }
-            }
+        let validate = || -> Result<(), String> {
+            let gen_id = match gen_label {
+                "gen1" => ace_aac_gen1_conformance::certification::GenerationId::Gen1,
+                "gen2" => ace_aac_gen1_conformance::certification::GenerationId::Gen2,
+                "gen3" => ace_aac_gen1_conformance::certification::GenerationId::Gen3,
+                _ => return Err("unknown generation".into()),
+            };
+            let raw = fs::read_to_string(&receipt_path).map_err(|e| e.to_string())?;
+            evaluate_corpus_ledger(
+                gen_id,
+                "CL",
+                &CorpusLedger::parse_json(&raw)?,
+                expected_comp_b3,
+                Some(&expected_manifest_b3),
+                &cl_required,
+            )
+            .map_err(|e| format!("{gen_label} {}: {}", e.code, e.detail))?;
+            Ok(())
+        };
+        if receipt_path.exists() || rows_path.exists() {
+            validate()?;
+            eprintln!("[m7-c1] {gen_label} CL receipt already valid and compiler-bound");
+            return Ok(());
         }
         let mut cmd = full_cl_command();
+        if gen_label != "gen1" {
+            cmd.env("AAC1054_CL_BOOT_DIR", out_dir.join(gen_label).join("boot"));
+        }
         cmd.current_dir(&repo)
             .env("TMPDIR", &tmp_dir)
             .env("AUTO_PLAN_ARTIFACTS", cache_root)
@@ -1208,7 +1240,7 @@ fn run_prepare(out_dir: PathBuf, fresh: bool) -> Result<(), String> {
             .filter(|_| parse_test_passed_count(&stdout) == 1)
             .ok_or_else(|| format!("missing clean full CL run for {gen_label}: {stderr}"))?;
         eprintln!("[m7-c1] {summary}");
-        Ok(())
+        validate()
     };
     run_cl_for_gen("gen1", &gen1_dir)?;
     std::thread::scope(|s| {
@@ -1220,19 +1252,9 @@ fn run_prepare(out_dir: PathBuf, fresh: bool) -> Result<(), String> {
     })?;
 
     // Verify 821/821 row-by-row 0-diff parity across Gen1, Gen2, Gen3.
-    let parse_cl_rows = |gen_label: &str| -> Result<Vec<Value>, String> {
-        let p = cl_dir.join(format!("{gen_label}-cl-rows.jsonl"));
-        let raw = fs::read_to_string(&p).map_err(|e| format!("read {}: {e}", p.display()))?;
-        raw.lines()
-            .filter(|l| !l.trim().is_empty())
-            .map(|l| {
-                serde_json::from_str::<Value>(l).map_err(|e| format!("parse {gen_label} row: {e}"))
-            })
-            .collect()
-    };
-    let rows1 = parse_cl_rows("gen1")?;
-    let rows2 = parse_cl_rows("gen2")?;
-    let rows3 = parse_cl_rows("gen3")?;
+    let rows1 = cl::read(&cl_dir, "gen1")?;
+    let rows2 = cl::read(&cl_dir, "gen2")?;
+    let rows3 = cl::read(&cl_dir, "gen3")?;
     if rows1.len() != rows2.len() || rows2.len() != rows3.len() {
         return Err(format!(
             "CL row count mismatch: gen1={} gen2={} gen3={}",
@@ -1253,6 +1275,10 @@ fn run_prepare(out_dir: PathBuf, fresh: bool) -> Result<(), String> {
             || !key_eq("status")
             || !key_eq("phase")
             || !key_eq("gap_code")
+            || !key_eq("code")
+            || !key_eq("channel")
+            || !key_eq("source_sha256")
+            || !key_eq("oracle_sha256")
         {
             row_diffs += 1;
         }
@@ -1582,6 +1608,10 @@ fn run_prepare(out_dir: PathBuf, fresh: bool) -> Result<(), String> {
     )
     .map_err(|e| format!("write m7-c1-receipt.json: {e}"))?;
 
+    write_new(
+        &out_dir.join(generator::INVENTORY),
+        &generator::inventory(&out_dir)?,
+    )?;
     println!(
         "M7-C1 three-gen preparation complete in {:.2}s -> {}",
         t_total.elapsed().as_secs_f64(),
@@ -1751,6 +1781,34 @@ mod tests {
             },
             "ELF audit",
         );
+    }
+
+    #[test]
+    fn reject_modified_or_partial_tree_even_with_valid_input_marker() {
+        let root = std::env::temp_dir().join(format!("m7-c1-inventory-{}", std::process::id()));
+        let inputs = json!({"source":"test"});
+        preflight(&root, &inputs, false, "test").unwrap();
+        let guard = root.join("guard");
+        fs::write(&guard, "before").unwrap();
+        assert!(preflight(&root, &inputs, false, "test").is_err());
+        write_new(
+            &root.join(generator::INVENTORY),
+            &generator::inventory(&root).unwrap(),
+        )
+        .unwrap();
+        generator::check_inventory(&root).unwrap();
+        fs::create_dir(root.join("unknown")).unwrap();
+        for fresh in [false, true] {
+            assert!(preflight(&root, &inputs, fresh, "test")
+                .unwrap_err()
+                .contains("unknown preparation contents"));
+            assert!(root.join("unknown").is_dir());
+        }
+        fs::remove_dir(root.join("unknown")).unwrap();
+        fs::write(&guard, "changed").unwrap();
+        assert!(preflight(&root, &inputs, true, "test").is_err());
+        assert_eq!(fs::read_to_string(&guard).unwrap(), "changed");
+        fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
