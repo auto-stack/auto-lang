@@ -52,6 +52,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 import hashlib
 import json
+import math
 import os
 from pathlib import Path
 import re
@@ -2607,6 +2608,113 @@ def run_three_path_drill(
     return receipt
 
 
+
+def admit_windows_inputs(args):
+    """Use the same external pins and real parent files for generation and read-only replay."""
+    import m7_bootstrap_verify as pe
+    import m85_windows_seed as seed
+    import m85_frozen_stages as stages
+
+    pe.require(sdk_pkg.native_target() == sdk_pkg.WINDOWS_TARGET, "Windows x64 host required")
+    for name in ("gen_next_sha256", "previous_ace_sha256", "seed_digest", "race_digest", "promotion_digest"):
+        pe.require(is_hex64(getattr(args, name) or ""), f"pin {name} before recovery")
+    pe.require(pe.check_pe(args.gen_next) == args.gen_next_sha256, "wrong generation driver")
+    pe.require(pe.check_pe(args.previous_ace) == args.previous_ace_sha256, "wrong previous ACE")
+    current = args.gen1 / pe.COMPILER
+    pe.require(not current.exists() or pe.sha(current) != args.previous_ace_sha256,
+               "the current Gen1 compiler cannot serve as previous ACE")
+    cold = args.zero_build.absolute()
+    recovered = seed.admit_recovery(args.seed_snapshot.absolute(), args.seed_digest, cold)
+    zero = cold / "target/release/aac_recovered.exe"
+    race_root = args.frozen_race.absolute()
+    # The handwritten M7 image is the first producer, never the final seed.
+    # Require both historical transitions, including the generated frontend.
+    promoted = stages.admit(args.promotions, race_root, args.race_digest, args.promotion_digest)
+    parents = {
+        "previous-ace": (args.previous_ace, args.previous_ace_sha256),
+        "zero-auto": (zero, recovered["recovered_binaries"]["aac_recovered"]["sha256"]),
+        "frozen-race": promoted,
+    }
+    pe.require(len({digest for _, digest in parents.values()}) == 3, "reused seed across recovery paths")
+    return parents
+
+
+def run_windows_drill(args):
+    """Windows native drill. Independent parents share only the audited native services."""
+    import m7_bootstrap_verify as pe
+
+    root = args.out.absolute()
+    pe.require(not root.exists(), f"recovery requires a new output directory: {root}")
+    parents = admit_windows_inputs(args)
+    root.mkdir(parents=True)
+    commit = m8_audit.git_output(REPO_ROOT, ["rev-parse", "HEAD"])
+    with ThreadPoolExecutor(max_workers=args.path_jobs) as pool:
+        jobs = {name: pool.submit(pe.run, args.gen_next, args.gen1, root / name, parent, digest)
+                for name, (parent, digest) in parents.items()}
+        records = {name: job.result() for name, job in jobs.items()}
+    pe.require(commit == m8_audit.git_output(REPO_ROOT, ["rev-parse", "HEAD"]),
+               "source revision changed during recovery")
+    result = {
+        "schema": "m85.windows-three-path-recovery/1",
+        "target": sdk_pkg.WINDOWS_TARGET,
+        "source_commit": commit,
+        "snapshot_sha256": args.seed_digest,
+        "frozen_receipt_sha256": args.race_digest,
+        "promotions_sha256": args.promotion_digest,
+        "paths": records,
+    }
+    validate_windows_drill(result, root, args)
+    m8_audit.write_json(root / RECEIPT_FILENAME, result)
+    print(f"Three Windows paths converged: {root / RECEIPT_FILENAME}")
+    return 0
+
+
+def validate_windows_drill(result, root, args):
+    """Re-read all 12 images, bytecode files and generation records."""
+    import m7_bootstrap_verify as pe
+
+    paths = result["paths"]
+    pe.require(re.fullmatch(r"[a-f0-9]{40}", result["source_commit"])
+               and result["source_commit"] == m8_audit.git_output(REPO_ROOT, ["rev-parse", "HEAD"])
+               and result["snapshot_sha256"] == args.seed_digest
+               and result["frozen_receipt_sha256"] == args.race_digest
+               and result["promotions_sha256"] == args.promotion_digest, "invalid recovery inputs")
+    pe.require(result["schema"] == "m85.windows-three-path-recovery/1"
+               and result["target"] == sdk_pkg.WINDOWS_TARGET
+               and set(paths) == {"previous-ace", "zero-auto", "frozen-race"},
+               "incomplete Windows recovery evidence")
+    parents = admit_windows_inputs(args)
+    baseline = {}
+    for name, record in paths.items():
+        seed, digest = parents[name]
+        path_receipt = pe.physical_file(root / name / "windows-bootstrap.json")
+        pe.require(record == json.loads(path_receipt.read_bytes()), f"changed path receipt {name}")
+        pe.require(record["schema"] == "m85.windows-pe-bootstrap/1"
+                   and record["target"] == sdk_pkg.WINDOWS_TARGET and record["parent_sha256"] == digest
+                   and record["gen_next_sha256"] == args.gen_next_sha256
+                   and set(record["children"]) == {"gen2-boot", "gen3-boot", "gen2-compiler", "gen3-compiler"},
+                   f"wrong parent for {name}")
+        pe.compare(record["children"])
+        for entry in ("boot", "compiler"):
+            for generation in (2, 3):
+                key = f"gen{generation}-{entry}"
+                expected = dict(record["children"][key])
+                elapsed = expected.pop("wall_seconds")
+                pe.require(type(elapsed) in (float, int) and math.isfinite(elapsed) and elapsed > 0,
+                           "missing generation timing")
+                parent = args.gen1 if generation == 2 else root / name / "gen2-compiler"
+                actual = pe.audit_child(root / name / key, entry, generation, gen_next=args.gen_next,
+                                        parent=parent, seed=seed if generation == 2 else None,
+                                        seed_sha=digest if generation == 2 else None)
+                pe.require(expected == actual, f"changed generation {name}/{key}")
+                observed = tuple(actual[k] for k in (
+                    "image_sha256", "s_abc_sha256", "source_digest", "grammar_digest",
+                    "stdlib_digest", "bridge_digest", "runtime_identity", "validation"))
+                pe.require(baseline.setdefault(entry, observed) == observed,
+                           f"divergent Windows result in {name}/{key}")
+    pe.require(pe.check_pe(args.gen_next) == args.gen_next_sha256, "generation driver changed during replay")
+
+
 def main(argv: list[str] | None = None) -> int:
     defaults = _locate_default_paths(REPO_ROOT)
     parser = argparse.ArgumentParser(description="PLAN-1515 (M8 C1) three-path independent recovery drill")
@@ -2615,6 +2723,19 @@ def main(argv: list[str] | None = None) -> int:
     group.add_argument("--validate-receipt", type=Path, help="Strictly validate an existing m8.three-path-recovery/1 JSON receipt")
 
     parser.add_argument("--out", type=Path, help="Output directory for --run")
+    parser.add_argument("--platform", choices=["spark", "windows-x64"], default="spark")
+    parser.add_argument("--gen-next", type=Path, help="Windows gen-next.exe")
+    parser.add_argument("--gen-next-sha256", help="Pinned Windows gen-next.exe for generation and --blake3")
+    parser.add_argument("--gen1", type=Path, help="Prepared v3 Windows native services")
+    parser.add_argument("--previous-ace-sha256")
+    parser.add_argument("--seed-digest", help="Pinned offline seed manifest SHA-256")
+    parser.add_argument("--zero-build", type=Path, help="Verified offline seed build")
+    parser.add_argument("--frozen-race", type=Path, help="Verified frozen v0.6-M7 RACE build")
+    parser.add_argument("--race-digest", help="Pinned frozen-race.json SHA-256")
+    parser.add_argument("--promotions", type=Path, help="Both verified M7 transition stages")
+    parser.add_argument("--promotion-digest", help="Pinned promotions.json SHA-256")
+    parser.add_argument("--path-jobs", type=int, choices=(1, 2, 3), default=1,
+                        help="Simultaneous isolated Windows recoveries")
     parser.add_argument("--previous-ace", type=Path, default=defaults["previous_ace"])
     parser.add_argument("--seed-snapshot", type=Path, default=defaults["seed_snapshot"])
     parser.add_argument("--bridge", type=Path, default=defaults["bridge"])
@@ -2632,7 +2753,19 @@ def main(argv: list[str] | None = None) -> int:
 
     args = parser.parse_args(argv)
 
+    if args.platform == "windows-x64":
+        if args.skip_gen3 or not all((args.gen_next, args.gen_next_sha256, args.gen1, args.zero_build,
+                                      args.previous_ace_sha256, args.seed_digest, args.frozen_race,
+                                      args.race_digest, args.promotions, args.promotion_digest)):
+            parser.error("Windows generation and replay require Gen3, --gen-next, --gen-next-sha256, "
+                         "--gen1, --previous-ace-sha256, --seed-digest, --zero-build, --frozen-race, "
+                         "--race-digest, --promotions and --promotion-digest")
     if args.validate_receipt is not None:
+        if args.platform == "windows-x64":
+            from m7_bootstrap_verify import physical_file
+            receipt = physical_file(args.validate_receipt.absolute())
+            validate_windows_drill(json.loads(receipt.read_bytes()), receipt.parent, args)
+            return 0
         doc = json.loads(args.validate_receipt.read_text(encoding="utf-8"))
         res = validate_c1_recovery_receipt(doc)
         print(json.dumps(res, ensure_ascii=False, indent=2))
@@ -2640,6 +2773,9 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.out is None:
         parser.error("--run requires --out <dir>")
+
+    if args.platform == "windows-x64":
+        return run_windows_drill(args)
 
     lld_bin = args.lld if args.lld is not None else b4_verify.locate_lld()
     receipt = run_three_path_drill(

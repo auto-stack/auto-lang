@@ -2257,9 +2257,17 @@ fn run_prepare(out_dir: PathBuf, hirs_only: bool) {
         for &(name, src, _) in AAC_SAMPLE_CASES {
             fs::write(fixtures_dir.join(format!("{name}.at")), src).unwrap();
         }
-        fs::write(fixtures_dir.join("semantic_negative.at"), AAC_NEGATIVE_SAMPLE).unwrap();
+        fs::write(
+            fixtures_dir.join("semantic_negative.at"),
+            AAC_NEGATIVE_SAMPLE,
+        )
+        .unwrap();
         fs::write(fixtures_dir.join("closure_42.abc"), build_closure_abc()).unwrap();
-        fs::write(fixtures_dir.join("age_counter.abc"), build_age_counter_abc()).unwrap();
+        fs::write(
+            fixtures_dir.join("age_counter.abc"),
+            build_age_counter_abc(),
+        )
+        .unwrap();
         fs::write(
             fixtures_dir.join("cte_forbidden_import.abc"),
             build_cte_forbidden_import_abc(),

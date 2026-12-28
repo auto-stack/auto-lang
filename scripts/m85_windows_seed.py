@@ -265,8 +265,10 @@ def build(seed, digest, out):
 
 
 def verify_frontend(exe, folder, env):
+    """The same oracles apply to fresh output and to retained evidence (env=None)."""
     from m8_c1_three_path_recovery import parse_emitted_frontend_modules
-    folder.mkdir()
+    if env is not None:
+        folder.mkdir()
     profiles = json.loads((LOCKED / "profiles.locked.json").read_bytes())["profiles"]
     require({r["config"] for r in profiles} == {"scalar", "auto", "auto-plain", "aac",
             "config-document", "age-h0", "age-component", "age-package"} and len(profiles) == 8,
@@ -280,8 +282,10 @@ def verify_frontend(exe, folder, env):
         body = f"PROFILE:{profile['profile']}\n---GRAMMAR---\n".encode() + grammar.read_bytes()
         for overlay in profile["overlays"]:
             body += b"\n---OVERLAY---\n" + (ROOT / "grammars/overlays" / (overlay + ".at")).read_bytes()
-        request.write_bytes(body)
-        run([exe, "emit", request, response], folder, env)
+        if env is not None:
+            request.write_bytes(body)
+            run([exe, "emit", request, response], folder, env)
+        require(request.read_bytes() == body, f"changed-frontend-request {label}")
         raw = response.read_bytes().decode()
         modules = parse_emitted_frontend_modules(raw)
         require(set(modules) == set(sdk.GENERATED_FRONTEND_FILES) and
@@ -299,7 +303,8 @@ def verify_frontend(exe, folder, env):
 
 
 def verify_compiler(aac, aav, fixtures, folder, env):
-    folder.mkdir()
+    if env is not None:
+        folder.mkdir()
     reports = {}
 
     def compile_case(label, mode):
@@ -309,14 +314,16 @@ def verify_compiler(aac, aav, fixtures, folder, env):
                     AAC1047_SYS_TARGET="Windows", AAC1047_STEPS="200000000", AAC1047_TYPED="1")
         if mode == "mir":
             args["AAC1055_ABC"] = (folder / (label + ".abc")).as_posix()
-        run([aac], folder, {**env, **args})
+        if env is not None:
+            run([aac], folder, {**env, **args})
         reports[report.name] = sha(report)
         return report.read_bytes()
 
     def execute(label, args, required, status=0):
-        raw = run([aav, *args], folder, env, expected=status)
-        (folder / (label + ".txt")).write_bytes(raw)
-        rows = raw.decode().splitlines()
+        output = folder / (label + ".txt")
+        if env is not None:
+            output.write_bytes(run([aav, *args], folder, env, expected=status))
+        rows = output.read_bytes().decode().splitlines()
         for line in (*required, "LIVE_ALLOCS=0"):
             key = line.split("=", 1)[0]
             require([s for s in rows if s.startswith(key + "=")] == [line], f"wrong-{label} {rows}")
@@ -346,17 +353,60 @@ def verify_compiler(aac, aav, fixtures, folder, env):
     return reports
 
 
-def verify(seed, digest, out):
+def admit_build(seed, digest, out):
     info = admit(seed, digest)
+    require(not any(sdk.is_link(p) for p in (out, out / "build.json", out / "build.log",
+                                              out / "tmp", out / "recovery.json")),
+            "linked-output")
     record = json.loads((out / "build.json").read_bytes())
     require(record["manifest_digest"] == digest and record["snapshot"] == info and
+            record["command"] == ["cargo", "build", "--offline", "--locked", "--release"] and
+            f"host: {sdk.WINDOWS_TARGET}" in record["rustc"] and
             record["target"] == sdk.WINDOWS_TARGET and record["schema"] == "m85.aa2r-windows-build/1",
             "wrong-build")
     require(sha(out / "build.log") == record["build_log_sha256"] and
             binaries(out) == record["binaries"] and files(out / "workspace") == files(seed / "workspace"),
             "changed-build")
-    require(not any(sdk.is_link(p) for p in (out / "tmp", out / "recovery.json")),
-            "linked-output")
+    return record
+
+
+def admit_recovery(seed, digest, out):
+    """Bind both receipts to the pinned snapshot and retained files without executing any tool."""
+    build_record = admit_build(seed, digest, out)
+    result = json.loads((out / "recovery.json").read_bytes())
+    require(result["schema"] == "m85.aa2r-windows-recovery/1"
+            and result["seed_kind"] == "aa2r_offline_rust_snapshot"
+            and result["target"] == sdk.WINDOWS_TARGET
+            and result["manifest_digest"] == digest
+            and result["seed_digest"] == build_record["snapshot"]["seed_digest"]
+            and result["build_sha256"] == sha(out / "build.json")
+            and result["recovered_binaries"] == build_record["binaries"], "wrong-recovery")
+    name = result["replay_directory"]
+    require(isinstance(name, str) and name not in {"", ".", ".."} and Path(name).name == name,
+            "invalid-replay-directory")
+    replay = out / name
+    files(replay)  # Reject links before reading any of the retained outputs.
+    regenerated = {}
+    for component in COMPONENTS:
+        crate = component + "_recovered"
+        hashes = check_crate(replay / "second-generation" / crate, component,
+                             seed / "hirs" / f"{component}-closure.hir")
+        require(hashes == files(out / "workspace" / crate), f"gen2-difference {crate}")
+        regenerated[crate] = hashes
+    require(result["emitted"] == regenerated and
+            result["aa2r_gen1_eq_gen2_files"] == sum(map(len, regenerated.values())) == 120,
+            "changed-regenerated-workspace")
+    modules = verify_frontend(None, replay / "frontend", None)
+    require(result["frontend"] == modules and
+            result["frontend_files"] == sum(map(len, modules.values())) == 40, "changed-frontend")
+    reports = verify_compiler(None, None, seed / "fixtures", replay / "aac", None)
+    require(result["compiler_and_aav"] == reports, "changed-compiler-or-aav")
+    return result
+
+
+def verify(seed, digest, out):
+    record = admit_build(seed, digest, out)
+    info = record["snapshot"]
     require(not (out / "recovery.json").exists(), "already-verified")
     env = clean_env(out, cargo=False)
     tools = out / "target/release"
@@ -378,7 +428,7 @@ def verify(seed, digest, out):
               "frontend_files": sum(map(len, modules.values())), "frontend": modules,
               "replay_directory": replay.name, "compiler_and_aav": reports}
     save(out / "recovery.json", result)
-    return result
+    return admit_recovery(seed, digest, out)
 
 
 def main():
