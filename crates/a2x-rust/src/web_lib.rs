@@ -2668,6 +2668,19 @@ impl WebEmitter {
         // Static stdlib / imported module receiver (`Env.get(...)`, `sqlite.open(...)`, `fs.mkdir_all(...)`, `db.create_todo(...)`)
         if let ExprKind::Var(mod_id) = &recv.kind {
             let mod_raw = mod_id.name.as_str();
+            if mod_raw == "Regex"
+                && !ctx.locals.contains_key(mod_raw)
+                && !self.globals.contains_key(mod_raw)
+                && !self.imported_items.contains(mod_raw)
+                && matches!((method, args.len()), ("test", 2) | ("replace", 4))
+            {
+                // The host's regex facade takes borrowed strings, in VM order.
+                let borrowed = args
+                    .iter()
+                    .map(|arg| self.emit_expr_as_arg(arg_expr(arg), ctx, Some(&RType::StrView)))
+                    .collect::<Result<Vec<_>, _>>()?;
+                return Ok(format!("a2r_std::re::{method}({})", borrowed.join(", ")));
+            }
             if matches!(mod_raw, "File" | "file")
                 && !ctx.locals.contains_key(mod_raw)
                 && !self.globals.contains_key(mod_raw)
@@ -3178,6 +3191,16 @@ impl WebEmitter {
                         if let Some(sig) = self.companion_fn_sig(&m.name, &name.name) {
                             return sig.ret.clone();
                         }
+                        if !self.imported_items.contains(&m.name) {
+                            match (m.name.as_str(), name.name.as_str(), args.len()) {
+                                ("Regex", "test", 2) => return RType::Bool,
+                                ("Regex", "replace", 4) => return RType::StringOwned,
+                                ("File" | "file" | "fs", "read_bytes", 1) => {
+                                    return RType::List(Box::new(RType::I64))
+                                }
+                                _ => {}
+                            }
+                        }
                     }
                     match (m.name.as_str(), name.name.as_str()) {
                         ("json", "parse") => return RType::JsonValue,
@@ -3614,6 +3637,25 @@ fn escape_rust_ident(name: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn plan039_backend_borrows_regex_arguments_and_preserves_file_bytes() {
+        let source = r#"
+pub fn probe(text str, src str, dst str) bool {
+    let pat str = "abc"
+    let matched = Regex.test(text, pat)
+    let out = Regex.replace(text, pat, "def", "g")
+    let data = File.read_bytes(src)
+    File.write_bytes(dst, data)
+    return matched
+}
+"#;
+        let code = emit_web_module(source, &WebLibOptions::default()).unwrap().rust_code;
+        assert!(code.contains("matched: bool = a2r_std::re::test(text, &pat)"), "{code}");
+        assert!(code.contains(r#"out: String = a2r_std::re::replace(text, &pat, "def", "g")"#), "{code}");
+        assert!(code.contains("data: Vec<i64> = a2r_std::fs::read_int_bytes(src)"), "{code}");
+        assert!(code.contains("a2r_std::fs::write_int_bytes(dst, &(data))"), "{code}");
+    }
 
     #[test]
     fn accepts_legacy_auto_text_result_with_keyword_safe_json_field() {
