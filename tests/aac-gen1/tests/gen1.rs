@@ -1129,6 +1129,51 @@ fn lifecycle_run(tag: &str, source: &str, faces: &[&str]) -> serde_json::Value {
     serde_json::from_slice(&output.stdout).expect("worker response")
 }
 
+#[cfg(all(windows, target_arch = "x86_64"))]
+#[test]
+fn gen1_win64_scalar_float_remainders_link_and_preserve_the_trap_frame() {
+    prepared_worker().expect("prepared pinned worker");
+    let compile = prepared_compile().expect("prepared compiler");
+    let support = compile
+        .parent()
+        .unwrap()
+        .join("ace_typed_entry_runtime.lib");
+    let digest = blake3::hash(&std::fs::read(support).expect("read prepared math support"));
+    for (tag, source, code) in [
+        (
+            "float-remainders",
+            "fn main() int {\n    if 5.5d % 2.0d != 1.5d { return 1 }\n    if 7.25f32 % 4.0f32 != 3.25f32 { return 2 }\n    return 42\n}\n",
+            42,
+        ),
+        (
+            "float-remainder-trap",
+            "fn main() int { let n = 5.0d % 0.0d; return n.as(int) }\n",
+            70,
+        ),
+    ] {
+        let response = lifecycle_run(tag, source, &["channel"]);
+        assert_eq!(response["nonce"], tag, "{response}");
+        let outcome = &response["outcome"];
+        assert_eq!(outcome["kind"], "exit", "{response}");
+        assert_eq!(outcome["code"], code, "{response}");
+        let evidence = &outcome["evidence"];
+        assert_eq!(evidence["runtime"], "none");
+        assert_eq!(
+            evidence["runtime_libraries_blake3"],
+            serde_json::json!([digest.to_hex().as_str()])
+        );
+        if code == 42 {
+            assert_eq!(outcome["channel"]["payload"], 42);
+            assert!(evidence.get("scalar_trap").is_none());
+        } else {
+            let trap = &evidence["scalar_trap"];
+            assert_eq!(trap["native_reason"], "mn.trap.float-to-int", "{response}");
+            assert_eq!(trap["runtime_blake3"], digest.to_hex().as_str());
+            assert!(!trap["frame"].as_array().expect("trap frame").is_empty());
+        }
+    }
+}
+
 fn events_of<'a>(
     response: &'a serde_json::Value,
     act: &str,

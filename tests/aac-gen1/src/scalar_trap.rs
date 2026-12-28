@@ -28,8 +28,8 @@ pub fn prepare(root: &Path) -> Result<(), Box<dyn std::error::Error>> {
 /// Whether any function accesses a module cell. The ABC wire carries no cell
 /// table (PLAN-960 keeps the cells on the linked program), so a program with
 /// cells passes the `globals`/`init` emptiness checks while its instructions
-/// still reach for them; the probe links the typed-entry runtime alone and
-/// has no cells to bind (PLAN-1142 T-04: a division by zero in a cell's
+/// still reach for them; the typed-entry probe has no cells to bind
+/// (PLAN-1142 T-04: a division by zero in a cell's
 /// initializer exits the real PE with the trap code).
 pub fn accesses_module_cells(module: &ace_av_core::mir::MirModule) -> bool {
     use ace_av_core::mir::MirInstr;
@@ -41,10 +41,48 @@ pub fn accesses_module_cells(module: &ace_av_core::mir::MirModule) -> bool {
             .any(|instruction| {
                 matches!(
                     instruction,
-                    MirInstr::GlobalGet { .. } | MirInstr::GlobalTake { .. } | MirInstr::GlobalSet { .. }
+                    MirInstr::GlobalGet { .. }
+                        | MirInstr::GlobalTake { .. }
+                        | MirInstr::GlobalSet { .. }
                 )
             })
     })
+}
+
+/// The numeric lowering imports fmod/fmodf for precisely these operations.
+/// An integer remainder or a float division has no such dependency.
+pub fn needs_float_remainder(module: &ace_av_core::mir::MirModule) -> bool {
+    use ace_av_core::mir::{BinOp, MirInstr, NumOp};
+    module
+        .funcs
+        .iter()
+        .flat_map(|function| &function.blocks)
+        .flat_map(|block| &block.instrs)
+        .any(|instruction| {
+            matches!(
+                instruction,
+                MirInstr::Bin {
+                    op: BinOp::Num { op: NumOp::Rem, ty },
+                    ..
+                } if ty.is_float()
+            )
+        })
+}
+
+/// The same prepared archive supplies the freestanding math calls and the
+/// independent typed trap channel. Never link a second runtime into a probe.
+pub fn prepared_runtime(prep: &Path) -> Result<Option<(std::path::PathBuf, blake3::Hash)>, String> {
+    let manifest = match std::fs::read_to_string(prep.join(SCALAR_TRAP_MANIFEST)) {
+        Ok(manifest) => manifest,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(format!("read scalar trap runtime manifest: {error}")),
+    };
+    let library = prep.join(SCALAR_TRAP_LIBRARY);
+    let digest = read_digest(&library)?;
+    if manifest != digest.to_hex().as_str() {
+        return Err("scalar trap runtime differs from its preparation digest".into());
+    }
+    Ok(Some((library, digest)))
 }
 
 /// Try the existing pure-scalar trap observer on the very same Gen1 ABC.
@@ -55,6 +93,7 @@ pub fn observe(
     expected_owner: &OwnerScope,
     work: &Path,
     budget: Duration,
+    primary_math_digest: Option<blake3::Hash>,
 ) -> Result<Option<Value>, String> {
     let started = Instant::now();
     let module = &decoded.module;
@@ -68,18 +107,17 @@ pub fn observe(
     {
         return Ok(None);
     }
-    let manifest = match std::fs::read_to_string(prep.join(SCALAR_TRAP_MANIFEST)) {
-        Ok(manifest) => manifest,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-        Err(error) => return Err(format!("read scalar trap runtime manifest: {error}")),
+    let Some((library, digest)) = prepared_runtime(prep)? else {
+        if primary_math_digest.is_some() {
+            return Err("scalar math runtime disappeared before trap observation".into());
+        }
+        return Ok(None);
     };
-    let library = prep.join(SCALAR_TRAP_LIBRARY);
     if budget.is_zero() {
         return Err("scalar trap observation has no remaining worker time".into());
     }
-    let digest = read_digest(&library)?;
-    if manifest != digest.to_hex().as_str() {
-        return Err("scalar trap runtime differs from its preparation digest".into());
+    if primary_math_digest.is_some_and(|expected| digest != expected) {
+        return Err("scalar math runtime changed before trap observation".into());
     }
 
     let loaded = verify_abc(decoded, expected_owner).map_err(|error| format!("{error:?}"))?;
@@ -181,16 +219,40 @@ mod tests {
     }
 
     #[test]
+    fn only_float_remainders_need_scalar_math_support() {
+        use ace_av_core::mir::{BinOp, NumOp, NumTy};
+
+        let needs = |op| {
+            super::needs_float_remainder(&module_with(Some(MirInstr::Bin {
+                op,
+                dst: 0,
+                lhs: 1,
+                rhs: 2,
+            })))
+        };
+        for ty in [NumTy::F32, NumTy::F64] {
+            assert!(needs(BinOp::Num { op: NumOp::Rem, ty }));
+            assert!(!needs(BinOp::Num { op: NumOp::Div, ty }));
+        }
+        for ty in [NumTy::I32, NumTy::U64] {
+            assert!(!needs(BinOp::Num { op: NumOp::Rem, ty }));
+        }
+        assert!(!needs(BinOp::RemI32));
+        assert!(!super::needs_float_remainder(&module_with(None)));
+    }
+
+    #[test]
     fn a_module_that_reads_or_writes_a_cell_is_not_pure_scalar() {
         assert!(!accesses_module_cells(&module_with(None)));
-        assert!(accesses_module_cells(&module_with(Some(MirInstr::GlobalGet {
-            dst: 0,
-            global: 0,
-        }))));
-        assert!(accesses_module_cells(&module_with(Some(MirInstr::GlobalSet {
-            dst: 0,
-            global: 0,
-            src: 1,
-        }))));
+        assert!(accesses_module_cells(&module_with(Some(
+            MirInstr::GlobalGet { dst: 0, global: 0 }
+        ))));
+        assert!(accesses_module_cells(&module_with(Some(
+            MirInstr::GlobalSet {
+                dst: 0,
+                global: 0,
+                src: 1,
+            }
+        ))));
     }
 }

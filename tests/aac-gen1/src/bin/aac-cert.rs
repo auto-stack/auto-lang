@@ -667,7 +667,9 @@ fn validate_gen1_release_preparation(prep: &Path) -> Result<(), Failure> {
         if hw != 0 {
             return Err(Failure::Refused(GateRefusal {
                 code: "cert.handwritten-syntax-smuggled",
-                detail: format!("Gen1 compile.manifest declares handwritten_syntax_files={hw} (must be 0)"),
+                detail: format!(
+                    "Gen1 compile.manifest declares handwritten_syntax_files={hw} (must be 0)"
+                ),
             }));
         }
     }
@@ -973,10 +975,17 @@ fn load_child(
 }
 
 #[cfg(test)]
+#[path = "../../support/pe_fixture.rs"]
+mod pe_fixture;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
-    fn synthetic_elf(extra: &[u8]) -> Vec<u8> {
+    fn synthetic_host(extra: &[u8]) -> Vec<u8> {
+        if ace_aac_gen1_conformance::WINDOWS_MSVC {
+            return crate::pe_fixture::synthetic_pe(extra);
+        }
         let total = 64 + 56 + extra.len();
         let mut bytes = vec![0u8; total];
         bytes[0..7].copy_from_slice(b"\x7fELF\x02\x01\x01");
@@ -1003,14 +1012,14 @@ mod tests {
     fn make_release_prep(root: &Path, opt_level: &str) {
         use ace_aac_gen1_conformance::preparation_cache as pc;
         std::fs::create_dir_all(root).unwrap();
-        let compiler = synthetic_elf(b"release-compiler");
-        let bridge = synthetic_elf(b"AQ01AR01");
-        let worker = synthetic_elf(b"gen1worker/1");
+        let compiler = synthetic_host(b"release-compiler");
+        let bridge = synthetic_host(b"AQ01AR01");
+        let worker = synthetic_host(b"gen1worker/1");
         std::fs::write(root.join(COMPILE_EXE), &compiler).unwrap();
         std::fs::write(root.join(BRIDGE_EXE), &bridge).unwrap();
         std::fs::write(root.join(ace_aac_gen1_conformance::WORKER_EXE), &worker).unwrap();
         let key = "a".repeat(64);
-        let args: Vec<String> = [
+        let mut args: Vec<String> = [
             "--edition",
             "2021",
             "-C",
@@ -1023,6 +1032,13 @@ mod tests {
         .iter()
         .map(|s| (*s).to_owned())
         .collect();
+        if ace_aac_gen1_conformance::WINDOWS_MSVC {
+            args.extend(
+                ace_aac_gen1_conformance::WINDOWS_RUSTC_FLAGS
+                    .iter()
+                    .map(|s| s.to_string()),
+            );
+        }
         let digest = blake3::hash(&compiler).to_hex().to_string();
         let fingerprint = compile_fingerprint().to_hex().to_string();
         let runtime = "runtime-v1";
@@ -1041,13 +1057,13 @@ mod tests {
             mode: pc::MODE_RELEASE,
             compile_path: pc::COMPILE_PATH_A2R,
             codegen_backend: pc::CODEGEN_BACKEND_RUSTC_LLVM,
-            target: ace_aac_gen1_conformance::SPARK_TARGET_TRIPLE,
+            target: ace_aac_gen1_conformance::HOST_TARGET_TRIPLE,
             abi: ace_aac_gen1_conformance::RELEASE_ABI,
             frontend: pc::FRONTEND_SEMANTIC_DRIVER,
             frontend_mode: pc::FRONTEND_MODE_GENERATED,
             handwritten_syntax_files: 0,
             implementation: pc::PRODUCT_IMPLEMENTATION_AXIS,
-            execution_target: ace_aac_gen1_conformance::SPARK_TARGET_TRIPLE,
+            execution_target: ace_aac_gen1_conformance::HOST_TARGET_TRIPLE,
             format: pc::COMPILE_MANIFEST_FORMAT,
             linker_identity: linker,
             rustc_identity_digest: rustc_id,
@@ -1062,13 +1078,13 @@ mod tests {
             "purpose": pc::PURPOSE_GEN1_COMPILE_ENTRY,
             "compile_path": pc::COMPILE_PATH_A2R,
             "codegen_backend": pc::CODEGEN_BACKEND_RUSTC_LLVM,
-            "target": ace_aac_gen1_conformance::SPARK_TARGET_TRIPLE,
+            "target": ace_aac_gen1_conformance::HOST_TARGET_TRIPLE,
             "abi": ace_aac_gen1_conformance::RELEASE_ABI,
             "frontend": pc::FRONTEND_SEMANTIC_DRIVER,
             "frontend_mode": pc::FRONTEND_MODE_GENERATED,
             "handwritten_syntax_files": 0,
             "implementation": pc::PRODUCT_IMPLEMENTATION_AXIS,
-            "execution_target": ace_aac_gen1_conformance::SPARK_TARGET_TRIPLE,
+            "execution_target": ace_aac_gen1_conformance::HOST_TARGET_TRIPLE,
             "cache_scope": "gen1-compile-entry",
             "comparison_only": false,
             "fingerprint": fingerprint,

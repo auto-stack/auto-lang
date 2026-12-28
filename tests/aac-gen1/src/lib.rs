@@ -39,13 +39,22 @@ pub mod pe;
 pub mod preparation_cache;
 pub mod scalar_trap;
 
+#[cfg(test)]
+#[path = "../support/pe_fixture.rs"]
+mod pe_fixture;
+
 /// D4 prepares the Auto compile entry only. The PE boot image belongs to MSVC.
 pub const SPARK: bool = cfg!(all(
     target_os = "linux",
     target_arch = "aarch64",
     target_env = "gnu"
 ));
-/// The compiler, worker and bridge are Linux host tools, distinct from the
+pub const WINDOWS_MSVC: bool = cfg!(all(
+    target_os = "windows",
+    target_arch = "x86_64",
+    target_env = "msvc"
+));
+/// The compiler, worker and bridge are host tools, distinct from the
 /// static program checked at link/launch. Bind the machine before trusting
 /// even a matching manifest. Loader and dependencies are audited at preparation.
 pub fn host_tool_digest(bytes: &[u8]) -> Result<blake3::Hash, String> {
@@ -73,8 +82,31 @@ pub const WORKER_EXE: &str = "gen1-worker.exe";
 pub const TOOLS_MANIFEST: &str = "tools.manifest";
 pub const RECEIPT_FILE: &str = preparation_cache::RECEIPT_FILE;
 pub const SPARK_TARGET_TRIPLE: &str = "aarch64-unknown-linux-gnu";
-pub const DEBUG_ABI: &str = "aapcs64/priv-i32-bool-v1";
-pub const RELEASE_ABI: &str = "aapcs64-linux-gnu";
+pub const HOST_TARGET_TRIPLE: &str = if WINDOWS_MSVC {
+    ace_native::config::MN_TARGET
+} else {
+    SPARK_TARGET_TRIPLE
+};
+pub const DEBUG_ABI: &str = if WINDOWS_MSVC {
+    ace_native::config::MN_ABI
+} else {
+    "aapcs64/priv-i32-bool-v1"
+};
+pub const RELEASE_ABI: &str = if WINDOWS_MSVC {
+    HOST_TARGET_TRIPLE
+} else {
+    "aapcs64-linux-gnu"
+};
+
+/// PE generation uses the same linker and reserve for every preparation.
+pub const WINDOWS_RUSTC_FLAGS: &[&str] = &[
+    "-C",
+    "linker=rust-lld.exe",
+    "-C",
+    "link-arg=/STACK:33554432",
+    "-C",
+    "link-arg=/timestamp:0",
+];
 pub const EXPECTED_MODE_ENV: &str = "ACE_GEN1_MODE";
 /// Fixed optimization level for the `release` lane (selected by PLAN-1449
 /// T-04 measurement and recorded in `docs/guides/gen1-build-modes.md`).
@@ -728,7 +760,7 @@ fn fingerprint_of_ref(main_source: &str, modules: &[(String, String)]) -> blake3
         if SPARK {
             "linux-aarch64/a2r/dev/compile-only/v1"
         } else {
-            "windows-x64/a2r/dev/stack-16777216/v1"
+            "windows-x64/gen1/stack-33554432/v2"
         },
         include_str!("bin/prepare-gen1.rs"),
         include_str!("../../../Cargo.lock"),
@@ -780,6 +812,12 @@ fn resolve_executable(name: &str) -> Result<PathBuf, String> {
         let candidate = absolute_dir.join(name);
         if candidate.is_file() {
             return Ok(candidate);
+        }
+        if WINDOWS_MSVC && candidate.extension().is_none() {
+            let exe = candidate.with_extension("exe");
+            if exe.is_file() {
+                return Ok(exe);
+            }
         }
     }
     Err(format!("executable `{name}` was not found on PATH"))
@@ -837,11 +875,31 @@ fn probe_build_tools() -> Result<BuildToolProbe, String> {
     // Spark's rustc links host executables with the default `cc` driver.
     // ACE_LINUX_ELF_LINKER belongs to the worker's user-ELF link step and is
     // not the compiler-build linker.
-    let linker_name = "cc";
-    let linker_path = resolve_executable(linker_name)?;
+    let (linker_name, linker_path, link_args): (&str, PathBuf, &[&str]) = if WINDOWS_MSVC {
+        if host_triple != HOST_TARGET_TRIPLE {
+            return Err(format!(
+                "wrong rustc host {host_triple}: expected {HOST_TARGET_TRIPLE}"
+            ));
+        }
+        let root = Command::new(&rustc_path)
+            .args(["--print", "sysroot"])
+            .output()
+            .map_err(|e| format!("resolve rustc sysroot: {e}"))?;
+        if !root.status.success() {
+            return Err(format!("rustc --print sysroot failed: {}", root.status));
+        }
+        let root = String::from_utf8(root.stdout).map_err(|e| e.to_string())?;
+        let linker = Path::new(root.trim())
+            .join("lib/rustlib")
+            .join(&host_triple)
+            .join("bin/rust-lld.exe");
+        ("rust-lld.exe", linker, &["-flavor", "link", "--version"])
+    } else {
+        ("cc", resolve_executable("cc")?, &["--version"])
+    };
     let started = std::time::Instant::now();
     let link_version = Command::new(&linker_path)
-        .arg("--version")
+        .args(link_args)
         .output()
         .map_err(|err| format!("run linker identity probe: {err}"))?;
     if !link_version.status.success() {
@@ -858,7 +916,7 @@ fn probe_build_tools() -> Result<BuildToolProbe, String> {
     children.push(serde_json::json!({
         "stage": "identity-probe",
         "program": linker_path.display().to_string(),
-        "args": ["--version"],
+        "args": link_args,
         "status": "success",
         "duration_ms": started.elapsed().as_millis() as u64,
     }));
@@ -1059,6 +1117,25 @@ fn probe_direct_linker() -> Result<DirectToolProbe, String> {
     })
 }
 
+fn probe_windows_linker() -> Result<DirectToolProbe, String> {
+    let (lld, sdk, kernel32) = ace_native::link_driver::collections_link_identities()
+        .map_err(|e| format!("resolve Windows linker: {e:?}"))?;
+    let linker_path = std::env::var_os("AC741_RUST_LLD")
+        .map(PathBuf::from)
+        .filter(|path| path.is_file())
+        .map(Ok)
+        .unwrap_or_else(|| ace_core::link::find_rust_lld().map_err(|e| e.message))?;
+    let preparer_path = std::env::current_exe().map_err(|e| e.to_string())?;
+    Ok(DirectToolProbe {
+        host_triple: HOST_TARGET_TRIPLE.to_owned(),
+        linker_path,
+        linker_identity: format!("rust-lld|{lld}|{sdk}|{kernel32}"),
+        preparer_digest: blake3_file_hex(&preparer_path)?,
+        preparer_path,
+        children: Vec::new(),
+    })
+}
+
 fn resolve_tool_source(
     env_name: &str,
     exe_name: &str,
@@ -1118,7 +1195,11 @@ fn prepare_direct_debug(
     let identity_started = std::time::Instant::now();
     let (runtime_identity, probe) = std::thread::scope(|scope| {
         let runtime_handle = scope.spawn(|| ace_native::collections_runtime::file_hash(runtime));
-        let probe_result = probe_direct_linker();
+        let probe_result = if WINDOWS_MSVC {
+            probe_windows_linker()
+        } else {
+            probe_direct_linker()
+        };
         (runtime_handle.join(), probe_result)
     });
     let runtime_identity =
@@ -1183,7 +1264,8 @@ fn prepare_direct_debug(
         preparer_dir.as_deref(),
     )?;
     let key_inputs = preparation_cache::KeyInputs {
-        native_config: Some(native_identity::descriptor(&config, &caps, experiment)),
+        // ISA experiments and their AArch64-specific proof are Spark-only.
+        native_config: SPARK.then(|| native_identity::descriptor(&config, &caps, experiment)),
         purpose: preparation_cache::PURPOSE_GEN1_COMPILE_ENTRY.to_owned(),
         backend: preparation_cache::BACKEND_DIRECT_AC.to_owned(),
         mode: preparation_cache::MODE_DEBUG.to_owned(),
@@ -1247,6 +1329,39 @@ fn prepare_direct_debug(
 
     let build = move |ctx: &mut preparation_cache::BuildContext<'_>| -> Result<(), String> {
         let work_root = ctx.staging_dir.join(".direct-ac-work");
+        if WINDOWS_MSVC {
+            let t = std::time::Instant::now();
+            let mut files = gen1_compile_modules();
+            files.push(("main.at".to_owned(), COMPILE_DRIVER_SOURCE.to_owned()));
+            let product = product_from("aac1053-compile", files)?;
+            ctx.timings.gen0_check_ms += t.elapsed().as_millis();
+            let runtime_identity = ace_native::collections_runtime::file_hash(runtime)
+                .map_err(|e| format!("{e:?}"))?;
+            let link = std::time::Instant::now();
+            let built = ace_native::driver::MnDriver::ephemeral()
+                .build_hosted_collections_checked(
+                    &product.compiled.checked,
+                    "d_main",
+                    &work_root,
+                    runtime,
+                    &runtime_identity,
+                    1053,
+                )
+                .map_err(|e| format!("build Windows Direct AC compiler: {e:?}"))?;
+            ctx.timings.rustc_link_ms += link.elapsed().as_millis();
+            let bytes = std::fs::read(&built.exe_path).map_err(|e| e.to_string())?;
+            pe::verify_declared_runtime_imports(&bytes)?;
+            ctx.details.insert(
+                "windows_direct_ac".into(),
+                serde_json::json!({
+                    "target": HOST_TARGET_TRIPLE,
+                    "abi": DEBUG_ABI,
+                    "pe_blake3": host_tool_digest(&bytes)?.to_hex().to_string(),
+                    "rustc_invoked": false, "a2r_invoked": false,
+                }),
+            );
+            return std::fs::write(&ctx.compiler_path, bytes).map_err(|e| e.to_string());
+        }
         match direct_ac::build_configured(&work_root, runtime, Ok(caps.clone()), Ok(config.clone()))
         {
             Ok(artifact) => {
@@ -1338,7 +1453,7 @@ fn prepare_a2r_lane(
     let runtime_identity =
         runtime_identity.map_err(|_| "runtime identity thread panicked".to_owned())??;
     let probe = probe?;
-    let codegen_args: Vec<String> = match lane {
+    let mut codegen_args: Vec<String> = match lane {
         A2rLane::Release => vec![
             "--edition".to_owned(),
             "2021".to_owned(),
@@ -1358,6 +1473,9 @@ fn prepare_a2r_lane(
             "overflow-checks=yes".to_owned(),
         ],
     };
+    if WINDOWS_MSVC {
+        codegen_args.extend(WINDOWS_RUSTC_FLAGS.iter().map(|s| s.to_string()));
+    }
     let mut notes: Vec<String> = vec![format!(
         "probed rustc {} and linker {}; preparer {}; dedicated tree {}",
         probe.rustc_path.display(),
@@ -1632,7 +1750,7 @@ pub fn prepare_gen1_with_options(
     if SPARK && !compile_only {
         return Err("Spark requires ACE_PREPARE_GEN1_COMPILE_ONLY=1 (PE boot is MSVC only)".into());
     }
-    if !SPARK {
+    if !SPARK && !WINDOWS_MSVC {
         if options.cache_dir.is_some() || options.cold || options.mode.is_some() {
             return Err(
                 "explicit preparation cache, forced cold build and build modes are implemented for the Spark compile-only lane"
@@ -1653,7 +1771,13 @@ pub fn prepare_gen1_with_options(
             receipt,
         });
     }
-    let mode = options.mode.unwrap_or(Gen1Mode::Debug);
+    // Preserve the historical Windows A2R route, now with public release
+    // arguments and a full v3 preparation. Never fall back between modes.
+    let mode = options.mode.unwrap_or(if WINDOWS_MSVC {
+        Gen1Mode::Release
+    } else {
+        Gen1Mode::Debug
+    });
     let report = match mode {
         Gen1Mode::Debug => prepare_direct_debug(
             ace_native::gen1_codegen::Config::new("none", "backtracking")?,
@@ -1667,7 +1791,12 @@ pub fn prepare_gen1_with_options(
     let with_boot = std::env::var("ACE_PREPARE_GEN1_WITH_BOOT")
         .map(|v| v == "1" || v.eq_ignore_ascii_case("true"))
         .unwrap_or(false);
-    if with_boot {
+    if WINDOWS_MSVC {
+        scalar_trap::prepare(&options.output_dir)?;
+        if !compile_only || with_boot {
+            prepare_windows_gen1_boot(&options.output_dir, runtime)?;
+        }
+    } else if with_boot {
         prepare_spark_gen1_boot(&options.output_dir, runtime)?;
     }
     Ok(report)
@@ -1748,7 +1877,38 @@ pub fn prepare_gen1(root: &Path, runtime: &Path) -> Result<PathBuf, Box<dyn std:
         mode: None,
     };
     let report = prepare_gen1_with_options(&options, runtime)?;
+    if WINDOWS_MSVC && root.join(GEN1_EXE).is_file() {
+        return Ok(root.join(GEN1_EXE));
+    }
     Ok(report.exe)
+}
+
+fn prepare_windows_gen1_boot(
+    root: &Path,
+    runtime: &Path,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let runtime_identity = ace_native::collections_runtime::file_hash(runtime)?;
+    let product = compile_gen1().map_err(|e| format!("compile whole AAC subject S: {e}"))?;
+    let built = ace_native::driver::MnDriver::ephemeral()
+        .build_hosted_collections_checked(
+            &product.compiled.checked,
+            "d_main",
+            &root.join("build"),
+            runtime,
+            &runtime_identity,
+            1053,
+        )
+        .map_err(|e| format!("link Gen1 native AAC: {e:?}"))?;
+    let image = std::fs::read(&built.exe_path)?;
+    pe::verify_declared_runtime_imports(&image)?;
+    let digest = host_tool_digest(&image)?;
+    std::fs::write(root.join(GEN1_EXE), &image)?;
+    let manifest = format!(
+        "{}\n{digest}\n{runtime_identity}\nwindows-gen0-ac-boot|target={HOST_TARGET_TRIPLE}\n",
+        gen1_fingerprint()
+    );
+    std::fs::write(root.join(DRIVER_MANIFEST), manifest)?;
+    Ok(())
 }
 
 /// Legacy single-directory preparation entry (kept for non-Spark hosts and
@@ -1821,9 +1981,8 @@ fn legacy_prepare_gen1(root: &Path, runtime: &Path) -> Result<PathBuf, Box<dyn s
                 .map_err(|e| format!("emit aac1053-compile view: {e:?}"))?;
             let program = ace_a2x_rust::lower_language_program(&view, "main")
                 .map_err(|e| format!("emit aac1053-compile lower: {e:?}"))?;
-            let exec_cfg = ace_a2x_rust::canonical_execution_config(
-                "release", 67_108_864, None, false, false,
-            );
+            let exec_cfg =
+                ace_a2x_rust::canonical_execution_config("release", 67_108_864, None, false, false);
             let fileset = ace_a2x_rust::assemble_language_file_set(
                 &view,
                 &program,
@@ -2041,9 +2200,9 @@ fn admit_bound(
         .target
         .as_deref()
         .ok_or("Gen1 manifest is missing target")?;
-    if target != SPARK_TARGET_TRIPLE {
+    if target != HOST_TARGET_TRIPLE {
         return Err(format!(
-            "Gen1 manifest target `{target}` is not the Spark target `{SPARK_TARGET_TRIPLE}`"
+            "Gen1 manifest target `{target}` is not the host target `{HOST_TARGET_TRIPLE}`"
         ));
     }
     if parsed.execution_target.as_deref() != Some(target) {
@@ -2172,18 +2331,20 @@ fn admit_bound(
                     ));
                 }
             }
-            if normalized
-                != [
-                    "--edition",
-                    "2021",
-                    "-C",
-                    "opt-level=3",
-                    "-C",
-                    "debug-assertions=yes",
-                    "-C",
-                    "overflow-checks=yes",
-                ]
-            {
+            let mut policy = vec![
+                "--edition",
+                "2021",
+                "-C",
+                "opt-level=3",
+                "-C",
+                "debug-assertions=yes",
+                "-C",
+                "overflow-checks=yes",
+            ];
+            if WINDOWS_MSVC {
+                policy.extend_from_slice(WINDOWS_RUSTC_FLAGS);
+            }
+            if normalized != policy {
                 return Err("release arguments conflict with fixed codegen policy".into());
             }
             if let Some(raw) = receipt.get("rustc_args") {
@@ -2613,7 +2774,10 @@ mod preparation_cache_policy_tests {
 mod mode_cli_and_consumer_tests {
     use super::*;
 
-    fn synthetic_elf(extra: &[u8]) -> Vec<u8> {
+    fn synthetic_host(extra: &[u8]) -> Vec<u8> {
+        if WINDOWS_MSVC {
+            return crate::pe_fixture::synthetic_pe(extra);
+        }
         let total = 64 + 56 + extra.len();
         let mut bytes = vec![0u8; total];
         bytes[0..7].copy_from_slice(b"\x7fELF\x02\x01\x01");
@@ -2638,7 +2802,7 @@ mod mode_cli_and_consumer_tests {
     }
 
     fn args_for(mode: Gen1Mode) -> Vec<String> {
-        match mode {
+        let mut args = match mode {
             Gen1Mode::Debug => Vec::new(),
             Gen1Mode::Release => vec![
                 "--edition".to_owned(),
@@ -2650,18 +2814,22 @@ mod mode_cli_and_consumer_tests {
                 "-C".to_owned(),
                 "overflow-checks=yes".to_owned(),
             ],
+        };
+        if WINDOWS_MSVC && mode == Gen1Mode::Release {
+            args.extend(WINDOWS_RUSTC_FLAGS.iter().map(|s| s.to_string()));
         }
+        args
     }
 
     fn make_valid_prep(root: &Path, mode: Gen1Mode) -> PathBuf {
         let _ = std::fs::remove_dir_all(root);
         std::fs::create_dir_all(root).unwrap();
-        let compiler = synthetic_elf(match mode {
+        let compiler = synthetic_host(match mode {
             Gen1Mode::Debug => b"debug-compiler",
             Gen1Mode::Release => b"release-compiler",
         });
-        let bridge_bytes = synthetic_elf(b"AQ01AR01");
-        let worker_bytes = synthetic_elf(b"gen1worker/1");
+        let bridge_bytes = synthetic_host(b"AQ01AR01");
+        let worker_bytes = synthetic_host(b"gen1worker/1");
         std::fs::write(root.join(COMPILE_EXE), &compiler).unwrap();
         std::fs::write(root.join(BRIDGE_EXE), &bridge_bytes).unwrap();
         std::fs::write(root.join(WORKER_EXE), &worker_bytes).unwrap();
@@ -2689,13 +2857,13 @@ mod mode_cli_and_consumer_tests {
                 mode: mode.as_str(),
                 compile_path: mode.compile_path(),
                 codegen_backend: mode.codegen_backend(),
-                target: SPARK_TARGET_TRIPLE,
+                target: HOST_TARGET_TRIPLE,
                 abi: mode.abi(),
                 frontend: preparation_cache::FRONTEND_SEMANTIC_DRIVER,
                 frontend_mode: preparation_cache::FRONTEND_MODE_GENERATED,
                 handwritten_syntax_files: 0,
                 implementation: preparation_cache::PRODUCT_IMPLEMENTATION_AXIS,
-                execution_target: SPARK_TARGET_TRIPLE,
+                execution_target: HOST_TARGET_TRIPLE,
                 format: preparation_cache::COMPILE_MANIFEST_FORMAT,
                 linker_identity: linker,
                 rustc_identity_digest: rustc_id,
@@ -2710,13 +2878,13 @@ mod mode_cli_and_consumer_tests {
             "purpose": mode.purpose(),
             "compile_path": mode.compile_path(),
             "codegen_backend": mode.codegen_backend(),
-            "target": SPARK_TARGET_TRIPLE,
+            "target": HOST_TARGET_TRIPLE,
             "abi": mode.abi(),
             "frontend": preparation_cache::FRONTEND_SEMANTIC_DRIVER,
             "frontend_mode": preparation_cache::FRONTEND_MODE_GENERATED,
             "handwritten_syntax_files": 0,
             "implementation": preparation_cache::PRODUCT_IMPLEMENTATION_AXIS,
-            "execution_target": SPARK_TARGET_TRIPLE,
+            "execution_target": HOST_TARGET_TRIPLE,
             "fingerprint": fingerprint,
             "compiler_digest": digest,
             "cache_scope": "gen1-compile-entry",
@@ -2801,8 +2969,8 @@ mod mode_cli_and_consumer_tests {
 
     #[test]
     fn prepare_cli_defaults_and_rejects_conflicts_and_unknown_modes() {
-        let out = "/tmp/prep-out".to_owned();
-        let cache = "/tmp/prep-cache".to_owned();
+        let out = scratch_root().join("prep-out").display().to_string();
+        let cache = scratch_root().join("prep-cache").display().to_string();
         match parse_prepare_cli(args(&[&out])).unwrap() {
             PrepareCliAction::Run(cli) => {
                 assert_eq!(cli.mode, None, "omitted mode is resolved to debug by Spark");
@@ -3053,16 +3221,7 @@ mod mode_cli_and_consumer_tests {
         )
         .unwrap();
         let mut rv: serde_json::Value = serde_json::from_str(&release_receipt).unwrap();
-        rv["effective_rustc_args"] = serde_json::json!([
-            "--edition",
-            "2021",
-            "-C",
-            "opt-level=2",
-            "-C",
-            "debug-assertions=yes",
-            "-C",
-            "overflow-checks=yes"
-        ]);
+        rv["effective_rustc_args"][3] = serde_json::json!("opt-level=2");
         std::fs::write(
             release_dir.join(RECEIPT_FILE),
             serde_json::to_vec_pretty(&rv).unwrap(),
@@ -3171,12 +3330,20 @@ mod mode_cli_and_consumer_tests {
         std::env::set_var("ACE_LINUX_ELF_LINKER", "relative/ld.lld");
         let err = probe_direct_linker().unwrap_err();
         assert!(err.contains("missing or nonabsolute ELF linker"), "{err}");
-        std::env::set_var("ACE_LINUX_ELF_LINKER", "/bin/false");
-        let err = probe_direct_linker().unwrap_err();
-        assert!(err.contains("read ELF linker identity"), "{err}");
+        #[cfg(unix)]
+        {
+            std::env::set_var("ACE_LINUX_ELF_LINKER", "/bin/false");
+            let err = probe_direct_linker().unwrap_err();
+            assert!(err.contains("read ELF linker identity"), "{err}");
+        }
         std::env::set_var("RUSTC", "/definitely/missing/rustc");
         let err = probe_build_tools().unwrap_err();
         assert!(err.contains("was not found"), "{err}");
+        // The native Rust test harness rejects rustc's -vV. This exercises
+        // a real nonzero exit separately from the missing-file probe.
+        #[cfg(windows)]
+        std::env::set_var("RUSTC", std::env::current_exe().unwrap());
+        #[cfg(not(windows))]
         std::env::set_var("RUSTC", "/bin/false");
         let err = probe_build_tools().unwrap_err();
         assert!(err.contains("read tool identity"), "{err}");
@@ -3225,10 +3392,8 @@ mod mode_cli_and_consumer_tests {
         let err = admit_compile_from_with_mode(&dir, Some(Gen1Mode::Release)).unwrap_err();
         assert!(err.contains("frontend_mode"), "{err}");
 
-        let bad_hw_manifest = good_manifest.replace(
-            "handwritten_syntax_files=0",
-            "handwritten_syntax_files=1",
-        );
+        let bad_hw_manifest =
+            good_manifest.replace("handwritten_syntax_files=0", "handwritten_syntax_files=1");
         std::fs::write(&manifest_path, &bad_hw_manifest).unwrap();
         let err = admit_compile_from_with_mode(&dir, Some(Gen1Mode::Release)).unwrap_err();
         assert!(err.contains("handwritten_syntax_files"), "{err}");

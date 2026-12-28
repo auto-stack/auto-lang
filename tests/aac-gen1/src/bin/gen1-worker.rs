@@ -721,8 +721,8 @@ fn with_workspace(run: impl FnOnce(&Path) -> ChainResult) -> ChainResult {
     result
 }
 
-/// Admit a `gen-next` self-hosted static ELF64 child compiler directory (Gen2/Gen3)
-/// when `expected_mode` is unset. Rejects any tampered manifest, non-static ELF64,
+/// Admit a self-hosted PE32+ or static ELF64 child compiler directory (Gen2/Gen3)
+/// when `expected_mode` is unset. Rejects a tampered manifest, foreign executable,
 /// stale source fingerprint, or bridge mismatch.
 fn try_admit_gen_next_child(
     prep: &Path,
@@ -730,7 +730,8 @@ fn try_admit_gen_next_child(
     Option<(PathBuf, blake3::Hash, blake3::Hash, String, String, String)>,
     (&'static str, String),
 > {
-    if !SPARK || !prep.is_absolute() {
+    let windows = ace_aac_gen1_conformance::WINDOWS_MSVC;
+    if !(SPARK || windows) || !prep.is_absolute() {
         return Ok(None);
     }
     let manifest_path = prep.join(ace_aac_gen1_conformance::COMPILE_MANIFEST);
@@ -743,9 +744,13 @@ fn try_admit_gen_next_child(
         && lines.iter().any(|l| l.starts_with("link-receipt="))
         && lines.iter().any(|l| l.starts_with("bridge-source="))
         && lines.iter().any(|l| l.starts_with("abc="))
-        && lines
-            .iter()
-            .any(|l| *l == "target=aarch64-unknown-linux-gnu");
+        && lines.iter().any(|l| {
+            l.strip_prefix("target=")
+                == Some(
+                    ace_aac_gen1_conformance::certification::TargetFormat::host_default()
+                        .target_platform(),
+                )
+        });
     if !is_gen_next_child {
         return Ok(None);
     }
@@ -755,7 +760,7 @@ fn try_admit_gen_next_child(
     if lines.first().copied() != Some(expected_fp.as_str()) {
         return Err((
             "gen1.preparation",
-            "stale Spark self-hosted child compiler source fingerprint".into(),
+            "stale self-hosted child compiler source fingerprint".into(),
         ));
     }
     let compile = prep.join(ace_aac_gen1_conformance::COMPILE_EXE);
@@ -769,12 +774,16 @@ fn try_admit_gen_next_child(
             "self-hosted child compiler executable digest differs from compile.manifest".into(),
         ));
     }
-    ace_aac_gen1_conformance::elf::verify_declared_elf_runtime(&compiler_bytes).map_err(|e| {
-        (
-            "gen1.preparation",
-            format!("self-hosted child compiler ELF64 runtime audit failed: {e}"),
-        )
-    })?;
+    if SPARK {
+        ace_aac_gen1_conformance::elf::verify_declared_elf_runtime(&compiler_bytes).map_err(
+            |e| {
+                (
+                    "gen1.preparation",
+                    format!("self-hosted child compiler ELF64 runtime audit failed: {e}"),
+                )
+            },
+        )?;
+    }
     let tools_path = prep.join(ace_aac_gen1_conformance::TOOLS_MANIFEST);
     let tools_text = std::fs::read_to_string(&tools_path)
         .map_err(|e| ("gen1.preparation", format!("read {tools_path:?}: {e}")))?;
@@ -793,27 +802,37 @@ fn try_admit_gen_next_child(
             "self-hosted child bridge digest differs from compile.manifest / tools.manifest".into(),
         ));
     }
-    let gen_manifest_path = prep.join("generation.manifest");
-    let gen_manifest_text = std::fs::read_to_string(&gen_manifest_path).map_err(|e| {
-        (
-            "gen1.preparation",
-            format!("read {gen_manifest_path:?}: {e}"),
+    if windows {
+        ace_aac_gen1_conformance::pe::verify_compiler_generation(
+            prep,
+            &lines,
+            &compiler_bytes,
+            bridge_digest,
         )
-    })?;
-    let gen_manifest: serde_json::Value =
-        serde_json::from_str(&gen_manifest_text).map_err(|e| {
+        .map_err(|e| ("gen1.preparation", e))?;
+    } else {
+        let gen_manifest_path = prep.join("generation.manifest");
+        let gen_manifest_text = std::fs::read_to_string(&gen_manifest_path).map_err(|e| {
             (
                 "gen1.preparation",
-                format!("parse generation.manifest: {e}"),
+                format!("read {gen_manifest_path:?}: {e}"),
             )
         })?;
-    if gen_manifest.get("image_blake3").and_then(|v| v.as_str())
-        != Some(compiler_digest.to_hex().as_str())
-    {
-        return Err((
-            "gen1.preparation",
-            "generation.manifest image_blake3 differs from self-hosted compiler digest".into(),
-        ));
+        let gen_manifest: serde_json::Value =
+            serde_json::from_str(&gen_manifest_text).map_err(|e| {
+                (
+                    "gen1.preparation",
+                    format!("parse generation.manifest: {e}"),
+                )
+            })?;
+        if gen_manifest.get("image_blake3").and_then(|v| v.as_str())
+            != Some(compiler_digest.to_hex().as_str())
+        {
+            return Err((
+                "gen1.preparation",
+                "generation.manifest image_blake3 differs from self-hosted compiler digest".into(),
+            ));
+        }
     }
     Ok(Some((
         compile,
@@ -1346,8 +1365,29 @@ fn run_chain(
     }
 
     // 3. Link the bridge response. 4. Execute the linked image.
-    let base_libraries = ace_aac_gen1_conformance::native_runtime_libraries(runtime)
-        .map_err(|detail| ("gen1.link", detail))?;
+    // The Win64 scalar ABI has no lifecycle runtime, but float remainder
+    // lowers to fmod/fmodf. Resolve them from our static support archive
+    // without changing the entry ABI or the scalar-trap observation path.
+    let scalar_math = if cfg!(all(windows, target_arch = "x86_64"))
+        && runtime == ace_aac_bridge::NativeRuntime::None
+        && ace_aac_gen1_conformance::scalar_trap::needs_float_remainder(module)
+    {
+        let support = ace_aac_gen1_conformance::scalar_trap::prepared_runtime(prep)
+            .map_err(|detail| ("gen1.link", detail))?
+            .ok_or((
+                "gen1.link",
+                "missing scalar math runtime manifest".to_owned(),
+            ))?;
+        Some(support)
+    } else {
+        None
+    };
+    let base_libraries = if let Some((path, _)) = &scalar_math {
+        vec![path.clone()]
+    } else {
+        ace_aac_gen1_conformance::native_runtime_libraries(runtime)
+            .map_err(|detail| ("gen1.link", detail))?
+    };
     #[cfg(any(
         windows,
         all(target_os = "linux", target_arch = "aarch64", target_env = "gnu")
@@ -1362,11 +1402,15 @@ fn run_chain(
         all(target_os = "linux", target_arch = "aarch64", target_env = "gnu")
     )))]
     let libraries = base_libraries.clone();
-    let mut library_digests = base_libraries
-        .iter()
-        .map(|path| file_digest(path))
-        .collect::<std::io::Result<Vec<_>>>()
-        .map_err(|error| ("gen1.link", format!("read runtime library: {error}")))?;
+    let mut library_digests = if let Some((_, digest)) = &scalar_math {
+        vec![*digest]
+    } else {
+        base_libraries
+            .iter()
+            .map(|path| file_digest(path))
+            .collect::<std::io::Result<Vec<_>>>()
+            .map_err(|error| ("gen1.link", format!("read runtime library: {error}")))?
+    };
     if let Some((_, hash)) = spark_verified_archive {
         library_digests.push(hash);
     } else if libraries.len() > base_libraries.len() {
@@ -1505,6 +1549,7 @@ fn run_chain(
             &owner,
             &work.join("scalar-trap"),
             remaining,
+            scalar_math.map(|(_, digest)| digest),
         )
     } else {
         Ok(None)

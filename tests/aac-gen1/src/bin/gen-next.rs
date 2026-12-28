@@ -39,6 +39,64 @@ enum Entry {
     Compiler,
 }
 
+/// Recovery seeds have their own admission path. They do not acquire
+/// Gen1 mode/production claims from the directory supplying native services.
+struct RecoverySeed {
+    path: PathBuf,
+    sha256: String,
+}
+
+impl RecoverySeed {
+    fn new(
+        path: PathBuf,
+        digest: String,
+        target: TargetFormat,
+        no_cache: bool,
+    ) -> Result<Self, String> {
+        if !no_cache || target != TargetFormat::PeX64 || !path.is_absolute() {
+            return Err(
+                "recovery requires --no-cache, a Windows target and an absolute seed path".into(),
+            );
+        }
+        if digest.len() != 64 || !digest.bytes().all(|c| c.is_ascii_hexdigit()) {
+            return Err("recovery requires a pinned SHA-256 digest".into());
+        }
+        Ok(Self {
+            path,
+            sha256: digest.to_ascii_lowercase(),
+        })
+    }
+
+    fn validate(&self) -> Result<(), String> {
+        let metadata = std::fs::symlink_metadata(&self.path)
+            .map_err(|e| format!("read recovery seed {}: {e}", self.path.display()))?;
+        if !metadata.is_file() {
+            return Err("recovery seed must be an ordinary file".into());
+        }
+        let bytes = std::fs::read(&self.path).map_err(|e| format!("read recovery seed: {e}"))?;
+        if sha256_hex(&bytes) != self.sha256 {
+            return Err("recovery seed SHA-256 mismatch".into());
+        }
+        ace_aac_gen1_conformance::pe::verify_amd64_executable(&bytes)
+    }
+
+    fn verify_compiler(
+        &self,
+        child: &Path,
+        budget: Duration,
+    ) -> Result<serde_json::Value, (&'static str, String)> {
+        self.validate().map_err(|e| ("gen-next.seed", e))?;
+        let smoke = check_compiler_image(&self.path, &child.join("seed-smoke"), budget, "Windows")
+            .map_err(|(_, detail)| ("gen-next.seed-compiler", detail))?;
+        self.validate().map_err(|e| ("gen-next.seed", e))?;
+        Ok(serde_json::json!({
+            "purpose":"recovery-compiler", "target":TargetFormat::PeX64.target_platform(),
+            "sha256":self.sha256, "smoke_abc_blake3":smoke.to_hex().to_string(),
+            "smoke_result":42, "cache_enabled":false,
+        }))
+    }
+}
+
 fn main() {
     let raw_args: Vec<std::ffi::OsString> = std::env::args_os().skip(1).collect();
     if raw_args.first().map(|a| a == "--blake3").unwrap_or(false) {
@@ -59,6 +117,8 @@ fn main() {
     let mut build_generator = false;
     let mut target = TargetFormat::host_default();
     let mut no_cache = false;
+    let mut seed = None;
+    let mut seed_hash = None;
     let mut idx = 0usize;
     while idx < raw_args.len() {
         let arg = &raw_args[idx];
@@ -71,6 +131,20 @@ fn main() {
         } else if arg == "--no-cache" {
             no_cache = true;
             idx += 1;
+        } else if arg == "--recovery-seed" && seed.is_none() {
+            seed = Some(PathBuf::from(
+                raw_args.get(idx + 1).unwrap_or_else(|| usage()),
+            ));
+            idx += 2;
+        } else if arg == "--seed-sha256" && seed_hash.is_none() {
+            seed_hash = Some(
+                raw_args
+                    .get(idx + 1)
+                    .and_then(|v| v.to_str())
+                    .unwrap_or_else(|| usage())
+                    .to_owned(),
+            );
+            idx += 2;
         } else if arg == "--target" {
             let Some(val) = raw_args.get(idx + 1).and_then(|v| v.to_str()) else {
                 usage();
@@ -87,6 +161,16 @@ fn main() {
             idx += 1;
         }
     }
+    let recovery = match (seed, seed_hash) {
+        (None, None) => None,
+        (Some(path), Some(hash)) => Some(
+            RecoverySeed::new(path, hash, target, no_cache).unwrap_or_else(|e| {
+                eprintln!("gen-next.seed: {e}");
+                std::process::exit(2)
+            }),
+        ),
+        _ => usage(),
+    };
     if build_generator {
         if positional.len() < 3 || positional.len() > 4 {
             usage();
@@ -108,7 +192,14 @@ fn main() {
         {
             usage();
         }
-        match run_build_generator(&parent, &auto_parser_dir, &child, budget_secs, target) {
+        match run_build_generator(
+            &parent,
+            &auto_parser_dir,
+            &child,
+            budget_secs,
+            target,
+            recovery.as_ref(),
+        ) {
             Ok(summary) => {
                 println!("{summary}");
                 return;
@@ -134,7 +225,15 @@ fn main() {
     if !parent.is_absolute() || !child.is_absolute() || budget_secs == 0 {
         usage();
     }
-    match run_for_target(&parent, &child, budget_secs, entry, target, no_cache) {
+    match run_for_target(
+        &parent,
+        &child,
+        budget_secs,
+        entry,
+        target,
+        no_cache,
+        recovery.as_ref(),
+    ) {
         Ok(summary) => {
             println!("{summary}");
         }
@@ -147,7 +246,7 @@ fn main() {
 
 fn usage() -> ! {
     eprintln!(
-        "usage:\n  gen-next [--target <windows-x64-msvc|linux-arm64>] [--no-cache] <parent-prep-dir> <child-output-dir> [run-budget-secs [--compiler-entry]]\n  gen-next --build-generator [--target <linux-arm64>] <parent-prep-dir> <auto-parser-dir> <child-output-dir> [run-budget-secs]"
+        "usage:\n  gen-next [--target <windows-x64-msvc|linux-arm64>] [--no-cache] <parent-prep-dir> <child-output-dir> [run-budget-secs [--compiler-entry]]\n  gen-next --build-generator [--target <windows-x64-msvc|linux-arm64>] <parent-prep-dir> <auto-parser-dir> <child-output-dir> [run-budget-secs]\n  Windows recovery on either command: --no-cache --recovery-seed <absolute-compiler.exe> --seed-sha256 <digest>; the parent directory supplies native services only"
     );
     std::process::exit(2);
 }
@@ -166,13 +265,40 @@ fn run(
         entry,
         TargetFormat::host_default(),
         false,
+        None,
     )
 }
 
 fn admit_parent_compile(
     parent: &Path,
     bridge_digest: blake3::Hash,
+    recovery: Option<&RecoverySeed>,
 ) -> Result<PathBuf, (&'static str, String)> {
+    if let Some(seed) = recovery {
+        use ace_aac_gen1_conformance::preparation_cache as pc;
+        if !ace_aac_gen1_conformance::WINDOWS_MSVC {
+            return Err((
+                "gen-next.seed",
+                "Windows recovery requires a native MSVC host".into(),
+            ));
+        }
+        seed.validate().map_err(|e| ("gen-next.seed", e))?;
+        let tools = std::fs::read_to_string(parent.join(TOOLS_MANIFEST))
+            .map_err(|e| ("gen-next.services", e.to_string()))?;
+        let manifest = pc::parse_tools_manifest(&tools).map_err(|e| ("gen-next.services", e))?;
+        if !manifest.mode.as_deref().is_some_and(pc::is_public_mode)
+            || manifest.bridge.protocol.as_deref() != Some(pc::BRIDGE_PROTOCOL)
+            || manifest.worker.protocol.as_deref() != Some(pc::WORKER_PROTOCOL)
+            || manifest.bridge.digest != bridge_digest.to_hex().as_str()
+        {
+            return Err((
+                "gen-next.services",
+                "invalid recovery service identity or protocol".into(),
+            ));
+        }
+        pc::validate_tools_dir(parent, None, None).map_err(|e| ("gen-next.services", e))?;
+        return Ok(seed.path.clone());
+    }
     let manifest_path = parent.join(COMPILE_MANIFEST);
     let text = std::fs::read_to_string(&manifest_path).map_err(|e| {
         (
@@ -229,6 +355,15 @@ fn admit_parent_compile(
             "parent child compile executable digest differs from compile.manifest".into(),
         ));
     }
+    if ace_aac_gen1_conformance::WINDOWS_MSVC {
+        ace_aac_gen1_conformance::pe::verify_compiler_generation(
+            parent,
+            &lines,
+            &bytes,
+            bridge_digest,
+        )
+        .map_err(|e| ("gen-next.preparation", e))?;
+    }
     Ok(compile_exe)
 }
 
@@ -245,8 +380,21 @@ fn run_for_target(
     entry: Entry,
     target: TargetFormat,
     no_cache: bool,
+    recovery: Option<&RecoverySeed>,
 ) -> Result<String, (&'static str, String)> {
+    if recovery.is_some() && !no_cache {
+        return Err((
+            "gen-next.seed",
+            "recovery cannot use a generation cache".into(),
+        ));
+    }
     let budget = Duration::from_secs(budget_secs);
+    if target != TargetFormat::host_default() {
+        return Err((
+            "gen-next.target",
+            "generation requires the matching native host for child validation".into(),
+        ));
+    }
     let sys_target = match target {
         TargetFormat::PeX64 => "Windows",
         TargetFormat::ElfAarch64 => "Linux",
@@ -255,9 +403,10 @@ fn run_for_target(
     let bridge_exe = parent.join(ace_aac_gen1_conformance::BRIDGE_EXE);
     // Admit parent identities from the preparation manifests.
     let tools_manifest = parent.join(ace_aac_gen1_conformance::TOOLS_MANIFEST);
-    let compile_manifest_text =
-        std::fs::read_to_string(parent.join(COMPILE_MANIFEST)).unwrap_or_default();
-    if compile_manifest_text.starts_with("exp1:") {
+    if recovery.is_none()
+        && std::fs::read_to_string(parent.join(COMPILE_MANIFEST))
+            .is_ok_and(|text| text.starts_with("exp1:"))
+    {
         let _ = ace_aac_gen1_conformance::admit_compile_from(parent)
             .map_err(|detail| ("gen-next.preparation", detail))?;
     }
@@ -278,13 +427,16 @@ fn run_for_target(
             format!("{bridge_exe:?} identity differs from {tools_manifest:?}"),
         ));
     }
-    let compile = admit_parent_compile(parent, bridge_digest)?;
+    let compile = admit_parent_compile(parent, bridge_digest, recovery)?;
     let compile_digest = digest_file(&compile)
         .map_err(|e| ("gen-next.preparation", format!("read {compile:?}: {e}")))?;
 
     // Materialize the whole subject S with entry source zero, followed by
     // sorted module stems, including the canonical synthesized sources.
     create_child_output(child).map_err(|e| ("gen-next.output", format!("{child:?}: {e}")))?;
+    let seed_record = recovery
+        .map(|seed| seed.verify_compiler(child, budget))
+        .transpose()?;
     let project = child.join("s-project");
     std::fs::create_dir(&project).map_err(|e| ("gen-next.io", e.to_string()))?;
     let mut inventory: Vec<String> = Vec::new();
@@ -650,6 +802,7 @@ fn run_for_target(
                 ace_native::link_driver::COMPILER_STACK_RESERVE,
             )
             .map_err(|e| ("gen-next.link", format!("{e:?}")))?;
+            verify_child_pe(&image.exe_path)?;
             (image.exe_path, image.receipt_path)
         }
         TargetFormat::ElfAarch64 => {
@@ -680,7 +833,11 @@ fn run_for_target(
     // Validate the entry before making its image and identity manifest visible.
     let (target_exe, manifest_name, fingerprint, validation) = match entry {
         Entry::Boot => {
-            let (target_exe, manifest_name) = boot_child_names(parent);
+            let (target_exe, manifest_name) = if recovery.is_some() {
+                ("aac1054-gen2.exe", "gen2.manifest")
+            } else {
+                boot_child_names(parent)
+            };
             (
                 target_exe,
                 manifest_name,
@@ -744,7 +901,7 @@ fn run_for_target(
     ace_native::link_driver::publish_products(&candidate, &child_exe, &child.join(manifest_name))
         .map_err(|e| ("gen-next.publish", format!("{e:?}")))?;
 
-    let gen_manifest = serde_json::json!({
+    let mut gen_manifest = serde_json::json!({
         "schema": "aac-gen-next/1",
         "target": target.target_platform(),
         "entry": entry_tag,
@@ -771,6 +928,9 @@ fn run_for_target(
             "link": link_ms,
         },
     });
+    if let Some(record) = seed_record {
+        gen_manifest["recovery_seed"] = record;
+    }
     let gen_manifest_bytes =
         serde_json::to_vec_pretty(&gen_manifest).map_err(|e| ("gen-next.io", e.to_string()))?;
     write_atomic(&child.join("generation.manifest"), &gen_manifest_bytes)
@@ -784,6 +944,15 @@ fn run_for_target(
         objects.len(),
         child_exe.display(),
     ))
+}
+
+fn verify_child_pe(path: &Path) -> Result<(), (&'static str, String)> {
+    let image = std::fs::read(path).map_err(|e| ("gen-next.io", e.to_string()))?;
+    ace_aac_gen1_conformance::pe::verify_amd64_executable(&image)
+        .map_err(|e| ("gen-next.pe-audit", e))?;
+    ace_aac_gen1_conformance::pe::verify_declared_runtime_imports(&image)
+        .map_err(|e| ("gen-next.pe-audit", e))?;
+    Ok(())
 }
 
 fn boot_child_names(parent: &Path) -> (&'static str, &'static str) {
@@ -1276,13 +1445,34 @@ fn run_build_generator(
     child: &Path,
     budget_secs: u64,
     target: TargetFormat,
+    recovery: Option<&RecoverySeed>,
 ) -> Result<String, (&'static str, String)> {
-    if target != TargetFormat::ElfAarch64 {
+    if target != TargetFormat::host_default() {
         return Err((
             "gen-next.generator",
-            "direct-AAC generator build currently targets linux-arm64 (static ELF64)".into(),
+            "generator smoke verification requires a matching host".into(),
         ));
     }
+    let (sys_target, filename, build_path, image_kind) = match target {
+        TargetFormat::PeX64 => (
+            "Windows",
+            "auto-parser-auto.exe",
+            "aac-direct-native-pe64",
+            "pe",
+        ),
+        TargetFormat::ElfAarch64 => (
+            "Linux",
+            "auto-parser-auto.elf",
+            ace_aac_gen1_conformance::certification::DIRECT_AAC_GENERATOR_BUILD_PATH,
+            "elf",
+        ),
+    };
+    let cli = match target {
+        TargetFormat::PeX64 => {
+            APA_CLI_MAIN_SOURCE.replace("use std.sysplat_lnx.", "use std.sysplat_win.")
+        }
+        TargetFormat::ElfAarch64 => APA_CLI_MAIN_SOURCE.to_owned(),
+    };
     let budget = Duration::from_secs(budget_secs);
     let bridge_exe = parent.join(ace_aac_gen1_conformance::BRIDGE_EXE);
     let tools_manifest = parent.join(ace_aac_gen1_conformance::TOOLS_MANIFEST);
@@ -1303,7 +1493,7 @@ fn run_build_generator(
             format!("{bridge_exe:?} identity differs from {tools_manifest:?}"),
         ));
     }
-    let compile = admit_parent_compile(parent, bridge_digest)?;
+    let compile = admit_parent_compile(parent, bridge_digest, recovery)?;
     let compile_bytes =
         std::fs::read(&compile).map_err(|e| ("gen-next.preparation", e.to_string()))?;
     let compile_digest = blake3::hash(&compile_bytes);
@@ -1311,6 +1501,9 @@ fn run_build_generator(
 
     let src_root = auto_parser_dir.join("bootstrap/auto-parser-auto");
     create_child_output(child).map_err(|e| ("gen-next.output", format!("{child:?}: {e}")))?;
+    let seed_record = recovery
+        .map(|seed| seed.verify_compiler(child, budget))
+        .transpose()?;
     let project = child.join("apa-project");
     std::fs::create_dir(&project).map_err(|e| ("gen-next.io", e.to_string()))?;
 
@@ -1340,12 +1533,12 @@ fn run_build_generator(
 
     let std_dir = project.join("std");
     std::fs::create_dir_all(&std_dir).map_err(|e| ("gen-next.io", e.to_string()))?;
-    for (module, source) in collect_reachable_std_modules(&[APA_CLI_MAIN_SOURCE], target) {
+    for (module, source) in collect_reachable_std_modules(&[&cli], target) {
         std::fs::write(std_dir.join(format!("{module}.at")), source.as_bytes())
             .map_err(|e| ("gen-next.io", e.to_string()))?;
         inventory.push(format!("std/{module}"));
     }
-    std::fs::write(project.join("main.at"), APA_CLI_MAIN_SOURCE.as_bytes())
+    std::fs::write(project.join("main.at"), cli.as_bytes())
         .map_err(|e| ("gen-next.io", e.to_string()))?;
     inventory.sort();
     inventory.insert(0, "main".to_string());
@@ -1368,11 +1561,25 @@ fn run_build_generator(
     let stdlib_digest = stdlib_hasher.finalize();
 
     // 1. Direct AAC compilation via Gen{k} `aac1053-compile.exe` (zero ace-core/a2x-rust/rustc).
-    let (abc, compile_ms) =
-        compile_project(&compile, &project, &inventory_text, child, budget, "Linux")?;
+    let (abc, compile_ms) = compile_project(
+        &compile,
+        &project,
+        &inventory_text,
+        child,
+        budget,
+        sys_target,
+    )?;
     let abc_sha256 = sha256_hex(&abc);
+    if digest_file(&compile).map_err(|e| ("gen-next.io", e.to_string()))? != compile_digest
+        || digest_file(&bridge_exe).map_err(|e| ("gen-next.io", e.to_string()))? != bridge_digest
+    {
+        return Err((
+            "gen-next.identity",
+            "generator tools changed during compilation".into(),
+        ));
+    }
 
-    // 2. Machine-backend lowering via `ace-aac-bridge` (Cranelift AArch64 objects).
+    // 2. Machine-backend lowering via `ace-aac-bridge` (Cranelift target objects).
     let bridge_started = std::time::Instant::now();
     let decoded =
         ace_av_core::abc::decode_abc(&abc).map_err(|e| ("gen-next.abc", format!("{e:?}")))?;
@@ -1387,12 +1594,16 @@ fn run_build_generator(
     if mode == ace_aac_bridge::Mode::NativeCollections {
         mode = ace_aac_bridge::Mode::NativeHostedCollections;
     }
-    let domains = ace_aac_bridge::Domains::spark(mode).ok_or_else(|| {
-        (
-            "gen-next.bridge",
-            format!("unsupported Spark bridge mode: {mode:?}"),
-        )
-    })?;
+    let domains = match target {
+        TargetFormat::PeX64 => ace_aac_bridge::Domains::windows(mode),
+        TargetFormat::ElfAarch64 => ace_aac_bridge::Domains::spark(mode).ok_or_else(|| {
+            (
+                "gen-next.bridge",
+                format!("unsupported Spark bridge mode: {mode:?}"),
+            )
+        })?,
+    };
+    let passes = format!("project;system={sys_target};typed=1;artifact=mir+abc");
     let grammar_digest = digest_parts(
         "aac-gen-next apa-grammar v1",
         [generator_source_sha256.as_bytes()],
@@ -1404,7 +1615,7 @@ fn run_build_generator(
             "aac-gen-next apa-passes v1",
             [
                 compile_digest.as_bytes().as_slice(),
-                b"project;system=Linux;typed=1;artifact=mir+abc".as_slice(),
+                passes.as_bytes(),
                 expected_schema.as_bytes(),
             ],
         )
@@ -1465,13 +1676,16 @@ fn run_build_generator(
             .collect(),
         initializers: module.init.clone(),
     };
-    let bridge = ace_aac_bridge::Client::new(&bridge_exe)
-        .map_err(|e| ("gen-next.bridge", e.to_string()))?;
+    let bridge =
+        ace_aac_bridge::Client::new(&bridge_exe).map_err(|e| ("gen-next.bridge", e.to_string()))?;
     let (response, bytes) = bridge
         .run(&request, &abc)
         .map_err(|e| ("gen-next.bridge", e.to_string()))?;
     let ace_aac_bridge::Outcome::Objects {
-        units, runtime, ..
+        units,
+        wrapper,
+        runtime,
+        ..
     } = response.outcome
     else {
         return Err((
@@ -1493,41 +1707,63 @@ fn run_build_generator(
     }
     let bridge_ms = bridge_started.elapsed().as_millis();
 
-    // 3. Static ELF64 ARM64 link (`ld.lld -static --build-id=none`) + strict runtime audit.
+    // Link only the requested native format. Both branches audit the
+    // actual image and run the same independent FIPS 180-4 smoke control.
     let link_started = std::time::Instant::now();
     let libraries = ace_aac_gen1_conformance::native_runtime_libraries(runtime)
         .map_err(|detail| ("gen-next.link", detail))?;
-    let runtime_archive = libraries.first().ok_or_else(|| {
-        (
-            "gen-next.link",
-            "ACE_AAC_COLLECTIONS_LIB required for Spark ARM64 hosted ELF link".into(),
-        )
-    })?;
     let link_dir = child.join("link");
-    let staged_elf = link_dir.join("auto-parser-auto.elf");
-    let elf_link = ace_native::link_driver::link_aarch64_hosted_elf(
-        &objects,
-        remaining,
-        &link_dir,
-        runtime_archive,
-        &staged_elf,
-    )
-    .map_err(|e| ("gen-next.link", format!("{e:?}")))?;
-    let elf_bytes =
-        std::fs::read(&elf_link.exe_path).map_err(|e| ("gen-next.io", e.to_string()))?;
-    ace_aac_gen1_conformance::elf::verify_declared_elf_runtime(&elf_bytes)
-        .map_err(|e| ("gen-next.elf-audit", e))?;
+    let image = match target {
+        TargetFormat::PeX64 => {
+            let linked = ace_native::link_driver::link_only_with_stack(
+                &objects,
+                remaining,
+                &wrapper.symbol,
+                &link_dir,
+                &libraries,
+                "aac-gen-next-auto-parser",
+                ace_native::link_driver::COMPILER_STACK_RESERVE,
+            )
+            .map_err(|e| ("gen-next.link", format!("{e:?}")))?;
+            verify_child_pe(&linked.exe_path)?;
+            linked.exe_path
+        }
+        TargetFormat::ElfAarch64 => {
+            let runtime_archive = libraries.first().ok_or_else(|| {
+                (
+                    "gen-next.link",
+                    "ACE_AAC_COLLECTIONS_LIB required for Spark ARM64 hosted ELF link".into(),
+                )
+            })?;
+            let linked = ace_native::link_driver::link_aarch64_hosted_elf(
+                &objects,
+                remaining,
+                &link_dir,
+                runtime_archive,
+                &link_dir.join(filename),
+            )
+            .map_err(|e| ("gen-next.link", format!("{e:?}")))?;
+            let bytes =
+                std::fs::read(&linked.exe_path).map_err(|e| ("gen-next.io", e.to_string()))?;
+            ace_aac_gen1_conformance::elf::verify_declared_elf_runtime(&bytes)
+                .map_err(|e| ("gen-next.elf-audit", e))?;
+            linked.exe_path
+        }
+    };
+    let image_bytes = std::fs::read(&image).map_err(|e| ("gen-next.io", e.to_string()))?;
     let link_ms = link_started.elapsed().as_millis();
 
-    // 4. Smoke-verify the compiled static ELF64 on FIPS 180-4 SHA-256("abc").
     let smoke_dir = child.join("smoke");
     std::fs::create_dir_all(&smoke_dir).map_err(|e| ("gen-next.io", e.to_string()))?;
     let smoke_in = smoke_dir.join("in.txt");
     let smoke_out = smoke_dir.join("out.txt");
     std::fs::write(&smoke_in, b"abc").map_err(|e| ("gen-next.io", e.to_string()))?;
-    let mut smoke_cmd = Command::new(&elf_link.exe_path);
+    let mut smoke_cmd = Command::new(&image);
+    smoke_cmd.env_clear();
+    if let Some(system_root) = std::env::var_os("SystemRoot") {
+        smoke_cmd.env("SystemRoot", system_root);
+    }
     smoke_cmd
-        .env_clear()
         .env("APA_MODE", "sha256")
         .env("APA_INPUT", &smoke_in)
         .env("APA_OUTPUT", &smoke_out);
@@ -1557,19 +1793,19 @@ fn run_build_generator(
         ));
     }
 
-    let final_elf = child.join("auto-parser-auto.elf");
-    std::fs::copy(&elf_link.exe_path, &final_elf).map_err(|e| ("gen-next.io", e.to_string()))?;
+    let final_image = child.join(filename);
+    std::fs::write(&final_image, &image_bytes).map_err(|e| ("gen-next.io", e.to_string()))?;
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&final_elf, std::fs::Permissions::from_mode(0o755))
+        std::fs::set_permissions(&final_image, std::fs::Permissions::from_mode(0o755))
             .map_err(|e| ("gen-next.io", e.to_string()))?;
     }
-    let elf_sha256 = sha256_hex(&elf_bytes);
-    let elf_blake3 = blake3::hash(&elf_bytes).to_hex().to_string();
-    let meta = serde_json::json!({
+    let image_sha256 = sha256_hex(&image_bytes);
+    let image_blake3 = blake3::hash(&image_bytes).to_hex().to_string();
+    let mut meta = serde_json::json!({
         "schema": "m8.a2.generator-direct-aac-build/1",
-        "build_path": ace_aac_gen1_conformance::certification::DIRECT_AAC_GENERATOR_BUILD_PATH,
+        "build_path": build_path,
         "target": target.target_platform(),
         "compiler_exe_sha256": compile_sha256,
         "compiler_exe_blake3": compile_digest.to_hex().to_string(),
@@ -1577,10 +1813,6 @@ fn run_build_generator(
         "generator_source_sha256": generator_source_sha256,
         "abc_bytes": abc.len(),
         "abc_sha256": abc_sha256,
-        "elf_bytes": elf_bytes.len(),
-        "elf_sha256": elf_sha256,
-        "elf_blake3": elf_blake3,
-        "static_elf_audit": true,
         "rustc_invoked": false,
         "a2r_invoked": false,
         "ace_core_invoked": false,
@@ -1590,6 +1822,16 @@ fn run_build_generator(
             "link": link_ms,
         },
     });
+    if let Some(record) = seed_record {
+        meta["recovery_seed"] = record;
+    }
+    meta[format!("{image_kind}_bytes")] = serde_json::json!(image_bytes.len());
+    meta[format!("{image_kind}_sha256")] = serde_json::json!(image_sha256);
+    meta[format!("{image_kind}_blake3")] = serde_json::json!(image_blake3);
+    meta[match target {
+        TargetFormat::PeX64 => "pe_import_audit",
+        TargetFormat::ElfAarch64 => "static_elf_audit",
+    }] = serde_json::json!(true);
     write_atomic(
         &child.join("generator-build.json"),
         &(serde_json::to_string_pretty(&meta).unwrap() + "\n").into_bytes(),
@@ -1597,11 +1839,11 @@ fn run_build_generator(
     .map_err(|e| ("gen-next.io", e.to_string()))?;
 
     Ok(format!(
-        "gen-next --build-generator OK: build_path={} compile_ms={compile_ms} bridge_ms={bridge_ms} link_ms={link_ms} abc={}B abc_sha256={abc_sha256} elf={}B elf_sha256={elf_sha256} out={}",
-        ace_aac_gen1_conformance::certification::DIRECT_AAC_GENERATOR_BUILD_PATH,
+        "gen-next --build-generator OK: build_path={} compile_ms={compile_ms} bridge_ms={bridge_ms} link_ms={link_ms} abc={}B abc_sha256={abc_sha256} {image_kind}={}B {image_kind}_sha256={image_sha256} out={}",
+        build_path,
         abc.len(),
-        elf_bytes.len(),
-        final_elf.display()
+        image_bytes.len(),
+        final_image.display()
     ))
 }
 
@@ -1629,8 +1871,8 @@ fn extract_std_module_refs(src: &str, out: &mut std::collections::BTreeSet<Strin
     let mut i = 0usize;
     while i + 4 <= bytes.len() {
         if &bytes[i..i + 3] == b"std" {
-            let prev_is_ident = i > 0
-                && (bytes[i - 1].is_ascii_alphanumeric() || bytes[i - 1] == b'_');
+            let prev_is_ident =
+                i > 0 && (bytes[i - 1].is_ascii_alphanumeric() || bytes[i - 1] == b'_');
             if !prev_is_ident {
                 let sep_len = if bytes.get(i + 3) == Some(&b'.') {
                     1
@@ -1674,8 +1916,7 @@ fn collect_reachable_std_modules(
     app_sources: &[&str],
     target: TargetFormat,
 ) -> Vec<(String, String)> {
-    let mut catalog: std::collections::BTreeMap<String, String> =
-        std::collections::BTreeMap::new();
+    let mut catalog: std::collections::BTreeMap<String, String> = std::collections::BTreeMap::new();
     for (stem, source) in ace_core::source::packages::stdlib_assembled_files()
         .into_iter()
         .chain(ace_core::source::packages::stdlib_sys_files())
@@ -1881,7 +2122,35 @@ fn store_stage2_cache(
 }
 
 #[cfg(test)]
+#[path = "../../support/pe_fixture.rs"]
+mod pe_fixture;
+
+#[cfg(test)]
 mod tests {
+    #[test]
+    fn recovery_rejects_cache_wrong_target_foreign_image_and_tamper() {
+        use super::{sha256_hex, RecoverySeed, TargetFormat};
+        let root = ace_aac_gen1_conformance::scratch("recovery-seed");
+        let path = root.join("seed.exe");
+        let pe = super::pe_fixture::synthetic_pe(b"seed");
+        let hash = sha256_hex(&pe);
+        let pin =
+            |target, no_cache| RecoverySeed::new(path.clone(), hash.clone(), target, no_cache);
+        assert!(pin(TargetFormat::PeX64, false).is_err());
+        assert!(pin(TargetFormat::ElfAarch64, true).is_err());
+        let seed = pin(TargetFormat::PeX64, true).unwrap();
+        assert!(seed.validate().is_err());
+        std::fs::write(&path, &pe).unwrap();
+        seed.validate().unwrap();
+        let foreign = b"\x7fELF";
+        std::fs::write(&path, foreign).unwrap();
+        assert!(seed.validate().unwrap_err().contains("SHA-256 mismatch"));
+        let wrong =
+            RecoverySeed::new(path, sha256_hex(foreign), TargetFormat::PeX64, true).unwrap();
+        assert!(wrong.validate().is_err());
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
     #[test]
     fn bridge_identity_distinguishes_module_boundaries_and_component_roles() {
         use super::digest_parts;

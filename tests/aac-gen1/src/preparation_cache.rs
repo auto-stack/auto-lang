@@ -389,6 +389,8 @@ pub fn validate_host_image(bytes: &[u8]) -> Result<(), String> {
     if crate::SPARK {
         validate_arm64_linux_elf(bytes)
             .map_err(|err| format!("expected an ARM64 Linux ELF host executable: {err}"))
+    } else if crate::WINDOWS_MSVC {
+        crate::pe::verify_amd64_executable(bytes)
     } else {
         Ok(())
     }
@@ -595,9 +597,9 @@ pub fn parse_compile_manifest(text: &str) -> Result<CompileManifest, String> {
             "frontend" => manifest.frontend = Some(value.to_owned()),
             "frontend_mode" => manifest.frontend_mode = Some(value.to_owned()),
             "handwritten_syntax_files" => {
-                let parsed: usize = value.parse().map_err(|err| {
-                    format!("compile manifest handwritten_syntax_files: {err}")
-                })?;
+                let parsed: usize = value
+                    .parse()
+                    .map_err(|err| format!("compile manifest handwritten_syntax_files: {err}"))?;
                 manifest.handwritten_syntax_files = Some(parsed);
             }
             "implementation" => manifest.implementation = Some(value.to_owned()),
@@ -1326,7 +1328,9 @@ fn read_cached_entry(entry: &Path, expected: &ExpectedEntry) -> Result<CachedEnt
                 return Err(format!("entry receipt {field} mismatch"));
             }
         }
-        if value.get("handwritten_syntax_files").and_then(|v| v.as_u64())
+        if value
+            .get("handwritten_syntax_files")
+            .and_then(|v| v.as_u64())
             != Some(expected.handwritten_syntax_files as u64)
         {
             return Err("entry receipt handwritten_syntax_files mismatch".into());
@@ -2163,12 +2167,20 @@ mod tests {
         }
     }
 
+    fn synthetic_host(extra: &[u8]) -> Vec<u8> {
+        if crate::WINDOWS_MSVC {
+            crate::pe_fixture::synthetic_pe(extra)
+        } else {
+            synthetic_elf(extra)
+        }
+    }
+
     fn write_fixture_dir(tag: &str) -> (PathBuf, PathBuf, PathBuf) {
         let root = crate::scratch(tag);
         let bridge = root.join("bridge-src.exe");
         let worker = root.join("worker-src.exe");
-        fs::write(&bridge, synthetic_elf(b"AQ01AR01")).unwrap();
-        fs::write(&worker, synthetic_elf(b"gen1worker/1")).unwrap();
+        fs::write(&bridge, synthetic_host(b"AQ01AR01")).unwrap();
+        fs::write(&worker, synthetic_host(b"gen1worker/1")).unwrap();
         (root, bridge, worker)
     }
 
@@ -2184,7 +2196,7 @@ mod tests {
             ctx.timings.a2r_emit_ms += t1.elapsed().as_millis().max(1);
             let t2 = Instant::now();
             std::thread::sleep(Duration::from_millis(1));
-            let bytes = synthetic_elf(&[marker, b'C', b'O', b'M', b'P']);
+            let bytes = synthetic_host(&[marker, b'C', b'O', b'M', b'P']);
             fs::write(&ctx.compiler_path, bytes).unwrap();
             ctx.timings.rustc_link_ms += t2.elapsed().as_millis().max(1);
             ctx.children.push(serde_json::json!({
@@ -2524,7 +2536,7 @@ mod tests {
 
         // Replace the worker with a different but protocol-compatible image.
         let alt_worker = root.join("worker-alt.exe");
-        fs::write(&alt_worker, synthetic_elf(b"gen1worker/1-alt")).unwrap();
+        fs::write(&alt_worker, synthetic_host(b"gen1worker/1-alt")).unwrap();
         let alt_digest = blake3::hash(&fs::read(&alt_worker).unwrap())
             .to_hex()
             .to_string();
@@ -2822,12 +2834,15 @@ mod tests {
                 IncrementalPolicy::Disabled,
             )
         };
-        // Wrong architecture and truncated ELF are rejected on hosts that
-        // require complete ARM64 Linux ELF host tools (Spark).
-        if crate::SPARK {
+        // Reject foreign machines and truncated host images before publishing.
+        if crate::SPARK || crate::WINDOWS_MSVC {
             let wrong_arch = root.join("bridge-wrong-arch.exe");
-            let mut bytes = synthetic_elf(b"AQ01AR01");
-            bytes[18..20].copy_from_slice(&62u16.to_le_bytes());
+            let mut bytes = synthetic_host(b"AQ01AR01");
+            if crate::WINDOWS_MSVC {
+                bytes[0x44..0x46].copy_from_slice(&0xaa64u16.to_le_bytes());
+            } else {
+                bytes[18..20].copy_from_slice(&62u16.to_le_bytes());
+            }
             fs::write(&wrong_arch, bytes).unwrap();
             assert!(prepare_with_cache(
                 &req(wrong_arch, worker.clone(), "r-badarch"),
@@ -2836,7 +2851,7 @@ mod tests {
             .is_err());
             assert!(!root.join("r-badarch").exists());
             let truncated = root.join("worker-truncated.exe");
-            let b = synthetic_elf(b"gen1worker/1");
+            let b = synthetic_host(b"gen1worker/1");
             fs::write(&truncated, &b[..b.len() - 5]).unwrap();
             assert!(prepare_with_cache(
                 &req(bridge.clone(), truncated, "r-trunc"),
@@ -2847,7 +2862,7 @@ mod tests {
         }
         // Same protocol but wrong marker (not compatible).
         let bad_proto = root.join("worker-bad-proto.exe");
-        fs::write(&bad_proto, synthetic_elf(b"other/1")).unwrap();
+        fs::write(&bad_proto, synthetic_host(b"other/1")).unwrap();
         assert!(prepare_with_cache(
             &req(bridge.clone(), bad_proto, "r-badproto"),
             fake_builder(1)

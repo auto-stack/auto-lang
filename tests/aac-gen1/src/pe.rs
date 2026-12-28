@@ -81,6 +81,100 @@ fn parse_pe32_plus(bytes: &[u8]) -> Result<PeLayout, String> {
     })
 }
 
+/// Validate the executable kind and the mapped entry before trusting its digest.
+/// Host tools may import a different runtime than freestanding generated PEs.
+pub fn verify_amd64_executable(bytes: &[u8]) -> Result<(), String> {
+    let layout = parse_pe32_plus(bytes)?;
+    let flags = read_le(bytes, layout.pe_off + 22, 2)?;
+    if read_le(bytes, layout.pe_off + 4, 2)? != 0x8664 || flags & 0x2002 != 0x0002 {
+        return Err("expected an AMD64 PE32+ executable, not a DLL or foreign image".into());
+    }
+    let entry = read_le(bytes, layout.opt_off + 16, 4)?;
+    let mut mapped = false;
+    for index in 0..layout.num_sections {
+        let section = layout.sec_off + index * 40;
+        let start = read_le(bytes, section + 12, 4)?;
+        let size = read_le(bytes, section + 16, 4)?;
+        let raw = read_le(bytes, section + 20, 4)?;
+        if size > 0 && raw + size > bytes.len() as u64 {
+            return Err("truncated PE section".into());
+        }
+        if read_le(bytes, section + 36, 4)? & 0x2000_0000 != 0
+            && entry >= start
+            && entry < start + size
+        {
+            mapped = true;
+        }
+    }
+    if entry == 0 || !mapped {
+        return Err("PE has no mapped executable entry".into());
+    }
+    Ok(())
+}
+
+/// Shared admission for self-hosted Windows compilers in both the worker
+/// and generation driver. A child is not a public Gen1 preparation.
+pub fn verify_compiler_generation(
+    parent: &std::path::Path,
+    lines: &[&str],
+    image: &[u8],
+    bridge_digest: blake3::Hash,
+) -> Result<(), String> {
+    use sha2::{Digest, Sha256};
+    let target = crate::certification::TargetFormat::PeX64.target_platform();
+    verify_amd64_executable(image)?;
+    verify_declared_runtime_imports(image)?;
+    crate::preparation_cache::validate_tools_dir(parent, None, None)?;
+    let generated: serde_json::Value = serde_json::from_slice(
+        &std::fs::read(parent.join("generation.manifest"))
+            .map_err(|e| format!("read generation.manifest: {e}"))?,
+    )
+    .map_err(|e| format!("parse generation.manifest: {e}"))?;
+    let field = |key: &str| {
+        let mut values = lines.iter().filter_map(|line| line.strip_prefix(key));
+        let first = values.next();
+        if values.next().is_some() {
+            None
+        } else {
+            first
+        }
+    };
+    let sha = format!("{:x}", Sha256::digest(image));
+    let frontend = crate::preparation_cache::FRONTEND_MODE_GENERATED;
+    if field("target=") != Some(target)
+        || field("image-sha256=") != Some(sha.as_str())
+        || field("frontend_mode=") != Some(frontend)
+        || field("handwritten_syntax_files=") != Some("0")
+        || generated["schema"] != "aac-gen-next/1"
+        || generated["entry"] != "compiler"
+        || generated["child_exe"] != crate::COMPILE_EXE
+        || generated["target"] != target
+        || generated["frontend_mode"] != frontend
+        || generated["handwritten_syntax_files"] != 0
+        || generated["image_sha256"] != sha
+        || generated["bridge_digest"] != bridge_digest.to_hex().as_str()
+        || generated["image_blake3"] != blake3::hash(image).to_hex().as_str()
+        || generated["image_bytes"] != image.len()
+        || generated["parent_compiler_digest"].as_str() != lines.get(2).copied()
+        || generated["runtime_identity"].as_str() != lines.get(4).copied()
+    {
+        return Err("child generation target or image identity mismatch".into());
+    }
+    for (key, name) in [
+        ("bridge-source=", "source_digest"),
+        ("bridge-grammar=", "grammar_digest"),
+        ("bridge-stdlib=", "stdlib_digest"),
+        ("abc=", "s_abc_blake3"),
+        ("abc-sha256=", "s_abc_sha256"),
+    ] {
+        let digest = field(key).ok_or_else(|| format!("missing or duplicate {key}"))?;
+        if digest.len() != 64 || generated[name] != digest {
+            return Err(format!("child generation {name} mismatch"));
+        }
+    }
+    Ok(())
+}
+
 fn rva_to_offset(bytes: &[u8], layout: &PeLayout, rva: usize) -> Result<usize, String> {
     for i in 0..layout.num_sections {
         let s = layout.sec_off + i * 40;
@@ -146,7 +240,11 @@ pub fn verify_declared_runtime_imports(bytes: &[u8]) -> Result<Vec<String>, Stri
     }
     let unexpected: Vec<String> = imports
         .iter()
-        .filter(|name| !DECLARED_OS_IMPORT_PREFIXES.iter().any(|p| name.starts_with(p)))
+        .filter(|name| {
+            !DECLARED_OS_IMPORT_PREFIXES
+                .iter()
+                .any(|p| name.starts_with(p))
+        })
         .cloned()
         .collect();
     if !unexpected.is_empty() {

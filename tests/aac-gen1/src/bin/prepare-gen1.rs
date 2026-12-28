@@ -16,7 +16,8 @@ use ace_aac_gen1_conformance::{
 /// -> Cranelift, no A2R/rustc generation). `release` currently uses A2R ->
 /// rustc/LLVM at the fixed measured optimization level. Unknown modes,
 /// duplicated/conflicting arguments and missing tools are refused before any
-/// output is published. The original single-directory non-Spark form is kept.
+/// output is published. Windows defaults to the public release (A2R) route
+/// and also prepares the boot PE unless ACE_PREPARE_GEN1_COMPILE_ONLY=1.
 ///
 /// Requires ACE_AAC_COLLECTIONS_LIB (absolute path of the prepared
 /// ace-collections-runtime library, profile runtime-release recommended;
