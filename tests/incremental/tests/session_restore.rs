@@ -937,11 +937,15 @@ fn child_process_restore_probe() {
         Err(_) => {
             let dir = scratch("probe-standalone");
             drop(warmup_persisted(SOURCE, "d_main", &[], &dir, PROJECT).unwrap());
-            let session = restore_strict(SOURCE, "d_main", &[], &dir, PROJECT).unwrap();
-            assert_eq!(session.counters().get("restore_frontend_admitted"), 1);
-            assert_eq!(session.counters().get("restore_units_admitted"), 3);
-            assert_eq!(value(&session), 3);
-            fs::remove_dir_all(dir).unwrap();
+            // Each session owns the journal until it drops, including on reopen.
+            for _ in 0..2 {
+                let session = restore_strict(SOURCE, "d_main", &[], &dir, PROJECT).unwrap();
+                assert_eq!(session.counters().get("restore_frontend_admitted"), 1);
+                assert_eq!(session.counters().get("restore_units_admitted"), 3);
+                assert_eq!(value(&session), 3);
+            }
+            fs::remove_dir_all(&dir).unwrap();
+            assert!(!dir.try_exists().unwrap());
             return;
         }
     };

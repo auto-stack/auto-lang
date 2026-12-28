@@ -30,19 +30,7 @@ fn run_int_program(tag: &str, src: &str) -> Result<i32, String> {
             .filter(|(n, _)| n != "main.at"),
     );
     let product = lane::product_from_files(tag, &files, "app::main")?;
-    let av = ace_av::modules::packages::PackageAvTarget::cold(
-        &lane::scratch(&format!("av-{tag}")),
-        &product,
-    )
-    .map_err(|e| format!("av cold {tag}: {e}"))?;
-    let limits = ace_av_core::ExecLimits {
-        max_steps: lane::AV_MAX_STEPS,
-        wall: std::time::Duration::from_secs(lane::AV_WALL_SECS),
-        ..ace_av_core::ExecLimits::default()
-    };
-    let (out, _trace) =
-        ace_av_core::execute_program(&av.current, &limits, &ace_av_core::CancelFlag::default());
-    match out {
+    match lane::run_product(tag, &product)? {
         ace_av_core::contract::ExecOutcome::Success {
             value: ace_av_core::contract::Value::I32(v),
             ..

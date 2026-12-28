@@ -16,6 +16,7 @@
 //! text (six-axis nested domain hash, page key framing, admission codes,
 //! decision taxonomy), so any divergence in any case changes the bytes.
 
+use ace_av_core::{CancelFlag, ExecOutcome};
 use ace_core::source::cst::FrontBudget;
 use ace_core::source::packages::{
     AssemblyBackend, PackageAssemblyContext, PackageDiagnostic, ProviderChoice, TargetOs,
@@ -127,6 +128,23 @@ fn describe(ds: &[PackageDiagnostic]) -> String {
     )
 }
 
+/// Run a cold AV target in a private store, releasing its journal before cleanup.
+pub fn run_product(tag: &str, product: &PackageProduct) -> Result<ExecOutcome, String> {
+    let dir = scratch(&format!("av-{tag}"));
+    let result = ace_av::modules::packages::PackageAvTarget::cold(&dir, product)
+        .map_err(|e| format!("av cold {tag}: {e}"))
+        .map(|av| {
+            let limits = ace_av_core::ExecLimits {
+                max_steps: AV_MAX_STEPS,
+                wall: std::time::Duration::from_secs(AV_WALL_SECS),
+                ..ace_av_core::ExecLimits::default()
+            };
+            ace_av_core::execute_program(&av.current, &limits, &CancelFlag::default()).0
+        });
+    std::fs::remove_dir_all(&dir).map_err(|e| format!("av cleanup {}: {e}", dir.display()))?;
+    result
+}
+
 /// Compile + run one generated driver main: `use app.<module>.<fn>` imports
 /// the case function, `main` calls it unqualified (the packages lane binds
 /// the three-segment path), returning the observed string bytes.
@@ -135,18 +153,8 @@ pub fn run_case(tag: &str, module: &str, func: &str, call: &str) -> Result<Vec<u
     let mut files = incremental_modules();
     files.push(("main.at".to_string(), main_src));
     let product = product_from_files(tag, &files, "app::main")?;
-    let av =
-        ace_av::modules::packages::PackageAvTarget::cold(&scratch(&format!("av-{tag}")), &product)
-            .map_err(|e| format!("av cold {tag}: {e}"))?;
-    let limits = ace_av_core::ExecLimits {
-        max_steps: AV_MAX_STEPS,
-        wall: std::time::Duration::from_secs(AV_WALL_SECS),
-        ..ace_av_core::ExecLimits::default()
-    };
-    let (out, _trace) =
-        ace_av_core::execute_program(&av.current, &limits, &ace_av_core::CancelFlag::default());
-    match out {
-        ace_av_core::contract::ExecOutcome::Success {
+    match run_product(tag, &product)? {
+        ExecOutcome::Success {
             value: ace_av_core::contract::Value::Str(h),
             ..
         } => Ok(h.bytes().to_vec()),
@@ -168,18 +176,8 @@ pub fn run_files_str(
     files.extend_from_slice(extra);
     files.push(("main.at".to_string(), main_src));
     let product = product_from_files(tag, &files, "app::main")?;
-    let av =
-        ace_av::modules::packages::PackageAvTarget::cold(&scratch(&format!("av-{tag}")), &product)
-            .map_err(|e| format!("av cold {tag}: {e}"))?;
-    let limits = ace_av_core::ExecLimits {
-        max_steps: AV_MAX_STEPS,
-        wall: std::time::Duration::from_secs(AV_WALL_SECS),
-        ..ace_av_core::ExecLimits::default()
-    };
-    let (out, _trace) =
-        ace_av_core::execute_program(&av.current, &limits, &ace_av_core::CancelFlag::default());
-    match out {
-        ace_av_core::contract::ExecOutcome::Success {
+    match run_product(tag, &product)? {
+        ExecOutcome::Success {
             value: ace_av_core::contract::Value::Str(h),
             ..
         } => String::from_utf8(h.bytes().to_vec()).map_err(|e| format!("{tag}: non-utf8 observable: {e}")),
@@ -208,18 +206,8 @@ pub fn run_int(tag: &str, module: &str, func: &str, call: &str) -> Result<i32, S
     let mut files = incremental_modules();
     files.push(("main.at".to_string(), main_src));
     let product = product_from_files(tag, &files, "app::main")?;
-    let av =
-        ace_av::modules::packages::PackageAvTarget::cold(&scratch(&format!("av-{tag}")), &product)
-            .map_err(|e| format!("av cold {tag}: {e}"))?;
-    let limits = ace_av_core::ExecLimits {
-        max_steps: AV_MAX_STEPS,
-        wall: std::time::Duration::from_secs(AV_WALL_SECS),
-        ..ace_av_core::ExecLimits::default()
-    };
-    let (out, _trace) =
-        ace_av_core::execute_program(&av.current, &limits, &ace_av_core::CancelFlag::default());
-    match out {
-        ace_av_core::contract::ExecOutcome::Success {
+    match run_product(tag, &product)? {
+        ExecOutcome::Success {
             value: ace_av_core::contract::Value::I32(v),
             ..
         } => Ok(v),
