@@ -33,6 +33,7 @@ use ace_lowering::{
 use std::path::Path;
 
 pub mod generated_world;
+pub mod release;
 
 /// Numbers the scratch dirs of one process so two concurrent builds
 /// never share one.
@@ -493,6 +494,7 @@ pub fn build_root(
         None,
         None,
         ace_core::source::age_package::w2::supports_wave2(capabilities),
+        None,
     )
 }
 
@@ -547,6 +549,7 @@ fn build_root_from_program(
     graphics_hook: Option<(&str, String)>,
     root_component: Option<&ace_core::source::age_component::RootComponentLocation>,
     wave2: bool,
+    release: Option<&release::BuildInfo>,
 ) -> Result<AcmodProduct, MnError> {
     if std::env::var("ACE_DUMP_MIR").is_ok() {
         eprintln!("BUILD_ROOT_ENTER funcs_hint={}", program.cell_names.len());
@@ -1051,6 +1054,14 @@ fn build_root_from_program(
         .file_stem()
         .map(|s| s.to_string_lossy().into_owned())
         .unwrap_or_else(|| "module".to_string());
+    let storage = release.is_some()
+        && module
+            .host_imports
+            .iter()
+            .any(|import| import.symbol.starts_with("auto.widget.storage."));
+    if storage {
+        exports.extend(release::STORAGE.iter().map(|name| name.to_string()));
+    }
     let size = crate::acmod_state::state_size(&module)?;
     let (dll_path, receipt_path, receipt) = publish_root(
         out_dir,
@@ -1059,7 +1070,7 @@ fn build_root_from_program(
         &exports,
         &libs,
         |filename, sha| {
-            receipt_json_root(
+            let mut json = receipt_json_root(
                 &program,
                 &module,
                 &entries,
@@ -1074,7 +1085,11 @@ fn build_root_from_program(
                 graphics_hook.as_ref().map(|(name, _)| *name),
                 root_component,
                 wave2,
-            )
+            );
+            if let Some(info) = release {
+                info.add_to_receipt(&mut json, storage);
+            }
+            json
         },
     )?;
 
@@ -1225,6 +1240,23 @@ pub fn build_root_package_with_node(
     support_libs: &[std::path::PathBuf],
     hook: Option<&str>,
 ) -> Result<AcmodProduct, MnError> {
+    build_package_inner(
+        units, entry, entry_node, alias, capabilities, out_dir, support_libs, hook, None,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn build_package_inner(
+    units: &[ace_core::source::packages::PackageModuleInput],
+    entry: &str,
+    entry_node: Option<&str>,
+    alias: LegacyWidgetAlias,
+    capabilities: &[String],
+    out_dir: &Path,
+    support_libs: &[std::path::PathBuf],
+    hook: Option<&str>,
+    release: Option<&release::BuildInfo>,
+) -> Result<AcmodProduct, MnError> {
     if std::env::var("ACE_DUMP_MIR").is_ok() {
         eprintln!(
             "BUILD_ROOT_PACKAGE_ENTER entry={entry} node={entry_node:?} units={}",
@@ -1241,6 +1273,9 @@ pub fn build_root_package_with_node(
         entry_node,
     )
     .map_err(|ds| front_door_error(&ds))?;
+    // Authored hashes and component location are the loader's binding.
+    // The receipt also binds the adapted source and any generated overlay.
+    let units = release.map_or(units, |info| info.authored.as_slice());
     let entry_src = units
         .iter()
         .find(|unit| format!("{}::{}", unit.package, unit.id) == entry)
@@ -1256,7 +1291,10 @@ pub fn build_root_package_with_node(
             )
         })
         .collect();
-    let root_component = checked.root_component;
+    let mut root_component = checked.root_component;
+    if release.is_some() {
+        release::restore_root(&entry_src, &mut root_component)?;
+    }
     let program = ace_core::source::age_component::ComponentEventProgram {
         checked: checked.checked,
         fields: checked.fields,
@@ -1289,6 +1327,7 @@ pub fn build_root_package_with_node(
         graphics_hook,
         Some(&root_component),
         ace_core::source::age_package::w2::supports_wave2(capabilities),
+        release,
     )
 }
 

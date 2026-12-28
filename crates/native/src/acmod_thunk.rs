@@ -102,7 +102,7 @@ fn emit_text_thunk_lane(
             format!("text leaf `{leaf}` does not have the `() -> Str` frame a thunk can call"),
         ));
     }
-    let isa = emit::make_isa()?;
+    let isa = crate::acmod::release::isa()?;
     let builder = ObjectBuilder::new(isa, "mn8-acmod-text", default_libcall_names())
         .map_err(|e| MnError::Backend(format!("object builder: {e}")))?;
     let mut om = ObjectModule::new(builder);

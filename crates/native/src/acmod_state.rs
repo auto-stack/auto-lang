@@ -867,7 +867,7 @@ pub(crate) fn emit_scalar_read_coff(
             format!("invalid stateful scene evaluator {target}"),
         ));
     }
-    let isa = emit::make_isa()?;
+    let isa = crate::acmod::release::isa()?;
     let builder = ObjectBuilder::new(isa, "acmod-scene-read", default_libcall_names())
         .map_err(|error| MnError::Backend(format!("object builder: {error}")))?;
     let mut om = ObjectModule::new(builder);
@@ -981,7 +981,7 @@ pub fn emit_scene_batch_record_coff(
         ));
     }
 
-    let isa = emit::make_isa()?;
+    let isa = crate::acmod::release::isa()?;
     let builder = ObjectBuilder::new(isa, "acmod-batch-read", default_libcall_names())
         .map_err(|error| MnError::Backend(format!("object builder: {error}")))?;
     let mut om = ObjectModule::new(builder);
@@ -1170,7 +1170,7 @@ pub(crate) fn emit_state_support(
     wave2: bool,
 ) -> Result<Vec<u8>, MnError> {
     emit::admit_stateful_module(module)?;
-    let isa = emit::make_isa()?;
+    let isa = crate::acmod::release::isa()?;
     let builder = ObjectBuilder::new(isa, "mn8-state-root", default_libcall_names())
         .map_err(|e| MnError::Backend(format!("object builder: {e}")))?;
     let mut om = ObjectModule::new(builder);
@@ -1217,6 +1217,20 @@ pub(crate) fn emit_state_support(
                 }
             })
             .collect();
+        // A release UI must not trace every string operation to stderr.
+        // This is scoped to the linked text runtime, not the host process.
+        let trace_ops = if crate::acmod::release::active() {
+            Some(
+                om.declare_function(
+                    crate::console::LANG_TRACE_OPS_SYMBOL,
+                    Linkage::Import,
+                    &sig(vec![AbiParam::new(types::I32)], vec![]),
+                )
+                .map_err(|e| MnError::Backend(format!("declare ac_rt_trace_ops: {e}")))?,
+            )
+        } else {
+            None
+        };
         // PLAN-1167: a module whose code touches the collections runtime
         // initializes it once here (allocator installed, budgets opened)
         // before any handler runs.
@@ -1242,6 +1256,11 @@ pub(crate) fn emit_state_support(
             vec![AbiParam::new(types::I32)],
             |fb| {
                 let state = entry_params(&fb)[0];
+                if let Some(trace_id) = trace_ops {
+                    let trace = om.declare_func_in_func(trace_id, fb.func);
+                    let off = fb.ins().iconst(types::I32, 0);
+                    fb.ins().call(trace, &[off]);
+                }
                 if let Some(init_id) = collections_init {
                     let init_fn = om.declare_func_in_func(init_id, fb.func);
                     let guest = fb.ins().iconst(types::I64, 1 << 20);
@@ -2632,7 +2651,7 @@ fn emit_entry_wrapper(
     scalar_copy_out: bool,
     layout: &Layout,
 ) -> Result<Vec<u8>, MnError> {
-    let isa = emit::make_isa()?;
+    let isa = crate::acmod::release::isa()?;
     let builder = ObjectBuilder::new(isa, "mn8-state-call", default_libcall_names())
         .map_err(|e| MnError::Backend(format!("object builder: {e}")))?;
     let mut om = ObjectModule::new(builder);

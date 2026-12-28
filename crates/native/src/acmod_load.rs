@@ -795,6 +795,22 @@ pub fn parse_receipt(json: &str) -> Result<Receipt, MnError> {
             }
         }
     }
+    if let Some(storage) = value.get("storage_exports") {
+        if root.is_none()
+            || value["build"]["profile"] != "release"
+            || value["build"]["backend"] != "cranelift"
+            || value["build"]["opt_level"] != "speed"
+            || value["build"]["target"] != "x86_64-pc-windows-msvc"
+            || storage != &serde_json::json!(acmod::release::STORAGE)
+        {
+            return Err(mismatch("invalid release storage export contract"));
+        }
+        for name in acmod::release::STORAGE {
+            if !symbols.insert(name.to_owned()) {
+                return Err(mismatch("duplicate release storage export"));
+            }
+        }
+    }
     // PLAN-1172: `host` and `host_services` come together or not at all;
     // the bind entry is part of the module's export identity.
     let host = match (value.get("host"), value.get("host_services")) {

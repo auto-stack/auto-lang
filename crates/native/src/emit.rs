@@ -1703,7 +1703,11 @@ fn emit_unit_coff_mode(
         None => None,
     };
     let f = &unit.funcs[0];
-    let isa = make_isa_for_target(target)?;
+    let isa = if mode == lower::LowerMode::Stateful && crate::acmod::release::active() {
+        crate::acmod::release::isa()?
+    } else {
+        make_isa_for_target(target)?
+    };
     let conv = isa.default_call_conv();
     let obj_name = format!("mn8-{}", f.name);
     let builder = ObjectBuilder::new(isa, obj_name, default_libcall_names())

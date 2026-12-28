@@ -11,6 +11,8 @@
 //! - `build-module <file.at> --output <dir>` — an AutoUI/`node` component
 //!   program as a LOADABLE module (PLAN-1097 T-02): `<stem>.acmod.dll` +
 //!   the `<stem>.acmod.json` receipt a host binds to;
+//! - `build-package <source-dir> --entry <package::module> --release ...` —
+//!   a multi-module Windows x64 AGE application with authored source hashes;
 //! - `backend [--json]` — the OBSERVABLE switch state (per profile).
 //!
 //! Products: the exe plus `<stem>.ac-link.txt`, a receipt carrying the old
@@ -43,6 +45,20 @@ fn main() -> ExitCode {
         return ExitCode::from(EXIT_USAGE);
     };
     match cmd {
+        "build-package" => match ace_native::acmod::release::build(&args[1..]) {
+            Ok(product) => {
+                println!(
+                    "{}\n{}",
+                    product.module_path.display(),
+                    product.receipt_path.display()
+                );
+                ExitCode::SUCCESS
+            }
+            Err(error) => {
+                eprintln!("ac-native build-package: {error}");
+                ExitCode::from(EXIT_PIPELINE)
+            }
+        },
         "backend" => print_backend(&args[1..]),
         "build" => match parse_build(&args[1..]) {
             Ok(req) => report(run_build(&req, None)),
@@ -74,7 +90,7 @@ fn main() -> ExitCode {
         }
         other => {
             eprintln!(
-                "unknown command `{other}`; expected build|build-source|build-module|backend"
+                "unknown command `{other}`; expected build|build-source|build-module|build-package|backend"
             );
             ExitCode::from(EXIT_USAGE)
         }
@@ -89,6 +105,7 @@ fn usage() {
         "  build-module <file.at> [--output <dir>] [--capability <name>]... [--support-lib <lib>] [--node-alias <accept|reject>]"
     );
     eprintln!("                    compile an AutoUI/`node` component program to <stem>.acmod.dll + <stem>.acmod.json");
+    eprintln!("  {}", ace_native::acmod::release::USAGE);
     eprintln!("  backend [--json]   print the AC_NATIVE_BACKEND switch state (per profile)");
 }
 
