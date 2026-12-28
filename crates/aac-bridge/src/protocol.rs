@@ -98,6 +98,19 @@ impl Domains {
         })
     }
 
+    /// The existing native-object service on a local GNU AMD64 host.
+    /// Scheduler, collections, CT and hosted requests have no AMD64 route.
+    pub fn linux_amd64(mode: Mode) -> Option<Self> {
+        let target = ace_native::mn_target::TargetDesc::LINUX_X86_64;
+        (mode == Mode::NativeObjects).then(|| Self {
+            build: target.triple().into(),
+            host: target.triple().into(),
+            target: target.triple().into(),
+            abi: target.abi_tag().into(),
+            execution: "native-object".into(),
+        })
+    }
+
     pub fn windows(mode: Mode) -> Self {
         let (abi, execution) = match mode {
             Mode::NativeObjects => (ace_native::config::MN_ABI, "native-object"),

@@ -8,6 +8,7 @@ mod foreign;
 mod protocol;
 mod worker;
 
+pub use execution::linux_amd64_objects;
 pub use foreign::{ForeignConfig, ForeignPermit};
 pub use protocol::{
     CtFacts, Domains, Failure, FailureKind, InputIdentity, Mode, NativeRuntime, Object, Options,

@@ -26,8 +26,15 @@ pub(crate) fn run(
         target_arch = "aarch64",
         target_env = "gnu"
     ));
+    let linux_amd64 = cfg!(all(
+        target_os = "linux",
+        target_arch = "x86_64",
+        target_env = "gnu"
+    ));
     let expected = if spark {
         Domains::spark(request.mode)
+    } else if linux_amd64 {
+        Domains::linux_amd64(request.mode)
     } else if cfg!(all(windows, target_arch = "x86_64", target_env = "msvc")) {
         Some(Domains::windows(request.mode))
     } else {
@@ -37,6 +44,16 @@ pub(crate) fn run(
         return Err(Failure::admission(
             "bridge.domains",
             "build, host, target, execution domain or ABI is outside the local service contract",
+        ));
+    }
+    if linux_amd64
+        && (request.external_provider.is_some()
+            || request.options.observe_lifecycle
+            || request.options.lang_nonce != 0)
+    {
+        return Err(Failure::admission(
+            "bridge.domains",
+            "AMD64 native objects require stateless, unobserved execution without foreign bindings",
         ));
     }
     if spark && request.external_provider.is_some() && request.mode != Mode::NativeObjects {
@@ -217,6 +234,7 @@ pub(crate) fn run(
     #[cfg(test)]
     EXECUTION_ENTRIES.with(|entries| entries.set(entries.get() + 1));
     match request.mode {
+        Mode::NativeObjects if linux_amd64 => linux_amd64_objects(&loaded),
         Mode::NativeObjects if spark => spark_objects(loaded.module(), request.options.lang_nonce),
         Mode::NativeCollections | Mode::NativeHostedCollections if spark => {
             spark_collections_objects(
@@ -438,6 +456,98 @@ fn append_object(object: emit::UnitObject, payload: &mut Vec<u8>) -> Result<Obje
         len: len as u32,
         hash,
     })
+}
+
+fn standalone_profile(profile: &str, capabilities: &[String]) -> bool {
+    use ace_av_core::contract::{AV_DATA_PROFILE, AV_PROFILE};
+    matches!(profile, AV_PROFILE | AV_DATA_PROFILE)
+        && capabilities.iter().all(|cap| cap == "av.aggregates/1")
+}
+
+#[test]
+fn standalone_profile_rejects_extra_runtime_contracts() {
+    use ace_av_core::contract::*;
+    assert!(standalone_profile(AV_PROFILE, &[]));
+    assert!(standalone_profile(
+        AV_DATA_PROFILE,
+        &["av.aggregates/1".into()]
+    ));
+    for profile in [
+        AV_OWNED_PROFILE,
+        AV_COLLECTIONS_PROFILE,
+        AV_CLOSURES_PROFILE,
+        AV_HOST_CONSOLE_PROFILE,
+    ] {
+        assert!(!standalone_profile(profile, &[]));
+    }
+    for cap in [
+        TEXT_RUNTIME_CAPABILITY,
+        TEXT_CASE_CAPABILITY,
+        "platform.mem",
+    ] {
+        assert!(!standalone_profile(AV_DATA_PROFILE, &[cap.into()]));
+    }
+}
+
+/// Share only emission of verified, self-contained objects across the local
+/// GNU service and the explicit host-side cross-build. No target code runs.
+pub fn linux_amd64_objects(
+    loaded: &ace_av_core::abc_verify::LoadedModule,
+) -> Result<(Outcome, Vec<u8>), Failure> {
+    use ace_native::{config, linux_support, mn_target::TargetDesc, symbols};
+    let m = loaded.module();
+    if !loaded.executable()
+        || m.is_unit
+        || !m.host_imports.is_empty()
+        || !m.globals.is_empty()
+        || !m.init.is_empty()
+        || !standalone_profile(&m.profile, &m.capabilities)
+    {
+        return Err(Failure::admission(
+            "bridge.closure",
+            "expected a stateless executable closure without host imports or runtime services",
+        ));
+    }
+    let entry = &m.funcs[m.entry as usize];
+    if !m.sig_of(entry.sig).is_some_and(|sig| {
+        sig.params.is_empty() && matches!(m.types.get(sig.result as usize), Some(MirType::I32))
+    }) {
+        return Err(Failure::admission(
+            "bridge.entry",
+            "expected a zero-argument i32 entry",
+        ));
+    }
+    let symbol = symbols::function_symbol(&m.owner, &entry.name);
+    let mut payload = Vec::new();
+    let mut units = Vec::new();
+    for part in ace_av::cache::split_units(m)
+        .map_err(|e| Failure::admission("bridge.units", format!("{e:?}")))?
+    {
+        let obj = emit::emit_language_unit_elf_with(&part, false).map_err(native_failure)?;
+        units.push(append_object(obj, &mut payload)?);
+    }
+    let support = linux_support::emit_linux_support_object_for(TargetDesc::LINUX_X86_64)
+        .map_err(native_failure)?;
+    let shim = |symbol: &str, bytes| emit::UnitObject {
+        symbol: symbol.into(),
+        imports: vec![],
+        bytes,
+    };
+    units.push(append_object(
+        shim(config::LINUX_START_TRAMPOLINE, support),
+        &mut payload,
+    )?);
+    let startup = emit::emit_language_wrapper_elf(&symbol, false, false).map_err(native_failure)?;
+    let wrapper = append_object(shim(config::START_SYMBOL, startup), &mut payload)?;
+    Ok((
+        Outcome::Objects {
+            entry: symbol,
+            units,
+            wrapper,
+            runtime: NativeRuntime::None,
+        },
+        payload,
+    ))
 }
 
 fn spark_objects(module: &MirModule, nonce: u64) -> Result<(Outcome, Vec<u8>), Failure> {
