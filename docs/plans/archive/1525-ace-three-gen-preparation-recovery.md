@@ -126,6 +126,8 @@ stage: merge · r1 · prepared / landed / canonical_verified · AC-04。主线 7
 - 按 1449、1482 的 Spark 等价验证，cargo test --offline --locked -p ace-native --lib --test spark_async_port_1479 --test spark_elf_1391 --test spark_object_1390 --test spark_runtime_1404 -- --test-threads=1 --skip audit1027_utf_02，77 通过、28 忽略、10 过滤（2.036 s）。runtime 单跑 --ignored project_entry collection_ownership collection_error_cleanup 为 3/3，9 过滤（0.661 s）。显式 --lib spark_1338 -- --ignored --test-threads=1 --nocapture 为 7/7，69 过滤，142 真实请求（16.433 s）。双模式以 public/{debug,release} 执行 --features spark-integration --test spark_gen1 --test spec_param_hir，各 5+4 通过（25.613/18.557 s）。无新增未处理告警。最终顶层收据 c1a40e950c84706f…。
 - 归档准备。核 P、专树及兄弟树均无链接和进程引用。第一轮与失败汇总分区、临时副本、复审、制备缓存、public、选择与执行目录全部在本 scope，编译目录在本专树，无外置安装、持有或其他待清理路径。待清理回执。
 
+stage: merge · archived / cleaned · outcome: pass。归档 9b7f233320，计划/复审/报告 SHA256 前缀 1a2c828b2dfe、1417d8218f57、857dffe7e260，27 个本地链接有效。Spark 全组 find -P、lstat、工作树身份与进程引用复核后移除 ~/autostack/.wt/lang-1525/{auto-lang,auto-down,auto-parser} 和组目录（65979 文件、31575957464 字节），删除 plan-1525-dev。P=~/autostack/plan-artifacts/plan-1525 再验后移除 3776 件、4326052706 字节，policy.json 从 active 转 deleted，无持有、无遗留。批次 covered_commit c8dcf43a21 后已归档 1517～1519、1523～1525，无整十交付或里程碑完成。D-1483-01 关闭，后续 1483 另行同源重制。
+
 ## 10. 待澄清事项
 
 用户已确认优先执行。无权豁免固定组、改写历史签收或改变产品认证门。
