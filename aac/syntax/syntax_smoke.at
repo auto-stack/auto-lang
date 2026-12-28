@@ -44,6 +44,7 @@ use app.syntax_lexer.lex_all_in_slots
 use app.syntax_lexer.has_line_text_alternatives
 use app.syntax_cst.canonical
 use app.syntax_cst.assert_lossless
+use app.syntax_cst.finish_eof_trivia
 use app.syntax_cst.reconstruct
 use app.syntax_lexer.tok_start
 use app.syntax_lexer.tok_end
@@ -336,6 +337,7 @@ pub fn dump_case(profile Str, sample Str) Str {
     if (root < 0) {
         return "PARSE_ERR"
     }
+    finish_eof_trivia(t, ef, decls, root, paged_len(srcb))
     var out = "root=" + itoa(root) + " nodes=" + itoa(paged_len(t) / 8) + " edges=" + itoa(paged_len(ef) / 2) + "|"
     var n = 0
     for (n < paged_len(t) / 8) {
@@ -389,6 +391,7 @@ fn parse_source(profile Str, srcb List<List<int>>, depth int, work int, position
     if (root < 0) {
         return "PARSE_ERR " + itoa(-root)
     }
+    finish_eof_trivia(t, ef, decls, root, paged_len(srcb))
     if (!reconstructs_input(t, ef, decls, root, srcb, paged_len(srcb))) {
         return "LOSSLESS_ERR"
     }
@@ -411,6 +414,7 @@ pub fn project_case(profile Str, sample Str, source_id int, origin_id int) Str {
     if (root < 0) {
         return "PARSE_ERR " + itoa(-root)
     }
+    finish_eof_trivia(t, ef, decls, root, paged_len(srcb))
     if (!reconstructs_input(t, ef, decls, root, srcb, paged_len(srcb))) {
         return "LOSSLESS_ERR"
     }
@@ -759,6 +763,7 @@ fn reparse_edit(pg List<int>, cs List<int>, old_toks List<List<int>>, old_input 
         if (cold_root < 0) {
             return cold_root
         }
+        finish_eof_trivia(old_nodes, old_edges, old_decls, cold_root, paged_len(old_input))
         candidates = edit_graft_candidates(old_decls, old_nodes, old_edges, old_toks, splice, paged_len(old_input), start, end)
         paged_push(graft, 1)
         paged_push(graft, paged_get(splice, 3))
@@ -813,6 +818,7 @@ fn edit_report(pg List<int>, nodes List<List<int>>, edges List<List<int>>, decls
     if (root < 0) {
         return "INCR_ERR " + itoa(-root) + " " + render_diag(pg, diags)
     }
+    finish_eof_trivia(nodes, edges, decls, root, new_len)
     if (!reconstructs_input(nodes, edges, decls, root, snap, new_len)) {
         return "LOSSLESS_ERR"
     }

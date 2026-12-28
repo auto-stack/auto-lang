@@ -22,6 +22,7 @@ use app.paged.paged_get
 use app.paged.paged_len
 use app.paged.paged_new
 use app.paged.paged_push
+use app.paged.paged_push2
 use app.syntax_program.token_kind
 use app.syntax_program.rule_kind
 use app.syntax_program.kind_error
@@ -104,6 +105,54 @@ pub fn abs_range(t List<List<int>>, decls List<List<int>>, n int, out List<List<
     let s = base + nstart(t, n)
     paged_set(out, 0, s)
     paged_set(out, 1, s + nlen(t, n))
+    return 0
+}
+
+// PLAN-1436: EOF trivia belongs to the document, outside any reusable
+// declaration. The retained parser can flush it on an inner list frame.
+// Finalize the actual edges before graft selection, projection or traversal.
+// The parser publishes the root's live edge slice last (parse_finish).
+pub fn finish_eof_trivia(t List<List<int>>, ef List<List<int>>, decls List<List<int>>, root int, size int) int {
+    var owner = root
+    for (ncc(t, owner) > 0) {
+        let first = nfc(t, owner)
+        let count = ncc(t, owner)
+        let last = paged_get(ef, (first + count - 1) * 2)
+        if ((nflags(t, last) & flag_trivia()) != 0) {
+            if (owner == root) { return 0 }
+            // Only a contiguous, unlabelled leaf suffix ending at the actual
+            // source boundary can move. Validate it before modifying either arena.
+            var cut = count
+            var end = size
+            for (cut > 0 && (nflags(t, paged_get(ef, (first + cut - 1) * 2)) & flag_trivia()) != 0) {
+                let at = (first + cut - 1) * 2
+                let leaf = paged_get(ef, at)
+                if (paged_get(ef, at + 1) != no_field() || ncc(t, leaf) != 0 || nlen(t, leaf) <= 0) { return 0 }
+                var start = nstart(t, leaf)
+                let decl = ndecl(t, leaf)
+                if (decl > 0) { start = start + decl_origin(decls, decl - 1) }
+                if (start + nlen(t, leaf) != end) { return 0 }
+                end = start
+                cut = cut - 1
+            }
+            // Do not turn a trivia-only construct into a token. Parent spans
+            // already exclude trivia, so no semantic range needs adjusting.
+            if (cut == 0 || nfc(t, root) + ncc(t, root) != paged_len(ef) / 2) { return 0 }
+            var k = cut
+            for (k < count) {
+                let leaf = paged_get(ef, (first + k) * 2)
+                paged_set(t, leaf * 8 + 1, end)
+                paged_set(t, leaf * 8 + 7, 0)
+                paged_push2(ef, leaf, no_field())
+                end = end + nlen(t, leaf)
+                k = k + 1
+            }
+            paged_set(t, owner * 8 + 4, cut)
+            paged_set(t, root * 8 + 4, ncc(t, root) + count - cut)
+            return count - cut
+        }
+        owner = last
+    }
     return 0
 }
 

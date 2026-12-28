@@ -1148,6 +1148,45 @@ shared_corpus_case!(aac1046_corpus_patterns, "09_patterns/nested-match.case.ad",
 shared_corpus_case!(aac1046_corpus_types, "08_types/variants.case.ad", "010-named-enum-payload");
 
 #[test]
+fn aac1046_eof_trivia_stays_at_document_root_after_edit_and_repair() {
+    let prefix = "// λ\r\nfn twice(x int) int { return x * 2 }\n";
+    let body = "fn main() int { let f = twice; return f(21)";
+    let start = prefix.len() + body.len();
+    let closed = format!("{prefix}{body} }}");
+    // The final list in the recovered script item must not absorb the
+    // whitespace or comment when the declaration loses its closing brace.
+    for tail in ["", "\r\n", "  // 尾部\r\n"] {
+        let open = format!("{prefix}{body}{tail}");
+        let expected = rust_oracle("auto", &open);
+        assert!(!expected.ends_with("DIAGS\n"));
+        let cold = obs("parse", "auto", &open);
+        assert_eq!(cold, expected);
+        if !tail.is_empty() {
+            let last = cold
+                .split_once("DIAGS\n")
+                .unwrap()
+                .0
+                .lines()
+                .last()
+                .unwrap();
+            assert!(last.starts_with(" n") && last.contains("~:"), "{last}");
+            assert!(last.contains(&format!(",{})", open.len())), "{last}");
+        }
+        for (before, replacement, after) in [(&closed, tail, &open), (&open, " }", &closed)] {
+            let edit = (start as i32, before.len() as i32, replacement);
+            let hot = run_native_case("edit", "auto", before.as_str(), Some(edit)).unwrap();
+            let tree = hot
+                .strip_prefix("INCR|")
+                .unwrap()
+                .split_once("SPLICE ")
+                .unwrap()
+                .0;
+            assert_eq!(tree, rust_oracle("auto", after));
+        }
+    }
+}
+
+#[test]
 fn aac1046_corpus_text() {
     use ace_core::source::{fstr::desugar_fstrings, parse_program_with, SourceProfile};
 
