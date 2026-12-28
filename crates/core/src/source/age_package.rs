@@ -2623,6 +2623,15 @@ fn detect_eager_seed_messages(
 ) -> std::collections::BTreeSet<String> {
     let mut seeds = std::collections::BTreeSet::new();
     if is_root_mod {
+        // The legacy desktop timer always sends Tick after mounting. Compile
+        // the timer with Init so their transitive store handlers share one
+        // checked closure instead of recompiling on the first interactive frame.
+        if comp.model.as_ref().is_some_and(|m| {
+            m.span.slice(mod_src).split_whitespace().collect::<Vec<_>>()
+                .windows(3).any(|w| w == ["var", "interval", "int"])
+        }) && comp.handlers.iter().any(|h| h.message == "Tick" && h.params_text.is_empty()) {
+            seeds.insert("Tick".to_string());
+        }
         seeds.insert("Init".to_string());
     }
     let comp_src = comp.full_span.slice(mod_src);
