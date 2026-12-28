@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1525
-status: drafting
+status: executing
 feature_name: ace-three-gen-preparation-recovery
 author: [Codex]
 created_at: 2026-12-28
@@ -20,7 +20,7 @@ total_steps: 6
 
 ## 0. 变更摘要
 
-1483 合流核验发现已交付的三代测试前置与 M8 生产者不兼容。另案恢复固定组在干净 Spark 专树独立运行的能力。修复合回后由 1483 在原树重制并复审受影响部分。待用户确认。
+1483 合流核验发现已交付的三代测试前置与 M8 生产者不兼容。另案恢复固定组在干净 Spark 专树独立运行的能力。修复合回后由 1483 在原树重制并复审受影响部分。用户已确认 r1。
 
 ## 1. 目标
 
@@ -89,6 +89,8 @@ cargo t ace-aac-gen1 --run-prepared "$P/prepared/prepared.json" --out "$P/valida
 
 stage: new · PLAN-1525 r1 · Spark 取号 a47ab315f0 · outcome: pass（起草） · next: 用户确认 §0～8 后 work。1483 的原审批未覆盖独立三代认证工具修复。
 
+stage: work · 用户已确认 PLAN-1525 r1（e722d97299 §0～8，blob c63c9b781a25730c7d186b296835ffe5df41f824），优先恢复三代认证制备，保留认证标准和资源预算。next: T-01。
+
 ## 10. 待澄清事项
 
-由用户确认是否优先插入此独立修复。无权豁免固定组、改写历史签收或改变产品认证门。
+用户已确认优先执行。无权豁免固定组、改写历史签收或改变产品认证门。
