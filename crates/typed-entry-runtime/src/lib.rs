@@ -30,6 +30,12 @@
 #[path = "../../text-runtime/src/freestanding_memory.rs"]
 mod freestanding_memory;
 
+// Numeric scalar and typed-trap units both import fmod/fmodf. Include only
+// the arithmetic, as a second no_std runtime would own another panic handler.
+#[cfg(all(windows, target_arch = "x86_64"))]
+#[path = "../../text-runtime/src/float_remainder.rs"]
+mod float_remainder;
+
 use core::ptr::{read_unaligned, read_volatile, write_unaligned, write_volatile};
 
 const STD_INPUT_HANDLE: i32 = -10;

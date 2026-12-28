@@ -545,11 +545,9 @@ pub fn link_only_with_net(
     )
 }
 
-/// PE stack reserve of the self-hosted compiler image (PLAN-1143): the same
-/// 16 MiB the rustc-built stage driver links with. The default 1 MiB reserve
-/// overflowed when the Gen2 compiler (native code, deeper frames) compiled
-/// the whole subject S.
-pub const COMPILER_STACK_RESERVE: u64 = 16 * 1024 * 1024;
+/// PE stack for compiler images only. Gen2 and the recovered HIR checker
+/// have deep call chains on Win64. The ordinary application default is unchanged.
+pub const COMPILER_STACK_RESERVE: u64 = 32 * 1024 * 1024;
 
 /// [`link_only`] with an explicit `/stack:<reserve>` (bytes) on the link line.
 pub fn link_only_with_stack(
@@ -696,7 +694,8 @@ fn link_only_impl(
     cmd.arg("/subsystem:console");
     cmd.arg(format!("/out:{}", tmp_exe.display()));
     if let Some(bytes) = stack_reserve {
-        cmd.arg(format!("/stack:{bytes}"));
+        // A bootstrap fixed point compares the raw PE, including its COFF timestamp.
+        cmd.arg("/timestamp:0").arg(format!("/stack:{bytes}"));
     }
     for obj in &stage {
         cmd.arg(obj.display().to_string());

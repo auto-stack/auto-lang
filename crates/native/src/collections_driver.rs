@@ -486,6 +486,7 @@ impl MnDriver {
             id,
             obs,
             true,
+            None,
         )?;
         Ok((
             build,
@@ -787,6 +788,7 @@ impl MnDriver {
             manifest_id,
             obs,
             execute,
+            None,
         )
     }
 
@@ -890,6 +892,7 @@ impl MnDriver {
             manifest_id.clone(),
             &mut obs,
             true,
+            None,
         )?;
         let run = run.ok_or_else(|| bad("missing restored execution"))?;
         let mint_origins: Vec<_> = regions.iter().map(|region| region.item.start).collect();
@@ -953,6 +956,7 @@ impl MnDriver {
             manifest_id,
             obs,
             execute,
+            None,
         )
     }
     /// The shared restore verification chain: manifest identity, runtime
@@ -1173,7 +1177,8 @@ impl MnDriver {
             ));
         }
         let mut identity = blake3::Hasher::new();
-        identity.update(b"mn.hosted-collections/1");
+        identity.update(b"mn.hosted-collections/2");
+        identity.update(&link_driver::COMPILER_STACK_RESERVE.to_le_bytes());
         identity.update(runtime_hash.as_bytes());
         let (lld, sdk, kernel32) = link_driver::collections_link_identities()?;
         for tool in [&lld, &sdk, &kernel32] {
@@ -1224,6 +1229,7 @@ impl MnDriver {
             None,
             obs,
             false,
+            Some(link_driver::COMPILER_STACK_RESERVE),
         )?;
         Ok(build)
     }
@@ -1240,6 +1246,7 @@ impl MnDriver {
         manifest_id: Option<String>,
         obs: &mut Obs,
         execute: bool,
+        stack_reserve: Option<u64>,
     ) -> Result<(MnBuild, Option<link_driver::PeRun>), MnError> {
         self.last_collections_run = None;
         let mut knobs = self.resource_knobs;
@@ -1285,18 +1292,31 @@ impl MnDriver {
         let result = (|| {
             let linked = obs.span("link", |o| {
                 o.counter("link_invocations", 1);
-                link_driver::link_only(
-                    &objects,
-                    &wrapper,
-                    START_SYMBOL,
-                    &candidate_dir,
-                    &if self.test_omit_collections_runtime {
-                        Vec::new()
-                    } else {
-                        vec![library.to_path_buf()]
-                    },
-                    &format!("collections manifest {fp}\n"),
-                )
+                let support = if self.test_omit_collections_runtime {
+                    Vec::new()
+                } else {
+                    vec![library.to_path_buf()]
+                };
+                let receipt = format!("collections manifest {fp}\n");
+                match stack_reserve {
+                    Some(bytes) => link_driver::link_only_with_stack(
+                        &objects,
+                        &wrapper,
+                        START_SYMBOL,
+                        &candidate_dir,
+                        &support,
+                        &receipt,
+                        bytes,
+                    ),
+                    None => link_driver::link_only(
+                        &objects,
+                        &wrapper,
+                        START_SYMBOL,
+                        &candidate_dir,
+                        &support,
+                        &receipt,
+                    ),
+                }
             })?;
             created_products = Some((linked.exe_path.clone(), linked.receipt_path.clone()));
             let run = if execute {

@@ -108,6 +108,8 @@ pub fn prepare(override_library: Option<&Path>) -> Result<Prepared, MnError> {
         root.join("Cargo.toml"),
         root.join("Cargo.lock"),
     ];
+    #[cfg(all(windows, target_arch = "x86_64"))]
+    files.push(root.join("crates/text-runtime/src/float_remainder.rs"));
     source_files(&runtime.join("src"), &mut files)?;
     files.sort();
     // Cargo reads ancestor and user configuration too; bind its bytes.
