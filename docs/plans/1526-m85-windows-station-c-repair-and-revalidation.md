@@ -1,0 +1,120 @@
+---
+plan_id: PLAN-1526
+status: drafting
+feature_name: m85-windows-station-c-repair-and-revalidation
+author: [Codex]
+created_at: 2026-12-28
+updated_at: 2026-12-28
+plan_revision: 1
+priority: P0
+milestone: v0.6-M8.5
+depends_on: [PLAN-1524]
+supersedes_spec_components: []
+new_spec_components: []
+touched_goals: []
+affects: [auto-ac/aac-service-boundary, auto-ac/aac-certification, auto-ac/aac-source-frontend]
+current_step: 0
+total_steps: 9
+---
+
+# [PLAN-1526] M8.5 Station C · Windows x64 适配、复验与 Aunix 交接
+
+## 0. 变更摘要
+
+承接 [PLAN-1524](archive/1524-m85-cde-windows-handoff-kit-and-station-e-cutover-rehearsal.md) 的 Windows 实测。Phase C.1 已在旧候选上完成首轮验证，C-02 通过，其余 10 项前置检查有缺口，C-12 拒绝签发。本案负责 Phase C.2 的修复和 Phase C.3 的同版复验。保留 1524 的历史、首轮失败收据和原验收分母。
+
+## 1. 目标
+
+让真实 Windows x64 用户在无开发目录依赖的环境中显式启用 AACE，完成自举、SDK、前端、FFI、IDE、桌面及升级回退验证。交付可由 VMware Aunix x64 领取的同版 Linux AMD64 制备清单和应用组合。C 通过后立即通知用户开启虚拟机。D 站来宾实跑和 E 站正式切换由各站另行签收。
+
+## 2. 架构方案
+
+沿用 [Design 78 §5](../design/78-v06-aace-and-product-architecture.md#cutover) 与 [M8.5 路线图 §3](../design/strategy/v06-m85-delivery-roadmap.md#station-cd)。生产默认 RACE，显式 `--ace-impl=auto` 或 `AUTO_ACE_IMPL=auto` 选择 AACE。保持五份手写语法文件、原有协议身份、缓存隔离与错误拒绝行为。区分 Windows 宿主 PE、Linux AMD64 客体 ELF 和 Spark ARM64 工具。实现复用现有编译、加载、校验链，禁止通过改写目标字段、放宽校验或静默回退取得成功。
+
+## 3. 技术栈
+
+Spark 主检出 master 只负责本案取号与计划簿记。Windows x64 在 `D:/autostack/.wt/lang-1526/auto-lang` 的 `plan-1526-dev` 上实施，按需在组内检出同版依赖，禁止链接。工具为 MSVC、Rust x86_64-pc-windows-msvc、Python 3、PowerShell、离线 Cargo。开工时登记 `P=D:/autostack/plan-artifacts/plan-1526`，临时文件、日志和安装副本都在 P 下。跨仓产品改动由对应仓独立立项，记录实际交付提交。
+
+## 4. 需求分析与背景调查
+
+[总览](../specs/overview.md)中的多目标语言和 UI 共用宿主能力。按 [服务边界](../specs/auto-ac/aac-service-boundary.md)、[自举认证](../specs/auto-ac/aac-certification.md)、[源码前端](../specs/auto-ac/aac-source-frontend.md) 和 [Windows 手册 §3](../guides/m85-windows-intake-and-runbook.md) 追踪产品入口到最终消费者。
+
+- 首轮使用 auto-lang `4c57dffa3673c3cc6d1f7c06486ea8c99c7fd8a9`、auto-parser `d167ed8917f17a4be2f564573f60f3f341b82021`、auto-ui `05c8068f511bc04f9109745adcf9a6f2451b6116`。Spark 交接清单 SHA-256 为 `4ee156e572e189b377525828d3931397da83cbebba5bacb5af48176ef80e260a`。新案取号基面为 `adf2edb0dba99df1e6e6f723311c145d5786463b`。先复现并做差异核对，禁止把旧候选结果直接转签。
+- 六组样例五路径返回值一致，PE 和同架构 ELF 拒控通过。尚无可安装的 Windows SDK。以更改目标字段的清单作负控，6 个项目显式选择 auto 时均在准入处收到 `aace.sdk/wrong-target`，未调用 AACE。Win64 生成的旧 Gen1 清单阻断 Gen2，checked_events 为 0/12。Python 顶层导入 resource、恢复工具依赖 /proc、自举栈和长路径、打包及安装脚本参数均有平台缺口。
+- M4 去重后 137 过、18 失败、3 原条件忽略，另有 native 驱动缺少 app.semantic_frontend。Parser 在仓外补齐锁文件并用原生宿主包装后达到 40/40，零种子恢复版仍失败。方言插件组 1/8。Win64 宽标量与结构体组 4/6。session_restore.rs 第 476 行对应用例 20/20，第 944 行单例 10/10 复现 OS 32。原始错误、预制缺失、缓存重跑与仓外诊断必须分列。
+- LSP 12/12、AGE 61/61。M5 会话拒绝子目录，UI-290 因缺生成身份 0/3，窗口稳定帧对照依赖仓外脚本。只完成了六组代表样例和静态 aav 共 13 个 AMD64 ELF 的静态检查，尚缺正式 x64 SDK 和产品交接。
+- PLAN-1520～1522 属 Spark 性能研究线。与 1521 共用 Bridge、gen-next 或 CLI 时按实际合入顺序核对接口，不引入实验父件、缓存或指标。已归档的 [1525](archive/1525-ace-three-gen-preparation-recovery.md) 可核对制备流程，Windows 三代仍须实测。
+
+## 5. 详细设计
+
+### Phase C.2 · 修复
+
+1. 以 `scripts/m85_cd_windows_handoff.py` 为交接入口，按实际平台加载系统依赖。对照源码修订手册中无效的测试目标、参数和未实现的命令。所有平台拒控都需命中目标校验，参数解析失败不能充当负控。
+2. 从 `tests/aac-gen1/src/lib.rs` 的制备和读取两端统一 Windows 的模式、产物和源码身份。保留旧格式拒绝。检查恢复后的解析器参数、长路径和栈储备，在构建源头保证可用。逐条检验上一版 ACE、零 Auto 的 AA2R 快照和冻结 RACE 三路恢复。
+3. 由 `scripts/m8_sdk_package.py` 产出真实 Windows 包，经 `crates/auto-host-runtime/src/aace_cli.rs` 和 `crates/auto-lang-ace-host/examples/m8-aace-cli.rs` 消费。校验宿主、目标、文件内容和依赖闭包，保持 ARM64 路径可用。方言插件和产品跨版更新都须先验证再激活，失败后重新读取旧版和用户数据。
+4. 追踪 M4 的清单、Windows 路径转义、STRICT 返回值 1（预期 30）、插值诊断阶段及 native 驱动。用真实项目验证编辑、重开、取消和释放。核对 SignedMode 正例传入的 5 与类型声明，保留非法枚举拒控。清理前释放数据库及最后一个会话持有者，验证修复后再次打开。
+5. 显式 AACE 在 auto-ui 真实会话中验证诊断、跨目录符号、事件和资源回收。窗口按实际应用状态关联呈现帧，保留像素、输入、断连和时限断言。Linux AMD64 制备须从统一候选交叉构建并核对每个成员，Windows 不执行 Linux 或 WSL 测试。
+
+### Phase C.3 · 同版复验
+
+冻结最终候选、外仓提交、锁文件、种子和工具摘要。对改变的输入由 Spark 原站按影响重验并更新交接清单。Windows 以新清单逐项实跑 C-01～C-12。失败保留具名缺口和失败收据。通过后更新路线图 Station C 与手册的交接状态，D、E 保持各自实测状态。
+
+### 规范增量
+
+| delta_id | add/modify/retire | target | before/after | rationale | acceptance IDs |
+|---|---|---|---|---|---|
+| SD-1526-01 | modify | docs/specs/auto-ac/aac-service-boundary.md | 从 Spark SDK 准入扩展到 Windows x64 的显式选择、可迁移消费和恢复 | 宿主与目标不能混用 | AC-01、AC-04 |
+| SD-1526-02 | modify | docs/specs/auto-ac/aac-certification.md | 在现有认证边界上明确 Windows 三代、三路与 Linux AMD64 交接的独立证据 | 防止跨平台转签 | AC-02、AC-06 |
+| SD-1526-03 | modify | docs/specs/auto-ac/aac-source-frontend.md | 补充 Windows 生成前端、方言回退和事件消费的可验边界 | 消费者核对实际生成物 | AC-03、AC-05 |
+
+复审按实交契约定稿。测试夹具修正和纯脚本可移植性不单独增设产品契约。
+
+## 6. 测试设计
+
+本案尚未执行下列验证。先按原始输入重现，再验证修复。命令在对应仓专树执行，Cargo 使用离线锁定依赖。缺失的产品入口在对应任务补齐后执行，记录最终准确命令、退出码、数量、分阶段耗时和平台排除。
+
+| 用例 | 实际入口与独立预期 | 关联验收 |
+|---|---|---|
+| V-01 | 原生 Python 执行 `python -B scripts/test_m85_cde_readiness.py`、`python -B scripts/test_m85_dual_track_gate.py`、`python -B scripts/aace-module-dependencies.py --check --check-m8-isolation`。原收据、错宿主、错提交、缺项、跳过、伪造零差异、缺 C-09 证据和失配 C-11 摘要必须被拒绝 | AC-01、AC-06 |
+| V-02 | `cargo t auto-host-runtime ace-facade`，用 m8-aace-cli 分别省略选择、显式 rust、显式 auto 和环境选项检查六项目。默认不探测 SDK，显式成功须有 AACE 调用且 RACE 为 0。冲突参数、错宿主、污染缓存、缺件和损坏输入均拒绝 | AC-01 |
+| V-03 | `cargo t ace-aac-gen1 ace-aac-bridge ace-native`，prepare-gen1 → gen-next → 第三代，分别核 Boot 和 Compiler 的原始 PE 摘要。按手册做三路独立恢复，零种子用 `cargo build --offline --locked --release`。旧格式、错模式、错目标、过期或篡改清单均在消费前拒绝。复核 1143 的 116 项逐例身份和去向 | AC-02 |
+| V-04 | `cargo t ace-aac-syntax ace-aac-frontend ace-aac-incremental`，重放 portable_frontend、conformance、m7_generated_frontend_default、Parser-022 及真实 checked_events。核 5/5、40/40、12/12、中文 CRLF 与 UTF-16、1425/1437 原拒控、有效与错误语料的阶段和范围 | AC-03 |
+| V-05 | `cargo test --offline --locked -p ace-aac-incremental-conformance --test session_restore -- --test-threads=1`。独立目录重放第 476 行对应单例 20 次、第 944 行对应单例 10 次，清理后查残留并重开。重放 Win64 DLL、结构体、回调、异步取消和末持有者释放，核对计数归零、非法值拒绝和有效正例 | AC-04 |
+| V-06 | 干净目录运行 m5-dialect-rebuild、m8_sdk_package.py、m8_b3_install_upgrade_verify.py。冷装 v1，写 UTF-8 数据，升级 v2，坏包改一字节后激活前拒绝，回退并重开，用户数据 SHA-256 不变。检查无符号链接和开发绝对路径 | AC-01、AC-04 |
+| V-07 | auto-ui 专树运行 auto-lsp、age-ace-session、auto-ui-tools 命名测试和 PLAN-169 真窗。两轨逐一核对诊断、跳转原文件、悬停、UI-290、点击后相机和像素变化，断连、拒绝和退出时无残留。关闭显式配置的早退或 0 用例不计入通过 | AC-05 |
+| V-08 | counter、notes、explorer、launcher、autoterm、settings 同源样例的独立值依次为 32、47、53、61、74、88。核 PE 0x8664 和 ELF 拒控，另核交接应用、ABC、静态 aav、离线 SDK、EM_X86_64、解释器、动态依赖、路径和内容摘要。运行 `python -B scripts/m85_cd_windows_handoff.py --validate-c-receipt <收据> --handoff <同版清单>` 并交叉核对证据 | AC-02、AC-06 |
+
+按实改补齐 `cargo t ace-source ace-av ace-abi ace-foreign-contract ace-a2x ace-adapters` 中相关完整组和下游消费者。work 记录首红和重放，review 独立核对漏项、规避路径、警告和格式，merge 在冻结提交执行受影响组并集并单独核查批量回归是否到期。
+
+## 7. 验收标准
+
+- AC-01（work / review，C-01、C-05）原始工具在 Windows 可直接运行，正式 SDK 和方言插件可离线消费、升级及回退。两轨缓存独立，无静默回落。
+- AC-02（work / review，C-02、C-03、C-07）原生四条编译路径与 AAV 有独立预期，三路恢复到同版候选，Gen2 与 Gen3 PE 固定点满足交接判据，旧项逐例有证据。
+- AC-03（work / review，C-04、C-07）生成模块、事件与 M4 全部适用项通过，原条件排除独列，保留首次超时和复测结果，未获批准的缺口不得计绿。
+- AC-04（work / review，C-06、C-08、C-09）Win64 ABI、资源寿命、安装回退和会话清理实测通过，0 次 OS 32、无残留句柄或临时目录。
+- AC-05（work / review，C-10）真实 Windows 桌面与 IDE 在两轨均通过，外仓变更有可领取的正式提交。
+- AC-06（review / merge，C-11、C-12）同版目标清单和实际内容相符。12 项均有证据，Windows 实机收据校验 0 违例，未决差异及静默回落均为 0，默认 RACE 保持不变。缺一项即不启动 D。
+
+## 8. 执行步骤
+
+- [ ] T-01（work，起点，V-01 / AC-01）核对最新 master 与旧候选差异、外仓锁和取号提交，建立专树，修复 scripts/m7_baseline_audit.py 及交接依赖的 Windows 导入，固定首红。
+- [ ] T-02（work，依赖 T-01，V-03 / AC-02）修复 tests/aac-gen1、tests/aac-syntax/src/m4_checked_events.rs 及 scripts/m8_c1_three_path_recovery.py 的制备、模式、路径、栈和三路恢复。补齐交接清单引用的 scripts/m7_bootstrap_verify.py 或改为可复验的现有命令，逐项核 1143 台账。
+- [ ] T-03（work，依赖 T-02，V-02、V-06 / AC-01、AC-04）在宿主、CLI、SDK、插件和安装脚本打通原生正向路径及坏包回退，重跑六项目。
+- [ ] T-04（work，依赖 T-02，V-04 / AC-03）按 tests/aac-syntax/tests/m4 与生成驱动定位失败，协调 auto-parser 锁文件，重放 M4、M7 及相关消费者。
+- [ ] T-05（work，依赖 T-01，V-05 / AC-04）检查 tests/incremental/tests/session_restore.rs 的会话释放、crates/abi/tests/cases/ffi_2a_repr_c_struct_enum_1306.rs 的枚举正例及 Win64 消费链，保留独立负控。
+- [ ] T-06（work，依赖 T-03～T-05，V-07 / AC-05）验证项目会话与 IDE、组件及真实桌面，按 auto-ui 交付版本重测，保留真实窗口证据。
+- [ ] T-07（work，依赖 T-03、T-04，V-08 / AC-06）补齐交接清单引用的 scripts/prepare_x64_station_d_bundle.py 与 scripts/verify_elf_bundle.py，或接入等价的现有入口。形成 Linux AMD64 SDK 和六应用交接清单，同步更新手册和清单中的命令。
+- [ ] T-08（work，依赖 T-01～T-07，V-01～V-08 / AC-01～AC-06）冻结并核齐同版依赖，按变更范围由上游重验签收。Windows 逐项生成 C 收据，用 scripts/m85_cd_windows_handoff.py 校验，并独立复核原始输入及全部拒控。
+- [ ] T-09（review / merge，依赖 T-08，AC-01～AC-06）独立复审和冻结回归，核验 Spec 增量及路线图，按规约归档。C 通过即通知用户开启 VMware Aunix x64，核实交接包已由 D 接收后再清理，未交接材料按具名持有登记。
+
+## 9. 复审记录
+
+2026-12-28 · stage: new · PLAN-1526 r1 · outcome: pass（计划起草）· next: 用户确认 r1 后进入 work。用户已授权在 Spark 取号、rebase、提交和推送。本轮仅交付计划，§6～8 未执行，未授权切换生产默认。
+
+首轮证据位于 Windows `D:/autostack/plan-artifacts/plan-1524/station-c/`。报告 `windows-validation.md` SHA-256 为 `d1280732f5a6f70308fc8c9eb685af446c0a056636121b37d1931ad00418dc7e`，失败收据 `station-c-windows-receipt.json` SHA-256 为 `91653426be2a3afbbe3ba45300194b793a33d5019adc166da6856e969ab990e0`。保留原始命令记录，仓外对照不作为产品通过证据。
+
+## 10. 待澄清事项
+
+- T-01 由语言仓核对冻结版与现行 Windows 实现，确定受影响上游重验范围。涉及改变固定点判据或跨仓协议的决策，先提交设计复核，沿用现行验收条件直至确认。
+- T-02 由认证负责人追溯 1143 余项。首轮 77 项有逐名或规则依据，2 项推定，37 项缺唯一 ID。拿到原始依据或完成可复核映射后再关闭。
+- T-04、T-06 由 Parser、UI 对应负责人提供同版提交或确认已有支持范围。外仓待交期间可推进独立任务，签发前必须核对实际采用版本。
