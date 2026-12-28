@@ -2,7 +2,7 @@
 
 2026-12-28 · r1 待确认 · [版本总表](../../roadmap-v0.6.md#joint-m4-m13) · [Design 86](../86-v06-typed-instances-and-task-lifetimes.md) · [各期平台责任](v06-m4-m13-platforms.md#stage)
 
-**目前可执行的是 [PLAN-1520](../../plans/1520-aace-native-baseline.md) 的 Spark 原生基线。M9 首批仅提交草案。** [M8.5-C 的 1526](../../plans/1526-m85-windows-station-c-repair-and-revalidation.md) 由 Windows 继续，按原顺序交 D 和 E。预研没有进入 M9 的签收效力，也不为 M8.5 增加前置。M10～M13 尚未立项。
+**[PLAN-1520](../../plans/1520-aace-native-baseline.md) 已在 Spark 启动。M9 首批 4 案均为草案，等待确认。** [M8.5-C 的 1526](../../plans/1526-m85-windows-station-c-repair-and-revalidation.md) 由 Windows 继续，按原顺序交 D 和 E。预研结果单列，不作为 M9 签收依据，也不为 M8.5 增加前置。M10～M13 尚未立项。
 
 <a id="order"></a>
 
@@ -32,12 +32,18 @@
 
 本批以相同源程序和可独立核验的预期比较当前 AAC 与研究模型。各案独占写入目录，不修改现有测试预期。实际命令、义务与待确认项在各自计划中维护。
 
-| 工作 | 产出 | 作用 |
+| 计划与独占目录 | 前置与可复核结果 | 当前状态 |
 |---|---|---|
-| 泛型约束 | 同源一好一坏、名义继承和冲突，有限求解原型 | 先证明确切调用与失败原因 |
-| 实例和编辑 | 可重放的函数体、签名、调用位置、失败恢复序列 | 分清实例身份、内容变化与增量依赖 |
-| 借用与移动 | 资源流转、跨挂起与跨线程正反例 | 分清已拒绝、准确诊断和未支持 |
-| 事实交接 | 组合前三项的 M10 只读查询原型 | 确保未知、过期和失败状态不能授予权限 |
+| [1527 · 泛型约束](../../plans/1527-m9-spark-constraint-prototype.md) · `tests/m9/constraints/` | 1509、1510 已交。Auto 有限求解原型定位同源三次调用中仅第二次违反约束的原因，附原始七例 | drafting · 0/6 |
+| [1528 · 实例和编辑](../../plans/1528-m9-spark-instance-edits.md) · `tests/m9/edits/` | 1509、1510 已交。只改体、签名、位置、撤销声明再恢复，分列工作表、实际运行和依赖失效模型 | drafting · 0/6 |
+| [1529 · 借用与移动](../../plans/1529-m9-spark-borrow-boundaries.md) · `tests/m9/borrows/` | 1510、1514 已交。移动与恢复、冲突借用、跨挂起和线程交接，区分准确拒绝、其他拒绝与模型假设 | drafting · 0/6 |
+| [1530 · 事实交接](../../plans/1530-m9-spark-fact-handoff.md) · `tests/m9/facts/` | 接 1527、1528、1529 各自通过复审的提交。M10 只读查询原型核缺证、错版与失效，另用 AAV 实测权限及预算 | drafting · 0/6 |
+
+**请确认的范围**　同意后先并行 1527、1528、1529 的独立实现与定向验证。1530 在三案达到 `reviewed` 后取定版输入。各案都在 E 前停于独立复审，合入、归档与产品采用分开决定。1530 的整十批量回归在实际交付时核对，取号不会触发该批次。
+
+**共同对照**　取[1364 交替实例](../../../crates/auto-lang/test/cases/language/15_generics/record-templates.case.ad#L1043)的 `main.at` 原文，保留末尾 LF。三个调用按 UTF-8 半开区间 `453..465`、`478..490`、`503..515` 对齐。预期 42、43、42，首尾同实例。只去掉 Beta 对 First 的名义声明，保留方法，观察第二次拒绝和恢复。记录源码字节、声明及实参、诊断原文、模型预期和实际观测来源。没有真实事实时不能推断“安全”或“纯”。
+
+**共同制备**　按 [1510 指南](../../guides/m8-aace-cli-and-sdk.md)在各自 P 准备已核工具。旧示例中的路径必须替换，打包时向 [SDK 制备器](../../../scripts/m8_sdk_package.py) 显式传 `--aac --bridge --aav --aa2r --auto-parser-auto --runtime-dir` 的本案绝对路径，执行 `--validate-sdk "$SDK"`，记录工具、前端、目标、依赖锁与来源。缺件回到制备，测试不隐式构建。按案运行新增脚本及真实消费者验证。若触及产品语义、降层或 SDK，另案核定完整固定组和下游复验。
 
 <a id="delivery"></a>
 
