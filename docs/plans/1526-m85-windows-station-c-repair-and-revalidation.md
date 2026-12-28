@@ -122,6 +122,17 @@ Spark 主检出 master 只负责本案取号与计划簿记。Windows x64 在 `D
 - 原生 Python 3.14 执行 §6 V-01。修复前 handoff、CDE、双轨在导入 resource 时均退出 1。将资源限制操作限定在 POSIX 子进程，保留 Linux 行为。修复后 `--validate-handoff` 退出 0（0.580s），CDE 9/9（2.392s），双轨 17/17（0.392s，隔离用户目录放入实收 A1），依赖检查 0 违例（4.990s）。向校验器传入旧 Windows 失败收据，退出 1（0.602s），拒绝未通过的前置项。均为原有检查，未单计发现与清理。
 - T-05 基线按 V-05 冷编译 187.496s，命令运行 10.07s（测试 8.72s），11 过 1 失败。独立 child_process_restore_probe 在 session_restore.rs:944 再现 OS 32。T-02 首次组合构建与源码编辑相交，prepare-native 引用尚未重编的导出，E0432，196.92s，待重编。
 
+### T-02～05 · 2026-12-28 Windows 分项实测（在途，未签收）
+
+所有在途产物和每次命令的退出码、起止、耗时记录在 P 的 runs.jsonl 与 logs。多次冷编译期间本机另有 age-2d-studio、autographics_auto_driver 等独立作业，已在 P/occupancy.jsonl 保留观测；单项命令时间含等锁，不作性能结论。
+
+- T-02 原生 release 制备 721.432s，Gen1 编译器 BLAKE3 为 `cf91f1b4eaab8d1161b586a8b66b6a32c17ec79fc90b3b8421283097fdfe3330`。Gen2 Compiler 产生 3833 个对象，冒烟通过，Boot 和 Gen3 待核。冻结 RACE 源来自 `v0.6-M7@ec0e41fe15`，比对 6364 个 Git 对象。首次构建的独立检查缺 windows.0.52.0.lib（退出 1，165.116s），恢复 Cargo 原始 native 路径后构建 7.232s，历史手写前端制备 217.678s，均退出 0。
+- T-02 零种子分支 `b7977ecc04`。四套闭包 HIR 导出 103.680s，旧引导器仅用于 prepare（35.868s）。`scripts/m85_windows_seed.py build` 从快照 `3ab5aff8d53935411abb5786464d3409a1dce9377f97ed89124b728b241bb006` 以独立空 Cargo home 执行 `cargo build --offline --locked --release`，外部源码 0，341.332s。verify 109.419s，长中文含空格路径 120/120，前端 8 × 5 全等，AAC 与 AAV 正反例通过。均退出 0。该结果不替代三路收敛。
+- T-03 首个 Windows SDK 73 文件、0 链接，SHA-256 身份 `b6fa665e712966aeb7243ce8c0ae0bd804548d2488bba0c5105ab0f0788ff19c`。六项目省略/rust/auto/环境变量 24 次及冲突、错宿主、缓存冲突、缺包 4 项均如期（20.860s）。B3 安装升级与三类坏包、回退均通过（25.640s），v1/v2 Notes 为 41/52，Settings 为 101/202，用户数据 SHA-256 `cfb8982974d0e71d3ddaaa5bfcdcb55de6e00bea673a7d39571ab3a3cbbcbf1f`。迁移消费 gen-frontend 首次退出 1（11.671s），Parser 缺 argv，待重放。方言首次锁失配，再次探针误读热缓存字段和 Win 路径，修正后 18 步均通过（186.294s），正式例组另核。
+- T-04 Parser 从 `d167ed8917` 在独立修复树对齐 Cargo.lock 中已有 rustix 依赖，提交 `ec94e23571`。语言仓 Windows 原生 gen-next --build-generator 退出 0（58.688s）。checked_events 首轮编译与新模块交错 E0433，直接运行已编制的原测试后 12/12（1.79s），重新编译后 12/12（1.92s）。STRICT 1/30 问题在仅换 Windows 运行后仍复现，制备端还有 TargetOs::Linux 硬编码，需完整重放。
+- T-05 `f70891b4e8` 独立目录重开 20/20、child_process_restore_probe 10/10、无临时残留。session_restore 12/12（7.603s），real_flow 5/5（2.747s）。回调首次 0xc0000005，原入口单步及组合重放一度转绿，发现 worker_done 信号早于线程实际退出，增加线程退出检查后另验。DLL 初次制备找不到 cl，加载 MSVC 开发环境后退出 0（3.071s）。
+- V-01 增补 C-09 实测标记、C-11 双处摘要一致和实物复核。交接原单及 9+17 个测试通过，旧 C 失败收据被拒，三路脚本 10 项通过。上述均为分项，C-12、虚拟机 D 及生产切换均未放行。
+
 ## 10. 待澄清事项
 
 - T-01 由语言仓核对冻结版与现行 Windows 实现，确定受影响上游重验范围。涉及改变固定点判据或跨仓协议的决策，先提交设计复核，沿用现行验收条件直至确认。
