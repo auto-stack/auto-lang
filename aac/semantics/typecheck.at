@@ -879,6 +879,22 @@ fn signature(pg List<int>, ast List<List<int>>, links List<List<int>>, facts Lis
     return callable
 }
 
+// Scene exits are chosen by spelling. Either grammar branch may own the
+// suffix. A numeric expression in the scene still requires literal checking.
+fn scene_exit_word(pg List<int>, ast List<List<int>>, src List<List<int>>, row int) bool {
+    if (!role_is(pg, ast, row, "word")) { return false }
+    let tail_row = parent(ast, row)
+    if (tail_row < 0 || !role_is(pg, ast, tail_row, "suffix")) { return false }
+    let tail_kind = kind(pg, ast, tail_row)
+    if (tail_kind != "age-view-suffix-2d" && tail_kind != "age-view-suffix-3d") { return false }
+    let member_row = parent(ast, tail_row)
+    if (member_row < 0) { return false }
+    let member_kind = kind(pg, ast, member_row)
+    if (member_kind != "age-view2d-member" && member_kind != "age-view3d-member") { return false }
+    let word = spelling(src, ast, row)
+    return word == "2d" || word == "3d"
+}
+
 fn literal_type(src List<List<int>>, ast List<List<int>>, row int, node_kind Str, fuel List<int>, deadline i64) int {
     if (node_kind == "true-kw" || node_kind == "false-kw") { return boolean_type() }
     if (node_kind == "int-lit" || node_kind == "affix-num") {
@@ -2070,6 +2086,32 @@ pub fn event_call_variant(pg List<int>, ast List<List<int>>, links List<List<int
     return message_variant_row(pg, ast, links, src, node, member)
 }
 
+// A bare .Message can supply the entire value of an event property when
+// the declared variant takes no arguments. Calls have their own checks.
+fn bare_event_binding(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, row int) bool {
+    let atom = parent(ast, row)
+    if (atom < 0 || !kind_is(pg, ast, atom, "atom-expr")) { return false }
+    let postfix = parent(ast, atom)
+    if (postfix < 0 || !kind_is(pg, ast, postfix, "postfix-expr")) { return false }
+    let unary = parent(ast, postfix)
+    if (unary < 0 || !kind_is(pg, ast, unary, "unary-expr")) { return false }
+    let value = parent(ast, unary)
+    if (value < 0 || !kind_is(pg, ast, value, "age-entry-value")) { return false }
+    if (start_of(ast, row) != start_of(ast, value) || end_of(ast, row) != end_of(ast, value)) { return false }
+    let entry = parent(ast, value)
+    if (entry < 0 || !kind_is(pg, ast, entry, "age-view-entry")) { return false }
+    let key = child_with_role(pg, ast, links, entry, "key")
+    if (key < 0 || !kind_is(pg, ast, key, "age-event-key")) { return false }
+    let word = spelling(src, ast, key)
+    if (word.len() <= 2 || word.slice(0, 2) != "on") { return false }
+    let token = child_with_role(pg, ast, links, row, "member")
+    let node = enclosing_domain_node(pg, ast, row)
+    let variant = message_variant_row(pg, ast, links, src, node, token)
+    if (variant < 0) { return false }
+    var payloads = paged_new()
+    return message_payload_types(pg, ast, links, variant, payloads) == 0
+}
+
 fn derive(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, declarations List<List<int>>, uses List<List<int>>, external List<List<int>>, foreign_layouts List<List<int>>, facts List<List<int>>, types List<List<int>>, row int, fuel List<int>, deadline i64) int {
     let node_kind = kind(pg, ast, row)
     let category = decl_category(declarations, row)
@@ -2314,6 +2356,7 @@ fn derive(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<Lis
         return paged_get(facts, value)
     }
     if (node_kind == "leading-dot") {
+        if (bare_event_binding(pg, ast, links, src, row)) { return unit_type() }
         let event_owner = event_leading_call(pg, ast, links, row)
         if (event_owner >= 0 && event_call_variant(pg, ast, links, src, event_owner) >= 0) { return unit_type() }
         let token = child_with_role(pg, ast, links, row, "member")
@@ -2441,6 +2484,7 @@ fn derive(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<Lis
             break
         }
     }
+    if (node_kind == "affix-num" && scene_exit_word(pg, ast, src, row)) { return 0 }
     return literal_type(src, ast, row, node_kind, fuel, deadline)
 }
 

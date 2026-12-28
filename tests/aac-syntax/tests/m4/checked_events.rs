@@ -41,6 +41,9 @@ use ace_syntax_runtime::program::{
 };
 use ace_syntax_runtime::snapshot::{PageStore, Snapshot};
 
+#[path = "checked_events_camera.rs"]
+mod camera;
+
 const AUTO_SOURCE_GRAMMAR: &str = include_str!("../../../../grammars/auto-source.at");
 
 struct SliceTokenText<'a>(&'a [u8]);
