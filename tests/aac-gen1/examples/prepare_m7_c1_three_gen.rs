@@ -9,6 +9,9 @@
 //!   cargo run --offline --locked -p ace-aac-gen1-conformance --example prepare_m7_c1_three_gen -- [--out <abs-dir>] [--fresh]
 
 use std::collections::BTreeMap;
+#[path = "../support/generator.rs"]
+mod generator;
+
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -196,30 +199,15 @@ fn build_pure_auto_generator_for_gen(
     combined_source_sha256: &str,
 ) -> Result<(PathBuf, String), String> {
     let exe_path = out_dir.join("auto-parser-auto.elf");
-    let manifest_path = out_dir.join("generator-build.json");
-    if exe_path.is_file() && manifest_path.is_file() {
-        if let Ok(raw) = fs::read_to_string(&manifest_path) {
-            if let Ok(val) = serde_json::from_str::<Value>(&raw) {
-                if val.get("build_path").and_then(|v| v.as_str())
-                    == Some(DIRECT_AAC_GENERATOR_BUILD_PATH)
-                    && val.get("generator_source_sha256").and_then(|v| v.as_str())
-                        == Some(combined_source_sha256)
-                {
-                    if let Ok(bin_sha) = sha256_file(&exe_path) {
-                        if val.get("binary_sha256").and_then(|v| v.as_str())
-                            == Some(bin_sha.as_str())
-                        {
-                            eprintln!(
-                                "[m8-a2] direct-AAC generator {gen_label} up-to-date: {} ({})",
-                                exe_path.display(),
-                                &bin_sha[..16]
-                            );
-                            return Ok((exe_path, bin_sha));
-                        }
-                    }
-                }
-            }
-        }
+    if out_dir.try_exists().map_err(|e| e.to_string())? {
+        let digest = generator::verify(
+            gen_label,
+            parent_compile_dir,
+            out_dir,
+            combined_source_sha256,
+        )?;
+        eprintln!("[m8-a2] verified existing direct-AAC generator {gen_label}: {digest}");
+        return Ok((exe_path, digest));
     }
 
     let mut cmd = Command::new(gen_next_bin);
@@ -243,11 +231,20 @@ fn build_pure_auto_generator_for_gen(
         &mut cmd,
         &format!("gen-next --build-generator ({gen_label})"),
     )?;
-    let bytes = fs::read(&exe_path).map_err(|e| format!("read {}: {e}", exe_path.display()))?;
-    verify_declared_elf_runtime(&bytes)
-        .map_err(|e| format!("auto-parser-auto {gen_label} ELF64 audit: {e}"))?;
-    let bin_sha = sha256_hex(&bytes);
-    Ok((exe_path, bin_sha))
+    let binding = generator::metadata(
+        gen_label,
+        parent_compile_dir,
+        out_dir,
+        combined_source_sha256,
+    )?;
+    write_new(&out_dir.join(generator::BINDING), &binding)?;
+    let digest = generator::verify(
+        gen_label,
+        parent_compile_dir,
+        out_dir,
+        combined_source_sha256,
+    )?;
+    Ok((exe_path, digest))
 }
 
 fn build_request(profile: &str, grammar_src: &str, overlays: &[&str]) -> String {
@@ -399,13 +396,71 @@ fn parse_test_passed_count(stdout: &str) -> usize {
     total
 }
 
+// Do not reuse or erase a directory whose producer is unknown. In particular
+// gen-next owns creation of each generator child, even on the first run.
+fn preflight(out: &Path, inputs: &Value, fresh: bool, source: &str) -> Result<(), String> {
+    fn reject_links(dir: &Path) -> Result<(), String> {
+        for entry in fs::read_dir(dir).map_err(|e| e.to_string())? {
+            let entry = entry.map_err(|e| e.to_string())?;
+            let kind = entry.file_type().map_err(|e| e.to_string())?;
+            if kind.is_dir() {
+                reject_links(&entry.path())?;
+            } else if !kind.is_file() {
+                return Err(format!(
+                    "unsupported path in preparation: {}",
+                    entry.path().display()
+                ));
+            }
+        }
+        Ok(())
+    }
+    let marker = out.join("preparation-inputs.json");
+    if out.is_symlink() {
+        return Err("preparation output must not be a link".into());
+    }
+    if out.try_exists().map_err(|e| e.to_string())?
+        && fs::read_dir(out)
+            .map_err(|e| e.to_string())?
+            .next()
+            .is_some()
+    {
+        reject_links(out)?;
+        let prior: Value = serde_json::from_slice(
+            &fs::read(&marker)
+                .map_err(|e| format!("unknown preparation root {}: {e}", out.display()))?,
+        )
+        .map_err(|e| e.to_string())?;
+        if &prior != inputs {
+            return Err("stale preparation inputs, select a new --out directory".into());
+        }
+        // Refuse partial or foreign generator outputs before any stage writes.
+        let complete = out.join("m7-c1-receipt.json").exists();
+        for (label, parent) in [
+            ("gen1", "gen1/release"),
+            ("gen2", "gen2/compile"),
+            ("gen3", "gen3/compile"),
+        ] {
+            let dir = out.join("generator").join(label);
+            if complete || dir.try_exists().map_err(|e| e.to_string())? {
+                generator::verify(label, &out.join(parent), &dir, source)?;
+            }
+        }
+        if !fresh {
+            return Ok(());
+        }
+        fs::remove_dir_all(out).map_err(|e| format!("remove {}: {e}", out.display()))?;
+    }
+    fs::create_dir_all(out).map_err(|e| e.to_string())?;
+    write_new(&marker, inputs)
+}
+
+fn write_new(path: &Path, value: &Value) -> Result<(), String> {
+    let file = fs::File::create_new(path).map_err(|e| format!("create {}: {e}", path.display()))?;
+    serde_json::to_writer_pretty(file, value).map_err(|e| e.to_string())
+}
+
 fn run_prepare(out_dir: PathBuf, fresh: bool) -> Result<(), String> {
     let t_total = Instant::now();
-    if fresh && out_dir.exists() {
-        fs::remove_dir_all(&out_dir).map_err(|e| format!("remove {}: {e}", out_dir.display()))?;
-    }
-    fs::create_dir_all(&out_dir).map_err(|e| format!("mkdir {}: {e}", out_dir.display()))?;
-
     let repo = auto_lang_root();
     let ap_root = auto_parser_root();
     let ld_lld = resolve_ld_lld()?;
@@ -427,6 +482,16 @@ fn run_prepare(out_dir: PathBuf, fresh: bool) -> Result<(), String> {
             "auto-parser HEAD {ap_commit} != frozen AUTO_PARSER_COMMIT {AUTO_PARSER_COMMIT}"
         ));
     }
+    run_checked(
+        Command::new("git").current_dir(&ap_root).args([
+            "diff",
+            "--quiet",
+            AUTO_PARSER_COMMIT,
+            "--",
+            "bootstrap/auto-parser-auto",
+        ]),
+        "verify locked auto-parser sources",
+    )?;
     let (_gen_files, gen_source_map, gen_source_sha) = load_generator_sources(&ap_root)?;
     let grammar_path = repo.join("grammars/auto-source.at");
     let grammar_src = fs::read_to_string(&grammar_path)
@@ -463,6 +528,20 @@ fn run_prepare(out_dir: PathBuf, fresh: bool) -> Result<(), String> {
             "semantic_modules() semantic_frontend.at does not declare generated-auto-av".into(),
         );
     }
+
+    let fp_compile = compile_fingerprint().to_hex().to_string();
+    let fp_boot = gen1_fingerprint().to_hex().to_string();
+    preflight(
+        &out_dir,
+        &json!({
+            "schema": "m7.c1.preparation-inputs/1", "auto_parser_commit":ap_commit,
+            "generator_source_sha256":gen_source_sha, "grammar_source_sha256":grammar_sha,
+            "locked_aac_combined_sha256":locked_aac_combined,"cargo_lock_sha256":cargo_lock_sha,
+            "compile_fingerprint":fp_compile, "boot_fingerprint":fp_boot,
+        }),
+        fresh,
+        &gen_source_sha,
+    )?;
 
     // 1. Build Spark ARM64 runtimes and release binaries (--offline --locked).
     let mut rt_cmd = Command::new("cargo");
@@ -540,9 +619,6 @@ fn run_prepare(out_dir: PathBuf, fresh: bool) -> Result<(), String> {
     let prepare_gen1_bin = release_dir.join("prepare-gen1");
     let gen_next_bin = release_dir.join("gen-next");
 
-    let fp_compile = compile_fingerprint().to_hex().to_string();
-    let fp_boot = gen1_fingerprint().to_hex().to_string();
-
     // 2. Gen1 preparation (`prepare-gen1 --mode release` with Boot).
     let gen1_dir = out_dir.join("gen1/release");
     let gen1_ready = gen1_dir.join(COMPILE_MANIFEST).is_file()
@@ -553,7 +629,7 @@ fn run_prepare(out_dir: PathBuf, fresh: bool) -> Result<(), String> {
             .unwrap_or(false);
     if !gen1_ready {
         if gen1_dir.exists() {
-            fs::remove_dir_all(&gen1_dir).ok();
+            return Err("incomplete or stale Gen1 output; use a new --out".into());
         }
         fs::create_dir_all(gen1_dir.parent().unwrap()).ok();
         let mut cmd = Command::new(&prepare_gen1_bin);
@@ -611,7 +687,7 @@ fn run_prepare(out_dir: PathBuf, fresh: bool) -> Result<(), String> {
                 return Ok(());
             }
             if dst.exists() {
-                fs::remove_dir_all(dst).ok();
+                return Err(format!("incomplete or stale output: {}", dst.display()));
             }
             let mut cmd = Command::new(&gen_next_bin);
             cmd.current_dir(&repo)
@@ -798,7 +874,6 @@ fn run_prepare(out_dir: PathBuf, fresh: bool) -> Result<(), String> {
         ("gen3", gen3_root.join("compile"), &g3_comp_sha),
     ] {
         let gdir = gen_root.join(gen_label);
-        fs::create_dir_all(&gdir).ok();
         let (bin_path, bin_sha) = build_pure_auto_generator_for_gen(
             gen_label,
             &repo,
@@ -814,7 +889,8 @@ fn run_prepare(out_dir: PathBuf, fresh: bool) -> Result<(), String> {
             cache_root,
             &gen_source_sha,
         )?;
-        let raw_bin = fs::read(&bin_path).map_err(|e| format!("read {}: {e}", bin_path.display()))?;
+        let raw_bin =
+            fs::read(&bin_path).map_err(|e| format!("read {}: {e}", bin_path.display()))?;
         gen_bin_bytes.insert(gen_label.to_owned(), raw_bin);
         if gen_label == "gen3" {
             gen3_bin_path = bin_path.clone();
@@ -1483,5 +1559,133 @@ fn main() {
             eprintln!("ERROR: {e}");
             std::process::exit(1);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    // These are fixture consumers. They never start a build or touch the
+    // production outputs. Run explicitly against the empty-root test pair.
+    fn run(case: &str, modify: impl FnOnce(&Path), expected: &str) {
+        let root = PathBuf::from(
+            std::env::var_os("AUTO_PLAN_ARTIFACTS").expect("set AUTO_PLAN_ARTIFACTS"),
+        );
+        let seed = root.join("seed");
+        let valid = root.join("valid");
+        let dir = root.join(format!("v01-{}-{case}", std::process::id()));
+        fs::create_dir(&dir).unwrap();
+        let (_, _, source) = load_generator_sources(&auto_parser_root()).unwrap();
+        let copy = |name: &str| {
+            fs::copy(valid.join(name), dir.join(name)).unwrap();
+        };
+        for name in ["generator-build.json", "s.abc", "auto-parser-auto.elf"] {
+            copy(name);
+        }
+        fs::create_dir(dir.join("apa-project")).unwrap();
+        for name in PURE_AUTO_GENERATOR_FILES {
+            copy(&format!("apa-project/{name}"));
+        }
+        let binding = generator::metadata("gen1", &seed, &dir, &source).unwrap();
+        write_new(&dir.join(generator::BINDING), &binding).unwrap();
+        assert_eq!(
+            generator::verify("gen1", &seed, &dir, &source).unwrap(),
+            sha256_file(&valid.join("auto-parser-auto.elf")).unwrap()
+        );
+        modify(&dir);
+        let err = generator::verify("gen1", &seed, &dir, &source).unwrap_err();
+        assert!(err.contains(expected), "{case}: {err}");
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    fn change(path: &Path, key: &str, value: Value) {
+        let mut receipt: Value = serde_json::from_slice(&fs::read(path).unwrap()).unwrap();
+        assert!(receipt.get(key).is_some());
+        receipt[key] = value;
+        fs::write(path, serde_json::to_vec(&receipt).unwrap()).unwrap();
+    }
+
+    macro_rules! bad_field {
+        ($case:ident,$key:literal,$value:expr) => {
+            #[test]
+            #[ignore = "explicit V01, requires real seed and generator fixtures"]
+            fn $case() {
+                run(
+                    stringify!($case),
+                    |d| change(&d.join("generator-build.json"), $key, json!($value)),
+                    $key,
+                );
+            }
+        };
+    }
+    bad_field!(wrong_parent, "compiler_exe_sha256", "wrong");
+    bad_field!(wrong_path, "build_path", "rustc");
+    bad_field!(wrong_target, "target", "x86_64");
+    bad_field!(wrong_bridge, "bridge_digest", "wrong");
+    bad_field!(wrong_elf, "elf_sha256", "wrong");
+    bad_field!(wrong_source, "generator_source_sha256", "wrong");
+    bad_field!(wrong_audit, "static_elf_audit", false);
+    bad_field!(fallback, "ace_core_invoked", true);
+
+    #[test]
+    #[ignore = "explicit V01, requires real seed and generator fixtures"]
+    fn wrong_parser_lock() {
+        run(
+            "lock",
+            |d| {
+                change(
+                    &d.join(generator::BINDING),
+                    "auto_parser_commit",
+                    json!("stale"),
+                )
+            },
+            "binding",
+        );
+    }
+    #[test]
+    #[ignore = "explicit V01, requires real seed and generator fixtures"]
+    fn wrong_generation() {
+        run(
+            "generation",
+            |d| change(&d.join(generator::BINDING), "generation", json!("gen2")),
+            "binding",
+        );
+    }
+    #[test]
+    #[ignore = "explicit V01, requires real seed and generator fixtures"]
+    fn missing_artifact() {
+        run(
+            "missing",
+            |d| fs::remove_file(d.join("auto-parser-auto.elf")).unwrap(),
+            "auto-parser-auto.elf",
+        );
+    }
+    #[test]
+    #[ignore = "explicit V01, requires real seed and generator fixtures"]
+    fn tampered_elf() {
+        run(
+            "tamper",
+            |d| {
+                let path = d.join("auto-parser-auto.elf");
+                let mut bytes = fs::read(&path).unwrap();
+                bytes[0] ^= 1;
+                fs::write(&path, bytes).unwrap();
+            },
+            "ELF audit",
+        );
+    }
+
+    #[test]
+    fn protect_nonempty_root() {
+        let root = std::env::temp_dir().join(format!("m7-c1-conflict-{}", std::process::id()));
+        fs::create_dir(&root).unwrap();
+        let guard = root.join("external");
+        fs::write(&guard, "original").unwrap();
+        for fresh in [false, true] {
+            let err = preflight(&root, &json!({}), fresh, "source").unwrap_err();
+            assert!(err.contains("unknown preparation root"), "{err}");
+            assert_eq!(fs::read_to_string(&guard).unwrap(), "original");
+        }
+        fs::remove_dir_all(root).unwrap();
     }
 }
