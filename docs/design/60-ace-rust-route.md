@@ -42,7 +42,7 @@ Rust provider 的实现语言、执行后端和目标平台各自有身份。AV/
 
 - 现有 `*.rs.at` 资产角色不同。`stdlib/auto/platform/io.rs.at` 当前是实现层存在性 witness，`stdlib/auto/str.rs.at` 部分为旧目标的 `#[rs]` 体。1114 逐操作明确复用、改适配或迁移方案，保 v0.5 消费直到切换。通过真实 Rust 运算、故障和源码/产物变更证明实际来源。保共享 Auto 算法单源与默认自有库语义。
 - 1115/1116 给 [1068](../plans/1068-ace-m2b-three-backend-parity-and-aac-proof.md) 供应真实 A2R 语言与工程结果。AutoUI W3 仍从 W2 接给 [1074](../plans/1074-autoui-w3-a2r.md)，AGE 从 [1103](../plans/1103-age-a2r-gallery-fusion-and-capabilities.md)、[1076](../plans/1076-age-a2r-game-2d.md)、[1077](../plans/1077-age-a2r-game-3d.md) 收实际发布能力；这些任务按具体接口消费，1068 的最终汇总位于其后。
-- 1117 对应 v0.5 的真实 CLI/AutoMan 动作、生成 Cargo 工程和外部消费者，候选可显式选用新 A2R。[985/B](../plans/985-ace-m2-certification.md) 接 1068 与 1117 的结果，[986](../plans/986-ace-m2-release.md) 验真安装、默认和升级回滚，[987](../plans/987-ace-m2-retirement.md) 验生产闭包断开旧转译器、旧桥和旧运行时后的重建与运行。现役 AutoMan/领域入口变更由原 owner 接收。这条顺序延伸到替换完成。
+- 1117 对应 v0.5 的真实 CLI/AutoMan 动作、生成 Cargo 工程和外部消费者，候选可显式选用新 A2R。[985/B](../plans/archive/985-ace-m2-certification.md) 接 1068 与 1117 的结果，[986](../plans/archive/986-ace-m2-release.md) 验真安装、默认和升级回滚，[987](../plans/archive/987-ace-m2-retirement.md) 验生产闭包断开旧转译器、旧桥和旧运行时后的重建与运行。现役 AutoMan/领域入口变更由原 owner 接收。这条顺序延伸到替换完成。
 
 ## 5. 验证和平台
 

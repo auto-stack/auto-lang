@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1182
-status: reviewed
+status: archived
 feature_name: Auto语言面shell脚本动态类型与入口并存
 author: [ZCode]
 created_at: 2026-12-02

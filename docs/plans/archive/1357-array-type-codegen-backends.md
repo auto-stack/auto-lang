@@ -1,10 +1,10 @@
 ---
 plan_id: PLAN-1357
-status: execution_done         # drafting → executing → execution_done → reviewed → archived
+status: archived         # drafting → executing → execution_done → reviewed → archived
 feature_name: array-type-codegen-backends
 author: [Codex]
 created_at: 2026-12-14
-updated_at: 2026-12-14
+updated_at: 2026-12-15
 plan_revision: 1
 supersedes_spec_components: []
 new_spec_components: [docs/specs/auto-ac/native-array-lowering.md, docs/specs/auto-a2r/array-lowering.md]
@@ -22,7 +22,7 @@ total_steps: 4
 
 ## 1. 目标
 
-[Design 82](../design/82-fixed-length-array-type.md) 的 C 期：同一批语料在 AC、A2R、A2Py 上与 AV 同值，长度不变量在每个后端都有静态与运行时两道防线。
+[Design 82](../../design/82-fixed-length-array-type.md) 的 C 期：同一批语料在 AC、A2R、A2Py 上与 AV 同值，长度不变量在每个后端都有静态与运行时两道防线。
 
 ## 2. 架构方案
 
@@ -34,7 +34,7 @@ total_steps: 4
 
 ## 4. 需求分析与背景调查
 
-承接 [Design 82 §6](../design/82-fixed-length-array-type.md) 的后端调研（行号对应 master `42c05f1a66`）：
+承接 [Design 82 §6](../../design/82-fixed-length-array-type.md) 的后端调研（行号对应 master `42c05f1a66`）：
 
 - AC：列表值是不透明的运行时句柄，槽位、调用约定、字段读写、克隆与释放都按句柄工作；需要改的是准入判定（`collections_driver.rs:48` 等）、指纹与描述（`collections_layout.rs:249`、`:731`、`:744`）。push 实际降成 `mn_coll_list_insert`（`collections_lower.rs:2710`），增长逻辑集中在 `collections-runtime/src/lib.rs:2886`。
 - A2R：不读 `MirType`，只读语义层 `Ty`（`a2x-core/src/semantic_view.rs:690`）。类型名在 `print.rs:84`，指令发射在 `lower_coll.rs:6047` 起。今天没有任何地方生成过定长 Rust 数组。
@@ -86,7 +86,7 @@ total_steps: 4
 
 ## 9. 复审记录
 
-2026-12-14 · stage: new | plan_id: PLAN-1357 | plan_revision: 1 | outcome: drafted | next: 待 PLAN-1356 落地且用户确认后 work。依据 [Design 82](../design/82-fixed-length-array-type.md) 2026-12-14 裁定拆出。未执行实现或测试。
+2026-12-14 · stage: new | plan_id: PLAN-1357 | plan_revision: 1 | outcome: drafted | next: 待 PLAN-1356 落地且用户确认后 work。依据 [Design 82](../../design/82-fixed-length-array-type.md) 2026-12-14 裁定拆出。未执行实现或测试。
 2026-12-14 · stage: work | plan_id: PLAN-1357 | commit: `792c58b1b3` | outcome: execution_done | next: 继续 PLAN-1348（D 期与整体验收），全量四端回归留待后续测试流水线统一执行。
 - 实测证据（冻结提交 `792c58b1b3`）：
   - `cargo check -p ace-a2x-rust -p ace-a2x-python -p ace-native`：三后端全部编译通过。
@@ -97,6 +97,12 @@ total_steps: 4
 - T-01 的“孪生用例（真实 rustc）”与 T-04 的“语料四端探针改为真实期望、按 §6 跑完整组”在本提交时未做；证据只有 `cargo check` 与 1355 的 2 例原生用例。A2R 经 rustc 构建、A2Py 经解释器运行的用例在 D 期（`a6a2f614bb`）才补上并通过。
 - 本提交后 `ace-a2x-ts` 在 master 上编不过（`Ty::Array` 未处理的穷尽匹配），D 期修复（数组在该出口具名拒绝 `a2ts.array-unsupported`）。
 - 任务勾选保留原样以存历史，以本条为准。
+
+2026-12-15 · stage: review | plan_id: PLAN-1357 | commit: master `97e543392e` | outcome: archived | next: 无。
+- **用户裁定（2026-12-15）**：父计划 PLAN-1348 已归档，其 A/B/C 三期子计划一并归档；最新代码已在 master 综合验证通过，不再全量重测。
+- 收口核对（master `97e543392e`）：`ace-av` conformance 的 plan1355/1356 定向用例随 27 例复验通过；`ace-core` lib 185 例通过。本计划自身的未做项已在 2026-12-14 的更正条目列明，不因归档改写。
+- 规范落点本次补齐：SD `docs/specs/auto-ac/native-array-lowering.md`、`docs/specs/auto-a2r/array-lowering.md`（新增）。
+- 清理：计划文件移入 `docs/plans/archive/`；专树组与暂存区此前已删除。
 
 ## 10. 待澄清事项
 

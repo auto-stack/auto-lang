@@ -8,6 +8,8 @@
 
 2026-11-13 r6补充：用户明确Rust库+shim共同构建及目标C ABI独立分发，编译器版本/目标/接口兼容与失效规则落§3.3、967 r10；保全部原FFI/LIB/F0与阶段义务。本轮仅文档，无构建/运行/探针、无接口已实现声明。
 
+> **2026-12-08 现状审计引用**：ACE/Native 标准库全量自研与 C/Rust FFI 边界盘点、必要性评估及后 Wave 14 演进议题见 [ACE/Native 标准库自研与 FFI 边界审计](../specs/stdlib/design/ace-native-vs-ffi-audit.md)。
+
 ## 0. 两阶段归属（2026-11-09，当前）
 
 用户正式把ACE M2拆为A语言/新版标准库完善、B产品替换；依据[Design55 §16](55-ace-m2-complete-language-and-product-replacement.md#16-m2两阶段正式合同与验证方法2026-11-09当前)。本设计的完整binding/ABI/stdlib、四端真实调用、平台选择、候选装配与MIX-07能力腿属于A，不能等全App迁移才首次验证。原安装/升级/默认/最终退役后重建腿属于B，保985→986→987职责；B-pending不冒A失败或NA，A-required缺项仍阻A。
@@ -45,7 +47,7 @@ A只交980 MIN-A-UI、981最小真实AV领域场景和OS064最小宿主见证，
 
 W1由980 B-AV/981域owner完整跑示例与Widgets，UI-W1-AV正式后1097补AC机器业务/回调并独立交UI-W2-AC，随后1074 W3生成/真实rustc/运行全部同源UI。每波只当前后端实现/真实oracle，AV波不逐计划跑A2R图形；现有A2R与非图形语言/库/FFI基础证据保留，源/ABI变更按实际触面重验。W2不等1068最终三端，W3后OS全量，再985 B→986→987。
 
-详细分母、阶段与收据沿[980](../plans/archive/980-ace-m2-autoui.md)、[981](../plans/archive/981-ace-m2-age.md)、[1068](../plans/1068-ace-m2b-three-backend-parity-and-aac-proof.md)、[985](../plans/985-ace-m2-certification.md)和OS064；不新增Plan或执行器，当前只规划不改Spec事实。原语言/库的AC真实基础、非图形A2R及最终完整三端不后移为可选。
+详细分母、阶段与收据沿[980](../plans/archive/980-ace-m2-autoui.md)、[981](../plans/archive/981-ace-m2-age.md)、[1068](../plans/archive/1068-ace-m2b-three-backend-parity-and-aac-proof.md)、[985](../plans/archive/985-ace-m2-certification.md)和OS064；不新增Plan或执行器，当前只规划不改Spec事实。原语言/库的AC真实基础、非图形A2R及最终完整三端不后移为可选。
 
 ## 0.2 默认Auto系统库、可选FFI与字符串边界（2026-11-12，当前）
 
@@ -108,7 +110,7 @@ W1由980 B-AV/981域owner完整跑示例与Widgets，UI-W1-AV正式后1097补AC�
 
 本节按用户最新裁定优先于前文/历史快照中Linux必须当期实跑、WSL渠道及待执行底座状态：1039–1043、946/948、967现已归档。当前主序972→973→974/975，973另需968；本轮不实施代码或测试。
 
-Linux分支继续写代码、保完整用例/oracle，但当前不执行Linux测试；建设包以Windows required门＋Linux实现/移交审查完成。Linux格保deferred-required/NOT_RUN交[1063](../plans/1063-ace-stdlib-linux-deferred-validation.md)，环境完善后承[1061](../plans/archive/1061-ace-linux-suite-isolation.md)原生Linux VM显式入口实跑。1063不反向卡能力包/Windows认证，未验Linux不升verified、不删分母；1040/1041已验历史保留，不重开。
+Linux分支继续写代码、保完整用例/oracle，但当前不执行Linux测试；建设包以Windows required门＋Linux实现/移交审查完成。Linux格保deferred-required/NOT_RUN交[1063](../plans/archive/1063-ace-stdlib-linux-deferred-validation.md)，环境完善后承[1061](../plans/archive/1061-ace-linux-suite-isolation.md)原生Linux VM显式入口实跑。1063不反向卡能力包/Windows认证，未验Linux不升verified、不删分母；1040/1041已验历史保留，不重开。
 
 Windows系统DLL既可PE导入由loader启动时解析，也可LoadLibraryExW/GetProcAddress按需解析并缓存；AC固定OS入口优先PE导入，AV复用宿主薄入口/既有受检loader。系统DLL/C ABI不是C标准库，详[平台设计§4](stdlib/native-platform-io.md)。
 
@@ -120,7 +122,7 @@ math/io/net及文本、集合、JSON/编码等普通标准能力默认必须由A
 
 用户最新裁定：**M2最终AV/AC/A2R公共能力一致；A2C完整对齐为增强项。** M2-A仍须完整AV/A2R语言/库及原required真实验证，AC至少有能承载AAC启动的真实多模块/类型与owned数据、泛型/Option/Result基本链、所需CTE/FFI、文本/分配/同步文件等基础。AC其余具名差额允许移M2-B：原行ID/输入/oracle/错误及资源义务、实际来源、B-owner/关闭条件必须保留，不能记PASS/NA或从分母删除。仅“原native不支持/旧profile外”不再是M2最终豁免。
 
-[1067](../plans/archive/1067-ace-ac-native-async-and-task-parity.md)补原生异步/Future/Task；[1068](../plans/1068-ace-m2b-three-backend-parity-and-aac-proof.md)收全部三端语言/库/FFI/领域差额，并以AAC实际模块持续实证。985/A不等待两包，985/B及最终986/987必须收三端完整闭合；A2C现有代码/用例/支持记录保留、缺完整对齐不阻M2。A2PY既有标准库义务与AV三provider、Linux1063延期规则不变。
+[1067](../plans/archive/1067-ace-ac-native-async-and-task-parity.md)补原生异步/Future/Task；[1068](../plans/archive/1068-ace-m2b-three-backend-parity-and-aac-proof.md)收全部三端语言/库/FFI/领域差额，并以AAC实际模块持续实证。985/A不等待两包，985/B及最终986/987必须收三端完整闭合；A2C现有代码/用例/支持记录保留、缺完整对齐不阻M2。A2PY既有标准库义务与AV三provider、Linux1063延期规则不变。
 
 AAC在A出口后、M2-B期间推进，以真实Auto编译器模块检验AC语言/库；某任务所需能力未交只阻该任务/切片，缺口回语言/库真实owner补齐。AAC未使用的语言/领域/异步特性仍补独立三端用例。完整Gen1→Gen2→Gen3自举签章保持独立，不强加为M2通过前置；其所暴露的M2三端能力缺口必须在M2最终前关闭。此规则优先于旧“AC所有义务必须A期全齐”“M2-B与AAC完全无能力交接”“原A2C全量同等硬门”等表述。
 
@@ -246,6 +248,28 @@ AC原生库经AutoABI复用Auto模块、经平台ABI调用OS；不隐式套旧VM
 ### 4.4 Storage 与分配资源专题（2026-11-09，仅方向记录）
 
 [Storage 与内存分配资源](memory/storage-and-allocation.md)作为Design04的分配专题，记录用户认可的方向：保留Storage用户模型、prelude默认政策与具体资源实例，按需抽取底层分配服务，不预先冻结独立Allocator语言机制或全部API显式allocator参数。本文的core/alloc职责与来源/释放要求保留；具体Storage/allocator接口在M2标准库阶段继续讨论后，由对应owner纳入正式实施合同。本次仅建立设计关联，不新增任务/验收门、不修改972等现有Plan或启动施工。
+
+### 4.5 字节流交付后的标准库扩充（2026-12-02）
+
+[PLAN-1147](../plans/archive/1147-m2-byte-buffers-stream-io-file-transfer.md) 已交付字节缓冲和 HTTP 文件事务，[PLAN-1180](../plans/archive/1180-m2-ac-network-and-transfer-completion.md) 补齐普通 AC 客户端 TCP、绝对期限和发布前后取消。Windows AV／AC／A2R／A2PY 的已验范围见[字节流规范](../specs/stdlib/design/ace-byte-stream-io.md)。当前按请求量保守计费的 D-1147-02 继续按既有账本处理。Linux 实跑归 [PLAN-1063](../plans/archive/1063-ace-stdlib-linux-deferred-validation.md)，三端组合证据交 [PLAN-1068](../plans/archive/1068-ace-m2b-three-backend-parity-and-aac-proof.md)。
+
+扩充遵循 §0.2、§0.5、§0.8。可移植算法默认使用共享 Auto 源。文件、网络、时钟及系统熵只在需要时接入薄平台端口，TLS 等显式 provider 的运行依赖单列。各包记录公共操作、旧语义映射、错误与资源预算，按普通工程入口验 AV／AC／A2R、A2PY 及 AV 适用来源，保留原 A2C 义务。首次布局或 ABI 有缺口时由对应计划先核实际入口，及时回报。
+
+首批草案为 [1184 URL 与流式 HTTP 客户端](../plans/archive/1184-m2-url-and-http-client.md)、[1185 文件系统、路径与临时资源](../plans/archive/1185-m2-filesystem-path-and-temp.md) 和 [1186 公共流式摘要与校验](../plans/archive/1186-m2-streaming-digests-and-checksums.md)。1184 接共享 URL 解析、HTTP 分帧和有所有权的响应体，向 HTTPS 交同一传输合同。1185 将遍历、glob 和临时资源策略留在 Auto，OS 层负责枚举、stat、独占创建和关闭。1186 将 AAC 的纯 Auto SHA-256 与 ZIP 的 IEEE CRC-32 收成公共共享算法，保持这两个真实消费者的输出与资源合同。
+
+下列方向等待独立建档。启动时先核相应旧兼容项、真实消费者和关闭证据。扩充中的旧迁移义务由现有分母逐条接收，新增能力的阶段承诺随正式计划确认。
+
+| 待建方向 | 首个交付切片与边界 |
+|---|---|
+| 流式 HTTPS 与真实脚本迁移 | 接 1184 的传输/响应体合同，以显式 TLS provider 承担握手与证书验证，Auto 负责 HTTP、重定向和文件事务。用可控 TLS 服务验证可信链、主机名、流/期限、取消和实际落盘，迁移 [03_image_scraper.at](../../examples/a2rs/03_image_scraper.at) 的公开消费链。 |
+| 泛型集合与迭代器 | 在只支持有限键值形状的兼容容器之上交付通用 Map/Set，冻结键相等/哈希、迭代及 owned 值语义，补稳定比较器排序。Deque、Heap 和有序 Map 按实际消费者拆包。 |
+| Unicode 文本 | 钉版 Unicode 数据离线生成表，纯 Auto 实现分类、大小写折叠和归一化，明确字节/标量索引和归一化边界。 |
+| 正则 | 纯 Auto 有界引擎首片覆盖旧 match/find/replace 的实际模式，逐项冻结匹配优先级、捕获、空匹配、Unicode 依赖与复杂度。需要相应字符类时消费 Unicode 文本合同。 |
+| 流式 JSON／CSV | 共享现有解析器，补 u64/i64 精确往返与逐值/逐行消费；验证跨块 UTF-8、转义、重复键、CSV 引号和错误清理。 |
+| 流式压缩与归档写入 | 复用现有 DEFLATE 解码、字节流和 1186 CRC-32，首片为 gzip 流与 ZIP Stored 写入；后续加 Deflated 写入。用独立工具互读和坏校验/超限负例验收。 |
+| 脚本常用库 | 先交纯 Auto Duration、UTC 日期计算及 RFC 3339，同时保留薄时钟端口。参数/子命令解析与结构化日志按实际脚本调用拆分，输出复用现有标准流。 |
+
+启动顺序、可独立交付项和证据交接见 [ACE M2 执行路线 §43](strategy/ace-m2-delivery-roadmap.md#43-字节流交付后的标准库扩充2026-12-02)。
 
 ## 5. 真实源码矩阵与职责
 

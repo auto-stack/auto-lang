@@ -35,7 +35,7 @@
 6. **分别删除旧渲染选项。** 1336 T-04 汇合 T-01～03、1324 和 UI-180。Windows 应用的 `-r av` 矩阵全部通过后删除 `-r vm`，ACE A2R 的 `-r rs` 矩阵全部通过后删除 `-r rust`。AutoMan 分别记录新入口与旧参数拒绝结果。
 7. **联合签收。** 版本身份及子项见[批量回归台账](../../plans/.last-batch-regression.json)与[联合复审](../../reviews/1336-windows-joint.md)。签收提交与冻结产品分项见 [v0.6-M2 记录](../../roadmap-v0.6.md#v06-m2-tag-gate)。
 
-标准库 Wave 8–11 与 AAC 各有独立交付合同。[标准库三期](#45-三期标准库演进wave-8--wave-11design-752026-12-07) · [AAC 1252](../../plans/archive/1252-aac-cl-completeness.md) · [AAC 1143](../../plans/archive/1143-aac-cl-three-generation-certification.md)
+标准库 Wave 8–13 与 AAC 各有独立交付合同。[标准库三期](#m2-stdlib-waves) · [AAC 1252](../../plans/archive/1252-aac-cl-completeness.md) · [AAC 1143](../../plans/archive/1143-aac-cl-three-generation-certification.md)
 
 ## 早期实施记录
 
@@ -1249,6 +1249,8 @@ Wave 2–4 方向尚未取号，按 [Design 72](../72-ace-modular-stdlib-evoluti
 | **Wave 7-C** · [PLAN-1247](../../plans/archive/1247-m2-six-backend-closure-project-ffi-and-generic-specs.md) | `AV/C` 与 `AV/Rust` 扩充、项目级 `use.c`/`use.rs`、`std.specs` 与 `A2R`/`A2PY` 六端全绿闭环 | `archived（7/7 已完成，Design 74 closed）` |
 
 ---
+
+<a id="m2-stdlib-waves"></a>
 
 ## 45. 三期标准库演进（Wave 8 – Wave 13，Design 75，2026-12-07）
 

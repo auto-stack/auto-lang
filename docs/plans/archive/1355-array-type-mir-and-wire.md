@@ -1,10 +1,10 @@
 ---
 plan_id: PLAN-1355
-status: execution_done          # drafting → executing → execution_done → reviewed → archived
+status: archived          # drafting → executing → execution_done → reviewed → archived
 feature_name: array-type-mir-and-wire
 author: [Codex]
 created_at: 2026-12-14
-updated_at: 2026-12-14
+updated_at: 2026-12-15
 plan_revision: 1
 supersedes_spec_components: [docs/specs/auto-mir/collection-place-profile.md]
 new_spec_components: [docs/specs/auto-mir/array-type-and-array-new.md]
@@ -22,7 +22,7 @@ total_steps: 5
 
 ## 1. 目标
 
-[Design 82](../design/82-fixed-length-array-type.md) 的 A 期：把“长度参与类型身份、构造时恰好 N 个元素、所有可达路径不能改变长度”在 MIR 层证明并落地，为 B/C/D 期提供稳定的底座。
+[Design 82](../../design/82-fixed-length-array-type.md) 的 A 期：把“长度参与类型身份、构造时恰好 N 个元素、所有可达路径不能改变长度”在 MIR 层证明并落地，为 B/C/D 期提供稳定的底座。
 
 ## 2. 架构方案
 
@@ -34,7 +34,7 @@ Rust，`crates/av-core`（`mir.rs`、`abc.rs`、`mir_verify/`、`ownership.rs`�
 
 ## 4. 需求分析与背景调查
 
-承接 [Design 80 §3.3](../design/80-array-types-and-slices.md) 与 [Design 82](../design/82-fixed-length-array-type.md)（2026-12-14 用户裁定）。现状（行号对应 master `42c05f1a66`）：
+承接 [Design 80 §3.3](../../design/80-array-types-and-slices.md) 与 [Design 82](../../design/82-fixed-length-array-type.md)（2026-12-14 用户裁定）。现状（行号对应 master `42c05f1a66`）：
 
 - MIR 只有 `MirType::List(ListTypeRef)`，身份仅元素类型（`mir.rs:86-91`）。`ListNew` 只分配容量，元素数为零（`av.rs:8854`），字面量靠之后的 `ListPush` 填充。数组禁止 push，所以需要专用构造指令。
 - ABC 下一个可用类型标签是 25（`abc.rs:284`）；旧家族解码器对未知标签走“未知类型标签”拒绝（`abc.rs:3463`）。线格式家族按 profile 划分，共享 `AVAD` 魔数，靠版本字段互相拒绝（`abc.rs:340`）。
@@ -99,7 +99,7 @@ Rust，`crates/av-core`（`mir.rs`、`abc.rs`、`mir_verify/`、`ownership.rs`�
 
 ## 9. 复审记录
 
-2026-12-14 · stage: new | plan_id: PLAN-1355 | plan_revision: 1 | outcome: drafted | next: 待用户确认后 work。依据 [Design 82](../design/82-fixed-length-array-type.md) 2026-12-14 裁定拆出。未执行实现或测试。
+2026-12-14 · stage: new | plan_id: PLAN-1355 | plan_revision: 1 | outcome: drafted | next: 待用户确认后 work。依据 [Design 82](../../design/82-fixed-length-array-type.md) 2026-12-14 裁定拆出。未执行实现或测试。
 2026-12-14 · stage: work | plan_id: PLAN-1355 | commit: `4813c59d11` | outcome: execution_done | next: 继续 PLAN-1356（B 期），全量回归与独立复审留待三期合并后统一流水线。
 - 实测证据（冻结提交 `4813c59d11`）：
   - `cargo test -p ace-av-core --test conformance plan1355_array_mir`：4 passed, 0 failed（V-01 构造/读回/arena live=0；V-02 长度不变量全反例 + List 对照；V-03 实参形参长度与 List/Array 区分 + 嵌套 `[2][3]int` 构造/行替换/PlaceGet 读回/arena live=0；V-04 ABC v6 编码解码 + v3 降级拒绝 + 非数组保持 v3）。
@@ -110,6 +110,12 @@ Rust，`crates/av-core`（`mir.rs`、`abc.rs`、`mir_verify/`、`ownership.rs`�
 2026-12-14 · stage: review-notes | plan_id: PLAN-1355 | outcome: corrected | next: 独立复审时按本条核对。PLAN-1348 D 期执行中对本记录的更正（任务勾选当时写得过满）：
 - T-05 写“新增测试文件覆盖 V-01 至 V-06”，实际 AV 侧只有 `plan1355_array_mir` 4 例、原生侧 2 例；V-06 的“各未支持后端具名拒绝”只对 AC 原生入口做了，A2R/A2Py 在本阶段没有可执行的拒绝用例（当时 `Ty::Array` 尚不存在，数组到不了这两个后端）。
 - §6 的完整组（`ace-av`/`ace-native`）本阶段未跑，只跑了上面列出的定向用例与 `ace-av-core --lib`。
+
+2026-12-15 · stage: review | plan_id: PLAN-1355 | commit: master `97e543392e` | outcome: archived | next: 无。
+- **用户裁定（2026-12-15）**：父计划 PLAN-1348 已归档，其 A/B/C 三期子计划一并归档；最新代码已在 master 综合验证通过，不再全量重测。
+- 收口核对（master `97e543392e`）：`ace-av` conformance 的 plan1355/1356 定向用例随 27 例复验通过；`ace-core` lib 185 例通过。本计划自身的未做项已在 2026-12-14 的更正条目列明，不因归档改写。
+- 规范落点本次补齐：SD `docs/specs/auto-mir/array-type-and-array-new.md`（新增）。
+- 清理：计划文件移入 `docs/plans/archive/`；专树组与暂存区此前已删除。
 
 ## 10. 待澄清事项
 

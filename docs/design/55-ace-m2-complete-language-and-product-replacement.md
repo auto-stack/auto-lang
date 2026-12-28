@@ -397,7 +397,7 @@ A出口中B-required保持具名pending，不能改为NA或删除；A-required�
 
 ### 16.3a A-FREEZE-20261116-r23审计与测试分母（本轮当前）
 
-A最小图形/OS范围与B三波不变；普通语言/资源/CT/提交/可信恢复和父侧证据不能随UI后移。当前[985 r23](../plans/985-ace-m2-certification.md)将162父行逐原子check/consumer/backend分类，1024 F01..35全部有阶段/任务/关闭条件：1027/28已交复用，1029与1031–1037八个正确性包/20发现A，6个约束/证据行归985核，1030历史外层与1038研究B。A真实修复或充分反证后正式来源齐才可签，不把静态候选当已复现bug或把“没跑”当无问题。
+A最小图形/OS范围与B三波不变；普通语言/资源/CT/提交/可信恢复和父侧证据不能随UI后移。当前[985 r23](../plans/archive/985-ace-m2-certification.md)将162父行逐原子check/consumer/backend分类，1024 F01..35全部有阶段/任务/关闭条件：1027/28已交复用，1029与1031–1037八个正确性包/20发现A，6个约束/证据行归985核，1030历史外层与1038研究B。A真实修复或充分反证后正式来源齐才可签，不把静态候选当已复现bug或把“没跑”当无问题。
 
 1066两个原result/九空H判决、A实际集合/来源与正常零作者写入是A正确性切片，独立phase交IF-1066-A-CORRECTNESS；完整1050文档唯一路由/S11格式/项目doc/v2/proposal/250编译campaign可B，旧检查/条件/实际语义证据必须守恒。A不等全格式迁移、研究或整包1066，亦不允许缺失判据/假来源签A。原G1002只约束新作者格式接线，核心修复可原入口推进。运行矩阵/adapter更新与负控归985原T-A03，独立A04/正式A05后才M2A-08，本次只规划。
 
@@ -408,13 +408,31 @@ A最小图形/OS范围与B三波不变；普通语言/资源/CT/提交/可信恢
 | M2B-01 全消费者 | UI/Widgets完整AV→AC→A2R三波后，完整OS/登记App/CLI/工具/产品/SDK副本及全部delta真实业务齐，无漏登/不可读；每端分别对独立oracle | 1071及后继AV/1097/1074分波，1072/1073生产模式、1075/1076/1077 AGE产品、OS064/982–984及原各owner；候选认证不反等安装/退役 |
 | M2B-02 兼容与组合 | 原用户数据、权限/资源/async/热更新/失败恢复及MIX-01..07在实际产品成立，A接口变更已补受影响证据 | 各产品owner、984/CLOSURE、985/B |
 | M2B-03 安装与默认 | 干净仓外安装、重定位、升级/坏更新回滚、默认入口和全部依赖实际可用 | 986；985仅候选预认证 |
-| M2B-04 无legacy | 旧执行循环/AST emitter/feature/fallback/旧二进制在新版构建、发行、默认及日常测试不可达；无旧实现冻结提交重建并复验受影响安装/产品 | 987；旧版本独立历史对照不进入新版执行闭包 |
-| M2B-05 最终签章 | 原M1、REP/V06及当前required产品/库/FFI同版闭合，M2B-06三端差额=0，正式review/合入/清理齐；A2C完整对齐非硬门 | 985/B→986→987；M2-A单独不签M2/v0.6 |
+| M2B-04 无legacy | 旧执行循环/AST emitter/feature/fallback/旧二进制在新版构建、发行、默认及日常测试不可达；无旧实现冻结提交重建并复验受影响安装/产品 | 987 已验切片；Windows 生产余项由 1274/1275 关闭 |
+| M2B-05 最终签章 | 原M1、REP/V06及当前required产品/库/FFI同版闭合，M2B-06三端差额=0，正式review/合入/清理齐；A2C完整对齐非硬门 | 985/B→986→987 的已交证据，接 1275 最终 Windows 退役收据和适用平台验收 |
 | M2B-06 三端能力一致 | AV/AC/A2R语言、标准库、FFI与UI/AGE领域公共能力按同平台完整对齐，A后延AC行全部真实关闭；AAC实际模块实证及未用特性补验齐，不接受native未实现作为适用域豁免 | 1067→1068正式来源，985/B联合复核，986/987核最终产物；完整AAC代际签章独立 |
 
 阶段交接不是把985整个Plan加为产品前置：那会产生985→984→产品→985环。A的具名输入为capability/PROOF批次，985/T-A04独立review、T-A05核真实合入并发布A收据，B任务消费该收据。frontmatter保整Plan最终依赖并集，具体阶段启动以前述任务级前置为准；任何旧“必须所有依赖齐才开始”句子仅指最终全Plan交付。
 
 跨阶段同Plan沿现有“多阶段fold并resync”规约，在同一唯一树完成A切片的独立review与正式合入，保留同树继续B；阶段收据必须绑定已合入SHA，不能拿reviewed/WIP当D。整体归档/删树仍须该Plan全部原义务完成；不新增lifecycle状态。A/B同时触及公共文件须单写；本次只定义未来流程，不触发阶段合入。
+
+<a id="windows-m2-retirement-followup"></a>
+
+### 16.4a Windows 旧执行链退役补齐（2026-12-07）
+
+987 的归档收据证明了独立 auto-vm crate、旧测试组和若干产品旧后端的移除，以及其冻结候选的重建、重装和 B01 仓外运行。该候选后来查到的旧解释器、旧 Rust emitter、默认 Vue 旧生成入口和 split 后端旧 AutoVM 调用，由 1274/1275、1277 和 1314–1320 完成默认切换、转正与删码。原 V06-ACE-04 的 Windows 产品安装态余项由 1324 承接。985–987 的归档记录和各自冻结账本保留。
+
+| 职责 | 实施与验收边界 |
+|---|---|
+| [PLAN-1274](../plans/archive/1274-windows-ace-cli-legacy-retirement.md) · CLI、服务、Shell、Rust | Windows 支持的非 UI 命令默认走 ACE AV、ACE A2R 或已批准的原生实现。显式旧引擎、未知值和缺 bridge 有可区分诊断。验证原脚本、配置、会话、服务与生成工程，交同源入口、收据和 UI 停止写入点。 |
+| [PLAN-1275](../plans/archive/1275-windows-ace-ui-vue-retirement.md) · UI、Vue、发行终验 | Vue 默认入口消费 ACE A2TS 生产产物。Iced 与 AGE 保持已验支持范围，动态 UI、受管后端和桌面后端走新链。最终覆盖 Windows default/all-features、支持发行配置、安装载荷与真实分派，重建重装后签收 Windows 退役。 |
+| [PLAN-1324](../plans/archive/1324-m2-windows-app-acceptance.md) · 删码后下游补验 | 使用一组冻结的无旧链源、工具与安装包，按 959 与 OS-064 逐个入口和 App 验原业务、存量数据、失败恢复、关闭资源与运行身份。AutoEdit 的宿主实现由 1323 交付，os-config 的后端收口和 013 的实际安装业务由 1324 验收。 |
+
+保留 Iced、Vue 渲染与经核实的中立领域/宿主组件，按真实符号和消费链取证。允许隔离的旧版本回滚和历史对照。任何生产入口遇到旧引擎请求、缺新工具、错身份或无适用能力时证明确实被拒绝，验证旧 VM 初始化、注册、执行及旧 emitter 调用均为零。源键名或启动成功只作为辅助观测。编译图、实际构建单元、发行 manifest 和真实安装后运行收据共同约束退役范围。
+
+1274 按 959 消费者分母与 OS 产品清单交付迁移证据。同一产品的 CLI、库默认构造、独立服务和嵌入形态分别验收，包括 AutoShell 的 ash、Shell 库、ash-server、ash-gui cdylib 与真实 AutoAI 调用。在 1320 删码后的发布基面，由 1324 冻结候选并逐仓冷重建、重装和运行默认业务。受支持消费者的编译或运行差额必须先关闭。历史版本继续提供独立旧版恢复路径。
+
+Windows 的默认切换接收已验 CLI 后再做最终 UI/发行冻结。Linux 在专用环境按同版支持范围单独验证，按实际接口分批接收。候选、批量回归结果及打标次序见 [Windows 退役执行顺序](strategy/ace-m2-delivery-roadmap.md#windows-m2-retirement-sequence) 和 [v0.6-M2 版本关口](../roadmap-v0.6.md#v06-m2-tag-gate)。
 
 ### 16.5 语言与标准库如何证明完整
 
@@ -453,7 +471,7 @@ A收据须来自跟踪输入的新鲜检出重放，禁止依赖ignored attachme
 
 #6i已补具名msg/handler参数语法（lang b043117b8/ui876c99a3），只复用实际范围。三个缺口全部有现有owner：981 LANGUAGE负责声明/作用域/类型/ScenarioOp payload/handler绑定，SESSION负责typed队列/世代/资源，980 B-AV/B-WEB负责真实consumer；1068/980-981 RUST按W2/W3接。A关闭unit消息真事件、已有声明/参数保真及不支持形态的具名零效果拒绝；全量带参业务、quoted/multi-payload/inline-lambda来源及WEB完整覆盖留B，普通函数/node/actor/库/非图形FFI的原A义务不后移。A实际源若真用到某带参能力，同任务先补所用最小闭环，不能改业务/expected规避。
 
-#6i的两个AGE profile冻结身份红由981原T-01/LANGUAGE[A]核语义差额后维护期望/SDK/cache并真实回验，属于A必闭，不是等待完整WEB或仅换hash。985保r23冻结分母，只接A真实来源和完整B承接账；不生产语言语义，不为“解锁”提前出M2A-08。完整验收/原oracle/未实现状态全保，三波图形AV→AC→A2R不改变。具体设计/用例/任务见[981](../plans/archive/981-ace-m2-age.md)、[980](../plans/archive/980-ace-m2-autoui.md)、[985](../plans/985-ace-m2-certification.md)，仅规划，未改canonical Specs。
+#6i的两个AGE profile冻结身份红由981原T-01/LANGUAGE[A]核语义差额后维护期望/SDK/cache并真实回验，属于A必闭，不是等待完整WEB或仅换hash。985保r23冻结分母，只接A真实来源和完整B承接账；不生产语言语义，不为“解锁”提前出M2A-08。完整验收/原oracle/未实现状态全保，三波图形AV→AC→A2R不改变。具体设计/用例/任务见[981](../plans/archive/981-ace-m2-age.md)、[980](../plans/archive/980-ace-m2-autoui.md)、[985](../plans/archive/985-ace-m2-certification.md)，仅规划，未改canonical Specs。
 
 
 ## 17. 默认自有基础库与显式Rust/C FFI（2026-11-12）

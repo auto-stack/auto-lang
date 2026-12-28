@@ -266,7 +266,7 @@ Auto 定义张量 API、模型、优化器和训练流程。首版经 967 的 C 
 
 ## 8 M2测试出口 产品替换与最终收口
 
-本组已完成主线交付收口。状态按 2026-12-07 的归档和正式收据更新。
+状态按 2026-12-10 的归档、正式收据与实际工作树更新。
 
 | 计划与职责 | 当前状态 | 主要进入条件或交接 |
 |---|---|---|
@@ -275,13 +275,15 @@ Auto 定义张量 API、模型、优化器和训练流程。首版经 967 的 C 
 | [984 AutoOS 全部应用与系统宿主迁移](../../plans/archive/984-ace-m2-os-apps.md) | 已归档 25/25 | 产品迁移与配置消费者验收交 985。桌面 AC 装配及旧链余项分别由 986、987 收口。 |
 | [985 M2 两阶段验收与完整义务联合认证](../../plans/archive/985-ace-m2-certification.md) | 已归档 14/14 | M2A-08 及 B 六仓同版候选已交付。 |
 | [986 独立发行安装升级与默认切换](../../plans/archive/986-ace-m2-release.md) | 已归档 9/9 | 仓外安装、升级、回滚、默认切换完成，发行义务全部落地。 |
-| [987 旧 AutoVM/A2X 退役及 M2 终验](../../plans/archive/987-ace-m2-retirement.md) | 已归档 9/9 | 无旧链冻结重建、实际重装与终验通过，关闭 Windows 本版必验义务。 |
+| [987 旧 AutoVM/A2X 退役及 M2 终验](../../plans/archive/987-ace-m2-retirement.md) | 已归档 9/9 | 独立 auto-vm crate、具名旧路径移除及冻结候选仓外验证。其候选的后续差额由 1274/1275 和 1314–1320 接收。 |
+| [1274 Windows CLI、服务、Rust 转译](../../plans/archive/1274-windows-ace-cli-legacy-retirement.md) | 已归档 | 默认走新 ACE 入口，清退旧引擎开关。 |
+| [1275 Windows UI、Vue 与发行退役](../../plans/archive/1275-windows-ace-ui-vue-retirement.md) | 已归档 | 迁移默认 Vue、UI 和实际后端。后续删码后的同版发行与逐 App 验收交 1324。 |
 
 | 仓与计划 | 当前状态 | 主要依赖和交付 |
 |---|---|---|
 | [OS-064 ACE 桌面宿主与全应用分批迁移](../../../../auto-os/docs/plans/archive/064-ace-desktop-and-app-migration-batches.md) | 已归档 103/103 | 桌面与应用交付由 984/985 接收，986 完成装配验证。 |
 
-已签章的出口顺序为 `985/A 稳定出口 → B 全产品迁移 → 985/B 候选认证 → 986 安装与默认切换 → 987 退役后重建与复验`。后续批量回归、版本候选及支持范围见 [ACE M2 签章与后续顺序](ace-m2-delivery-roadmap.md#ace-m2-delivered-and-next)。
+已交顺序为 `985/A 稳定出口 → B 全产品迁移 → 985/B 候选认证 → 986 安装与默认切换 → 987 退役切片及重建 → 1274/1275 默认切换补齐 → 1277 转正与 1314–1320 物理删码`。剩余工作与验收先后以 [v0.6-M2 打标关口](../../roadmap-v0.6.md#v06-m2-tag-gate) 为准。[Windows App 合同](../../plans/archive/1324-m2-windows-app-acceptance.md)
 
 971/980/981/982/983/984都有阶段或批次交接，985/A核其A能力/具名PROOF，不等待这些Plan全部B任务归档。不得按frontmatter的整包最终并集把这个顺序误读成循环。
 

@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1276
-status: executing                # drafting → executing → execution_done → reviewed → archived
+status: archived                 # drafting → executing → execution_done → reviewed → archived
 plan_revision: 1
 feature_name: m2-wave9a-yaml-xml-toml-mime
 author: []
@@ -31,7 +31,7 @@ affects:
   - experimental/ace/crates/av/tests/conformance.rs
   - docs/specs/stdlib/design/ace-six-backend-matrix.md
   - docs/specs/stdlib/reference/ace-stdlib-api-reference.md
-current_step: 1
+current_step: 7
 total_steps: 7
 ---
 
@@ -60,13 +60,20 @@ total_steps: 7
 ## 3. 执行步骤
 
 - [x] `T-01`: (`work`) 创建 `D:/autostack/.wt/lang-1276/auto-lang`（分支 `plan-1276-dev`）及 `D:/autostack/plan-artifacts/plan-1276/`。
-- [ ] `T-02`: (`work`) 实现 `stdlib/ace/asm/{yaml,xml,toml,mime}.at`。
-- [ ] `T-03`: (`work`) 接入 `stdlib.rs`、`packages.rs`、`ace-six-backend-matrix.md §1` 与 `stdlib_a2c_a2ts_1256.rs`，重生成 API 文档并校验 `--check`。
-- [ ] `T-04`: (`work`) 编写 `wave9a_formats_1276.rs` 覆盖六端实跑与裸机 PE 门禁。
-- [ ] `T-05`: (`work`) 跑通 `ace-core stdlib::tests`、`wave9a_formats_1276`、`stdlib_matrix_audit_1235`、`stdlib_1256_all_` 与 `cargo t ace-stdlib`。
-- [ ] `T-06`: (`review`) 独立复审。
-- [ ] `T-07`: (`merge`) `--ff-only` 合入 `master`、归档 `PLAN-1276`、同步 Design 75 与 Roadmap §45、执行 `wt-guard.ps1` 并清理 worktree 与 `plan-artifacts/plan-1276`。
+- [x] `T-02`: (`work`) 实现 `stdlib/ace/asm/{yaml,xml,toml,mime}.at`。
+- [x] `T-03`: (`work`) 接入 `stdlib.rs`、`packages.rs`、`ace-six-backend-matrix.md §1` 与 `stdlib_a2c_a2ts_1256.rs`，重生成 API 文档并校验 `--check`。
+- [x] `T-04`: (`work`) 编写 `wave9a_formats_1276.rs` 覆盖六端实跑与裸机 PE 门禁。
+- [x] `T-05`: (`work`) 跑通 `ace-core stdlib::tests`、`wave9a_formats_1276`、`stdlib_matrix_audit_1235`、`stdlib_1256_all_` 与 `cargo t ace-stdlib`。
+- [x] `T-06`: (`review`) 独立复审。
+- [x] `T-07`: (`merge`) `--ff-only` 合入 `master`、归档 `PLAN-1276`、同步 Design 75 与 Roadmap §45、执行 `wt-guard.ps1` 并清理 worktree 与 `plan-artifacts/plan-1276`。
 
-## 4. 复审记录
+## 4. 复审与验证记录
 
 - `stage: new` | `plan_id: PLAN-1276` | `plan_revision: 1` | `outcome: pass`
+- `stage: review` | `commit: 0948f63fcf` | `outcome: pass`
+  - `python scripts/gen_ace_stdlib_api_docs.py --check` -> OK (`110526` bytes)
+  - `cargo test --manifest-path experimental/ace/Cargo.toml -p ace-core stdlib::tests -- --nocapture` -> `4 passed; 0 failed`
+  - `cargo test --manifest-path experimental/ace/Cargo.toml -p ace-av --test conformance wave9a_formats_1276 -- --nocapture --test-threads=1` -> `1 passed; 0 failed` (`wave9a_yaml` PE=`224256` B, `wave9a_xml` PE=`201216` B, `wave9a_toml` PE=`228352` B, `wave9a_mime` PE=`266240` B; all `<= 524288` B, zero OS DLLs; AV/AC/A2R/A2PY/A2C/A2TS all pass)
+  - `cargo test --manifest-path experimental/ace/Cargo.toml -p ace-av --test conformance stdlib_matrix_audit_1235 -- --nocapture --test-threads=1` -> `3 passed; 0 failed` (`modules=103`)
+  - `cargo test --manifest-path experimental/ace/Cargo.toml -p ace-av --test conformance stdlib_1256_all_ -- --nocapture --test-threads=1` -> `1 passed; 0 failed`
+  - `cargo t ace-stdlib` -> `PASS: ace-stdlib`

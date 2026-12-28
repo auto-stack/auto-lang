@@ -1,10 +1,10 @@
 ---
 plan_id: PLAN-1356
-status: execution_done         # drafting → executing → execution_done → reviewed → archived
+status: archived         # drafting → executing → execution_done → reviewed → archived
 feature_name: array-type-frontend-and-lowering
 author: [Codex]
 created_at: 2026-12-14
-updated_at: 2026-12-14
+updated_at: 2026-12-15
 plan_revision: 1
 supersedes_spec_components: [docs/specs/auto-syntax/grammar-contract.md]
 new_spec_components: [docs/specs/auto-semantics/fixed-length-arrays.md]
@@ -22,7 +22,7 @@ total_steps: 5
 
 ## 1. 目标
 
-[Design 82](../design/82-fixed-length-array-type.md) 的 B 期：从源码到 AV 的定长数组贯通，长度在每一层都保留，AGE 面不变。
+[Design 82](../../design/82-fixed-length-array-type.md) 的 B 期：从源码到 AV 的定长数组贯通，长度在每一层都保留，AGE 面不变。
 
 ## 2. 架构方案
 
@@ -34,7 +34,7 @@ total_steps: 5
 
 ## 4. 需求分析与背景调查
 
-承接 [Design 82 §6](../design/82-fixed-length-array-type.md) 的前端调研（行号对应 master `42c05f1a66`）：
+承接 [Design 82 §6](../../design/82-fixed-length-array-type.md) 的前端调研（行号对应 master `42c05f1a66`）：
 
 - `VT::List` 共 167 处匹配（非测试约 161），其中 `resolve.rs` 125 处、`typecheck.rs` 16 处。约 120 处按元素类型取容器，约 6 处是 List 专属的改长度操作，约 12 处是类型名、指纹与持久化记号。
 - 加变体后编译器只报 9 处穷尽匹配：`resolve.rs:98`、`:6774`、`adapter.rs:3993`、`type_interner.rs:484`、`agg_lower.rs:149`、`closures_context.rs:305` 与 `:565`、`decl_env.rs:99`、`semantics/adapter.rs:115`。`if let VT::List` 形式的匹配不报错。
@@ -94,7 +94,7 @@ total_steps: 5
 
 ## 9. 复审记录
 
-2026-12-14 · stage: new | plan_id: PLAN-1356 | plan_revision: 1 | outcome: drafted | next: 待 PLAN-1355 落地且用户确认后 work。依据 [Design 82](../design/82-fixed-length-array-type.md) 2026-12-14 裁定拆出。未执行实现或测试。
+2026-12-14 · stage: new | plan_id: PLAN-1356 | plan_revision: 1 | outcome: drafted | next: 待 PLAN-1355 落地且用户确认后 work。依据 [Design 82](../../design/82-fixed-length-array-type.md) 2026-12-14 裁定拆出。未执行实现或测试。
 2026-12-14 · stage: work | plan_id: PLAN-1356 | commit: `b2edc6faf3` | outcome: execution_done | next: 继续 PLAN-1357（C 期），全量回归与公共语料四端对齐在 C/D 期与后续测试流水线统一收口。
 - 实测证据（冻结提交 `b2edc6faf3`）：
   - `cargo test -p ace-av --test conformance plan1356_fixed_arrays`：6 passed, 0 failed（V-01：`[3]int` 读写与 `.len()`、`[0]int = []` 长度 0 与下标 0 trap、嵌套 `[2][3]int` 读回与整行替换、arena live=0；V-02：字面量长度不符 `source.array-length`、`push/pop/insert/remove/clear` 拒绝 `source.array-size`、`.slice(0, 1)` 拒绝 `source.array-slice`、`[2]int`/`[3]int`/`[]int` 跨型传参拒绝）。
@@ -105,6 +105,12 @@ total_steps: 5
 - 本提交使 `ace-core` 的单元测试目标编不过（`type_interner.rs` 测试里的 `ResolvedProgram` 初始化缺 `arrays`），直到 D 期准备固定组时才发现并修复。非测试代码不受影响。
 - 当时数组 `.slice()` 被 `source.array-slice` 拒绝；D 期改为只读切片可用。
 - 任务勾选保留原样以存历史，以本条为准。
+
+2026-12-15 · stage: review | plan_id: PLAN-1356 | commit: master `97e543392e` | outcome: archived | next: 无。
+- **用户裁定（2026-12-15）**：父计划 PLAN-1348 已归档，其 A/B/C 三期子计划一并归档；最新代码已在 master 综合验证通过，不再全量重测。
+- 收口核对（master `97e543392e`）：`ace-av` conformance 的 plan1355/1356 定向用例随 27 例复验通过；`ace-core` lib 185 例通过。本计划自身的未做项已在 2026-12-14 的更正条目列明，不因归档改写。
+- 规范落点本次补齐：SD-01 `docs/specs/auto-syntax/grammar-contract.md`（已改）、SD-02 `docs/specs/auto-semantics/fixed-length-arrays.md`（PLAN-1348 已新增）。
+- 清理：计划文件移入 `docs/plans/archive/`；专树组与暂存区此前已删除。
 
 ## 10. 待澄清事项
 
