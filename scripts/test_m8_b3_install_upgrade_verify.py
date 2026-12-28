@@ -25,6 +25,7 @@ import sys
 import tempfile
 from time import monotonic
 import unittest
+from unittest.mock import patch
 
 SCRIPT_DIR = Path(__file__).resolve().parent
 REPO_ROOT = SCRIPT_DIR.parent
@@ -33,6 +34,7 @@ if str(SCRIPT_DIR) not in sys.path:
 
 import m8_b3_install_upgrade_verify as b3  # noqa: E402
 import m8_sdk_package as sdk_pkg  # noqa: E402
+from test_m8_sdk_package import _make_coff, _make_pe  # noqa: E402
 
 WALL_LIMIT_SECONDS = 10.000
 
@@ -134,20 +136,29 @@ def _create_fixture_release(release_dir: Path, release_id: str, sdk_version: str
     arm_ar_1 = _make_ar("coll.o", arm_static)
     arm_ar_2 = _make_ar("text.o", arm_static)
 
-    tools = {
-        "aac": _write_sdk_entry(sdk_root, "bin/aac1053-compile.exe", arm_static, True, "EM_AARCH64", True),
-        "ace_aac_bridge": _write_sdk_entry(sdk_root, "bin/ace-aac-bridge.exe", arm_dyn, True, "EM_AARCH64", False),
-        "aav": _write_sdk_entry(sdk_root, "bin/aav", arm_static, True, "EM_AARCH64", True),
-        "aa2r": _write_sdk_entry(sdk_root, "bin/aa2r", arm_static, True, "EM_AARCH64", True),
-        "auto_parser_auto": _write_sdk_entry(sdk_root, "bin/auto-parser-auto.elf", arm_static, True, "EM_AARCH64", True),
-    }
+    if b3.WINDOWS:
+        tools = {key: _write_sdk_entry(sdk_root, f"bin/{name}.exe", _make_pe(), True)
+                 for key, name in zip(sdk_pkg.ALL_TOOL_KEYS,
+                                     ("aac1053-compile", "ace-aac-bridge", "aav", "aa2r", "auto-parser-auto"))}
+    else:
+        tools = {
+            "aac": _write_sdk_entry(sdk_root, "bin/aac1053-compile.exe", arm_static, True, "EM_AARCH64", True),
+            "ace_aac_bridge": _write_sdk_entry(sdk_root, "bin/ace-aac-bridge.exe", arm_dyn, True, "EM_AARCH64", False),
+            "aav": _write_sdk_entry(sdk_root, "bin/aav", arm_static, True, "EM_AARCH64", True),
+            "aa2r": _write_sdk_entry(sdk_root, "bin/aa2r", arm_static, True, "EM_AARCH64", True),
+            "auto_parser_auto": _write_sdk_entry(sdk_root, "bin/auto-parser-auto.elf", arm_static, True, "EM_AARCH64", True),
+        }
     frontend_files = [
-        _write_sdk_entry(sdk_root, "frontend/aac/aace_frontend_rt.at", b"pub fn page_elems() int { return 256 }\n")
+        _write_sdk_entry(sdk_root, "frontend/aac/" + name, b"pub fn page_elems() int { return 256 }\n")
+        for name in sdk_pkg.GENERATED_FRONTEND_FILES
     ]
     stdlib_files = [
         _write_sdk_entry(sdk_root, "stdlib/std/math.at", b"pub fn id(x int) int { return x }\n")
     ]
     runtime_archives = [
+        _write_sdk_entry(sdk_root, f"lib/runtime-dev/{name}", _make_ar("rt.obj", _make_coff()))
+        for name in b3.RUNTIMES
+    ] if b3.WINDOWS else [
         _write_sdk_entry(sdk_root, "lib/runtime-dev/libace_collections_runtime.a", arm_ar_1, False, "EM_AARCH64"),
         _write_sdk_entry(sdk_root, "lib/runtime-dev/libac_text_runtime.a", arm_ar_2, False, "EM_AARCH64"),
     ]
@@ -158,7 +169,7 @@ def _create_fixture_release(release_dir: Path, release_id: str, sdk_version: str
         "schema": sdk_pkg.SDK_MANIFEST_SCHEMA,
         "sdk_version": sdk_version,
         "sdk_digest": "",
-        "target_triple": sdk_pkg.TARGET_TRIPLE,
+        "target_triple": b3.TARGET_TRIPLE,
         "frontend_mode": sdk_pkg.FRONTEND_MODE,
         "frontend_profile": "aac",
         "frontend_digest": sdk_pkg.aggregate_entries_sha256(frontend_files),
@@ -174,8 +185,8 @@ def _create_fixture_release(release_dir: Path, release_id: str, sdk_version: str
         "cache_isolation": {
             "ace_impl": "auto",
             "shared_with_race": False,
-            "aace_cache_namespace_prefix": "cache/aace/aarch64-unknown-linux-gnu",
-            "race_cache_namespace": "cache/race/aarch64-unknown-linux-gnu",
+            "aace_cache_namespace_prefix": f"cache/aace/{b3.TARGET_TRIPLE}",
+            "race_cache_namespace": f"cache/race/{b3.TARGET_TRIPLE}",
         },
     }
     sdk_manifest["sdk_digest"] = sdk_pkg.compute_sdk_digest(sdk_manifest)
@@ -194,8 +205,8 @@ def _create_fixture_release(release_dir: Path, release_id: str, sdk_version: str
     b3.write_json(sdk_root / "cache-key.json", cache_key)
     b3.write_json(release_dir / "cache-key.json", cache_key)
 
-    notes_bytes = arm_static + release_id.encode("ascii")
-    notes_path = release_dir / "apps/notes-core/bin/notes-core.elf"
+    notes_bytes = (_make_pe() if b3.WINDOWS else arm_static) + release_id.encode("ascii")
+    notes_path = release_dir / b3.NOTES_PATH
     notes_path.parent.mkdir(parents=True, exist_ok=True)
     notes_path.write_bytes(notes_bytes)
 
@@ -214,8 +225,8 @@ def _create_fixture_release(release_dir: Path, release_id: str, sdk_version: str
         "cache_namespace": cache_key["cache_namespace"],
         "apps": {
             "notes-core": {
-                "kind": "static-elf64",
-                "rel_path": "apps/notes-core/bin/notes-core.elf",
+                "kind": b3.NOTES_KIND,
+                "rel_path": b3.NOTES_PATH,
                 "sha256": sdk_pkg.sha256_bytes(notes_bytes),
                 "size_bytes": len(notes_bytes),
             },
@@ -428,7 +439,7 @@ class TestM8B3InstallUpgradeVerify(unittest.TestCase):
             # Corrupt 1: tampered bin/aav
             c1 = staging / "c1"
             _create_fixture_release(c1, "v3-tamper", "0.6.0-m8.3")
-            aav = c1 / "sdk/bin/aav"
+            aav = c1 / b3.AAV_PATH
             raw = bytearray(aav.read_bytes())
             raw[-1] ^= 0xFF
             aav.write_bytes(bytes(raw))
@@ -441,7 +452,7 @@ class TestM8B3InstallUpgradeVerify(unittest.TestCase):
             c2 = staging / "c2"
             _create_fixture_release(c2, "v3-x64", "0.6.0-m8.3")
             x64_ar = sdk_pkg._make_minimal_x86_64_ar()
-            ar_rel = "lib/runtime-dev/libace_collections_runtime.a"
+            ar_rel = "lib/runtime-dev/" + b3.RUNTIMES[0]
             (c2 / "sdk" / ar_rel).write_bytes(x64_ar)
             sm = json.loads((c2 / "sdk" / sdk_pkg.SDK_MANIFEST_FILENAME).read_text(encoding="utf-8"))
             for e in sm["runtime_archives"]:
@@ -461,7 +472,7 @@ class TestM8B3InstallUpgradeVerify(unittest.TestCase):
             # Corrupt 3: missing libac_text_runtime.a
             c3 = staging / "c3"
             _create_fixture_release(c3, "v3-missing", "0.6.0-m8.3")
-            (c3 / "sdk/lib/runtime-dev/libac_text_runtime.a").unlink()
+            (c3 / "sdk/lib/runtime-dev" / b3.RUNTIMES[1]).unlink()
             r_c3 = b3.attempt_activate_release(root, c3, "v3-missing", transition="upgrade")
             self.assertFalse(r_c3["activated"])
             self.assertTrue(r_c3["pointer_unchanged"])
@@ -470,8 +481,12 @@ class TestM8B3InstallUpgradeVerify(unittest.TestCase):
             # Corrupt 4: symlink injected into candidate release
             c4 = staging / "c4"
             _create_fixture_release(c4, "v3-sym", "0.6.0-m8.3")
-            os.symlink(c4 / "sdk/bin/aav", c4 / "sdk/bin/aav-link")
-            r_c4 = b3.attempt_activate_release(root, c4, "v3-sym", transition="upgrade")
+            if b3.WINDOWS:
+                with patch.object(sdk_pkg, "is_link", side_effect=lambda p: p == c4 / "sdk/bin"):
+                    r_c4 = b3.attempt_activate_release(root, c4, "v3-sym", transition="upgrade")
+            else:
+                os.symlink(c4 / "sdk/bin/aav", c4 / "sdk/bin/aav-link")
+                r_c4 = b3.attempt_activate_release(root, c4, "v3-sym", transition="upgrade")
             self.assertFalse(r_c4["activated"])
             self.assertTrue(r_c4["pointer_unchanged"])
             self.assertIn("aace.sdk/symlink-forbidden", r_c4["rejection_codes"])
@@ -486,6 +501,32 @@ class TestM8B3InstallUpgradeVerify(unittest.TestCase):
             self.assertEqual(b3.read_current_pointer(root)["active_release"], "v1")
             self.assertEqual(b3.snapshot_user_data(ud)["aggregate_sha256"], snap1["aggregate_sha256"])
             self.assertEqual(b3.count_symlinks(root), [])
+
+    def test_09_reject_mixed_release_metadata_without_touching_current(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td) / "installed"
+            root.mkdir()
+            v1 = Path(td) / "v1"
+            _create_fixture_release(v1, "v1", "0.6.0-m8.1")
+            self.assertTrue(b3.attempt_activate_release(root, v1, "v1", "cold_install")["activated"])
+            before = (root / "current.json").read_bytes()
+            v2 = Path(td) / "v2"
+            manifest = _create_fixture_release(v2, "v2", "0.6.0-m8.2")
+            for payload, code in [
+                ({}, "aace.release/bad-manifest"),
+                ([], "aace.release/bad-manifest"),
+                ({**manifest, "release_id": "other"}, "aace.release/identity-mismatch"),
+                ({**manifest, "sdk_version": "wrong"}, "aace.release/version-mismatch"),
+                ({**manifest, "cache_namespace": "other"}, "aace.cache/invalid-key"),
+            ]:
+                b3.write_json(v2 / "release-manifest.json", payload)
+                result = b3.attempt_activate_release(root, v2, "v2", "upgrade")
+                self.assertFalse(result["activated"])
+                self.assertIn(code, result["rejection_codes"])
+                self.assertEqual((root / "current.json").read_bytes(), before)
+            with self.assertRaises(ValueError):
+                b3.attempt_activate_release(root, v1, "v1", "upgrade")
+            self.assertEqual((root / "current.json").read_bytes(), before)
 
     def test_08_guide_doc_consistency(self) -> None:
         guide = REPO_ROOT / "docs/guides/m8-install-upgrade-and-hooks.md"

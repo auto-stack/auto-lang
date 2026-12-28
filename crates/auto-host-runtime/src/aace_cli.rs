@@ -9,6 +9,7 @@
 //! - Never probes disk to guess an implementation; default product execution
 //!   remains RACE when `--ace-impl` is omitted (see [`crate::ace_impl`]).
 
+use std::collections::BTreeSet;
 use std::fmt;
 use std::fs;
 use std::io::Read;
@@ -24,6 +25,21 @@ pub const AACE_SDK_MANIFEST_SCHEMA: &str = "m8.aace-sdk/1";
 
 /// Required Spark Linux ARM64 target triple for M8 candidate SDKs.
 pub const AACE_TARGET_TRIPLE_SPARK_ARM64: &str = "aarch64-unknown-linux-gnu";
+pub const AACE_TARGET_TRIPLE_WINDOWS_X64: &str = "x86_64-pc-windows-msvc";
+
+/// Native consumption is selected by the binary's host, never by package claims.
+pub const AACE_HOST_TARGET: &str =
+    if cfg!(all(windows, target_arch = "x86_64", target_env = "msvc")) {
+        AACE_TARGET_TRIPLE_WINDOWS_X64
+    } else if cfg!(all(
+        target_os = "linux",
+        target_arch = "aarch64",
+        target_env = "gnu"
+    )) {
+        AACE_TARGET_TRIPLE_SPARK_ARM64
+    } else {
+        ""
+    };
 
 /// Required generated frontend mode for M8 clean-closure AACE SDKs.
 pub const AACE_FRONTEND_MODE_GENERATED: &str = "generated-auto-av";
@@ -283,7 +299,10 @@ pub fn compute_sdk_digest(manifest: &AaceSdkManifest) -> String {
         ("frontend_profile", manifest.frontend_profile.as_str()),
         ("frontend_digest", manifest.frontend_digest.as_str()),
         ("stdlib_digest", manifest.stdlib_digest.as_str()),
-        ("default_product_impl", manifest.default_product_impl.as_str()),
+        (
+            "default_product_impl",
+            manifest.default_product_impl.as_str(),
+        ),
     ] {
         hasher.update(k.as_bytes());
         hasher.update(b"=");
@@ -356,6 +375,12 @@ pub fn validate_relative_clean_path(rel: &str, field: &str) -> Result<(), AaceCl
             format!("SDK path `{field}` (`{rel}`) must use POSIX `/` separators"),
         ));
     }
+    if rel.contains(':') || rel.split('/').any(|s| s.is_empty() || s == ".") {
+        return Err(AaceCliError::new(
+            "aace.sdk/invalid-path",
+            format!("SDK path {field} contains an ambiguous segment"),
+        ));
+    }
     let path = Path::new(rel);
     if path.is_absolute() {
         return Err(AaceCliError::new(
@@ -383,7 +408,18 @@ pub fn validate_relative_clean_path(rel: &str, field: &str) -> Result<(), AaceCl
     Ok(())
 }
 
-fn scan_dir_for_symlinks(root: &Path, dir: &Path) -> Result<(), AaceCliError> {
+fn is_link(meta: &fs::Metadata) -> bool {
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        // FILE_ATTRIBUTE_REPARSE_POINT includes directory junctions.
+        meta.file_attributes() & 0x400 != 0
+    }
+    #[cfg(not(windows))]
+    meta.file_type().is_symlink()
+}
+
+fn scan_sdk(root: &Path, dir: &Path, files: &mut BTreeSet<PathBuf>) -> Result<(), AaceCliError> {
     let entries = fs::read_dir(dir).map_err(|e| {
         AaceCliError::new(
             "aace.sdk/io-error",
@@ -404,7 +440,7 @@ fn scan_dir_for_symlinks(root: &Path, dir: &Path) -> Result<(), AaceCliError> {
                 format!("cannot lstat {}: {e}", path.display()),
             )
         })?;
-        if meta.file_type().is_symlink() {
+        if is_link(&meta) {
             let rel = path
                 .strip_prefix(root)
                 .unwrap_or(&path)
@@ -416,7 +452,9 @@ fn scan_dir_for_symlinks(root: &Path, dir: &Path) -> Result<(), AaceCliError> {
             ));
         }
         if meta.is_dir() {
-            scan_dir_for_symlinks(root, &path)?;
+            scan_sdk(root, &path, files)?;
+        } else {
+            files.insert(path.strip_prefix(root).unwrap_or(&path).to_owned());
         }
     }
     Ok(())
@@ -459,7 +497,9 @@ pub fn verify_elf64_aarch64_bytes(
         let e_phoff = u64::from_le_bytes(bytes[32..40].try_into().unwrap()) as usize;
         let e_phentsize = u16::from_le_bytes([bytes[54], bytes[55]]) as usize;
         let e_phnum = u16::from_le_bytes([bytes[56], bytes[57]]) as usize;
-        if e_phentsize < 56 || e_phoff.saturating_add(e_phentsize.saturating_mul(e_phnum)) > bytes.len() {
+        if e_phentsize < 56
+            || e_phoff.saturating_add(e_phentsize.saturating_mul(e_phnum)) > bytes.len()
+        {
             return Err(AaceCliError::new(
                 "aace.sdk/invalid-elf",
                 format!("SDK binary `{field}` has invalid ELF program header table"),
@@ -494,7 +534,9 @@ pub fn verify_archive_aarch64_bytes(bytes: &[u8], field: &str) -> Result<(), Aac
     if bytes.len() < 8 || &bytes[0..8] != b"!<arch>\n" {
         return Err(AaceCliError::new(
             "aace.sdk/invalid-archive",
-            format!("SDK runtime archive `{field}` is neither a Unix `ar` archive nor an ELF object"),
+            format!(
+                "SDK runtime archive `{field}` is neither a Unix `ar` archive nor an ELF object"
+            ),
         ));
     }
     let mut pos = 8usize;
@@ -550,37 +592,172 @@ pub fn verify_archive_aarch64_bytes(bytes: &[u8], field: &str) -> Result<(), Aac
     Ok(())
 }
 
+/// Require an AMD64 PE32+ executable with a file-backed executable entry point.
+pub fn verify_pe_x64_bytes(bytes: &[u8], field: &str) -> Result<(), AaceCliError> {
+    let invalid = || {
+        AaceCliError::new(
+            "aace.sdk/invalid-pe",
+            format!("{field}: malformed PE32+ executable"),
+        )
+    };
+    if bytes.starts_with(b"\x7fELF") {
+        return Err(AaceCliError::new(
+            "aace.sdk/wrong-target",
+            format!("{field}: expected PE, found ELF"),
+        ));
+    }
+    if bytes.len() < 64 || !bytes.starts_with(b"MZ") {
+        return Err(invalid());
+    }
+    let u16_at = |i: usize| u16::from_le_bytes(bytes[i..i + 2].try_into().unwrap());
+    let u32_at = |i: usize| u32::from_le_bytes(bytes[i..i + 4].try_into().unwrap()) as usize;
+    let pe = u32_at(60);
+    if pe < 64 || pe + 24 > bytes.len() || &bytes[pe..pe + 4] != b"PE\0\0" {
+        return Err(invalid());
+    }
+    if u16_at(pe + 4) != 0x8664 {
+        return Err(AaceCliError::new(
+            "aace.sdk/wrong-target",
+            format!("{field}: expected IMAGE_FILE_MACHINE_AMD64"),
+        ));
+    }
+    let count = u16_at(pe + 6) as usize;
+    let opt_len = u16_at(pe + 20) as usize;
+    let opt = pe + 24;
+    let sections = opt + opt_len;
+    if !(1..=96).contains(&count)
+        || opt_len < 112
+        || sections + 40 * count > bytes.len()
+        || u16_at(pe + 22) & 0x2002 != 2
+        || u16_at(opt) != 0x20b
+    {
+        return Err(invalid());
+    }
+    let entry = u32_at(opt + 16);
+    let mut found = false;
+    for i in 0..count {
+        let section = sections + i * 40;
+        let start = u32_at(section + 12);
+        let size = u32_at(section + 16);
+        let offset = u32_at(section + 20);
+        if size > 0 && (offset < sections + count * 40 || offset + size > bytes.len()) {
+            return Err(invalid());
+        }
+        if (start..start + size).contains(&entry) && u32_at(section + 36) & 0x2000_0000 != 0 {
+            found = true;
+        }
+    }
+    if entry == 0 || !found {
+        return Err(invalid());
+    }
+    Ok(())
+}
+
+/// MSVC .lib files contain COFF objects, optionally short import or bigobj records.
+/// Both linker index members and the long-name table are metadata, never objects.
+pub fn verify_archive_coff_x64_bytes(bytes: &[u8], field: &str) -> Result<(), AaceCliError> {
+    let invalid = || {
+        AaceCliError::new(
+            "aace.sdk/invalid-archive",
+            format!("{field}: malformed COFF archive"),
+        )
+    };
+    let mut rest = bytes.strip_prefix(b"!<arch>\n").ok_or_else(invalid)?;
+    let mut objects = 0;
+    while !rest.is_empty() {
+        let header = rest.get(..60).ok_or_else(invalid)?;
+        let size = std::str::from_utf8(&header[48..58])
+            .ok()
+            .and_then(|x| x.trim().parse::<usize>().ok())
+            .ok_or_else(invalid)?;
+        if &header[58..] != b"\x60\n" || size > rest.len() - 60 {
+            return Err(invalid());
+        }
+        let name = std::str::from_utf8(&header[..16])
+            .map_err(|_| invalid())?
+            .trim_end();
+        let member = &rest[60..60 + size];
+        rest = rest.get(60 + size + size % 2..).ok_or_else(invalid)?;
+        if matches!(name, "/" | "//" | "/SYM64/") {
+            continue;
+        }
+        if member.len() < 20 {
+            return Err(invalid());
+        }
+        let extended = member.starts_with(b"\0\0\xff\xff");
+        let machine = if extended {
+            &member[6..8]
+        } else {
+            &member[..2]
+        };
+        if machine != b"\x64\x86" {
+            return Err(AaceCliError::new(
+                "aace.sdk/wrong-target",
+                format!("{field}: {name} is not AMD64 COFF"),
+            ));
+        }
+        let sections = u16::from_le_bytes([member[2], member[3]]) as usize;
+        if !extended && (sections == 0 || 20 + sections * 40 > member.len()) {
+            return Err(invalid());
+        }
+        if extended
+            && u32::from_le_bytes(member[12..16].try_into().unwrap()) as usize > member.len() - 20
+            && u16::from_le_bytes([member[4], member[5]]) < 2
+        {
+            return Err(invalid());
+        }
+        objects += 1;
+    }
+    if objects == 0 {
+        return Err(invalid());
+    }
+    Ok(())
+}
+
 fn validate_file_entry(
     sdk_root: &Path,
     entry: &AaceSdkFileEntry,
     field: &str,
-    check_elf_tool: bool,
+    windows: bool,
+    check_tool: bool,
     check_archive: bool,
 ) -> Result<PathBuf, AaceCliError> {
     validate_relative_clean_path(&entry.rel_path, field)?;
     if !is_hex64(&entry.sha256) {
         return Err(AaceCliError::new(
             "aace.sdk/bad-manifest",
-            format!("SDK entry `{field}` has invalid 64-hex sha256 `{}`", entry.sha256),
+            format!(
+                "SDK entry `{field}` has invalid 64-hex sha256 `{}`",
+                entry.sha256
+            ),
         ));
     }
     let full = sdk_root.join(&entry.rel_path);
     let meta = fs::symlink_metadata(&full).map_err(|_| {
         AaceCliError::new(
             "aace.sdk/missing-file",
-            format!("required SDK artifact `{field}` missing at `{}`", entry.rel_path),
+            format!(
+                "required SDK artifact `{field}` missing at `{}`",
+                entry.rel_path
+            ),
         )
     })?;
-    if meta.file_type().is_symlink() {
+    if is_link(&meta) {
         return Err(AaceCliError::new(
             "aace.sdk/symlink-forbidden",
-            format!("SDK artifact `{field}` (`{}`) must not be a symlink", entry.rel_path),
+            format!(
+                "SDK artifact `{field}` (`{}`) must not be a symlink",
+                entry.rel_path
+            ),
         ));
     }
     if !meta.is_file() {
         return Err(AaceCliError::new(
             "aace.sdk/missing-file",
-            format!("SDK artifact `{field}` (`{}`) is not a regular file", entry.rel_path),
+            format!(
+                "SDK artifact `{field}` (`{}`) is not a regular file",
+                entry.rel_path
+            ),
         ));
     }
     let (actual_sha, actual_size) = sha256_file_hex(&full)?;
@@ -602,14 +779,32 @@ fn validate_file_entry(
             ),
         ));
     }
-    if check_elf_tool {
+    if check_tool {
         let raw = fs::read(&full).map_err(|e| {
             AaceCliError::new(
                 "aace.sdk/io-error",
                 format!("cannot read SDK tool `{field}`: {e}"),
             )
         })?;
-        verify_elf64_aarch64_bytes(&raw, entry.static_elf.unwrap_or(false), field)?;
+        if windows {
+            verify_pe_x64_bytes(&raw, field)?;
+            if !entry.executable
+                || !entry.rel_path.ends_with(".exe")
+                || entry.static_elf.is_some()
+                || entry.elf_machine.is_some()
+            {
+                return Err(AaceCliError::new(
+                    "aace.sdk/bad-manifest",
+                    format!("invalid PE descriptor {field}"),
+                ));
+            }
+        } else {
+            verify_elf64_aarch64_bytes(
+                &raw,
+                field != "tools.ace_aac_bridge" || entry.static_elf.unwrap_or(false),
+                field,
+            )?;
+        }
     }
     if check_archive {
         let raw = fs::read(&full).map_err(|e| {
@@ -618,7 +813,20 @@ fn validate_file_entry(
                 format!("cannot read SDK runtime archive `{field}`: {e}"),
             )
         })?;
-        verify_archive_aarch64_bytes(&raw, field)?;
+        if windows {
+            verify_archive_coff_x64_bytes(&raw, field)?;
+            if !entry.rel_path.ends_with(".lib")
+                || entry.static_elf.is_some()
+                || entry.elf_machine.is_some()
+            {
+                return Err(AaceCliError::new(
+                    "aace.sdk/bad-manifest",
+                    format!("invalid COFF descriptor {field}"),
+                ));
+            }
+        } else {
+            verify_archive_aarch64_bytes(&raw, field)?;
+        }
     }
     Ok(full)
 }
@@ -627,16 +835,27 @@ fn validate_file_entry(
 /// launching any tool subprocess. Fail-closed on every integrity, isolation,
 /// path hygiene, symlink, or target mismatch defect.
 pub fn validate_sdk_manifest(sdk_root: &Path) -> Result<ValidatedAaceSdk, AaceCliError> {
+    validate_sdk_for_target(sdk_root, AACE_HOST_TARGET)
+}
+
+fn validate_sdk_for_target(
+    sdk_root: &Path,
+    target: &str,
+) -> Result<ValidatedAaceSdk, AaceCliError> {
+    let windows = target == AACE_TARGET_TRIPLE_WINDOWS_X64;
     let root_meta = fs::symlink_metadata(sdk_root).map_err(|_| {
         AaceCliError::new(
             "aace.sdk/missing-root",
             format!("AACE SDK root does not exist: {}", sdk_root.display()),
         )
     })?;
-    if root_meta.file_type().is_symlink() {
+    if is_link(&root_meta) {
         return Err(AaceCliError::new(
             "aace.sdk/symlink-forbidden",
-            format!("AACE SDK root must not be a symlink: {}", sdk_root.display()),
+            format!(
+                "AACE SDK root must not be a symlink: {}",
+                sdk_root.display()
+            ),
         ));
     }
     if !root_meta.is_dir() {
@@ -647,7 +866,8 @@ pub fn validate_sdk_manifest(sdk_root: &Path) -> Result<ValidatedAaceSdk, AaceCl
     }
 
     // Hygiene check: zero symlinks anywhere inside the offline SDK root.
-    scan_dir_for_symlinks(sdk_root, sdk_root)?;
+    let mut files = BTreeSet::new();
+    scan_sdk(sdk_root, sdk_root, &mut files)?;
 
     let manifest_path = sdk_root.join(AACE_SDK_MANIFEST_FILENAME);
     let raw = fs::read_to_string(&manifest_path).map_err(|_| {
@@ -681,11 +901,11 @@ pub fn validate_sdk_manifest(sdk_root: &Path) -> Result<ValidatedAaceSdk, AaceCl
             "SDK manifest `sdk_version` must be non-empty",
         ));
     }
-    if manifest.target_triple != AACE_TARGET_TRIPLE_SPARK_ARM64 {
+    if target.is_empty() || manifest.target_triple != target {
         return Err(AaceCliError::new(
             "aace.sdk/wrong-target",
             format!(
-                "unsupported SDK target `{}`; M8 requires `{AACE_TARGET_TRIPLE_SPARK_ARM64}`",
+                "unsupported SDK target `{}`; M8 requires `{target}`",
                 manifest.target_triple
             ),
         ));
@@ -765,21 +985,43 @@ pub fn validate_sdk_manifest(sdk_root: &Path) -> Result<ValidatedAaceSdk, AaceCl
         ));
     }
 
-    let aac_path = validate_file_entry(sdk_root, &manifest.tools.aac, "tools.aac", true, false)?;
+    let aac_path = validate_file_entry(
+        sdk_root,
+        &manifest.tools.aac,
+        "tools.aac",
+        windows,
+        true,
+        false,
+    )?;
     let bridge_path = validate_file_entry(
         sdk_root,
         &manifest.tools.ace_aac_bridge,
         "tools.ace_aac_bridge",
+        windows,
         true,
         false,
     )?;
-    let aav_path = validate_file_entry(sdk_root, &manifest.tools.aav, "tools.aav", true, false)?;
-    let aa2r_path =
-        validate_file_entry(sdk_root, &manifest.tools.aa2r, "tools.aa2r", true, false)?;
+    let aav_path = validate_file_entry(
+        sdk_root,
+        &manifest.tools.aav,
+        "tools.aav",
+        windows,
+        true,
+        false,
+    )?;
+    let aa2r_path = validate_file_entry(
+        sdk_root,
+        &manifest.tools.aa2r,
+        "tools.aa2r",
+        windows,
+        true,
+        false,
+    )?;
     let auto_parser_auto_path = validate_file_entry(
         sdk_root,
         &manifest.tools.auto_parser_auto,
         "tools.auto_parser_auto",
+        windows,
         true,
         false,
     )?;
@@ -789,6 +1031,7 @@ pub fn validate_sdk_manifest(sdk_root: &Path) -> Result<ValidatedAaceSdk, AaceCl
             sdk_root,
             entry,
             &format!("frontend_files[{idx}]"),
+            windows,
             false,
             false,
         )?;
@@ -798,20 +1041,27 @@ pub fn validate_sdk_manifest(sdk_root: &Path) -> Result<ValidatedAaceSdk, AaceCl
             sdk_root,
             entry,
             &format!("stdlib_files[{idx}]"),
+            windows,
             false,
             false,
         )?;
     }
+    let collections_name = if windows {
+        "ace_collections_runtime.lib"
+    } else {
+        "libace_collections_runtime.a"
+    };
     let mut collections_runtime_path: Option<PathBuf> = None;
     for (idx, entry) in manifest.runtime_archives.iter().enumerate() {
         let p = validate_file_entry(
             sdk_root,
             entry,
             &format!("runtime_archives[{idx}]"),
+            windows,
             false,
             true,
         )?;
-        if entry.rel_path.ends_with("libace_collections_runtime.a") {
+        if entry.rel_path.rsplit('/').next() == Some(collections_name) {
             collections_runtime_path = Some(p);
         }
     }
@@ -820,6 +1070,7 @@ pub fn validate_sdk_manifest(sdk_root: &Path) -> Result<ValidatedAaceSdk, AaceCl
             sdk_root,
             entry,
             &format!("grammar_files[{idx}]"),
+            windows,
             false,
             false,
         )?;
@@ -828,7 +1079,7 @@ pub fn validate_sdk_manifest(sdk_root: &Path) -> Result<ValidatedAaceSdk, AaceCl
     let collections_runtime_path = collections_runtime_path.ok_or_else(|| {
         AaceCliError::new(
             "aace.sdk/missing-file",
-            "SDK runtime_archives must include `libace_collections_runtime.a`",
+            format!("SDK runtime_archives must include {collections_name}"),
         )
     })?;
 
@@ -863,6 +1114,10 @@ pub fn validate_sdk_manifest(sdk_root: &Path) -> Result<ValidatedAaceSdk, AaceCl
         ));
     }
 
+    if windows {
+        validate_windows_inventory(sdk_root, &manifest, files)?;
+    }
+
     Ok(ValidatedAaceSdk {
         sdk_root: sdk_root.to_path_buf(),
         manifest,
@@ -873,6 +1128,121 @@ pub fn validate_sdk_manifest(sdk_root: &Path) -> Result<ValidatedAaceSdk, AaceCl
         auto_parser_auto_path,
         collections_runtime_path,
     })
+}
+
+fn validate_windows_inventory(
+    root: &Path,
+    manifest: &AaceSdkManifest,
+    mut files: BTreeSet<PathBuf>,
+) -> Result<(), AaceCliError> {
+    let bad = |detail: &str| AaceCliError::new("aace.sdk/bad-manifest", detail);
+    let tools = &manifest.tools;
+    for (entry, expected) in [
+        (&tools.aac, "bin/aac1053-compile.exe"),
+        (&tools.ace_aac_bridge, "bin/ace-aac-bridge.exe"),
+        (&tools.aav, "bin/aav.exe"),
+        (&tools.aa2r, "bin/aa2r.exe"),
+        (&tools.auto_parser_auto, "bin/auto-parser-auto.exe"),
+    ] {
+        if entry.rel_path != expected || !files.remove(Path::new(expected)) {
+            return Err(bad("unexpected Windows SDK tool path"));
+        }
+    }
+    let frontend = [
+        "frontend/aac/aace_frontend_rt.at",
+        "frontend/aac/aace_gen_kinds.at",
+        "frontend/aac/aace_gen_lexer.at",
+        "frontend/aac/aace_gen_parser.at",
+        "frontend/aac/aace_gen_ast.at",
+    ];
+    if manifest.frontend_profile != "aac"
+        || manifest.frontend_files.len() != frontend.len()
+        || manifest
+            .frontend_files
+            .iter()
+            .any(|e| !frontend.contains(&e.rel_path.as_str()))
+        || manifest.grammar_files.len() != 1
+        || manifest.grammar_files[0].rel_path != "grammars/auto-source.at"
+    {
+        return Err(AaceCliError::new(
+            "aace.sdk/missing-file",
+            "expected generated AAC frontend and grammar",
+        ));
+    }
+    for entry in manifest
+        .frontend_files
+        .iter()
+        .chain(&manifest.grammar_files)
+        .chain(&manifest.stdlib_files)
+    {
+        if entry.executable
+            || !entry.rel_path.ends_with(".at")
+            || !files.remove(Path::new(&entry.rel_path))
+        {
+            return Err(bad("invalid or duplicate SDK source"));
+        }
+    }
+    let expected_libs = [
+        "lib/runtime-dev/ace_collections_runtime.lib",
+        "lib/runtime-dev/ac_text_runtime.lib",
+    ];
+    if manifest.runtime_archives.len() != expected_libs.len()
+        || !manifest.runtime_archives.iter().all(|lib| {
+            !lib.executable
+                && expected_libs.contains(&lib.rel_path.as_str())
+                && files.remove(Path::new(&lib.rel_path))
+        })
+    {
+        return Err(AaceCliError::new(
+            "aace.sdk/missing-file",
+            "expected both Windows runtime libraries",
+        ));
+    }
+    files.remove(Path::new(AACE_SDK_MANIFEST_FILENAME));
+    files.remove(Path::new("cache-key.json"));
+    if !files.is_empty() {
+        return Err(AaceCliError::new(
+            "aace.sdk/unlisted-file",
+            "undeclared files in SDK",
+        ));
+    }
+
+    let key: serde_json::Value = fs::read(root.join("cache-key.json"))
+        .ok()
+        .and_then(|raw| serde_json::from_slice(&raw).ok())
+        .ok_or_else(|| bad("missing or malformed cache-key.json"))?;
+    let policy = &manifest.cache_isolation;
+    let ns = format!("cache/aace/{}", manifest.target_triple);
+    let race_ns = format!("cache/race/{}", manifest.target_triple);
+    if policy.aace_cache_namespace_prefix != ns
+        || policy.race_cache_namespace != race_ns
+        || key["ace_impl"] != "auto"
+        || key["shared_with_race"] != false
+        || key["target_triple"] != manifest.target_triple
+        || key["frontend_identity"]
+            != format!(
+                "{}@{}",
+                manifest.frontend_mode,
+                &manifest.frontend_digest[..12]
+            )
+        || !key["cache_namespace"].as_str().is_some_and(|value| {
+            value.starts_with(&format!("{ns}/"))
+                && value.ends_with(&manifest.sdk_digest[..12])
+                && validate_relative_clean_path(value, "cache_namespace").is_ok()
+        })
+        || key["race_cache_namespace"] != format!("{race_ns}/race-default")
+        || !key["cache_key"].as_str().is_some_and(|value| {
+            value.starts_with(&format!("aace:{}:", manifest.target_triple))
+                && value.ends_with(&manifest.sdk_digest[..16])
+        })
+        || key["race_cache_key"] != format!("race:{}:race-default", manifest.target_triple)
+    {
+        return Err(AaceCliError::new(
+            "aace.cache/invalid-namespace",
+            "cache metadata not bound to this SDK",
+        ));
+    }
+    Ok(())
 }
 
 fn normalize_lexical(path: &Path) -> PathBuf {
@@ -892,6 +1262,11 @@ fn normalize_lexical(path: &Path) -> PathBuf {
 fn paths_overlap(a: &Path, b: &Path) -> bool {
     let na = normalize_lexical(a);
     let nb = normalize_lexical(b);
+    #[cfg(windows)]
+    let (na, nb) = (
+        PathBuf::from(na.to_string_lossy().to_lowercase()),
+        PathBuf::from(nb.to_string_lossy().to_lowercase()),
+    );
     na == nb || na.starts_with(&nb) || nb.starts_with(&na)
 }
 
@@ -904,7 +1279,7 @@ fn validate_cache_namespaces_disjoint(aace_ns: &str, race_ns: &str) -> Result<()
             "cache namespace prefixes must be non-empty",
         ));
     }
-    if a == r || a.starts_with(&format!("{r}/")) || r.starts_with(&format!("{a}/")) {
+    if paths_overlap(Path::new(a), Path::new(r)) {
         return Err(AaceCliError::new(
             "aace.cache/race-collision",
             format!("AACE cache namespace `{a}` overlaps with RACE cache namespace `{r}`"),
@@ -936,10 +1311,16 @@ impl AaceCacheNamespace {
                 "manifest sdk_digest and frontend_digest must be valid 64-hex SHA-256",
             ));
         }
-        if manifest.target_triple != AACE_TARGET_TRIPLE_SPARK_ARM64 {
+        if !matches!(
+            manifest.target_triple.as_str(),
+            AACE_TARGET_TRIPLE_SPARK_ARM64 | AACE_TARGET_TRIPLE_WINDOWS_X64
+        ) {
             return Err(AaceCliError::new(
                 "aace.sdk/wrong-target",
-                format!("unsupported cache target_triple `{}`", manifest.target_triple),
+                format!(
+                    "unsupported cache target_triple `{}`",
+                    manifest.target_triple
+                ),
             ));
         }
 
@@ -1064,7 +1445,7 @@ mod tests {
         buf[52..54].copy_from_slice(&64u16.to_le_bytes()); // e_ehsize
         buf[54..56].copy_from_slice(&(ph_size as u16).to_le_bytes()); // e_phentsize
         buf[56..58].copy_from_slice(&ph_count.to_le_bytes()); // e_phnum
-        // PT_LOAD = 1
+                                                              // PT_LOAD = 1
         buf[64..68].copy_from_slice(&1u32.to_le_bytes());
         if with_interp {
             // PT_INTERP = 3
@@ -1234,9 +1615,70 @@ mod tests {
     }
 
     #[test]
+    fn p1526_pe_and_coff_reject_foreign_and_truncated_members() {
+        let mut pe = vec![0u8; 1024];
+        pe[..2].copy_from_slice(b"MZ");
+        pe[60] = 128;
+        pe[128..132].copy_from_slice(b"PE\0\0");
+        pe[132..134].copy_from_slice(&0x8664u16.to_le_bytes());
+        pe[134] = 1;
+        pe[148] = 240;
+        pe[150] = 2;
+        pe[152..154].copy_from_slice(&0x20bu16.to_le_bytes());
+        for (offset, value) in [
+            (168, 4096u32),
+            (404, 4096),
+            (408, 512),
+            (412, 512),
+            (428, 0x60000020),
+        ] {
+            pe[offset..offset + 4].copy_from_slice(&value.to_le_bytes());
+        }
+        verify_pe_x64_bytes(&pe, "fixture").unwrap();
+        assert!(verify_pe_x64_bytes(&pe[..1023], "fixture").is_err());
+        pe[132..134].copy_from_slice(&0xaa64u16.to_le_bytes());
+        assert_eq!(
+            verify_pe_x64_bytes(&pe, "fixture").unwrap_err().code,
+            "aace.sdk/wrong-target"
+        );
+        let mut coff = [0u8; 60];
+        coff[..4].copy_from_slice(&[0x64, 0x86, 1, 0]);
+        let mut archive = make_minimal_ar("one.obj", &coff);
+        verify_archive_coff_x64_bytes(&archive, "fixture").unwrap();
+        assert!(verify_archive_coff_x64_bytes(&archive[..archive.len() - 1], "fixture").is_err());
+        coff[1] = 0xaa;
+        archive.extend_from_slice(&make_minimal_ar("two.obj", &coff)[8..]);
+        assert_eq!(
+            verify_archive_coff_x64_bytes(&archive, "fixture")
+                .unwrap_err()
+                .code,
+            "aace.sdk/wrong-target"
+        );
+    }
+
+    #[test]
+    fn p1526_static_fixtures_cannot_override_the_native_target() {
+        let (tmp, _) = build_valid_fixture_sdk();
+        if AACE_HOST_TARGET == AACE_TARGET_TRIPLE_SPARK_ARM64 {
+            assert!(validate_sdk_manifest(tmp.path()).is_ok());
+        } else {
+            assert_eq!(
+                validate_sdk_manifest(tmp.path()).unwrap_err().code,
+                "aace.sdk/wrong-target"
+            );
+        }
+        #[cfg(windows)]
+        assert!(paths_overlap(
+            Path::new("D:/CACHE"),
+            Path::new("d:/cache/sub")
+        ));
+    }
+
+    #[test]
     fn p1510_valid_sdk_and_cache_namespace_pass() {
         let (tmp, manifest) = build_valid_fixture_sdk();
-        let validated = validate_sdk_manifest(tmp.path()).expect("valid sdk");
+        let validated =
+            validate_sdk_for_target(tmp.path(), AACE_TARGET_TRIPLE_SPARK_ARM64).expect("valid sdk");
         assert_eq!(validated.manifest.sdk_digest, manifest.sdk_digest);
         assert!(validated.aac_path.is_file());
         assert!(validated.collections_runtime_path.is_file());
@@ -1277,13 +1719,14 @@ mod tests {
         let last = raw.len() - 1;
         raw[last] ^= 0xff;
         fs::write(&aav, &raw).expect("tamper aav");
-        let err = validate_sdk_manifest(tmp.path()).unwrap_err();
+        let err = validate_sdk_for_target(tmp.path(), AACE_TARGET_TRIPLE_SPARK_ARM64).unwrap_err();
         assert_eq!(err.code, "aace.sdk/digest-mismatch");
 
         // Missing tool fails closed.
         let (tmp2, _) = build_valid_fixture_sdk();
         fs::remove_file(tmp2.path().join("bin/aa2r")).expect("rm aa2r");
-        let err2 = validate_sdk_manifest(tmp2.path()).unwrap_err();
+        let err2 =
+            validate_sdk_for_target(tmp2.path(), AACE_TARGET_TRIPLE_SPARK_ARM64).unwrap_err();
         assert_eq!(err2.code, "aace.sdk/missing-file");
     }
 
@@ -1298,7 +1741,7 @@ mod tests {
             serde_json::to_string_pretty(&manifest).unwrap(),
         )
         .unwrap();
-        let err = validate_sdk_manifest(tmp.path()).unwrap_err();
+        let err = validate_sdk_for_target(tmp.path(), AACE_TARGET_TRIPLE_SPARK_ARM64).unwrap_err();
         assert_eq!(err.code, "aace.sdk/wrong-target");
 
         // 2. Runtime archive carries an EM_X86_64 ELF object even though SHA matches!
@@ -1320,7 +1763,8 @@ mod tests {
             serde_json::to_string_pretty(&manifest2).unwrap(),
         )
         .unwrap();
-        let err2 = validate_sdk_manifest(tmp2.path()).unwrap_err();
+        let err2 =
+            validate_sdk_for_target(tmp2.path(), AACE_TARGET_TRIPLE_SPARK_ARM64).unwrap_err();
         assert_eq!(err2.code, "aace.sdk/wrong-target");
         assert!(err2.message.contains("EM_X86_64"));
     }
@@ -1349,12 +1793,10 @@ mod tests {
         #[cfg(unix)]
         {
             let (tmp, _) = build_valid_fixture_sdk();
-            std::os::unix::fs::symlink(
-                tmp.path().join("bin/aav"),
-                tmp.path().join("bin/aav-link"),
-            )
-            .expect("create symlink");
-            let err = validate_sdk_manifest(tmp.path()).unwrap_err();
+            std::os::unix::fs::symlink(tmp.path().join("bin/aav"), tmp.path().join("bin/aav-link"))
+                .expect("create symlink");
+            let err =
+                validate_sdk_for_target(tmp.path(), AACE_TARGET_TRIPLE_SPARK_ARM64).unwrap_err();
             assert_eq!(err.code, "aace.sdk/symlink-forbidden");
         }
     }

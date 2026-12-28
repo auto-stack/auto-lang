@@ -2,7 +2,7 @@
 """PLAN-1513 (M8 B3): Relocated no-source-tree installation, atomic cross-version
 upgrade preserving user data, 3-class corrupt upgrade fail-closed controls,
 explicit rollback, default RACE preservation, and read-only CS-34..37 + auto-os
-host packaging reconciliation on Spark Linux ARM64.
+host packaging reconciliation on Spark Linux ARM64 or Windows AMD64.
 
 Usage:
   P="$HOME/autostack/plan-artifacts/plan-1513"
@@ -42,7 +42,13 @@ import m8_sdk_package as sdk_pkg  # noqa: E402
 REPORT_SCHEMA = "m8.b3-install-upgrade/1"
 RELEASE_MANIFEST_SCHEMA = "m8.b3-installed-release/1"
 POINTER_SCHEMA = "m8.b3-current-pointer/1"
-TARGET_TRIPLE = "aarch64-unknown-linux-gnu"
+WINDOWS = os.name == "nt"
+TARGET_TRIPLE = sdk_pkg.WINDOWS_TARGET if WINDOWS else sdk_pkg.TARGET_TRIPLE
+RUNTIMES = sdk_pkg.WINDOWS_RUNTIMES if WINDOWS else sdk_pkg.SPARK_RUNTIMES
+NOTES_KIND = "pe-x86_64" if WINDOWS else "static-elf64"
+NOTES_BIN = "bin/notes-core.exe" if WINDOWS else "bin/notes-core.elf"
+NOTES_PATH = "apps/notes-core/" + NOTES_BIN
+AAV_PATH = "sdk/bin/aav.exe" if WINDOWS else "sdk/bin/aav"
 DEFAULT_PRODUCT_IMPL = "RACE"
 
 DEFAULT_SDK_PATH = Path.home() / "autostack/plan-artifacts/plan-1510/sdk-v1"
@@ -84,7 +90,7 @@ def atomic_write_json(path: Path, data: Any) -> str:
 
     NEVER creates symlinks. Returns the SHA-256 of the committed bytes.
     """
-    if path.is_symlink():
+    if sdk_pkg.is_link(path):
         raise ValueError(f"refusing to write through symlink: {path}")
     path.parent.mkdir(parents=True, exist_ok=True)
     payload = (json.dumps(data, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
@@ -98,7 +104,7 @@ def atomic_write_json(path: Path, data: Any) -> str:
         os.chmod(tmp_path, 0o644)
         os.replace(tmp_path, path)
     except Exception:
-        if tmp_path.exists() or tmp_path.is_symlink():
+        if tmp_path.exists() or sdk_pkg.is_link(tmp_path):
             tmp_path.unlink(missing_ok=True)
         raise
     return sha256_bytes(payload)
@@ -107,7 +113,7 @@ def atomic_write_json(path: Path, data: Any) -> str:
 def count_symlinks(root: Path) -> list[str]:
     """Return sorted relative POSIX paths of any symlinks under `root` (including `root`)."""
     found: list[str] = []
-    if root.is_symlink():
+    if sdk_pkg.is_link(root):
         found.append(".")
         return found
     if not root.exists():
@@ -116,14 +122,16 @@ def count_symlinks(root: Path) -> list[str]:
         bp = Path(base)
         for name in sorted(dirs) + sorted(files):
             p = bp / name
-            if p.is_symlink():
+            if sdk_pkg.is_link(p):
                 found.append(p.relative_to(root).as_posix())
+                if name in dirs:
+                    dirs.remove(name)
     return sorted(found)
 
 
 def snapshot_user_data(user_data_dir: Path) -> dict[str, Any]:
     """Compute exact per-file and aggregate SHA-256 snapshot of `user-data/`."""
-    if not user_data_dir.is_dir() or user_data_dir.is_symlink():
+    if not user_data_dir.is_dir() or sdk_pkg.is_link(user_data_dir):
         raise FileNotFoundError(f"user-data directory missing or symlink: {user_data_dir}")
     files_map: dict[str, dict[str, Any]] = OrderedDict()
     pairs: list[tuple[str, str]] = []
@@ -131,11 +139,11 @@ def snapshot_user_data(user_data_dir: Path) -> dict[str, Any]:
         dirs[:] = sorted(dirs)
         bp = Path(base)
         for dname in dirs:
-            if (bp / dname).is_symlink():
+            if sdk_pkg.is_link(bp / dname):
                 raise ValueError(f"symlink forbidden in user-data: {(bp / dname)}")
         for fname in sorted(files):
             fpath = bp / fname
-            if fpath.is_symlink():
+            if sdk_pkg.is_link(fpath):
                 raise ValueError(f"symlink forbidden in user-data: {fpath}")
             rel = fpath.relative_to(user_data_dir).as_posix()
             digest, size = sha256_file(fpath)
@@ -153,10 +161,10 @@ def snapshot_user_data(user_data_dir: Path) -> dict[str, Any]:
 
 
 def _copy_tree_no_symlinks(src: Path, dst: Path) -> None:
-    if src.is_symlink() or not src.is_dir():
+    if sdk_pkg.is_link(src) or not src.is_dir():
         raise ValueError(f"source directory missing or symlink: {src}")
-    if dst.exists() or dst.is_symlink():
-        shutil.rmtree(dst)
+    if dst.exists() or sdk_pkg.is_link(dst):
+        raise ValueError(f"refusing to overwrite an installed release or link: {dst}")
     for base, dirs, files in os.walk(src, followlinks=False):
         bp = Path(base)
         rel_base = bp.relative_to(src)
@@ -164,11 +172,11 @@ def _copy_tree_no_symlinks(src: Path, dst: Path) -> None:
         out_base.mkdir(parents=True, exist_ok=True)
         for dname in sorted(dirs):
             dp = bp / dname
-            if dp.is_symlink():
+            if sdk_pkg.is_link(dp):
                 raise ValueError(f"refusing to copy symlink dir: {dp}")
         for fname in sorted(files):
             fp = bp / fname
-            if fp.is_symlink():
+            if sdk_pkg.is_link(fp):
                 raise ValueError(f"refusing to copy symlink file: {fp}")
             target = out_base / fname
             shutil.copy2(fp, target, follow_symlinks=False)
@@ -176,7 +184,7 @@ def _copy_tree_no_symlinks(src: Path, dst: Path) -> None:
 
 def _find_cli_binary(explicit: Path | None) -> Path:
     if explicit is not None:
-        if not explicit.is_file() or explicit.is_symlink():
+        if not explicit.is_file() or sdk_pkg.is_link(explicit):
             raise FileNotFoundError(f"m8-aace-cli binary missing or symlink at {explicit}")
         return explicit.resolve()
 
@@ -198,7 +206,9 @@ def _find_cli_binary(explicit: Path | None) -> Path:
         ])
 
     for cand in candidates:
-        if cand.is_file() and not cand.is_symlink():
+        if WINDOWS:
+            cand = cand.with_suffix(".exe")
+        if cand.is_file() and not sdk_pkg.is_link(cand):
             return cand.resolve()
 
     raise FileNotFoundError(
@@ -229,7 +239,7 @@ def _run_cli(
         cwd=str(cwd),
         env=env,
         capture_output=True,
-        text=True,
+        text=True, encoding="utf-8",
     )
     stdout = proc.stdout.strip()
     try:
@@ -250,7 +260,7 @@ def validate_release_dir(release_dir: Path) -> dict[str, Any]:
     NEVER executes any binary inside `release_dir` while validating.
     Checks:
       1. Zero symlinks anywhere under `release_dir`.
-      2. Strict `m8.aace-sdk/1` validation of `<release>/sdk` (hashes, EM_AARCH64, static ELF, archives).
+      2. Strict `m8.aace-sdk/1` validation of `<release>/sdk` (hashes, native executable and archive formats).
       3. Strict `release-manifest.json` (`m8.b3-installed-release/1`) & app payload integrity.
       4. `cache-key.json` RACE/AACE isolation validation.
     """
@@ -259,7 +269,7 @@ def validate_release_dir(release_dir: Path) -> dict[str, Any]:
     def add_err(code: str, detail: str) -> None:
         errors.append(OrderedDict([("code", code), ("detail", detail)]))
 
-    if not release_dir.exists() or release_dir.is_symlink() or not release_dir.is_dir():
+    if not release_dir.exists() or sdk_pkg.is_link(release_dir) or not release_dir.is_dir():
         add_err("aace.release/missing-root", f"release directory missing or symlink: {release_dir}")
         return OrderedDict([("valid", False), ("errors", errors)])
 
@@ -267,9 +277,11 @@ def validate_release_dir(release_dir: Path) -> dict[str, Any]:
     for sym in symlinks:
         add_err("aace.sdk/symlink-forbidden", f"symlink inside release: {sym}")
 
+    if errors:
+        return {"valid": False, "errors": errors}
     # 1. Validate embedded SDK
     sdk_dir = release_dir / "sdk"
-    sdk_val = sdk_pkg.validate_sdk_dir(sdk_dir)
+    sdk_val = sdk_pkg.validate_sdk_dir(sdk_dir, TARGET_TRIPLE)
     if not sdk_val.get("valid"):
         for err in sdk_val.get("errors", []):
             add_err(err["code"], f"sdk: {err['detail']}")
@@ -277,7 +289,7 @@ def validate_release_dir(release_dir: Path) -> dict[str, Any]:
     # 2. Validate release-manifest.json
     rm_path = release_dir / "release-manifest.json"
     manifest: dict[str, Any] = {}
-    if not rm_path.is_file() or rm_path.is_symlink():
+    if not rm_path.is_file() or sdk_pkg.is_link(rm_path):
         add_err("aace.release/missing-manifest", "missing release-manifest.json")
     else:
         try:
@@ -286,7 +298,14 @@ def validate_release_dir(release_dir: Path) -> dict[str, Any]:
             add_err("aace.release/bad-manifest", f"invalid release-manifest.json: {exc}")
             manifest = {}
 
-    if manifest:
+    if not isinstance(manifest, dict) or not manifest:
+        add_err("aace.release/bad-manifest", "release-manifest.json must be a nonempty object")
+        manifest = {}
+    else:
+        if not isinstance(manifest.get("release_id"), str) or not manifest["release_id"]:
+            add_err("aace.release/bad-manifest", "missing release_id")
+        if sdk_val.get("valid") and manifest.get("sdk_version") != sdk_val.get("sdk_version"):
+            add_err("aace.release/version-mismatch", "declared SDK version differs from installed SDK")
         if manifest.get("schema") != RELEASE_MANIFEST_SCHEMA:
             add_err("aace.release/bad-schema", f"expected `{RELEASE_MANIFEST_SCHEMA}`, got {manifest.get('schema')!r}")
         if manifest.get("target_triple") != TARGET_TRIPLE:
@@ -300,7 +319,7 @@ def validate_release_dir(release_dir: Path) -> dict[str, Any]:
             )
 
         apps = manifest.get("apps")
-        if not isinstance(apps, dict) or not apps:
+        if not isinstance(apps, dict) or set(apps) != {"notes-core", "settings-core"}:
             add_err("aace.release/missing-apps", "release-manifest.json must declare packaged apps")
         else:
             for app_id, app_entry in apps.items():
@@ -314,7 +333,7 @@ def validate_release_dir(release_dir: Path) -> dict[str, Any]:
                     add_err(code, detail)
                     continue
                 payload = release_dir / rel
-                if payload.is_symlink():
+                if sdk_pkg.is_link(payload):
                     add_err("aace.sdk/symlink-forbidden", f"app `{app_id}` payload is a symlink: {rel}")
                     continue
                 if not payload.is_file():
@@ -328,7 +347,16 @@ def validate_release_dir(release_dir: Path) -> dict[str, Any]:
                     )
                     continue
                 kind = app_entry.get("kind")
-                if kind == "static-elf64":
+                expected = (NOTES_KIND, NOTES_PATH) if app_id == "notes-core" else (
+                    "checked-abc-aav", "apps/settings-core/payload/s.abc"
+                )
+                if (kind, rel) != expected:
+                    add_err("aace.release/unknown-app-kind", f"unexpected payload for {app_id}: {kind} {rel}")
+                elif kind == "pe-x86_64":
+                    pe = sdk_pkg.inspect_pe_x64(payload.read_bytes())
+                    if not pe["valid"]:
+                        add_err(pe["code"], f"app {app_id}: invalid AMD64 PE")
+                elif kind == "static-elf64":
                     elf_info = sdk_pkg.inspect_elf64_bytes(payload.read_bytes())
                     if not elf_info.get("elf64_le"):
                         add_err("aace.sdk/invalid-elf", f"app `{app_id}`: {elf_info.get('error')}")
@@ -344,7 +372,7 @@ def validate_release_dir(release_dir: Path) -> dict[str, Any]:
 
     # 3. Validate cache-key.json
     ck_path = release_dir / "cache-key.json"
-    if not ck_path.is_file() or ck_path.is_symlink():
+    if not ck_path.is_file() or sdk_pkg.is_link(ck_path):
         add_err("aace.cache/missing-key", "missing release cache-key.json")
     else:
         try:
@@ -354,6 +382,13 @@ def validate_release_dir(release_dir: Path) -> dict[str, Any]:
         else:
             for viol in m8_audit.validate_cache_isolation(ck_obj, "release/cache-key.json"):
                 add_err(viol["code"], viol["detail"])
+            if sdk_val.get("valid") and isinstance(ck_obj, dict):
+                try:
+                    sdk_key = json.loads((sdk_dir / "cache-key.json").read_bytes())
+                except (OSError, ValueError):
+                    sdk_key = None
+                if ck_obj != sdk_key or ck_obj.get("cache_namespace") != manifest.get("cache_namespace"):
+                    add_err("aace.cache/invalid-key", "release cache namespace differs from installed SDK")
 
     return OrderedDict([
         ("valid", len(errors) == 0),
@@ -369,7 +404,7 @@ def read_current_pointer(install_root: Path) -> dict[str, Any] | None:
     p = install_root / "current.json"
     if not p.exists():
         return None
-    if p.is_symlink():
+    if sdk_pkg.is_link(p):
         raise ValueError(f"current.json must never be a symlink: {p}")
     return json.loads(p.read_text(encoding="utf-8"))
 
@@ -384,11 +419,24 @@ def attempt_activate_release(
 
     On any validation or isolation failure, `current.json` is NEVER modified (fail-closed).
     """
+    if (not re.fullmatch(r"[A-Za-z0-9_-]+(?:[.][A-Za-z0-9_-]+)*", release_id)
+            or any(sdk_pkg.is_link(path) for path in
+                   (install_root, install_root / "releases", install_root / "releases" / release_id))):
+        raise ValueError("invalid release id or linked install destination")
     prev_ptr = read_current_pointer(install_root)
     prev_ptr_path = install_root / "current.json"
     prev_ptr_sha = sha256_file(prev_ptr_path)[0] if prev_ptr_path.is_file() else None
 
     val = validate_release_dir(candidate_dir)
+    if val["valid"] and val["release_id"] != release_id:
+        val["valid"] = False
+        val["errors"].append({"code": "aace.release/identity-mismatch", "detail": "wrong candidate release_id"})
+    if val["valid"] and WINDOWS:
+        try:
+            sdk_pkg.audit_windows_closure(candidate_dir)
+        except (OSError, ValueError) as exc:
+            val["valid"] = False
+            val["errors"].append({"code": "aace.release/closure", "detail": str(exc)})
     if not val["valid"]:
         after_sha = sha256_file(prev_ptr_path)[0] if prev_ptr_path.is_file() else None
         return OrderedDict([
@@ -420,6 +468,13 @@ def attempt_activate_release(
     target_rel_dir = install_root / "releases" / release_id
     if candidate_dir.resolve() != target_rel_dir.resolve():
         _copy_tree_no_symlinks(candidate_dir, target_rel_dir)
+        staged = validate_release_dir(target_rel_dir)
+        if (not staged["valid"] or staged["release_id"] != release_id
+                or staged["sdk_digest"] != val["sdk_digest"]
+                or sha256_file(target_rel_dir / "release-manifest.json") != sha256_file(candidate_dir / "release-manifest.json")):
+            raise RuntimeError("copied release differs from validated candidate")
+        if WINDOWS:
+            sdk_pkg.audit_windows_closure(target_rel_dir)
 
     generation = int(prev_ptr.get("generation", 0)) + 1 if prev_ptr else 1
     new_ptr = OrderedDict([
@@ -540,21 +595,23 @@ def _compile_checked_abc_via_sdk_aac(sdk_dir: Path, project_dir: Path, abc_out: 
     env = {
         "A2X_RT_BUDGET": "2199023255552",
         "AAC1047_STEPS": "200000000",
-        "AAC1047_PROJECT": str(project_dir),
+        "AAC1047_PROJECT": project_dir.as_posix(),
         "AAC1047_PACKAGE": "app",
-        "AAC1047_SYS_TARGET": "Linux",
+        "AAC1047_SYS_TARGET": "Windows" if WINDOWS else "Linux",
         "AAC1047_INVENTORY": inventory,
-        "AAC1047_OUTPUT": str(report_out),
+        "AAC1047_OUTPUT": report_out.as_posix(),
         "AAC1047_TYPED": "1",
         "AAC1047_HIR": "mir",
-        "AAC1055_ABC": str(abc_out),
+        "AAC1055_ABC": abc_out.as_posix(),
     }
+    if WINDOWS:
+        env["SystemRoot"] = os.environ["SystemRoot"]
     proc = subprocess.run(
         [str(aac_bin)],
         cwd=str(project_dir),
         env=env,
         capture_output=True,
-        text=True,
+        text=True, encoding="utf-8",
     )
     if proc.returncode != 0:
         raise RuntimeError(f"SDK aac failed (rc={proc.returncode}): stderr={proc.stderr}")
@@ -570,22 +627,25 @@ def _run_installed_release_apps(release_dir: Path, run_cwd: Path) -> dict[str, A
     """Execute both installed apps purely from `release_dir` in a minimal isolated env (0 RACE)."""
     env = _isolated_minimal_env()
 
-    # 1. notes-core static ARM64 ELF64
-    notes_elf = release_dir / "apps/notes-core/bin/notes-core.elf"
-    elf_info = sdk_pkg.inspect_elf64_bytes(notes_elf.read_bytes())
-    if not elf_info.get("static_elf") or elf_info.get("e_machine") != sdk_pkg.ELF_MACHINE_AARCH64:
-        raise RuntimeError(f"installed notes-core ELF failed static AArch64 check: {elf_info}")
-    notes_proc = subprocess.run([str(notes_elf)], cwd=str(run_cwd), env=env, capture_output=True, text=True)
+    # 1. notes-core native executable
+    notes_bin = release_dir / NOTES_PATH
+    validation = validate_release_dir(release_dir)
+    if not validation["valid"]:
+        raise ValueError(f"installed release no longer valid: {validation['errors']}")
+    machine = [("pe_machine", "IMAGE_FILE_MACHINE_AMD64")] if WINDOWS else [
+        ("elf_machine", "EM_AARCH64"), ("static_elf", True)
+    ]
+    notes_proc = subprocess.run([str(notes_bin)], cwd=str(run_cwd), env=env, capture_output=True, text=True)
 
     # 2. settings-core checked s.abc executed by installed SDK pure-Auto `bin/aav`
-    aav_bin = release_dir / "sdk/bin/aav"
+    aav_bin = release_dir / AAV_PATH
     settings_abc = release_dir / "apps/settings-core/payload/s.abc"
     aav_proc = subprocess.run(
-        [str(aav_bin), str(settings_abc), "-", "20000000"],
+        [str(aav_bin), settings_abc.as_posix(), "-", "20000000"],
         cwd=str(run_cwd),
-        env={},
+        env=env,
         capture_output=True,
-        text=True,
+        text=True, encoding="utf-8",
     )
     kv: dict[str, str] = {}
     for line in aav_proc.stdout.splitlines():
@@ -607,11 +667,10 @@ def _run_installed_release_apps(release_dir: Path, run_cwd: Path) -> dict[str, A
 
     return OrderedDict([
         ("notes_core", OrderedDict([
-            ("kind", "static-elf64"),
-            ("rel_path", "apps/notes-core/bin/notes-core.elf"),
+            ("kind", NOTES_KIND),
+            ("rel_path", NOTES_PATH),
             ("exit_code", notes_proc.returncode),
-            ("elf_machine", elf_info["machine_name"]),
-            ("static_elf", elf_info["static_elf"]),
+            *machine,
             ("race_invocations", 0),
         ])),
         ("settings_core", OrderedDict([
@@ -620,7 +679,7 @@ def _run_installed_release_apps(release_dir: Path, run_cwd: Path) -> dict[str, A
             ("aav_status", kv.get("STATUS")),
             ("aav_result", kv.get("RESULT")),
             ("aav_steps", int(kv.get("STEPS", "0"))),
-            ("aav_live_allocs", int(kv.get("LIVE_ALLOCS", "0"))),
+            ("aav_live_allocs", int(kv["LIVE_ALLOCS"])),
             ("mn_coll_leaks", len(mn_leaks)),
             ("race_invocations", 0),
         ])),
@@ -638,9 +697,7 @@ def _assemble_release(
     staging_work: Path,
 ) -> dict[str, Any]:
     """Package one self-contained, symlink-free release (`sdk/` + `apps/{notes-core,settings-core}`)."""
-    if release_dir.exists():
-        shutil.rmtree(release_dir)
-    release_dir.mkdir(parents=True, exist_ok=True)
+    release_dir.mkdir(parents=True, exist_ok=False)
 
     # 1. Copy clean SDK and set target `sdk_version` + recompute `sdk_digest` & `cache-key.json`
     sdk_dst = release_dir / "sdk"
@@ -679,12 +736,12 @@ def _assemble_release(
         "--race-cache-dir", str(race_cache_sentinel),
     ]
 
-    # 2a. notes-core static ARM64 ELF64
-    notes_elf = release_dir / "apps/notes-core/bin/notes-core.elf"
-    notes_elf.parent.mkdir(parents=True, exist_ok=True)
+    # 2a. notes-core native executable
+    notes_bin = release_dir / NOTES_PATH
+    notes_bin.parent.mkdir(parents=True, exist_ok=True)
     rc, build_rec, stderr = _run_cli(
         cli_bin,
-        [*common_auto, "build", "--project", str(notes_src), "--out", str(notes_elf), "--verify-run"],
+        [*common_auto, "build", "--project", str(notes_src), "--out", str(notes_bin), "--verify-run"],
         staging_work,
     )
     if (
@@ -692,23 +749,24 @@ def _assemble_release(
         or not build_rec.get("ok")
         or build_rec.get("race_invocations") != 0
         or build_rec.get("project_rs_invocations") != 0
-        or not build_rec.get("elf_static_aarch64")
+        or not build_rec.get("pe_x86_64" if WINDOWS else "elf_static_aarch64")
         or build_rec.get("verify_run_exit_code") != notes_expected
     ):
         raise RuntimeError(f"build notes-core ({release_id}) failed: rc={rc} rec={build_rec} stderr={stderr}")
-    notes_sha, notes_size = sha256_file(notes_elf)
-    notes_elf.chmod(0o755)
+    notes_sha, notes_size = sha256_file(notes_bin)
+    notes_bin.chmod(0o755)
     write_json(
         release_dir / "apps/notes-core/app-manifest.json",
         OrderedDict([
             ("app_id", "notes-core"),
             ("release_id", release_id),
-            ("kind", "static-elf64"),
-            ("rel_path", "bin/notes-core.elf"),
+            ("kind", NOTES_KIND),
+            ("rel_path", NOTES_BIN),
             ("sha256", notes_sha),
             ("size_bytes", notes_size),
-            ("elf_machine", "EM_AARCH64"),
-            ("static_elf", True),
+            *([("pe_machine", "IMAGE_FILE_MACHINE_AMD64")] if WINDOWS else [
+                ("elf_machine", "EM_AARCH64"), ("static_elf", True)
+            ]),
             ("expected_exit_code", notes_expected),
         ]),
     )
@@ -763,8 +821,8 @@ def _assemble_release(
         ("cache_namespace", rel_cache_ns),
         ("apps", OrderedDict([
             ("notes-core", OrderedDict([
-                ("kind", "static-elf64"),
-                ("rel_path", "apps/notes-core/bin/notes-core.elf"),
+                ("kind", NOTES_KIND),
+                ("rel_path", NOTES_PATH),
                 ("sha256", notes_sha),
                 ("size_bytes", notes_size),
                 ("expected_exit_code", notes_expected),
@@ -789,8 +847,8 @@ def _assemble_release(
         ("cli_build_cache_key", build_rec.get("cache_key")),
         ("cli_run_cache_key", run_rec.get("cache_key")),
         ("notes_core_build", OrderedDict([
-            ("elf_sha256", notes_sha),
-            ("elf_bytes", notes_size),
+            ("pe_sha256" if WINDOWS else "elf_sha256", notes_sha),
+            ("pe_bytes" if WINDOWS else "elf_bytes", notes_size),
             ("verify_run_exit_code", build_rec.get("verify_run_exit_code")),
             ("race_invocations", build_rec.get("race_invocations")),
             ("project_rs_invocations", build_rec.get("project_rs_invocations")),
@@ -818,7 +876,7 @@ def _git_grep_lines(repo_dir: Path, ref: str, pattern: str, paths: list[str] | N
     cmd = ["git", "-C", str(repo_dir), "grep", "-n", "-E", pattern, ref]
     if paths:
         cmd.extend(["--", *paths])
-    proc = subprocess.run(cmd, capture_output=True, text=True)
+    proc = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")
     if proc.returncode not in (0, 1):
         return []
     hits: list[dict[str, Any]] = []
@@ -1084,7 +1142,7 @@ def audit_product_hooks_and_auto_os(repo_root: Path = REPO_ROOT) -> dict[str, An
 
 
 # ---------------------------------------------------------------------------
-# End-to-end Spark ARM64 B3 Orchestrator (`--run`)
+# End-to-end native B3 orchestrator (`--run`)
 # ---------------------------------------------------------------------------
 
 
@@ -1094,27 +1152,30 @@ def run_b3_verification(
     cli_override: Path | None = None,
     repo_root: Path = REPO_ROOT,
 ) -> dict[str, Any]:
-    """Execute all 5 PLAN-1513 stages genuinely on Spark Linux ARM64."""
+    """Execute all five stages with a native SDK."""
+    if sdk_pkg.native_target() != TARGET_TRIPLE:
+        raise RuntimeError("unsupported native installation target")
     t0 = monotonic()
     cli_bin = _find_cli_binary(cli_override)
+    if sdk_pkg.is_link(sdk_src):
+        raise ValueError(f"linked SDK source: {sdk_src}")
     sdk_src = sdk_src.resolve()
     if not sdk_src.is_dir():
         raise FileNotFoundError(
             f"PREPARATION_REQUIRED: clean M8 SDK missing at `{sdk_src}`.\n"
             "Run PLAN-1510: `python3 -B scripts/m8_sdk_package.py --build-sdk --out \"$HOME/autostack/plan-artifacts/plan-1510/sdk-v1\"`"
         )
-    src_val = sdk_pkg.validate_sdk_dir(sdk_src)
+    src_val = sdk_pkg.validate_sdk_dir(sdk_src, TARGET_TRIPLE)
+    if WINDOWS and src_val["valid"]:
+        sdk_pkg.audit_windows_closure(sdk_src)
     if not src_val["valid"]:
         raise RuntimeError(f"input SDK `{sdk_src}` failed validation: {src_val['errors']}")
 
-    out_dir = out_dir.resolve()
-    out_dir.mkdir(parents=True, exist_ok=True)
+    out_dir = sdk_pkg.clean_output(out_dir)
     install_root = out_dir / "install-root"
     staging_work = out_dir / "build-staging"
     for d in (install_root, staging_work):
-        if d.exists():
-            shutil.rmtree(d)
-        d.mkdir(parents=True, exist_ok=True)
+        d.mkdir(parents=True)
 
     aace_cache_root = install_root / "cache/aace" / TARGET_TRIPLE
     aace_cache_root.mkdir(parents=True, exist_ok=True)
@@ -1138,6 +1199,8 @@ def run_b3_verification(
         race_cache_sentinel=race_cache_sentinel,
         staging_work=staging_work,
     )
+    if WINDOWS:
+        v1_build_info["windows_closure"] = sdk_pkg.audit_windows_closure(v1_dir)
     v1_act = attempt_activate_release(install_root, v1_dir, "v1", transition="cold_install")
     if not v1_act["activated"]:
         raise RuntimeError(f"Stage 1 v1 activation failed: {v1_act}")
@@ -1149,7 +1212,7 @@ def run_b3_verification(
     # Persist real user data (UTF-8 Chinese notes + JSON settings) derived from v1 run
     notes_md_path = user_data_dir / "notes/welcome.md"
     notes_md_path.write_text(
-        "# Spark ARM64 脱 RACE 净仓用户笔记\n\n"
+        f"# {TARGET_TRIPLE} 脱 RACE 净仓用户笔记\n\n"
         "- 安装版本: v1 (`0.6.0-m8.1`)\n"
         f"- 笔记核心检验码: {v1_run['notes_core']['exit_code']}\n"
         "- 跨版本升级与故障回退必须逐字节保留本文件（中文 UTF-8 校验：甲乙丙丁·永不丢失）。\n",
@@ -1161,7 +1224,7 @@ def run_b3_verification(
         OrderedDict([
             ("schema", "autoos.user-prefs/1"),
             ("locale", "zh-CN"),
-            ("theme", "spark-dark"),
+            ("theme", "windows-dark" if WINDOWS else "spark-dark"),
             ("dpi_scale", 101),
             ("notes_revision", v1_run["notes_core"]["exit_code"]),
             ("preserve_across_upgrade", True),
@@ -1196,6 +1259,8 @@ def run_b3_verification(
     if v2_build_info["sdk_digest"] == v1_build_info["sdk_digest"]:
         raise RuntimeError("Stage 2 v2 sdk_digest must differ from v1")
 
+    if WINDOWS:
+        v2_build_info["windows_closure"] = sdk_pkg.audit_windows_closure(v2_stage_dir)
     v2_act = attempt_activate_release(install_root, v2_stage_dir, "v2", transition="upgrade")
     if not v2_act["activated"]:
         raise RuntimeError(f"Stage 2 v2 activation failed: {v2_act}")
@@ -1302,7 +1367,7 @@ def run_b3_verification(
 
     # 3a. tampered_binary: 1-byte flip in `sdk/bin/aav`
     def _mutate_tampered_binary(cdir: Path) -> None:
-        aav = cdir / "sdk/bin/aav"
+        aav = cdir / AAV_PATH
         raw = bytearray(aav.read_bytes())
         raw[-1] ^= 0xFF
         aav.write_bytes(bytes(raw))
@@ -1312,7 +1377,7 @@ def run_b3_verification(
     # 3b. wrong_target_x86_64: EM_X86_64 archive even with re-signed SHA-256 & sdk_digest
     def _mutate_wrong_target_x86_64(cdir: Path) -> None:
         x64_ar = sdk_pkg._make_minimal_x86_64_ar()
-        ar_rel = "lib/runtime-dev/libace_collections_runtime.a"
+        ar_rel = "lib/runtime-dev/" + RUNTIMES[0]
         (cdir / "sdk" / ar_rel).write_bytes(x64_ar)
         sm_path = cdir / "sdk" / sdk_pkg.SDK_MANIFEST_FILENAME
         sm = json.loads(sm_path.read_text(encoding="utf-8"))
@@ -1331,7 +1396,7 @@ def run_b3_verification(
 
     # 3c. missing_runtime_archive: delete `sdk/lib/runtime-dev/libac_text_runtime.a`
     def _mutate_missing_runtime_archive(cdir: Path) -> None:
-        (cdir / "sdk/lib/runtime-dev/libac_text_runtime.a").unlink()
+        (cdir / "sdk/lib/runtime-dev" / RUNTIMES[1]).unlink()
 
     _run_corrupt_case("missing_runtime_archive", "aace.sdk/missing-file", _mutate_missing_runtime_archive)
 
@@ -1682,15 +1747,18 @@ def main(argv: list[str] | None = None) -> int:
         description="PLAN-1513 (M8 B3) relocated install, atomic upgrade/rollback, corrupt controls, and CS-34..37 audit"
     )
     group = parser.add_mutually_exclusive_group(required=True)
-    group.add_argument("--run", action="store_true", help="Execute full Spark ARM64 B3 verification")
+    group.add_argument("--run", action="store_true", help="Execute native B3 verification")
     group.add_argument("--validate-report", type=Path, help="Validate an existing m8.b3-install-upgrade/1 JSON receipt")
 
+    parser.add_argument("--target", choices=sdk_pkg.SUPPORTED_TARGETS, default=TARGET_TRIPLE)
     parser.add_argument("--out", type=Path, help="Output directory for --run (e.g. $P/m8-b3)")
     parser.add_argument("--sdk", type=Path, default=DEFAULT_SDK_PATH, help="Clean M8 SDK directory")
     parser.add_argument("--cli", type=Path, default=None, help="Explicit path to m8-aace-cli executable")
 
     args = parser.parse_args(argv)
 
+    if args.target != TARGET_TRIPLE:
+        parser.error("wrong installation target for native host")
     if args.run:
         if args.out is None:
             parser.error("--run requires --out <dir>")

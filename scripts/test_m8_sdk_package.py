@@ -21,6 +21,7 @@ import sys
 import tempfile
 from time import monotonic
 import unittest
+from unittest.mock import patch
 
 SCRIPT_DIR = Path(__file__).resolve().parent
 REPO_ROOT = SCRIPT_DIR.parent
@@ -76,6 +77,20 @@ def _make_elf64(machine: int, with_interp: bool = False, with_dynamic: bool = Fa
     for i, pt in enumerate(ph_types):
         struct.pack_into("<I", buf, 64 + i * ph_size, pt)
     return bytes(buf)
+
+
+def _make_pe(machine: int = 0x8664) -> bytes:
+    data = bytearray(1024)
+    data[:2] = b"MZ"
+    struct.pack_into("<I", data, 60, 128)
+    struct.pack_into("<4sHH12xHH", data, 128, b"PE\0\0", machine, 1, 240, 2)
+    struct.pack_into("<H14xI", data, 152, 0x20B, 0x1000)
+    struct.pack_into("<III12xI", data, 152+240+12, 0x1000, 512, 512, 0x60000020)
+    return bytes(data)
+
+
+def _make_coff(machine: int = 0x8664) -> bytes:
+    return struct.pack("<HH56x", machine, 1)
 
 
 def _make_ar(member_name: str, body: bytes) -> bytes:
@@ -162,6 +177,32 @@ def _create_fixture_sdk(root: Path, version: str = "0.6.0-m8.1") -> dict:
 
 
 class TestM8SdkPackage(unittest.TestCase):
+    def test_windows_pe_and_coff_require_real_target_and_valid_layout(self) -> None:
+        self.assertTrue(sdk_pkg.inspect_pe_x64(_make_pe())["valid"])
+        self.assertFalse(sdk_pkg.inspect_pe_x64(_make_pe()[:-1])["valid"])
+        self.assertEqual(sdk_pkg.inspect_pe_x64(_make_pe(0xAA64))["code"], "aace.sdk/wrong-target")
+        ar = _make_ar("foo.obj", _make_coff())
+        self.assertTrue(sdk_pkg.inspect_coff_archive(ar)["valid"])
+        self.assertFalse(sdk_pkg.inspect_coff_archive(ar[:-1])["valid"])
+        self.assertFalse(sdk_pkg.inspect_coff_archive(_make_ar("/", b"index"))["valid"])
+        mixed = ar + _make_ar("bad.obj", _make_coff(0xAA64))[8:]
+        self.assertEqual(sdk_pkg.inspect_coff_archive(mixed)["code"], "aace.sdk/wrong-target")
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td) / "sdk"
+            _create_fixture_sdk(root)
+            val = sdk_pkg.validate_sdk_dir(root, sdk_pkg.WINDOWS_TARGET)
+            self.assertFalse(val["valid"])
+            self.assertIn("aace.sdk/wrong-target", {e["code"] for e in val["errors"]})
+
+    def test_guest_elf_and_archives_cannot_be_used_for_windows_or_spark(self) -> None:
+        archive = sdk_pkg._make_minimal_x86_64_ar()
+        self.assertTrue(sdk_pkg.inspect_archive_bytes(archive, sdk_pkg.ELF_MACHINE_X86_64)["matches_target"])
+        self.assertFalse(sdk_pkg.inspect_archive_bytes(archive)["matches_target"])
+        self.assertEqual(sdk_pkg.inspect_coff_archive(archive)["code"], "aace.sdk/wrong-target")
+        mixed = archive + _make_ar("wrong.o", _make_elf64(sdk_pkg.ELF_MACHINE_AARCH64, False, False))[8:]
+        self.assertFalse(sdk_pkg.inspect_archive_bytes(mixed, sdk_pkg.ELF_MACHINE_X86_64)["matches_target"])
+        self.assertFalse(sdk_pkg.inspect_archive_bytes(archive + b"x", sdk_pkg.ELF_MACHINE_X86_64)["valid_archive"])
+
     def test_01_valid_fixture_sdk_passes(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             root = Path(td) / "sdk"
@@ -191,8 +232,14 @@ class TestM8SdkPackage(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             root = Path(td) / "sdk"
             _create_fixture_sdk(root)
-            os.symlink(root / "bin/aav", root / "bin/aav-sym")
-            res = sdk_pkg.validate_sdk_dir(root)
+            if os.name == "nt":
+                # No Windows junctions or symlinks in test trees. Exercise the
+                # same gate with an injected reparse-point observation.
+                with patch.object(sdk_pkg, "is_link", side_effect=lambda p: p == root / "bin"):
+                    res = sdk_pkg.validate_sdk_dir(root)
+            else:
+                os.symlink(root / "bin/aav", root / "bin/aav-sym")
+                res = sdk_pkg.validate_sdk_dir(root)
             self.assertFalse(res["valid"])
             self.assertTrue(any(e["code"] == "aace.sdk/symlink-forbidden" for e in res["errors"]))
 

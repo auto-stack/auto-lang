@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""PLAN-1510 (M8 A4): Relocatable offline Spark Linux ARM64 AACE SDK packager,
+"""PLAN-1510 (M8 A4): Relocatable Windows AMD64 and Spark Linux ARM64 AACE SDK packager,
 strict `m8.aace-sdk/1` validator, and out-of-repo consumer / dialect / upgrade
 / rollback / negative-control verifier.
 
@@ -26,6 +26,8 @@ from datetime import datetime, timezone
 import hashlib
 import json
 import os
+import platform
+import stat
 from pathlib import Path, PurePosixPath
 import shutil
 import struct
@@ -44,10 +46,17 @@ SDK_MANIFEST_SCHEMA = "m8.aace-sdk/1"
 SDK_MANIFEST_FILENAME = "sdk-manifest.json"
 RELOCATED_VERIFY_SCHEMA = "m8.aace-relocated-verify/1"
 TARGET_TRIPLE = "aarch64-unknown-linux-gnu"
+WINDOWS_TARGET = "x86_64-pc-windows-msvc"
+# Linux AMD64 is staged for the guest. It is never executable on the Windows host.
+GUEST_TARGET = "x86_64-unknown-linux-gnu"
+SUPPORTED_TARGETS = (TARGET_TRIPLE, WINDOWS_TARGET, GUEST_TARGET)
+WINDOWS_RUNTIMES = ("ace_collections_runtime.lib", "ac_text_runtime.lib")
+SPARK_RUNTIMES = ("libace_collections_runtime.a", "libac_text_runtime.a")
 FRONTEND_MODE = "generated-auto-av"
 DEFAULT_PRODUCT_IMPL = "RACE"
 ELF_MACHINE_AARCH64 = 183
 ELF_MACHINE_X86_64 = 62
+ELF_TARGETS = {TARGET_TRIPLE: ELF_MACHINE_AARCH64, GUEST_TARGET: ELF_MACHINE_X86_64}
 
 GENERATED_FRONTEND_FILES = (
     "aace_frontend_rt.at",
@@ -59,6 +68,179 @@ GENERATED_FRONTEND_FILES = (
 
 STATIC_TOOL_KEYS = ("aac", "aav", "aa2r", "auto_parser_auto")
 ALL_TOOL_KEYS = ("aac", "ace_aac_bridge", "aav", "aa2r", "auto_parser_auto")
+
+
+def native_target() -> str:
+    arch = platform.machine().lower()
+    if sys.platform == "win32" and arch in ("amd64", "x86_64") and struct.calcsize("P") == 8:
+        return WINDOWS_TARGET
+    if sys.platform == "linux" and arch == "aarch64":
+        return TARGET_TRIPLE
+    raise ValueError(f"unsupported execution host: {sys.platform}/{arch}")
+
+
+def is_link(path: Path) -> bool:
+    try:
+        meta = path.lstat()
+    except FileNotFoundError:
+        return False
+    return stat.S_ISLNK(meta.st_mode) or bool(getattr(meta, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT)
+
+
+def clean_output(path: Path) -> Path:
+    """Never follow links, overwrite an existing tree, or stage inside a repository."""
+    path = path.absolute()
+    if any(is_link(part) for part in (path, *path.parents)):
+        raise ValueError(f"linked output path: {path}")
+    if any((part / ".git").exists() for part in (path, *path.parents)):
+        raise ValueError(f"output must be outside source checkouts: {path}")
+    if path.exists() and any(path.iterdir()):
+        raise ValueError(f"expected empty output directory: {path}")
+    path.mkdir(parents=True, exist_ok=True)
+    return path.resolve()
+
+
+def inspect_pe_x64(data: bytes) -> dict[str, Any]:
+    """Check an executable, not just its DOS stub or declared machine."""
+    invalid = {"valid": False, "code": "aace.sdk/invalid-pe"}
+    wrong = {"valid": False, "code": "aace.sdk/wrong-target"}
+    if data.startswith(b"\x7fELF"):
+        return wrong
+    if len(data) < 64 or not data.startswith(b"MZ"):
+        return invalid
+    pe, = struct.unpack_from("<I", data, 60)
+    if pe < 64 or pe + 24 > len(data) or data[pe:pe+4] != b"PE\0\0":
+        return invalid
+    machine, count, opt_len, flags = struct.unpack_from("<HH12xHH", data, pe+4)
+    if machine != 0x8664:
+        return wrong
+    opt = pe + 24
+    table = opt + opt_len
+    if not 0 < count <= 96 or opt_len < 112 or table + 40 * count > len(data):
+        return invalid
+    if flags & 0x2002 != 2 or struct.unpack_from("<H", data, opt)[0] != 0x20B:
+        return invalid
+    entry, = struct.unpack_from("<I", data, opt+16)
+    executable = False
+    sections = []
+    for i in range(count):
+        start, size, offset, attrs = struct.unpack_from("<III12xI", data, table + 40*i + 12)
+        if size and (offset < table + 40*count or offset + size > len(data)):
+            return invalid
+        sections.append((start, size, offset))
+        if start <= entry < start + size and attrs & 0x20000000:
+            executable = True
+    if not entry or not executable:
+        return invalid
+    # Resolve the import table through section RVAs. Dependency filenames
+    # must be leaf names, never an application or development directory.
+    def raw_offset(rva: int, amount: int) -> int | None:
+        for start, size, offset in sections:
+            if start <= rva and rva + amount <= start + size:
+                return offset + rva - start
+        return None
+
+    imports = set()
+    directories, = struct.unpack_from("<I", data, opt+108)
+    if directories > (opt_len - 112) // 8:
+        return invalid
+    if directories >= 2:
+        rva, size = struct.unpack_from("<II", data, opt+120)
+        if rva or size:
+            off = raw_offset(rva, size)
+            if off is None or not 20 <= size <= 1024*1024:
+                return invalid
+            for pos in range(off, off+size-19, 20):
+                if data[pos:pos+20] == bytes(20):
+                    break
+                name, = struct.unpack_from("<I", data, pos+12)
+                index = raw_offset(name, 1)
+                if index is None:
+                    return invalid
+                end = data.find(b"\0", index, index+256)
+                if end <= index or raw_offset(name, end-index+1) is None:
+                    return invalid
+                try:
+                    dll = data[index:end].decode("ascii").lower()
+                except UnicodeError:
+                    return invalid
+                if not dll.endswith(".dll") or any(c in dll for c in "/\\:"):
+                    return invalid
+                imports.add(dll)
+            else:
+                return invalid
+    return {"valid": True, "machine_name": "IMAGE_FILE_MACHINE_AMD64", "machine": machine,
+            "imports": sorted(imports)}
+
+
+def audit_windows_closure(root: Path) -> dict[str, Any]:
+    """Audit all published bytes and require PE dependencies from the host OS."""
+    if native_target() != WINDOWS_TARGET:
+        raise ValueError("native Windows closure audit requires Windows x64")
+    system = Path(os.environ["SystemRoot"]) / "System32"
+    prefixes = {str(REPO_ROOT), str(Path.home()), str(root.resolve())}
+    prefixes.update(str(p) for p in REPO_ROOT.parents if p.name.lower() == "autostack")
+    needles = set()
+    for value in prefixes:
+        for slash in ("/", "\\"):
+            marker = value.replace("/", slash).replace("\\", slash).lower()
+            for codec in ("utf-8", "utf-16-le"):
+                needles.add(marker.encode(codec))
+    tools = {}
+    count = 0
+    for path in sorted(root.rglob("*")):
+        if is_link(path):
+            raise ValueError(f"linked payload inside Windows closure: {path}")
+        if not path.is_file():
+            continue
+        count += 1
+        raw = path.read_bytes()
+        rel = path.relative_to(root).as_posix()
+        folded = raw.lower()
+        if any(marker in folded for marker in needles):
+            raise ValueError(f"absolute development path in {rel}: rebuild with source path remapping")
+        if path.suffix.lower() == ".exe":
+            info = inspect_pe_x64(raw)
+            if not info["valid"]:
+                raise ValueError(f"invalid PE in closure: {rel}")
+            for dll in info["imports"]:
+                if not dll.startswith(("api-ms-win-", "ext-ms-win-")) and not (system / dll).is_file():
+                    raise ValueError(f"unresolved external dependency {dll} from {rel}")
+            tools[rel] = info["imports"]
+    return {"files": count, "imports": tools, "development_paths": 0, "links": 0}
+
+
+def inspect_coff_archive(data: bytes) -> dict[str, Any]:
+    invalid = {"valid": False, "code": "aace.sdk/invalid-archive"}
+    if not data.startswith(b"!<arch>\n"):
+        return invalid
+    offset = 8
+    objects = 0
+    while offset < len(data):
+        h = data[offset:offset+60]
+        if h[58:] != b"\x60\n" or not h[48:58].strip().isdigit():
+            return invalid
+        size = int(h[48:58])
+        body = data[offset+60:offset+60+size]
+        offset += 60 + size + size % 2
+        if offset > len(data):
+            return invalid
+        if h[:16].rstrip() in (b"/", b"//", b"/SYM64/"):
+            continue
+        if len(body) < 20:
+            return invalid
+        extended = body.startswith(b"\0\0\xff\xff")
+        if struct.unpack_from("<H", body, 6 if extended else 0)[0] != 0x8664:
+            return {"valid": False, "code": "aace.sdk/wrong-target"}
+        sections, = struct.unpack_from("<H", body, 2)
+        if not extended and (not sections or 20 + sections * 40 > size):
+            return invalid
+        if extended and struct.unpack_from("<H", body, 4)[0] < 2 and struct.unpack_from("<I", body, 12)[0] > size-20:
+            return invalid
+        objects += 1
+    if not objects:
+        return invalid
+    return {"valid": True, "objects": objects}
 
 
 def utc_now_iso() -> str:
@@ -138,10 +320,18 @@ def inspect_elf64_bytes(data: bytes) -> dict[str, Any]:
     e_phentsize, e_phnum = struct.unpack_from("<HH", data, 54)
     has_interp = False
     has_dynamic = False
-    if e_phentsize >= 56 and e_phoff + e_phentsize * e_phnum <= len(data):
+    has_load = False
+    if e_phnum and (e_phentsize < 56 or e_phoff < 64 or e_phoff + e_phentsize * e_phnum > len(data)):
+        return {"is_elf": True, "elf64_le": False, "error": "malformed program header table"}
+    if e_phnum:
         for i in range(e_phnum):
             p_type = struct.unpack_from("<I", data, e_phoff + i * e_phentsize)[0]
-            if p_type == 3:
+            if p_type == 1:
+                off, size = struct.unpack_from("<Q16xQ", data, e_phoff + i * e_phentsize + 8)
+                if off + size > len(data):
+                    return {"is_elf": True, "elf64_le": False, "error": "truncated PT_LOAD"}
+                has_load = has_load or size > 0
+            elif p_type == 3:
                 has_interp = True
             elif p_type == 2:
                 has_dynamic = True
@@ -156,62 +346,55 @@ def inspect_elf64_bytes(data: bytes) -> dict[str, Any]:
         "e_machine": e_machine,
         "machine_name": machine_name,
         "has_pt_interp": has_interp,
+        "has_pt_load": has_load,
         "has_pt_dynamic": has_dynamic,
         "static_elf": (not has_interp) and (not has_dynamic),
     }
 
 
-def inspect_archive_bytes(data: bytes) -> dict[str, Any]:
-    """Inspect a Unix `ar` archive (or single ELF object) for ELF64 EM_AARCH64 members."""
-    if data.startswith(b"\x7fELF"):
-        info = inspect_elf64_bytes(data)
+def inspect_archive_bytes(data: bytes, machine: int = ELF_MACHINE_AARCH64) -> dict[str, Any]:
+    """Validate every ar member, preserving the Spark single-object check."""
+    names: set[str] = set()
+    count = 0
+
+    def result(valid: bool, error: str | None = None) -> dict[str, Any]:
         return {
-            "valid_archive": info.get("elf64_le", False),
-            "elf_members": 1 if info.get("is_elf") else 0,
-            "machines": [info.get("machine_name", "unknown")],
-            "all_aarch64": info.get("e_machine") == ELF_MACHINE_AARCH64,
-            "error": info.get("error"),
+            "valid_archive": valid, "elf_members": count, "machines": sorted(names),
+            "matches_target": valid and error is None,
+            "all_aarch64": valid and names == {"EM_AARCH64"}, "error": error,
         }
-    if len(data) < 8 or data[0:8] != b"!<arch>\n":
-        return {"valid_archive": False, "elf_members": 0, "machines": [], "all_aarch64": False, "error": "not an ar archive"}
+
+    if data.startswith(b"\x7fELF") and machine == ELF_MACHINE_AARCH64:
+        info = inspect_elf64_bytes(data)
+        names.add(info.get("machine_name", "unknown"))
+        count = 1
+        return result(info.get("elf64_le", False), None if info.get("e_machine") == machine else "wrong ELF target")
+    if not data.startswith(b"!<arch>\n"):
+        return result(False, "not an ar archive")
     pos = 8
-    machines: list[str] = []
-    elf_members = 0
-    while pos + 60 <= len(data):
-        hdr = data[pos : pos + 60]
-        if hdr[58:60] != b"`\n":
-            return {"valid_archive": False, "elf_members": elf_members, "machines": machines, "all_aarch64": False, "error": f"bad ar header at {pos}"}
-        try:
-            size = int(hdr[48:58].decode("ascii").strip())
-        except ValueError:
-            return {"valid_archive": False, "elf_members": elf_members, "machines": machines, "all_aarch64": False, "error": f"bad ar size at {pos}"}
-        start = pos + 60
-        end = start + size
-        if end > len(data):
-            return {"valid_archive": False, "elf_members": elf_members, "machines": machines, "all_aarch64": False, "error": "truncated ar member"}
-        member = data[start:end]
-        if len(member) >= 64 and member[0:4] == b"\x7fELF":
-            elf_members += 1
-            info = inspect_elf64_bytes(member)
-            machines.append(info.get("machine_name", "unknown"))
-            if not info.get("elf64_le") or info.get("e_machine") != ELF_MACHINE_AARCH64:
-                return {
-                    "valid_archive": True,
-                    "elf_members": elf_members,
-                    "machines": machines,
-                    "all_aarch64": False,
-                    "error": f"wrong target ELF member `{info.get('machine_name')}` (expected EM_AARCH64)",
-                }
-        pos = end + (size & 1)
-    if elf_members == 0:
-        return {"valid_archive": False, "elf_members": 0, "machines": [], "all_aarch64": False, "error": "archive contains 0 ELF members"}
-    return {
-        "valid_archive": True,
-        "elf_members": elf_members,
-        "machines": sorted(set(machines)),
-        "all_aarch64": True,
-        "error": None,
-    }
+    while pos < len(data):
+        hdr = data[pos:pos+60]
+        if hdr[58:] != b"\x60\n" or not hdr[48:58].strip().isdigit():
+            return result(False, f"bad ar header at {pos}")
+        size = int(hdr[48:58])
+        member = data[pos+60:pos+60+size]
+        pos += 60 + size + size % 2
+        if pos > len(data):
+            return result(False, "truncated ar member")
+        if hdr[:16].rstrip() in (b"/", b"//", b"/SYM64/"):
+            continue
+        if not member.startswith(b"\x7fELF"):
+            if machine == ELF_MACHINE_AARCH64:
+                continue  # Historic Spark archives may contain non-ELF metadata.
+            return result(False, "unexpected non-ELF member")
+        info = inspect_elf64_bytes(member)
+        names.add(info.get("machine_name", "unknown"))
+        count += 1
+        if not info.get("elf64_le") or info.get("e_machine") != machine:
+            return result(True, f"wrong ELF member {info.get('machine_name')} for machine {machine}")
+        if machine == ELF_MACHINE_X86_64 and info.get("e_type") != 1:
+            return result(False, "expected an ELF relocatable object")
+    return result(count > 0, None if count else "archive contains 0 ELF members")
 
 
 def validate_relative_clean_path(rel: Any, field: str) -> str | None:
@@ -226,22 +409,26 @@ def validate_relative_clean_path(rel: Any, field: str) -> str | None:
     parts = PurePosixPath(rel).parts
     if any(p == ".." for p in parts):
         return f"aace.sdk/path-traversal-forbidden: {field} (`{rel}`) contains `..`"
-    if any(p in (".", "/") for p in parts):
+    if ":" in rel or any(p in ("", ".") for p in rel.split("/")):
         return f"aace.sdk/invalid-path: {field} (`{rel}`) has invalid segment"
     return None
 
 
-def validate_sdk_dir(sdk_root: Path) -> dict[str, Any]:
+def validate_sdk_dir(sdk_root: Path, target: str = TARGET_TRIPLE) -> dict[str, Any]:
     """Strict Python validator mirroring `auto_host_runtime::aace_cli::validate_sdk_manifest`."""
     errors: list[dict[str, str]] = []
 
     def add_err(code: str, detail: str) -> None:
         errors.append({"code": code, "detail": detail})
 
+    if target not in SUPPORTED_TARGETS:
+        add_err("aace.sdk/wrong-target", f"unsupported target: {target}")
+        return {"valid": False, "errors": errors}
+    windows = target == WINDOWS_TARGET
     if not sdk_root.exists():
         add_err("aace.sdk/missing-root", f"SDK root does not exist: {sdk_root}")
         return {"valid": False, "errors": errors}
-    if sdk_root.is_symlink():
+    if any(is_link(p) for p in (sdk_root, *sdk_root.parents)):
         add_err("aace.sdk/symlink-forbidden", f"SDK root is a symlink: {sdk_root}")
         return {"valid": False, "errors": errors}
     if not sdk_root.is_dir():
@@ -253,11 +440,15 @@ def validate_sdk_dir(sdk_root: Path) -> dict[str, Any]:
         bp = Path(base)
         for name in sorted(dirs) + sorted(files):
             p = bp / name
-            if p.is_symlink():
+            if is_link(p):
                 add_err("aace.sdk/symlink-forbidden", f"symlink inside SDK: {p.relative_to(sdk_root).as_posix()}")
+                if name in dirs:
+                    dirs.remove(name)
 
+    if errors:
+        return {"valid": False, "errors": errors}
     mpath = sdk_root / SDK_MANIFEST_FILENAME
-    if not mpath.is_file() or mpath.is_symlink():
+    if not mpath.is_file() or is_link(mpath):
         add_err("aace.sdk/missing-manifest", f"missing {SDK_MANIFEST_FILENAME}")
         return {"valid": False, "errors": errors}
 
@@ -271,10 +462,17 @@ def validate_sdk_dir(sdk_root: Path) -> dict[str, Any]:
         add_err("aace.sdk/bad-manifest", "manifest root must be a JSON object")
         return {"valid": False, "errors": errors}
 
+    for field in ("frontend_digest", "stdlib_digest", "sdk_digest"):
+        if not is_hex64(manifest.get(field)):
+            add_err("aace.sdk/bad-manifest", f"invalid {field}")
     if manifest.get("schema") != SDK_MANIFEST_SCHEMA:
         add_err("aace.sdk/bad-schema", f"expected `{SDK_MANIFEST_SCHEMA}`, got {manifest.get('schema')!r}")
-    if manifest.get("target_triple") != TARGET_TRIPLE:
-        add_err("aace.sdk/wrong-target", f"expected `{TARGET_TRIPLE}`, got {manifest.get('target_triple')!r}")
+    if manifest.get("target_triple") != target:
+        add_err("aace.sdk/wrong-target", f"expected `{target}`, got {manifest.get('target_triple')!r}")
+    if not isinstance(manifest.get("sdk_version"), str) or not manifest.get("sdk_version", "").strip():
+        add_err("aace.sdk/bad-manifest", "sdk_version must be nonempty")
+    if manifest.get("frontend_profile") != "aac":
+        add_err("aace.sdk/bad-manifest", "frontend_profile must be aac")
     if manifest.get("frontend_mode") != FRONTEND_MODE:
         add_err("aace.sdk/bad-frontend-mode", f"expected `{FRONTEND_MODE}`, got {manifest.get('frontend_mode')!r}")
     if manifest.get("handwritten_syntax_files") != 0:
@@ -292,11 +490,16 @@ def validate_sdk_dir(sdk_root: Path) -> dict[str, Any]:
             add_err("aace.cache/race-collision", "cache_isolation must set ace_impl='auto' and shared_with_race=false")
         a_ns = str(cache_iso.get("aace_cache_namespace_prefix", "")).strip().rstrip("/")
         r_ns = str(cache_iso.get("race_cache_namespace", "")).strip().rstrip("/")
+        if windows:
+            a_ns, r_ns = a_ns.casefold(), r_ns.casefold()
+        if target != TARGET_TRIPLE and (a_ns != f"cache/aace/{target}" or r_ns != f"cache/race/{target}"):
+            add_err("aace.cache/invalid-namespace", "namespace must identify the SDK target")
         if not a_ns or not r_ns:
             add_err("aace.cache/invalid-namespace", "empty cache namespace prefix")
         elif a_ns == r_ns or a_ns.startswith(r_ns + "/") or r_ns.startswith(a_ns + "/"):
             add_err("aace.cache/race-collision", f"AACE namespace `{a_ns}` overlaps RACE `{r_ns}`")
 
+    declared: set[str] = set()
     def check_entry(entry: Any, field: str, is_tool: bool = False, is_archive: bool = False) -> None:
         if not isinstance(entry, dict):
             add_err("aace.sdk/bad-manifest", f"{field} must be an object")
@@ -310,8 +513,12 @@ def validate_sdk_dir(sdk_root: Path) -> dict[str, Any]:
         if not is_hex64(entry.get("sha256")):
             add_err("aace.sdk/bad-manifest", f"{field}.sha256 must be 64-hex")
             return
+        if rel in declared:
+            add_err("aace.sdk/bad-manifest", f"duplicate path: {rel}")
+            return
+        declared.add(rel)
         full = sdk_root / rel
-        if full.is_symlink():
+        if is_link(full):
             add_err("aace.sdk/symlink-forbidden", f"{field} (`{rel}`) is a symlink")
             return
         if not full.is_file():
@@ -324,23 +531,41 @@ def validate_sdk_dir(sdk_root: Path) -> dict[str, Any]:
                 f"{field} (`{rel}`) integrity mismatch (expected sha={entry.get('sha256')} size={entry.get('size_bytes')}, got sha={actual_sha} size={actual_size})",
             )
             return
+        if windows and (is_tool or is_archive):
+            info = (inspect_pe_x64 if is_tool else inspect_coff_archive)(full.read_bytes())
+            if not info["valid"]:
+                add_err(info["code"], f"{field}: expected AMD64 PE/COFF")
+            elif (not rel.endswith(".exe" if is_tool else ".lib")
+                  or bool(entry.get("executable")) != is_tool
+                  or "elf_machine" in entry or "static_elf" in entry):
+                add_err("aace.sdk/bad-manifest", f"{field}: invalid PE/COFF descriptor")
+            return
         if is_tool:
             raw = full.read_bytes()
             info = inspect_elf64_bytes(raw)
             if not info.get("elf64_le"):
                 add_err("aace.sdk/invalid-elf", f"{field}: {info.get('error')}")
-            elif info.get("e_machine") != ELF_MACHINE_AARCH64:
-                add_err("aace.sdk/wrong-target", f"{field} targets {info.get('machine_name')}, expected EM_AARCH64")
-            elif entry.get("static_elf") is True and not info.get("static_elf"):
+            elif info.get("e_machine") != ELF_TARGETS[target]:
+                add_err("aace.sdk/wrong-target", f"{field} targets {info.get('machine_name')}, expected {target}")
+            elif target == GUEST_TARGET and (info.get("e_type") not in (2, 3) or not info.get("has_pt_load")):
+                add_err("aace.sdk/invalid-elf", f"{field} is not a loadable ELF executable")
+            elif target == GUEST_TARGET and (entry.get("elf_machine") != "EM_X86_64" or entry.get("static_elf") != info["static_elf"]):
+                add_err("aace.sdk/bad-manifest", f"{field}: inconsistent ELF metadata")
+            elif (field != "tools.ace_aac_bridge" or entry.get("static_elf") is True) and not info.get("static_elf"):
                 add_err("aace.sdk/non-static-elf", f"{field} must be static (PT_INTERP=0, PT_DYNAMIC=0)")
         if is_archive:
             raw = full.read_bytes()
-            ainfo = inspect_archive_bytes(raw)
+            ainfo = inspect_archive_bytes(raw, ELF_TARGETS[target])
             if not ainfo.get("valid_archive"):
                 add_err("aace.sdk/invalid-archive", f"{field}: {ainfo.get('error')}")
-            elif not ainfo.get("all_aarch64"):
+            elif not ainfo.get("matches_target"):
                 add_err("aace.sdk/wrong-target", f"{field}: {ainfo.get('error')}")
 
+    expected_names = {
+        "aac": "aac1053-compile.exe", "ace_aac_bridge": "ace-aac-bridge.exe",
+        "aav": "aav.exe" if windows else "aav", "aa2r": "aa2r.exe" if windows else "aa2r",
+        "auto_parser_auto": "auto-parser-auto.exe" if windows else "auto-parser-auto.elf",
+    }
     tools = manifest.get("tools")
     if not isinstance(tools, dict):
         add_err("aace.sdk/bad-manifest", "missing tools object")
@@ -350,6 +575,8 @@ def validate_sdk_dir(sdk_root: Path) -> dict[str, Any]:
                 add_err("aace.sdk/missing-file", f"missing required tool `{tkey}`")
             else:
                 check_entry(tools[tkey], f"tools.{tkey}", is_tool=True)
+                if target != TARGET_TRIPLE and isinstance(tools[tkey], dict) and tools[tkey].get("rel_path") != "bin/" + expected_names[tkey]:
+                    add_err("aace.sdk/bad-manifest", f"wrong executable path for {tkey}")
 
     for group, is_arch in (
         ("frontend_files", False),
@@ -358,13 +585,47 @@ def validate_sdk_dir(sdk_root: Path) -> dict[str, Any]:
         ("grammar_files", False),
     ):
         items = manifest.get(group, [])
-        if group != "grammar_files" and (not isinstance(items, list) or len(items) == 0):
+        if not isinstance(items, list) or (not items and (group != "grammar_files" or target != TARGET_TRIPLE)):
             add_err("aace.sdk/missing-file", f"{group} must be a non-empty list")
             continue
         if isinstance(items, list):
             for idx, entry in enumerate(items):
                 check_entry(entry, f"{group}[{idx}]", is_archive=is_arch)
+                if target != TARGET_TRIPLE and not is_arch and isinstance(entry, dict):
+                    if entry.get("executable") or not str(entry.get("rel_path")).endswith(".at"):
+                        add_err("aace.sdk/bad-manifest", f"invalid SDK source in {group}")
 
+    if target in (WINDOWS_TARGET, GUEST_TARGET):
+        if not errors:
+            if {f["rel_path"] for f in manifest["frontend_files"]} != {f"frontend/aac/{name}" for name in GENERATED_FRONTEND_FILES}:
+                add_err("aace.sdk/missing-file", "generated AAC frontend requires all five modules")
+            if [f["rel_path"] for f in manifest["grammar_files"]] != ["grammars/auto-source.at"]:
+                add_err("aace.sdk/missing-file", "expected offline base grammar")
+            if len(manifest["runtime_archives"]) != 2:
+                add_err("aace.sdk/bad-manifest", "unexpected runtime archive set")
+        for lib in (WINDOWS_RUNTIMES if windows else SPARK_RUNTIMES):
+            if f"lib/runtime-dev/{lib}" not in declared:
+                add_err("aace.sdk/missing-file", f"missing runtime: {lib}")
+        allowed = declared | {SDK_MANIFEST_FILENAME, "cache-key.json"}
+        for path in sdk_root.rglob("*"):
+            if path.is_file() and path.relative_to(sdk_root).as_posix() not in allowed:
+                add_err("aace.sdk/unlisted-file", f"undeclared SDK file: {path.name}")
+        try:
+            ck = json.loads((sdk_root / "cache-key.json").read_bytes())
+        except (OSError, ValueError):
+            ck = None
+        if m8_audit.validate_cache_isolation(ck) or ck.get("target_triple") != target:
+            add_err("aace.cache/invalid-namespace", "missing or incompatible cache-key.json")
+        elif not errors:
+            ns = ck["cache_namespace"]
+            if (not ns.startswith(f"cache/aace/{target}/") or not ns.endswith(str(manifest.get("sdk_digest"))[:12])
+                    or validate_relative_clean_path(ns, "cache_namespace")
+                    or ck["race_cache_namespace"] != f"cache/race/{target}/race-default"
+                    or ck.get("race_cache_key") != f"race:{target}:race-default"
+                    or not str(ck.get("cache_key")).startswith(f"aace:{target}:")
+                    or not str(ck.get("cache_key")).endswith(str(manifest.get("sdk_digest"))[:16])
+                    or ck["frontend_identity"] != f"{FRONTEND_MODE}@{str(manifest.get('frontend_digest'))[:12]}"):
+                add_err("aace.cache/invalid-namespace", "cache metadata not bound to this SDK")
     # Aggregate digests
     if not errors:
         if aggregate_entries_sha256(manifest["frontend_files"]) != manifest.get("frontend_digest"):
@@ -398,7 +659,7 @@ def _default_prepared_paths() -> dict[str, Path]:
 
 
 def _copy_regular_no_symlink(src: Path, dst: Path, executable: bool = False) -> None:
-    if src.is_symlink():
+    if any(is_link(p) for p in (src, *src.parents)):
         raise ValueError(f"refusing to package symlink source: {src}")
     if not src.is_file():
         raise FileNotFoundError(f"missing source artifact: {src}")
@@ -410,7 +671,7 @@ def _copy_regular_no_symlink(src: Path, dst: Path, executable: bool = False) -> 
         dst.chmod(0o644)
 
 
-def _entry_for_file(sdk_root: Path, rel: str, executable: bool = False, check_elf: bool = False, check_ar: bool = False) -> dict[str, Any]:
+def _entry_for_file(sdk_root: Path, rel: str, executable: bool = False, check_elf: bool = False, check_ar: bool = False, target: str = TARGET_TRIPLE) -> dict[str, Any]:
     full = sdk_root / rel
     sha, size = sha256_file(full)
     entry: dict[str, Any] = OrderedDict([
@@ -421,15 +682,15 @@ def _entry_for_file(sdk_root: Path, rel: str, executable: bool = False, check_el
     ])
     if check_elf:
         info = inspect_elf64_bytes(full.read_bytes())
-        if not info.get("elf64_le") or info.get("e_machine") != ELF_MACHINE_AARCH64:
-            raise ValueError(f"tool `{rel}` failed Spark ARM64 ELF64 check: {info}")
+        if not info.get("elf64_le") or info.get("e_machine") != ELF_TARGETS[target]:
+            raise ValueError(f"tool `{rel}` failed {target} ELF64 check: {info}")
         entry["elf_machine"] = info["machine_name"]
         entry["static_elf"] = bool(info["static_elf"])
     elif check_ar:
-        ainfo = inspect_archive_bytes(full.read_bytes())
-        if not ainfo.get("valid_archive") or not ainfo.get("all_aarch64"):
-            raise ValueError(f"runtime archive `{rel}` failed Spark ARM64 archive check: {ainfo}")
-        entry["elf_machine"] = "EM_AARCH64"
+        ainfo = inspect_archive_bytes(full.read_bytes(), ELF_TARGETS[target])
+        if not ainfo.get("valid_archive") or not ainfo.get("matches_target"):
+            raise ValueError(f"runtime archive `{rel}` failed {target} archive check: {ainfo}")
+        entry["elf_machine"] = ainfo["machines"][0]
     return entry
 
 
@@ -443,12 +704,17 @@ def build_sdk(
     runtime_dir: Path,
     sdk_version: str = "0.6.0-m8.1",
     repo_root: Path = REPO_ROOT,
+    target: str = TARGET_TRIPLE,
 ) -> dict[str, Any]:
-    """Assemble a clean, relocatable, symlink-free Spark ARM64 offline AACE SDK.
+    """Assemble a clean, relocatable, symlink-free native offline AACE SDK.
 
     NEVER implicitly invokes `cargo build` or compilers: missing prebuilt inputs
     fail closed with explicit preparation commands.
     """
+    if target not in SUPPORTED_TARGETS:
+        raise ValueError(f"unsupported SDK target: {target}")
+    windows = target == WINDOWS_TARGET
+    runtimes = WINDOWS_RUNTIMES if windows else SPARK_RUNTIMES
     missing_hints = []
     required_inputs = [
         ("aac", aac_bin, "PLAN-1508 gen2 compile binary (`$HOME/autostack/plan-artifacts/plan-1508/three-gen/gen2/compile/aac1053-compile.exe`)"),
@@ -456,7 +722,7 @@ def build_sdk(
         ("aav", aav_bin, "Run: `cargo run --offline --locked -p ace-av --example prepare_m7_aav -- $AUTO_PLAN_ARTIFACTS/prep/aav`"),
         ("aa2r", aa2r_bin, "Run: `cargo run --offline --locked -p ace-a2x-rust --example prepare_m7_aa2r -- $AUTO_PLAN_ARTIFACTS/prep/aa2r`"),
         ("auto_parser_auto", apa_bin, "PLAN-1508 direct-AAC generator (`$HOME/autostack/plan-artifacts/plan-1508/three-gen/generator/gen1/auto-parser-auto.elf`)"),
-        ("libace_collections_runtime.a", runtime_dir / "libace_collections_runtime.a", "Run: `cargo build --offline --locked --profile runtime-dev -p ace-collections-runtime`"),
+        *((name, runtime_dir / name, "Build the matching runtime-dev libraries") for name in (runtimes if target != TARGET_TRIPLE else runtimes[:1])),
     ]
     for label, path, hint in required_inputs:
         if not path.is_file():
@@ -467,12 +733,9 @@ def build_sdk(
             + "\n".join(missing_hints)
         )
 
-    out_dir = out_dir.resolve()
-    if out_dir.exists():
-        shutil.rmtree(out_dir)
-    out_dir.mkdir(parents=True, exist_ok=True)
+    out_dir = clean_output(out_dir)
 
-    # 1. Core tool executables (verify static ELF64 on pure-Auto tools)
+    # 1. Native PE tools, or ELF64 tools with the pure Auto static-link requirement.
     tool_map = [
         ("aac", aac_bin, "bin/aac1053-compile.exe", True),
         ("ace_aac_bridge", bridge_bin, "bin/ace-aac-bridge.exe", False),
@@ -482,9 +745,11 @@ def build_sdk(
     ]
     tools_entries: dict[str, Any] = OrderedDict()
     for key, src, rel, must_be_static in tool_map:
+        if windows:
+            rel = str(PurePosixPath(rel).with_suffix(".exe"))
         _copy_regular_no_symlink(src, out_dir / rel, executable=True)
-        entry = _entry_for_file(out_dir, rel, executable=True, check_elf=True)
-        if must_be_static and not entry.get("static_elf"):
+        entry = _entry_for_file(out_dir, rel, executable=True, check_elf=not windows, target=target)
+        if not windows and must_be_static and not entry.get("static_elf"):
             raise ValueError(f"pure-Auto tool `{key}` ({src}) must be static ELF64 (0 PT_INTERP, 0 PT_DYNAMIC)")
         tools_entries[key] = entry
 
@@ -509,14 +774,14 @@ def build_sdk(
                 _copy_regular_no_symlink(src, out_dir / rel, executable=False)
                 stdlib_entries.append(_entry_for_file(out_dir, rel))
 
-    # 4. Spark ARM64 `runtime-dev` static archives
+    # 4. Native runtime-dev static archives
     runtime_entries: list[dict[str, Any]] = []
-    for ar_name in ("libace_collections_runtime.a", "libac_text_runtime.a"):
+    for ar_name in runtimes:
         src = runtime_dir / ar_name
         if src.is_file():
             rel = f"lib/runtime-dev/{ar_name}"
             _copy_regular_no_symlink(src, out_dir / rel, executable=False)
-            runtime_entries.append(_entry_for_file(out_dir, rel, check_ar=True))
+            runtime_entries.append(_entry_for_file(out_dir, rel, check_ar=not windows, target=target))
 
     # 5. Offline grammar source for `gen-frontend`
     grammar_entries: list[dict[str, Any]] = []
@@ -533,7 +798,7 @@ def build_sdk(
         ("schema", SDK_MANIFEST_SCHEMA),
         ("sdk_version", sdk_version),
         ("sdk_digest", ""),
-        ("target_triple", TARGET_TRIPLE),
+        ("target_triple", target),
         ("frontend_mode", FRONTEND_MODE),
         ("frontend_profile", "aac"),
         ("frontend_digest", frontend_digest),
@@ -549,8 +814,8 @@ def build_sdk(
         ("cache_isolation", OrderedDict([
             ("ace_impl", "auto"),
             ("shared_with_race", False),
-            ("aace_cache_namespace_prefix", f"cache/aace/{TARGET_TRIPLE}"),
-            ("race_cache_namespace", f"cache/race/{TARGET_TRIPLE}"),
+            ("aace_cache_namespace_prefix", f"cache/aace/{target}"),
+            ("race_cache_namespace", f"cache/race/{target}"),
         ])),
     ])
     manifest["sdk_digest"] = compute_sdk_digest(manifest)
@@ -562,19 +827,19 @@ def build_sdk(
     cache_key_doc = OrderedDict([
         ("ace_impl", "auto"),
         ("frontend_identity", f"{FRONTEND_MODE}@{frontend_digest[:12]}"),
-        ("target_triple", TARGET_TRIPLE),
+        ("target_triple", target),
         ("shared_with_race", False),
-        ("cache_namespace", f"cache/aace/{TARGET_TRIPLE}/{manifest['sdk_digest'][:12]}"),
-        ("race_cache_namespace", f"cache/race/{TARGET_TRIPLE}/race-default"),
-        ("cache_key", f"aace:{TARGET_TRIPLE}:{manifest['sdk_digest'][:16]}"),
-        ("race_cache_key", f"race:{TARGET_TRIPLE}:race-default"),
+        ("cache_namespace", f"cache/aace/{target}/{manifest['sdk_digest'][:12]}"),
+        ("race_cache_namespace", f"cache/race/{target}/race-default"),
+        ("cache_key", f"aace:{target}:{manifest['sdk_digest'][:16]}"),
+        ("race_cache_key", f"race:{target}:race-default"),
     ])
     (out_dir / "cache-key.json").write_text(
         json.dumps(cache_key_doc, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
     )
 
     # Self-verify both our own strict SDK validator and PLAN-1507 closure isolation audit!
-    val = validate_sdk_dir(out_dir)
+    val = validate_sdk_dir(out_dir, target)
     if not val["valid"]:
         raise RuntimeError(f"newly built SDK failed validation: {val['errors']}")
     audit = m8_audit.audit_clean_closure(out_dir)
@@ -583,6 +848,7 @@ def build_sdk(
 
     return {
         "ok": True,
+        "target_triple": target,
         "sdk_root": str(out_dir),
         "sdk_version": sdk_version,
         "sdk_digest": manifest["sdk_digest"],
@@ -600,7 +866,7 @@ def build_sdk(
 
 def _find_cli_binary(explicit: Path | None) -> Path:
     if explicit is not None:
-        if not explicit.is_file():
+        if is_link(explicit) or not explicit.is_file():
             raise FileNotFoundError(f"m8-aace-cli binary missing at {explicit}")
         return explicit.resolve()
     candidates = [
@@ -608,7 +874,9 @@ def _find_cli_binary(explicit: Path | None) -> Path:
         REPO_ROOT / "target/release/examples/m8-aace-cli",
     ]
     for cand in candidates:
-        if cand.is_file():
+        if os.name == "nt":
+            cand = cand.with_suffix(".exe")
+        if cand.is_file() and not is_link(cand):
             return cand.resolve()
     raise FileNotFoundError(
         "PREPARATION_REQUIRED: m8-aace-cli binary missing.\n"
@@ -619,6 +887,17 @@ def _find_cli_binary(explicit: Path | None) -> Path:
 def _find_minimal_env(extra: dict[str, str] | None = None) -> dict[str, str]:
     """Minimal PATH environment with CARGO_NET_OFFLINE=true and no repo leaks."""
     cargo_bin = Path.home() / ".cargo/bin"
+    if os.name == "nt":
+        env = {k: os.environ[k] for k in (
+            "SystemRoot", "WINDIR", "USERPROFILE", "TEMP", "TMP", "APPDATA",
+            "LOCALAPPDATA", "ProgramFiles", "ProgramFiles(x86)", "ProgramData",
+            "RUSTUP_HOME", "CARGO_HOME", "AC741_RUST_LLD", "AC741_SDK_UM_LIB",
+        ) if k in os.environ}
+        cargo_bin = Path(env.get("CARGO_HOME", Path.home() / ".cargo")) / "bin"
+        env["PATH"] = os.pathsep.join([str(cargo_bin), str(Path(env["SystemRoot"]) / "System32")])
+        env.update(CARGO_NET_OFFLINE="true", RUSTC_WRAPPER="")
+        env.update(extra or {})
+        return env
     sysroot_bin = ""
     try:
         sr = subprocess.check_output(["rustc", "--print", "sysroot"], text=True).strip()
@@ -649,7 +928,7 @@ def _run_cli(cli_bin: Path, args: list[str], cwd: Path, extra_env: dict[str, str
         cwd=str(cwd),
         env=env,
         capture_output=True,
-        text=True,
+        text=True, encoding="utf-8",
     )
     stdout = proc.stdout.strip()
     try:
@@ -678,11 +957,15 @@ def verify_relocated(sdk_src: Path, workdir: Path, cli_override: Path | None = N
     v1->v2 upgrade, corrupted v2 fail-closed + automatic rollback to v1,
     all negative controls, and default omitted RACE execution."""
     cli_bin = _find_cli_binary(cli_override)
+    target = native_target()
+    windows = target == WINDOWS_TARGET
+    validation = validate_sdk_dir(sdk_src, target)
+    if not validation["valid"]:
+        raise ValueError(f"refusing invalid SDK before relocation: {validation['errors']}")
     sdk_src = sdk_src.resolve()
-    workdir = workdir.resolve()
-    if workdir.exists():
-        shutil.rmtree(workdir)
-    workdir.mkdir(parents=True, exist_ok=True)
+    workdir = clean_output(workdir)
+    if workdir.is_relative_to(sdk_src):
+        raise ValueError("consumer workdir must be outside the SDK")
 
     # Relocate SDK v1 cleanly (no symlinks)
     sdk_v1 = workdir / "relocated-sdk-v1"
@@ -737,6 +1020,9 @@ def verify_relocated(sdk_src: Path, workdir: Path, cli_override: Path | None = N
 
     receipts: dict[str, Any] = OrderedDict()
 
+    if windows:
+        receipts["windows_closure"] = audit_windows_closure(sdk_v1)
+
     # 1. check (valid multi-module + invalid diagnostics)
     rc, check_rec, stderr = _run_cli(cli_bin, [*common_auto, "check", "--project", str(proj_dir)], workdir)
     if rc != 0 or not check_rec.get("ok") or check_rec.get("verdict") != "clean":
@@ -757,19 +1043,23 @@ def verify_relocated(sdk_src: Path, workdir: Path, cli_override: Path | None = N
     assert_zero_race(run_rec, "run")
     receipts["run"] = run_rec
 
-    # 3. build (aac -> s.abc -> ace-aac-bridge -> ld.lld -> static ARM64 ELF64 + real execution)
-    built_elf = workdir / "out-bin/app.elf"
+    # 3. Compile checked ABC, invoke the native bridge, link and execute.
+    built_image = workdir / ("out-bin/app.exe" if windows else "out-bin/app.elf")
     rc, build_rec, stderr = _run_cli(
         cli_bin,
-        [*common_auto, "build", "--project", str(proj_dir), "--out", str(built_elf), "--verify-run"],
+        [*common_auto, "build", "--project", str(proj_dir), "--out", str(built_image), "--verify-run"],
         workdir,
     )
-    if rc != 0 or not build_rec.get("ok") or build_rec.get("verify_run_exit_code") != 42 or not build_rec.get("elf_static_aarch64"):
+    if rc != 0 or not build_rec.get("ok") or build_rec.get("verify_run_exit_code") != 42 or not build_rec.get("pe_x86_64" if windows else "elf_static_aarch64"):
         raise RuntimeError(f"AACE build failed (rc={rc}): {build_rec} stderr={stderr}")
     assert_zero_race(build_rec, "build")
-    elf_info = inspect_elf64_bytes(built_elf.read_bytes())
-    if not elf_info.get("static_elf") or elf_info.get("e_machine") != ELF_MACHINE_AARCH64:
-        raise RuntimeError(f"built user ELF64 failed static AArch64 check: {elf_info}")
+    if windows:
+        if not inspect_pe_x64(built_image.read_bytes())["valid"] or sha256_file(built_image)[0] != build_rec.get("pe_sha256"):
+            raise RuntimeError("built Windows PE failed identity validation")
+    else:
+        elf_info = inspect_elf64_bytes(built_image.read_bytes())
+        if not elf_info.get("static_elf") or elf_info.get("e_machine") != ELF_MACHINE_AARCH64:
+            raise RuntimeError(f"built user ELF64 failed static AArch64 check: {elf_info}")
     receipts["build"] = build_rec
 
     # 4. emit-rust (aac HIR -> aa2r -> offline Rust project -> cargo build --offline & run)
@@ -824,6 +1114,10 @@ def verify_relocated(sdk_src: Path, workdir: Path, cli_override: Path | None = N
     (sdk_v2 / SDK_MANIFEST_FILENAME).write_text(
         json.dumps(v2_manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
     )
+    v2_key = json.loads((sdk_v2 / "cache-key.json").read_bytes())
+    v2_key.update(cache_namespace=f"cache/aace/{target}/{v2_manifest['sdk_digest'][:12]}",
+                  cache_key=f"aace:{target}:{v2_manifest['sdk_digest'][:16]}")
+    (sdk_v2 / "cache-key.json").write_text(json.dumps(v2_key, indent=2) + "\n", encoding="utf-8")
     if v2_manifest["sdk_digest"] == v1_manifest["sdk_digest"]:
         raise RuntimeError("v2 sdk_digest must differ from v1")
 
@@ -847,7 +1141,7 @@ def verify_relocated(sdk_src: Path, workdir: Path, cli_override: Path | None = N
     # Corrupt v2 (`bin/aav` 1-byte flip), prove fail-closed rejection and automatic rollback to v1
     sdk_v2_corrupt = workdir / "relocated-sdk-v2-corrupt"
     shutil.copytree(sdk_v2, sdk_v2_corrupt, symlinks=False)
-    aav_corrupt_path = sdk_v2_corrupt / "bin/aav"
+    aav_corrupt_path = sdk_v2_corrupt / v2_manifest["tools"]["aav"]["rel_path"]
     raw_aav = bytearray(aav_corrupt_path.read_bytes())
     raw_aav[-1] ^= 0xFF
     aav_corrupt_path.write_bytes(bytes(raw_aav))
@@ -894,7 +1188,7 @@ def verify_relocated(sdk_src: Path, workdir: Path, cli_override: Path | None = N
     # 7a. Missing binary (`bin/aa2r`)
     sdk_missing = workdir / "neg-missing-tool"
     shutil.copytree(sdk_v1, sdk_missing, symlinks=False)
-    (sdk_missing / "bin/aa2r").unlink()
+    (sdk_missing / v1_manifest["tools"]["aa2r"]["rel_path"]).unlink()
     rc_n, rec_n, _ = _run_cli(
         cli_bin,
         ["--ace-impl=auto", "--sdk-root", str(sdk_missing), "--cache-dir", str(aace_cache), "check", "--project", str(proj_dir)],
@@ -923,7 +1217,7 @@ def verify_relocated(sdk_src: Path, workdir: Path, cli_override: Path | None = N
     sdk_x64 = workdir / "neg-x86-64-archive"
     shutil.copytree(sdk_v1, sdk_x64, symlinks=False)
     x64_ar_bytes = _make_minimal_x86_64_ar()
-    ar_rel = "lib/runtime-dev/libace_collections_runtime.a"
+    ar_rel = "lib/runtime-dev/" + (WINDOWS_RUNTIMES if windows else SPARK_RUNTIMES)[0]
     (sdk_x64 / ar_rel).write_bytes(x64_ar_bytes)
     xm = json.loads((sdk_x64 / SDK_MANIFEST_FILENAME).read_text(encoding="utf-8"))
     for entry in xm["runtime_archives"]:
@@ -991,7 +1285,7 @@ def verify_relocated(sdk_src: Path, workdir: Path, cli_override: Path | None = N
     summary = OrderedDict([
         ("schema", RELOCATED_VERIFY_SCHEMA),
         ("generated_at_utc", utc_now_iso()),
-        ("target_triple", TARGET_TRIPLE),
+        ("target_triple", target),
         ("relocated_sdk_v1", str(sdk_v1)),
         ("all_passed", True),
         ("receipts", receipts),
@@ -1004,12 +1298,14 @@ def verify_relocated(sdk_src: Path, workdir: Path, cli_override: Path | None = N
 
 def main(argv: list[str] | None = None) -> int:
     defaults = _default_prepared_paths()
-    parser = argparse.ArgumentParser(description="PLAN-1510 offline Spark ARM64 AACE SDK packager & verifier")
+    parser = argparse.ArgumentParser(description="PLAN-1510 offline native AACE SDK packager & verifier")
     group = parser.add_mutually_exclusive_group(required=True)
     group.add_argument("--build-sdk", action="store_true", help="Assemble offline SDK from prepared artifacts")
     group.add_argument("--validate-sdk", type=Path, help="Strictly validate an offline SDK directory")
     group.add_argument("--verify-relocated", action="store_true", help="Relocate SDK out-of-repo and verify all workflows")
 
+    parser.add_argument("--target", choices=SUPPORTED_TARGETS)
+    parser.add_argument("--verify-clean-consumer", action="store_true", help="Run clean consumer verification immediately after packaging")
     parser.add_argument("--out", type=Path, help="Output directory for --build-sdk")
     parser.add_argument("--sdk", type=Path, help="SDK directory for --verify-relocated")
     parser.add_argument("--workdir", type=Path, help="Clean out-of-repo consumer workdir for --verify-relocated")
@@ -1024,6 +1320,11 @@ def main(argv: list[str] | None = None) -> int:
 
     args = parser.parse_args(argv)
 
+    target = args.target or native_target()
+    if args.verify_clean_consumer and (not args.build_sdk or not args.workdir):
+        parser.error("--verify-clean-consumer requires --build-sdk and --workdir")
+    if (args.verify_clean_consumer or args.verify_relocated) and target != native_target():
+        parser.error("consumer verification requires a native SDK target")
     if args.build_sdk:
         if args.out is None:
             parser.error("--build-sdk requires --out <dir>")
@@ -1036,12 +1337,15 @@ def main(argv: list[str] | None = None) -> int:
             apa_bin=args.auto_parser_auto,
             runtime_dir=args.runtime_dir,
             sdk_version=args.sdk_version,
+            target=target,
         )
+        if args.verify_clean_consumer:
+            res["consumer"] = verify_relocated(args.out, args.workdir, args.cli)["all_passed"]
         print(json.dumps(res, ensure_ascii=False, indent=2))
         return 0
 
     if args.validate_sdk is not None:
-        res = validate_sdk_dir(args.validate_sdk)
+        res = validate_sdk_dir(args.validate_sdk, target)
         print(json.dumps(res, ensure_ascii=False, indent=2))
         return 0 if res["valid"] else 2
 
