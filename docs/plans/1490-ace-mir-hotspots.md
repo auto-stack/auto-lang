@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1490
-status: execution_done
+status: reviewed
 plan_revision: 1
 feature_name: ace-mir-hotspots
 author: [Codex]
@@ -12,7 +12,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: []
-current_step: 4
+current_step: 5
 total_steps: 6
 ---
 
@@ -139,7 +139,7 @@ T-02 · 8fb260e668，17:35:24 核空闲。release 入口 0.15 s，`--root "$P" -
 - [✅] T-02 work，依赖 T-01。通过独立 Gen1 探针重放 F14 与 Worker 拒绝，追踪 `use_matches_suffix`，执行 V-02，闭合 AC-01。
 - [✅] T-03 work，依赖 T-02。对照 `hir_adapter.rs`、对象及运行库路径，分四类归因，执行 V-03，闭合 AC-02。
 - [✅] T-04 work，依赖 T-03、1483。按 V-04 和 §6 固定组复核，记录可复建参数、排名与反例，闭合 AC-03。
-- [ ] T-05 review，依赖 T-04。独立复审冻结提交、V-01～04、规范影响和未验项，记录 AC-04 裁决。
+- [✅] T-05 review，依赖 T-04。独立复审冻结提交、V-01～04、规范影响和未验项，记录 AC-04 裁决。
 - [ ] T-06 merge，依赖 T-05 通过。复核 AC-05，合回 master、更新路线和报告、归档，按守卫清理专树及材料，核批量回归。
 
 ## 9. 复审记录
@@ -153,6 +153,8 @@ T-02 · 8fb260e668，17:35:24 核空闲。release 入口 0.15 s，`--root "$P" -
 2026-12-28 · T-04 计量完成，正式系列 t04 在 a8e05a1642 通过，双臂同视图重复均为 0。详见 §7。固定组与复审另记。
 
 stage: work · execution_done · PLAN-1490 r1 · outcome: pass。2026-12-28，实施 a8e05a1642，已验 98a4bebf5a + 本案，主线 1be0d89fbe 只补簿记。证据、适用门与 Native 制备限制见 §7。next: final review。
+
+2026-12-28 · stage: review · review_scope: final · verdict: pass · PLAN-1490 r1。独立审查 /root/review1490 仅提交 [复审记录](../reviews/plan-1490.md) f53fa7577c，审定 a8e05a1642e29d075750bd9e5de653fc0a4cc1d9。AC-01～04 通过，未增债务或规范影响。核 70 行、106 步、238 次占用检查、40 个计时样本。重跑两臂微例、F14、无模板、witness 及身份反控，B 全量重降级 19.078 s 与 A/B 原件逐字节一致。强冷整行中的纯 prepare 37.682/39.764 s，计时记录观测器 PID 和准入 ELF，子 PID、启动 tick 与父链由诊断轮独立验证。栈触及 24 帧上限 63/61。AC-05 交 merge 执行。
 
 ## 10. 待澄清事项
 
