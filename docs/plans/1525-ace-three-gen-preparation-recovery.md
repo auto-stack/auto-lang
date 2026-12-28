@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1525
-status: execution_done
+status: reviewed
 feature_name: ace-three-gen-preparation-recovery
 author: [Codex]
 created_at: 2026-12-28
@@ -12,7 +12,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-ac/aac-certification]
-current_step: 4
+current_step: 5
 total_steps: 6
 ---
 
@@ -82,7 +82,7 @@ cargo t ace-aac-gen1 --run-prepared "$P/prepared/prepared.json" --out "$P/valida
 - [✅] T-02 work · 接 T-01，修复制备器独占调用与重入，执行 V-01，核 AC-01。
 - [✅] T-03 work · 接 T-02，三代实跑并核 M8 逐项期望，保留所有拒绝，执行 V-02。
 - [✅] T-04 work · 接 T-03，跑目标组核 AC-02，记录所用制备路径、摘要与量化结果。
-- [ ] T-05 review · 独立审查 AC-01～03，记录规范影响，未通过则原树修复后再审。
+- [✅] T-05 review · 独立审查 AC-01～03，记录规范影响，未通过则原树修复后再审。
 - [ ] T-06 merge · 接 T-05 通过，冻结组核 AC-04，合回 master、报告、归档、清理和批次检查。
 
 ## 9. 复审记录
@@ -116,6 +116,8 @@ stage: work · T-04 完成，execution_done，候选 9b376e838ddc2e2edb2dbf887b4
 stage: review · r1 独立复审 review1525，候选 9b376e838d，正式记录 45fbf80eb3，outcome: needs_fix。AC-02 已验。F-01 · AC-01，完整副本移到 review-moved/m7-c1，44.289752 s 后 rc=1，CL 记录仍绑原路径。失败前删除清单和顶层收据，另改写 84 件，原根未改。回 T-02，在任何删除或覆盖之前核三代 CL 及当前语料，覆盖 --fresh 和普通入口，复验有效重入与四例。
 
 stage: work · T-02～04 修复 F-01，候选 cfd48819660180276f0703818789293ea4fa5709。新旧路径共用 CL producer 身份及 evaluate_corpus_ledger 校验，完整清单、实际生成器、47 份源码、三代路径及语料均在删除前验证。显式 tests::reject_relocated_preparation_without_writes 在真实完整副本上同时测两种入口，2.81 s 含复制和清理，编译 2.88 s、整 5.725 s，顶层时间戳与全目录摘要不变。dev build 4.307 s。原根同命令复验 81.514 s，前后 18+18 摘要一致；独立复算 0.057 s 全同。V01～04 各 1.51/3.34/1.59/8.74 s，共 4/4，命令整 1.676/3.495/1.757/8.904 s。复用原生产者及全量冷证据，改动只提前重入校验并提取已有裁决逻辑，原命令、输入与预算不变。diff、格式检查通过。
+
+stage: review · r1 第二轮独立终审 review1525 · outcome: pass，reviewed_commit cfd48819660180276f0703818789293ea4fa5709，纯文档 f96a2f92de，F-01 关闭。等 os-122 139+25 s。独立例程 16/16 共 8.444 s（新增搬移反控 2.813477 s），Gen3 错路径、错源与正控 3/3 用时 0.599 s，原件重算 0.713 s。已有显式制备 CLI 普通与 --fresh 分别 19.091650/19.211938 s，拒绝错根前后 741 项 SHA、mtime、ctime、inode 全同。AC-01～03 通过。交付合同不变，三个规范元数据列表均空。next: merge AC-04。
 
 ## 10. 待澄清事项
 
