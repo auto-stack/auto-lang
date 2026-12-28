@@ -8,6 +8,10 @@
 //!   fixtures, or 10 pure Auto `auto-parser-auto` sources) is missing or stale.
 //! - Every `--exact` test completes in `<= 10.000s`.
 
+#[path = "../support/cl.rs"]
+mod cl;
+#[path = "../support/generator.rs"]
+mod generator;
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -108,6 +112,7 @@ fn prepared_m7_c1_root() -> (PathBuf, Value) {
         "FAIL-CLOSED: {} missing.\nRun explicit preparation first:\n  {PREP_HINT}",
         receipt_path.display()
     );
+    generator::check_inventory(&root).expect("FAIL-CLOSED: incomplete or modified preparation");
     let raw = fs::read_to_string(&receipt_path)
         .unwrap_or_else(|e| panic!("FAIL-CLOSED: read {}: {e}", receipt_path.display()));
     let receipt: Value = serde_json::from_str(&raw)
@@ -284,7 +289,7 @@ fn v01_three_gen_compiler_and_boot_elf64_zero_byte_diff_and_relocated_exec() {
 
 #[test]
 fn v02_three_gen_pure_auto_generator_5_module_parity_and_1b_tamper() {
-    let (root, _receipt) = prepared_m7_c1_root();
+    let (root, receipt) = prepared_m7_c1_root();
     let repo = auto_lang_root();
     let fe_path = root.join("frontend-gen-receipt.json");
     let fe_raw = fs::read_to_string(&fe_path).expect("read frontend-gen-receipt.json");
@@ -309,6 +314,27 @@ fn v02_three_gen_pure_auto_generator_5_module_parity_and_1b_tamper() {
         Some(&locked_map),
     )
     .expect("verify_three_gen_frontend_receipts must pass");
+    assert_eq!(
+        receipt["outputs"]["frontend_gen_receipt_sha256"],
+        sha256_file(&fe_path)
+    );
+    let source = receipt["inputs"]["generator_source_sha256"]
+        .as_str()
+        .unwrap();
+    for (label, parent, entry) in [
+        ("gen1", "gen1/release", &fe.gen1),
+        ("gen2", "gen2/compile", &fe.gen2),
+        ("gen3", "gen3/compile", &fe.gen3),
+    ] {
+        let digest = generator::verify(
+            label,
+            &root.join(parent),
+            &root.join("generator").join(label),
+            source,
+        )
+        .unwrap_or_else(|e| panic!("invalid {label} direct AAC generator: {e}"));
+        assert_eq!(entry.generator_exe_sha256, digest);
+    }
 
     // Read all 15 emitted files on disk (Gen1, Gen2, Gen3 x 5 modules) and verify byte-for-byte
     // equality against each other, locked fixtures, and switched default `semantic_modules()`.
@@ -343,9 +369,18 @@ fn v02_three_gen_pure_auto_generator_5_module_parity_and_1b_tamper() {
 
     // Verify all 3 direct-AAC auto-parser-auto static ELF64 binaries (0 PT_INTERP, 0 PT_DYNAMIC,
     // 0 forbidden symbols, build_path == aac-direct-native-elf64, Gen2 == Gen3 0-byte diff).
-    assert_eq!(fe.gen1.generator_build_path, DIRECT_AAC_GENERATOR_BUILD_PATH);
-    assert_eq!(fe.gen2.generator_build_path, DIRECT_AAC_GENERATOR_BUILD_PATH);
-    assert_eq!(fe.gen3.generator_build_path, DIRECT_AAC_GENERATOR_BUILD_PATH);
+    assert_eq!(
+        fe.gen1.generator_build_path,
+        DIRECT_AAC_GENERATOR_BUILD_PATH
+    );
+    assert_eq!(
+        fe.gen2.generator_build_path,
+        DIRECT_AAC_GENERATOR_BUILD_PATH
+    );
+    assert_eq!(
+        fe.gen3.generator_build_path,
+        DIRECT_AAC_GENERATOR_BUILD_PATH
+    );
     let gen1_bin = root.join("generator/gen1/auto-parser-auto.elf");
     let gen2_bin = root.join("generator/gen2/auto-parser-auto.elf");
     let gen3_bin = root.join("generator/gen3/auto-parser-auto.elf");
@@ -431,7 +466,14 @@ fn v02_three_gen_pure_auto_generator_5_module_parity_and_1b_tamper() {
 
 #[test]
 fn v03_three_gen_cl_752_row_by_row_zero_diff_and_amp_1338_receipts() {
-    let (root, _receipt) = prepared_m7_c1_root();
+    let (root, receipt) = prepared_m7_c1_root();
+    let parity_path = root.join("three-gen-cl-parity.json");
+    assert_eq!(
+        receipt["outputs"]["three_gen_cl_parity_sha256"],
+        sha256_file(&parity_path)
+    );
+    let parity: Value = serde_json::from_slice(&fs::read(parity_path).unwrap()).unwrap();
+    assert_eq!(parity["row_diffs"], 0);
     let cl_dir = root.join("cl");
     let manifest_raw =
         fs::read_to_string(cl_dir.join("cl-corpus-manifest.json")).expect("read cl manifest");
@@ -442,6 +484,19 @@ fn v03_three_gen_cl_752_row_by_row_zero_diff_and_amp_1338_receipts() {
         "frozen CL denominator must be 752"
     );
 
+    // Match the current full Boot + compiler subject used by aac-cert.
+    let mut expected_cs = BTreeMap::new();
+    for (kind, modules) in [
+        ("boot", ace_aac_gen1_conformance::gen1_modules()),
+        ("compile", ace_aac_gen1_conformance::gen1_compile_modules()),
+    ] {
+        for (name, src) in modules {
+            assert!(expected_cs
+                .insert(format!("{kind}/{name}"), sha256_hex(src.as_bytes()))
+                .is_none());
+        }
+    }
+    assert!(!expected_cs.is_empty());
     let mut per_gen_rows: Vec<Vec<Value>> = Vec::new();
     for (gen_label, gen_id, comp_dir) in [
         ("gen1", GenerationId::Gen1, root.join("gen1/release")),
@@ -467,12 +522,12 @@ fn v03_three_gen_cl_752_row_by_row_zero_diff_and_amp_1338_receipts() {
         .unwrap_or_else(|e| panic!("{gen_label} CL ledger invalid: {} {}", e.code, e.detail));
         assert_eq!(evaluated.required_rows, 752);
         assert_eq!(
-            evaluated.passed_rows, 635,
+            evaluated.passed_rows, 646,
             "{gen_label} PASS count mismatch"
         );
-        assert_eq!(evaluated.failed_rows, 31, "{gen_label} FAIL count mismatch");
+        assert_eq!(evaluated.failed_rows, 4, "{gen_label} FAIL count mismatch");
         assert_eq!(
-            evaluated.pending_rows, 86,
+            evaluated.pending_rows, 102,
             "{gen_label} named_gap count mismatch"
         );
         assert_eq!(
@@ -484,22 +539,48 @@ fn v03_three_gen_cl_752_row_by_row_zero_diff_and_amp_1338_receipts() {
             "{gen_label} no_paired_av_check count mismatch"
         );
 
-        let raw_rows = fs::read_to_string(cl_dir.join(format!("{gen_label}-cl-rows.jsonl")))
-            .expect("read cl rows jsonl");
-        let rows: Vec<Value> = raw_rows
-            .lines()
-            .filter(|l| !l.trim().is_empty())
-            .map(|l| serde_json::from_str::<Value>(l).expect("parse row"))
-            .collect();
-        assert_eq!(rows.len(), 821, "{gen_label} total rows must be 821");
+        for (kind, suffix) in [("receipt", "receipt.json"), ("rows", "rows.jsonl")] {
+            assert_eq!(
+                parity[format!("{gen_label}_{kind}_sha256")],
+                sha256_file(&cl_dir.join(format!("{gen_label}-cl-{suffix}")))
+            );
+        }
+        let rows = cl::read(&cl_dir, gen_label).unwrap_or_else(|e| panic!("invalid CL: {e}"));
+        if gen_label == "gen1" {
+            // Alter both representations, preserving all totals and the run phase.
+            let mut swapped = rows.clone();
+            let pass = rows
+                .iter()
+                .position(|r| r["status"] == "PASS" && r["phase"] == "run")
+                .unwrap();
+            let gap = rows
+                .iter()
+                .position(|r| r["status"] == "named_gap" && r["phase"] == "run")
+                .unwrap();
+            swapped[pass]["status"] = Value::from("named_gap");
+            swapped[gap]["status"] = Value::from("PASS");
+            let mut tampered: Value = serde_json::from_str(&receipt_raw).unwrap();
+            tampered["rows"] = Value::Array(swapped.clone());
+            let err = cl::verify(&tampered, &swapped).unwrap_err();
+            assert!(err.contains("ordered CL oracle mismatch"), "{err}");
+        }
         per_gen_rows.push(rows);
-
-        // Verify CS receipt (146/146 PASS).
         let cs_raw = fs::read_to_string(root.join(format!("cert/{gen_label}-cs.json")))
             .expect("read cs receipt");
         let cs_val: Value = serde_json::from_str(&cs_raw).expect("parse cs receipt");
         let cs_rows = cs_val["rows"].as_array().expect("cs rows");
-        assert!(!cs_rows.is_empty(), "{gen_label} CS rows empty");
+        assert_eq!(cs_val["generation"], gen_label);
+        assert_eq!(cs_rows.len(), expected_cs.len());
+        let mut missing = expected_cs.clone();
+        for row in cs_rows {
+            let digest = missing
+                .remove(row["case"].as_str().unwrap())
+                .expect("duplicate or foreign CS module");
+            assert_eq!(row["source_sha256"], digest);
+            assert_eq!(row["oracle_sha256"], digest);
+            assert_eq!(row["check"], "cs.module");
+        }
+        assert!(missing.is_empty());
         assert!(
             cs_rows.iter().all(|r| r["status"].as_str() == Some("PASS")),
             "{gen_label} CS must be 100% PASS"
@@ -515,7 +596,22 @@ fn v03_three_gen_cl_752_row_by_row_zero_diff_and_amp_1338_receipts() {
             &per_gen_rows[1][i],
             &per_gen_rows[2][i],
         );
-        for field in ["case", "check", "status", "phase", "gap_code"] {
+        for field in [
+            "case",
+            "check",
+            "case_file",
+            "case_file_sha256",
+            "expect",
+            "status",
+            "phase",
+            "code",
+            "gap_family",
+            "gap_code",
+            "owner",
+            "channel",
+            "source_sha256",
+            "oracle_sha256",
+        ] {
             assert_eq!(r1[field], r2[field], "row {i} {field}: Gen1 != Gen2");
             assert_eq!(r2[field], r3[field], "row {i} {field}: Gen2 != Gen3");
         }
@@ -544,6 +640,10 @@ fn v03_three_gen_cl_752_row_by_row_zero_diff_and_amp_1338_receipts() {
     );
 
     // Verify AMP (`ace-source-cte` 57/57) and 1338 Memory Safety (21/21).
+    assert_eq!(
+        receipt["outputs"]["amp_1338_receipt_sha256"],
+        sha256_file(&root.join("amp-1338-receipt.json"))
+    );
     let amp_raw =
         fs::read_to_string(root.join("amp-1338-receipt.json")).expect("read amp-1338-receipt.json");
     let amp: Value = serde_json::from_str(&amp_raw).expect("parse amp-1338-receipt.json");
@@ -559,6 +659,15 @@ fn v03_three_gen_cl_752_row_by_row_zero_diff_and_amp_1338_receipts() {
         Some(6)
     );
     assert_eq!(amp["memory_safety_1338"]["total_passed"].as_u64(), Some(21));
+    for (name, want) in [
+        ("spark_requests", 142),
+        ("spark_source_rejects", 8),
+        ("spark_elf_returns", 133),
+        ("spark_observation_rejects", 1),
+        ("spark_wide_exits", 1),
+    ] {
+        assert_eq!(amp["memory_safety_1338"][name], want, "{name}");
+    }
 }
 
 #[test]
@@ -634,7 +743,7 @@ fn v04_aac_cert_parent_gate_and_frontend_generator_tamper_refusals() {
     assert_eq!(rc, 0, "positive control failed: {val}");
     assert_eq!(val["outcome"].as_str(), Some("candidate"));
 
-    // 2. Honest real 752-row CL (635/752) with valid frontend-gen-receipt => exit 3 cert.cl-incomplete.
+    // 2. Honest real 752-row CL (646/752) with valid frontend-gen-receipt => exit 3 cert.cl-incomplete.
     let (rc, val) = run_eval(
         &root.join("cl/cl-corpus-manifest.json"),
         &root.join("cl/gen1-cl-receipt.json"),
@@ -643,14 +752,14 @@ fn v04_aac_cert_parent_gate_and_frontend_generator_tamper_refusals() {
         &g3_dir,
         &fe_path,
     );
-    assert_eq!(rc, 3, "honest 635/752 CL must exit 3: {val}");
+    assert_eq!(rc, 3, "honest 646/752 CL must exit 3: {val}");
     assert_eq!(val["code"].as_str(), Some("cert.cl-incomplete"));
     assert!(
         val["detail"]
             .as_str()
             .unwrap_or("")
-            .contains("passed=635/752"),
-        "expected passed=635/752 in {val}"
+            .contains("passed=646/752"),
+        "expected passed=646/752 in {val}"
     );
 
     // 3. Negative control: cross-gen 5-module frontend mismatch => exit 3 cert.frontend-gen-mismatch.
@@ -826,7 +935,14 @@ fn v04_aac_cert_parent_gate_and_frontend_generator_tamper_refusals() {
         serde_json::to_vec(&fe_impersonate).unwrap(),
     )
     .unwrap();
-    let (rc, val) = run_eval(&probe_manifest, &p1, &p2, &p3, &g3_dir, &fe_impersonate_path);
+    let (rc, val) = run_eval(
+        &probe_manifest,
+        &p1,
+        &p2,
+        &p3,
+        &g3_dir,
+        &fe_impersonate_path,
+    );
     assert_eq!(rc, 3);
     assert_eq!(val["code"].as_str(), Some("cert.generator-tamper"));
 
@@ -848,7 +964,10 @@ fn v04_aac_cert_parent_gate_and_frontend_generator_tamper_refusals() {
     .unwrap();
     let (rc, val) = run_eval(&probe_manifest, &p1, &p2, &p3, &g3_smuggle_dir, &fe_path);
     assert_eq!(rc, 3);
-    assert_eq!(val["code"].as_str(), Some("cert.handwritten-syntax-smuggled"));
+    assert_eq!(
+        val["code"].as_str(),
+        Some("cert.handwritten-syntax-smuggled")
+    );
 
     let _ = fs::remove_dir_all(tmp);
 }

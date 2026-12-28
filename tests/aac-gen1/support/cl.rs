@@ -8,6 +8,59 @@ use std::{collections::BTreeMap, fs, path::Path};
 const M8_ROWS: &str = "70008d5e11f36814c6d0cfba2c7bc5320bc70ebdd3392ecd8547a5493770442c";
 pub const SUITE: &str = "939069704eed636a827215f41f16c573c8f8ffbad6deca5a2764b5f7eccc66cc";
 
+// Read the frozen suite contract and hash its selected files. Re-parsing all
+// 821 programs for every generation belongs to the explicit matrix replay.
+fn suite_files() -> Result<BTreeMap<String, String>, String> {
+    use auto_test_case::{
+        admission::{read_bounded, Limits},
+        atom,
+        discovery::SUITE_FENCE_LANGUAGE,
+        document::CaseDocument,
+        suite::{decode_suite, selected_files},
+    };
+    let base = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../crates/auto-lang/test/cases");
+    let limits = Limits::defaults();
+    let read = |rel: &str| {
+        read_bounded(
+            &base.join(rel),
+            "max_document_bytes",
+            limits.max_document_bytes,
+        )
+        .map_err(|e| e.to_string())
+    };
+    let bytes = read("language.suite.ad")?;
+    if format!("{:x}", Sha256::digest(&bytes)) != SUITE {
+        return Err("stale CL suite".into());
+    }
+    let doc = CaseDocument::parse_with(&bytes, &limits).map_err(|e| e.to_string())?;
+    let mut fences = doc
+        .fences()
+        .iter()
+        .filter(|f| f.language == SUITE_FENCE_LANGUAGE);
+    let fence = fences.next().ok_or("missing suite contract")?;
+    if fences.next().is_some() {
+        return Err("ambiguous suite contract".into());
+    }
+    let text = std::str::from_utf8(doc.payload_bytes(fence)).map_err(|e| e.to_string())?;
+    let value = atom::parse_contract(text).map_err(|e| e.to_string())?;
+    let suite = decode_suite(&value).map_err(|e| e.to_string())?;
+    let mut files = BTreeMap::new();
+    for path in selected_files(&suite) {
+        let name = Path::new(&path)
+            .file_name()
+            .and_then(|s| s.to_str())
+            .ok_or("invalid CL filename")?;
+        let hash = format!("{:x}", Sha256::digest(read(&path)?));
+        if files.insert(name.to_owned(), hash).is_some() {
+            return Err(format!("ambiguous CL file {name}"));
+        }
+    }
+    if files.len() != 47 {
+        return Err("incomplete CL suite".into());
+    }
+    Ok(files)
+}
+
 pub fn verify(receipt: &Value, rows: &[Value]) -> Result<(), String> {
     if receipt["schema"] != "aac-cl-receipt/1"
         || receipt["rows_total"] != 821
@@ -19,16 +72,8 @@ pub fn verify(receipt: &Value, rows: &[Value]) -> Result<(), String> {
         return Err("CL suite, denominator or receipt/JSONL discrepancy".into());
     }
     let mut hash = Sha256::new();
-    let mut files = BTreeMap::new();
-    let suite = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../crates/auto-lang/test/cases");
-    let digest = |p: &Path| {
-        fs::read(p)
-            .map(|b| format!("{:x}", Sha256::digest(b)))
-            .map_err(|e| e.to_string())
-    };
-    if digest(&suite.join("language.suite.ad"))? != SUITE {
-        return Err("stale CL suite".into());
-    }
+    let files = suite_files()?;
+    let mut observed = std::collections::BTreeSet::new();
     let mut counts = BTreeMap::new();
     let mut negative = [0; 3];
     let mut diagnostic = 0;
@@ -49,13 +94,12 @@ pub fn verify(receipt: &Value, rows: &[Value]) -> Result<(), String> {
         }
         hash.update(b"\n");
         let name = r["case_file"].as_str().unwrap();
-        if !files.contains_key(name) {
-            if name.contains(['/', '\\']) || !name.ends_with(".case.ad") {
-                return Err("invalid case filename".into());
-            }
-            files.insert(name, digest(&suite.join("language").join(name))?);
-        }
-        if r["case_file_sha256"] != files[name] {
+        observed.insert(name);
+        if r["case_file_sha256"]
+            != *files
+                .get(name)
+                .ok_or_else(|| format!("undeclared CL file {name}"))?
+        {
             return Err(format!("stale CL case file: {name}"));
         }
         *counts
@@ -66,15 +110,24 @@ pub fn verify(receipt: &Value, rows: &[Value]) -> Result<(), String> {
             python += usize::from(r["gap_code"] == "AC-SCOPE-PYTHON");
         }
         let expect = r["expect"].as_str().unwrap();
+        if r["status"] == "PASS"
+            && (expect == "success" || expect.starts_with("error:run:"))
+            && (r["phase"] != "run" || r["channel"].as_str().is_none_or(str::is_empty))
+        {
+            return Err(format!("CL PASS lacks execution: {}", r["case"]));
+        }
         for (i, stage) in ["error:parse:", "error:resolve:", "error:verify:"]
             .iter()
             .enumerate()
         {
             if expect.starts_with(stage) {
                 negative[i] += 1;
-                if r["phase"] == "run"
+                if r["phase"]
+                    .as_str()
+                    .is_none_or(|s| s.is_empty() || s == "run")
                     || r["channel"] != ""
-                    || r["evidence"].get("executable_blake3").is_some()
+                    || !r["evidence"].as_object().is_some_and(|v| v.is_empty())
+                    || (r["status"] == "PASS" && r["code"] != expect.strip_prefix(*stage).unwrap())
                 {
                     return Err(format!(
                         "compile-time rejection reached execution: {}",
@@ -87,10 +140,10 @@ pub fn verify(receipt: &Value, rows: &[Value]) -> Result<(), String> {
     if receipt["status_counts"] != serde_json::json!(counts) {
         return Err("CL status count disagreement".into());
     }
-    if files.len() != 47 || negative != [11, 110, 23] || diagnostic != 27 || python != 67 {
+    if observed.len() != 47 || negative != [11, 110, 23] || diagnostic != 27 || python != 67 {
         return Err(format!(
             "CL counts: {} files, {negative:?} negatives, {diagnostic} taxonomy, {python} Python",
-            files.len()
+            observed.len()
         ));
     }
     let actual = format!("{:x}", hash.finalize());

@@ -1673,6 +1673,14 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    #[ignore = "explicit V02 audit of three complete CL ledgers, without issuing a candidate"]
+    fn verify_full_cl_replays() {
+        let dir = PathBuf::from(std::env::var_os("M7_C1_DIR").expect("set M7_C1_DIR")).join("cl");
+        for label in ["gen1", "gen2", "gen3"] {
+            cl::read(&dir, label).unwrap();
+        }
+    }
     // These are fixture consumers. They never start a build or touch the
     // production outputs. Run explicitly against the empty-root test pair.
     fn run(case: &str, modify: impl FnOnce(&Path), expected: &str) {
