@@ -4,7 +4,7 @@ use std::process::Command;
 use ace_a2x_rust::RustTargetProvider;
 use ace_a2x_store::modules::packages::PackageA2xTarget;
 use ace_aac_syntax_conformance::{
-    native_fingerprint, semantic_fingerprint, semantic_modules, syntax_av_modules, BUDGET,
+    native_fingerprint, native_syntax_modules, semantic_fingerprint, semantic_modules, BUDGET,
     DRIVER_EXE, DRIVER_MANIFEST, NATIVE_DRIVER_SOURCE, SEMANTIC_DRIVER_EXE, SEMANTIC_DRIVER_SOURCE,
 };
 use ace_core::source::adapter::RUNTIME_TEXT_CAPABILITY;
@@ -44,7 +44,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         )
     } else {
         (
-            syntax_av_modules(),
+            native_syntax_modules(),
             NATIVE_DRIVER_SOURCE,
             DRIVER_EXE,
             "aac1046-native",

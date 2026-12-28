@@ -22,7 +22,10 @@ use ace_aac_syntax_conformance::m4_generated_replay::{
     handwritten_closure_sources,
 };
 use ace_av_core::contract::{ExecOutcome, Value};
+#[cfg(not(windows))]
 use ace_av_core::platform_io::LinuxPlatformIo;
+#[cfg(windows)]
+use ace_av_core::platform_io::Win32PlatformIo;
 use ace_av_core::program_snapshot::ProgramSnapshot;
 use ace_av_core::ExecLimits;
 use ace_syntax_runtime::lexer::CompiledScanner;
@@ -206,11 +209,15 @@ fn load_prepared_units(config: &str) -> Result<Rc<ProgramSnapshot>, String> {
     }
     let dir = replay_root()?.join(format!("generated-{config}"));
     let manifest = read_manifest(&dir, "m4-1452-replay-frontend/1", "m4-1452-frontend/1")?;
+    let mut lines = manifest.lines().skip(1);
+    if cfg!(windows) && lines.next() != Some("target\twindows") {
+        return Err("expected prepared Windows std.env inputs".into());
+    }
     let (mut mkind, mut mconfig, mut mclosure, mut mentry) =
         (String::new(), String::new(), String::new(), String::new());
     let (mut bin_len, mut bin_digest) = (0usize, String::new());
     let mut units: Vec<(usize, usize, String, String)> = Vec::new();
-    for line in manifest.lines().skip(1) {
+    for line in lines {
         let f: Vec<&str> = line.split('\t').collect();
         match f.first().copied() {
             Some("kind") if f.len() == 2 => mkind = f[1].to_string(),
@@ -285,16 +292,25 @@ pub(crate) fn observe_generated_pipeline(
     mode: &str,
 ) -> Result<String, String> {
     let snapshot = load_prepared_units(config)?;
-    let mut backend = LinuxPlatformIo::default();
-    backend
-        .env_overrides
-        .insert(b"M4_1452_SRC".to_vec(), Some(src.as_bytes().to_vec()));
-    backend
-        .env_overrides
-        .insert(b"A2X_RT_BUDGET".to_vec(), Some(b"536870912".to_vec()));
-    backend
-        .env_overrides
-        .insert(b"M4_1452_HIR".to_vec(), Some(mode.as_bytes().to_vec()));
+    let env = BTreeMap::from([
+        ("M4_1452_SRC".to_owned(), src.to_owned()),
+        ("A2X_RT_BUDGET".to_owned(), "536870912".to_owned()),
+        ("M4_1452_HIR".to_owned(), mode.to_owned()),
+    ]);
+    #[cfg(windows)]
+    let _guard = ace_aac_syntax_conformance::windows_driver_env::scoped_environment(&env)?;
+    #[cfg(windows)]
+    let mut backend = Win32PlatformIo::default();
+    #[cfg(not(windows))]
+    let mut backend = {
+        let mut backend = LinuxPlatformIo::default();
+        for (name, value) in env {
+            backend
+                .env_overrides
+                .insert(name.into_bytes(), Some(value.into_bytes()));
+        }
+        backend
+    };
     let grants: Vec<String> = PLATFORM_CAPS.iter().map(|s| (*s).to_string()).collect();
     let limits = ExecLimits {
         max_steps: 2_000_000_000,

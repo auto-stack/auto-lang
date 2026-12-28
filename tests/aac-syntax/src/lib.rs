@@ -37,6 +37,8 @@ pub mod m4_native;
 pub mod m4_profiles;
 pub mod m6_ft_adapter;
 mod native;
+#[cfg(windows)]
+pub mod windows_driver_env;
 
 #[cfg(windows)]
 pub use native::observe_hir_publication;
@@ -51,12 +53,12 @@ pub use native::{run_foreign_type_case, run_semantic_foreign_case};
 pub use native::run_instance_ct_case;
 pub use native::{
     builtin_source_module, handwritten_semantic_modules, native_command, native_fingerprint,
-    run_base_mir_case, run_base_mir_control, run_control_case, run_core_hir_case,
-    run_core_hir_project, run_core_hir_sys_project, run_ct_report_case, run_domains_case,
-    run_instance_case, run_instance_project, run_meta_case, run_native_case, run_native_catalog,
-    run_native_projection, run_resources_case, run_semantic_case, run_semantic_project,
-    run_type_case, run_type_project, semantic_fingerprint, semantic_modules, DRIVER_EXE,
-    DRIVER_MANIFEST, NATIVE_DRIVER_SOURCE, SEMANTIC_DRIVER_EXE, SEMANTIC_DRIVER_SOURCE,
+    native_syntax_modules, run_base_mir_case, run_base_mir_control, run_control_case,
+    run_core_hir_case, run_core_hir_project, run_core_hir_sys_project, run_ct_report_case,
+    run_domains_case, run_instance_case, run_instance_project, run_meta_case, run_native_case,
+    run_native_catalog, run_native_projection, run_resources_case, run_semantic_case,
+    run_semantic_project, run_type_case, run_type_project, semantic_fingerprint, semantic_modules,
+    DRIVER_EXE, DRIVER_MANIFEST, NATIVE_DRIVER_SOURCE, SEMANTIC_DRIVER_EXE, SEMANTIC_DRIVER_SOURCE,
 };
 
 pub const SYNTAX_PROFILES: [&str; 8] = [

@@ -2038,7 +2038,7 @@ fn main() Str {{
     var diags = paged_new()
     var caps = paged_new()
     var counts = paged_new()
-    let err = catalog_observe_project("age-component", "ws", "{}", "main.at", src, ast, bases, roots, modules, files, imports, itext, diags, caps, counts)
+    let err = catalog_observe_project("age-component", "ws", {}, "main.at", src, ast, bases, roots, modules, files, imports, itext, diags, caps, counts)
     if (err.len() > 0) {{ return "OBSERVE " + err }}
     var rrows = paged_new()
     let n = frontend_extract_domain_role_rows(ast, rrows)
@@ -2064,7 +2064,7 @@ fn main() Str {{
     return out
 }}
 "#,
-            dir.to_str().unwrap()
+            auto_lit(dir.to_str().unwrap())
         );
         use super::generated_project::project_closure_for;
         let mut mods = project_closure_for("age-component");

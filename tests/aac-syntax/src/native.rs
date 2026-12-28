@@ -229,20 +229,25 @@ pub fn semantic_modules() -> Vec<(String, String)> {
     files
 }
 
+/// The native syntax driver uses source_catalog, which calls the frontend
+/// adapter. Keep the in-memory AV smoke closure and the generated frontend separate.
+pub fn native_syntax_modules() -> Vec<(String, String)> {
+    let mut files = syntax_av_modules();
+    files.push((
+        "semantic_frontend.at".into(),
+        include_str!("../../../aac/semantics/semantic_frontend.at").into(),
+    ));
+    files
+}
+
 /// Explicit legacy handwritten-syntax semantic module closure, preserved strictly for
 /// RACE / handwritten differential reference tests (never used by default `semantic_modules()`).
 pub fn handwritten_semantic_modules() -> Vec<(String, String)> {
-    let mut files = syntax_av_modules();
-    files.extend([
-        (
-            "semantic_frontend.at".into(),
-            include_str!("../../../aac/semantics/semantic_frontend.at").into(),
-        ),
-        (
-            "semantic_tree.at".into(),
-            include_str!("../../../aac/semantics/semantic_tree.at").into(),
-        ),
-    ]);
+    let mut files = native_syntax_modules();
+    files.push((
+        "semantic_tree.at".into(),
+        include_str!("../../../aac/semantics/semantic_tree.at").into(),
+    ));
     files.extend(semantic_compiler_tail_modules());
     files
 }
@@ -300,7 +305,7 @@ fn fingerprint_part(hash: &mut blake3::Hasher, value: &[u8]) {
 }
 
 pub fn native_fingerprint() -> blake3::Hash {
-    driver_fingerprint(syntax_av_modules(), NATIVE_DRIVER_SOURCE)
+    driver_fingerprint(native_syntax_modules(), NATIVE_DRIVER_SOURCE)
 }
 
 pub fn semantic_fingerprint() -> blake3::Hash {

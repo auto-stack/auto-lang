@@ -1,4 +1,4 @@
-//! PLAN-1428: prepare and run the native ARM64 driver for the generated
+//! PLAN-1428: prepare and run the native project driver for the generated
 //! project path (catalog, two-file compile and size/UTF-8 boundaries).
 //!
 //! Usage: `prepare-m4-project <new-absolute-output-dir>`
@@ -115,8 +115,14 @@ fn build_driver(root: &Path) -> Result<PathBuf, String> {
     for (path, src) in &target.current.files {
         std::fs::write(gen.join(path), src).map_err(|e| e.to_string())?;
     }
-    let exe = root.join("aac1428-project-driver");
-    let out = Command::new("rustc")
+    let exe = root.join(format!(
+        "aac1428-project-driver{}",
+        std::env::consts::EXE_SUFFIX
+    ));
+    let mut rustc = Command::new("rustc");
+    #[cfg(all(windows, target_env = "msvc"))]
+    rustc.args(["-C", "link-arg=/STACK:33554432"]);
+    let out = rustc
         .args([
             "--edition",
             "2021",
@@ -194,7 +200,7 @@ fn run_driver_measured(
     let proj_dir = file.parent().unwrap_or(dir);
     let started = Instant::now();
     let time_bin = Path::new("/usr/bin/time");
-    let mut cmd = if time_bin.is_file() {
+    let mut cmd = if cfg!(unix) && time_bin.is_file() {
         let mut c = Command::new(time_bin);
         c.args(["-f", "%M", "-o"]).arg(&rss_path).arg(exe);
         c
@@ -245,6 +251,10 @@ const CORE_DEPS: &[(&str, &str)] = &[
         include_str!("../../../../aac/semantics/choices.at"),
     ),
     (
+        "domains.at",
+        include_str!("../../../../aac/semantics/domains/domains.at"),
+    ),
+    (
         "float_literal.at",
         include_str!("../../../../aac/semantics/float_literal.at"),
     ),
@@ -283,6 +293,10 @@ const CORE_DEPS: &[(&str, &str)] = &[
     (
         "types.at",
         include_str!("../../../../aac/semantics/types.at"),
+    ),
+    (
+        "checked_event.at",
+        include_str!("../../../../aac/hir/checked_event.at"),
     ),
     (
         "core_atom_bound.at",
@@ -401,7 +415,11 @@ fn run_full(root: &Path) -> Result<(), String> {
     let ctx = ace_core::source::packages::PackageAssemblyContext::new(
         ace_core::source::packages::AssemblyBackend::Av,
         ace_core::source::packages::ProviderChoice::Auto,
-        ace_core::source::packages::TargetOs::Linux,
+        if cfg!(windows) {
+            ace_core::source::packages::TargetOs::Windows
+        } else {
+            ace_core::source::packages::TargetOs::Linux
+        },
     );
     let product =
         ace_source_query::modules::packages::compile_package_product_auto_prepared_with_context(
@@ -480,14 +498,21 @@ fn run_full(root: &Path) -> Result<(), String> {
         .iter()
         .map(|s| (*s).to_string())
         .collect();
-        let mut backend = ace_av_core::platform_io::LinuxPlatformIo::default();
-        backend
-            .env_overrides
-            .insert(b"AAC1428_DIR".to_vec(), Some(dir.as_bytes().to_vec()));
-        backend
-            .env_overrides
-            .insert(b"AAC1428_INVENTORY".to_vec(), Some(inv.as_bytes().to_vec()));
+        let mut env = std::collections::BTreeMap::from([
+            ("AAC1428_DIR".to_string(), dir.to_string()),
+            ("AAC1428_INVENTORY".to_string(), inv.to_string()),
+        ]);
         for (key, value) in extra {
+            env.insert(key.to_string(), value.to_string());
+        }
+        #[cfg(windows)]
+        let _env = ace_aac_syntax_conformance::windows_driver_env::scoped_environment(&env)?;
+        #[cfg(windows)]
+        let mut backend = ace_av_core::platform_io::Win32PlatformIo::default();
+        #[cfg(not(windows))]
+        let mut backend = ace_av_core::platform_io::LinuxPlatformIo::default();
+        #[cfg(not(windows))]
+        for (key, value) in &env {
             backend
                 .env_overrides
                 .insert(key.as_bytes().to_vec(), Some(value.as_bytes().to_vec()));
@@ -651,6 +676,7 @@ fn run_full(root: &Path) -> Result<(), String> {
                 let has_prefix = report.contains("\"中文😀\"");
                 let has_suffix = report.contains("\"尾\"");
                 if !report.contains("hir(")
+                    || !hw_decl
                     || !hw_call
                     || !hw_lit
                     || !has_add

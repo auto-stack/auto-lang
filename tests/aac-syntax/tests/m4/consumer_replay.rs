@@ -1275,6 +1275,104 @@ fn v01_ordinary_generated_pipeline_executes_14_and_detects_constant_change() {
     assert_eq!(ref_bad_diags, generated_replay::generated_diags(&out_bad));
 }
 
+// PLAN-1526: independently replay the PLAN-1046 shared corpus on the generated
+// frontend. The original native conformance tests still run the frozen parser.
+// Keep one case per test so a recovery failure does not hide another family.
+mod generated_1046 {
+    use super::{
+        field, generated_replay, line_with, load_case_source_and_key, GENERATOR_COMMIT, ORDINARY,
+    };
+
+    fn check(case: &str, variant: &str, src: &str, valid: bool) {
+        let (cst, diags) = generated_replay::reference_report("auto", src)
+            .unwrap_or_else(|e| panic!("{case} {variant} reference: {e}"));
+        assert_eq!(diags.is_empty(), valid, "{case} {variant}: {diags:?}");
+        let out = generated_replay::observe_generated_syntax("auto", src)
+            .unwrap_or_else(|e| panic!("{case} {variant} observer: {e}"));
+        let locked = ace_aac_syntax_conformance::m4_profiles::locked_profile("auto").unwrap();
+        let identity = line_with(&out, "IDENTITY|");
+        assert_eq!(field(identity, "frontend"), Some("generated-auto-av"));
+        assert_eq!(field(identity, "config"), Some("auto"));
+        assert_eq!(field(identity, "generator"), Some(GENERATOR_COMMIT));
+        assert_eq!(field(identity, "grammar_id"), Some(locked.grammar_id));
+        assert_eq!(field(identity, "source_hash"), Some(locked.source_hash));
+        assert_eq!(field(line_with(&out, "OBSERVE|"), "caps"), Some("0"));
+
+        // Compare the whole payload, including indentation, spans, edge lists,
+        // trailing newlines and diagnostics. Never discard or reparent trivia.
+        let (_, body) = out.split_once("\nCST\n").expect("missing CST section");
+        let (actual, _) = body.split_once("AST\n").expect("missing AST section");
+        let mut expected = cst;
+        expected.push_str("DIAGS\n");
+        for diag in &diags {
+            expected.push_str(diag);
+            expected.push('\n');
+        }
+        assert_eq!(actual, expected, "{case} {variant}: generated vs Rust");
+        let strict = line_with(&out, "STRICT|");
+        let rc = field(strict, "rc").unwrap().parse::<i32>().unwrap();
+        let rows = field(strict, "rows").unwrap().parse::<i32>().unwrap();
+        let count = field(strict, "diags").unwrap().parse::<usize>().unwrap();
+        assert_eq!(count, diags.len(), "{case} {variant}: {strict}");
+        if valid {
+            assert!(rc > 0 && rows == rc, "{case} {variant}: {strict}");
+        } else {
+            assert_eq!((rc, rows), (-7, 0), "{case} {variant}: {strict}");
+        }
+    }
+
+    fn replay(case: &str, eof: Option<&str>) {
+        // Match conformance::corpus_source exactly. The suite loader retains
+        // the newline before the closing fence. Only that newline is removed.
+        let (payload, _) = load_case_source_and_key(case, "av");
+        let src = payload.strip_suffix('\n').expect("closing fence newline");
+        let truncated = src.strip_suffix('}').expect("final declaration brace");
+        check(case, "full", src, true);
+        check(case, "truncated", truncated, false);
+        if let Some(trivia) = eof {
+            let bare = truncated.strip_suffix(trivia).expect("EOF fixture drift");
+            check(case, "trimmed", bare, false);
+            check(case, "CRLF", &format!("{bare}\r\n"), false);
+            check(case, "valid LF", &payload, true);
+        }
+    }
+
+    #[test]
+    fn basics() {
+        replay(ORDINARY, None);
+    }
+
+    #[test]
+    fn calls() {
+        replay("av.parity.1080.pipe-method-and-field", None);
+    }
+
+    #[test]
+    fn collections() {
+        replay("av.parity.1082.bracket-read-write", None);
+    }
+
+    #[test]
+    fn functions() {
+        replay("av.parity.1081.named-function-value", Some(" "));
+    }
+
+    #[test]
+    fn numbers() {
+        replay("av.parity.1079.wide-exact", Some("\n"));
+    }
+
+    #[test]
+    fn patterns() {
+        replay("av.parity.1083.nested-result-option", None);
+    }
+
+    #[test]
+    fn types() {
+        replay("av.parity.1083.named-enum-payload", None);
+    }
+}
+
 #[test]
 fn v01_alias_and_borrow_generated_observation_and_gen1_checked_result() {
     // PLAN-1508: the Gen1 prepared compile entry now uses the generated

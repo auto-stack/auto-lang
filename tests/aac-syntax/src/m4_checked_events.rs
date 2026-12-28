@@ -24,8 +24,27 @@ pub const GEN1_DIR: &str = "AAC1053_GEN1_DIR";
 pub const COMPILE_EXE: &str = "aac1053-compile.exe";
 pub const COMPILE_MANIFEST: &str = "compile.manifest";
 
+// The compiler runs on the host, even when a later stage emits a foreign target.
+const WIN64: bool = cfg!(all(
+    target_os = "windows",
+    target_arch = "x86_64",
+    target_env = "msvc"
+));
+const PRODUCER_TARGET: &str = if WIN64 {
+    "x86_64-pc-windows-msvc"
+} else {
+    "aarch64-unknown-linux-gnu"
+};
+
 fn mode_contract(mode: &str) -> Option<(&'static str, &'static str, &'static str, &'static str)> {
     match mode {
+        "debug" if WIN64 => Some((
+            "direct-ac",
+            "cranelift",
+            "direct-ac",
+            "msvc-x64/priv-i32-bool-v1",
+        )),
+        "release" if WIN64 => Some(("a2r", "rustc-llvm", "a2r", "x86_64-pc-windows-msvc")),
         "debug" => Some((
             "direct-ac",
             "cranelift",
@@ -215,13 +234,11 @@ fn admit_bound(
     {
         return Err("the Gen1 compile manifest path/backend does not match its mode".into());
     }
-    if fields.get("target").copied() != Some("aarch64-unknown-linux-gnu")
-        || fields.get("execution_target").copied() != Some("aarch64-unknown-linux-gnu")
+    if fields.get("target").copied() != Some(PRODUCER_TARGET)
+        || fields.get("execution_target").copied() != Some(PRODUCER_TARGET)
         || fields.get("abi").copied() != Some(abi)
     {
-        return Err(
-            "the Gen1 compile manifest target/ABI does not match the Spark contract".into(),
-        );
+        return Err("the Gen1 compile manifest target/ABI does not match the host contract".into());
     }
     let exe = root.join(COMPILE_EXE);
     let bytes = std::fs::read(&exe).map_err(|err| format!("read the Gen1 compile entry: {err}"))?;
@@ -259,13 +276,20 @@ mod admission_tests {
     }
 
     fn manifest(mode: &str, digest: &str) -> String {
+        let target = if WIN64 {
+            "x86_64-pc-windows-msvc"
+        } else {
+            "aarch64-unknown-linux-gnu"
+        };
         let (path, backend, abi) = match mode {
+            "debug" if WIN64 => ("direct-ac", "cranelift", "msvc-x64/priv-i32-bool-v1"),
+            "release" if WIN64 => ("a2r", "rustc-llvm", "x86_64-pc-windows-msvc"),
             "debug" => ("direct-ac", "cranelift", "aapcs64/priv-i32-bool-v1"),
             "release" => ("a2r", "rustc-llvm", "aapcs64-linux-gnu"),
             _ => ("direct-ac", "cranelift", "aapcs64/priv-i32-bool-v1"),
         };
         format!(
-            "{fp}\n{digest}\nruntime\ntool\nrustc_args=\nkey=key123\npurpose=gen1-compile-entry\nbackend={path}\nmode={mode}\ncompile_path={path}\ncodegen_backend={backend}\ntarget=aarch64-unknown-linux-gnu\nabi={abi}\nfrontend=semantic-driver/1\nimplementation=independent-m5-ace-impl\nexecution_target=aarch64-unknown-linux-gnu\nformat=gen1-compile-manifest/3\n",
+            "{fp}\n{digest}\nruntime\ntool\nrustc_args=\nkey=key123\npurpose=gen1-compile-entry\nbackend={path}\nmode={mode}\ncompile_path={path}\ncodegen_backend={backend}\ntarget={target}\nabi={abi}\nfrontend=semantic-driver/1\nimplementation=independent-m5-ace-impl\nexecution_target={target}\nformat=gen1-compile-manifest/3\n",
             fp = "a".repeat(64)
         )
     }
@@ -276,6 +300,17 @@ mod admission_tests {
         let bytes = b"compiler-bytes";
         let digest = blake3::hash(bytes).to_hex().to_string();
         std::fs::write(root.join(COMPILE_EXE), bytes).unwrap();
+        let release = manifest("release", &digest);
+        std::fs::write(root.join(COMPILE_MANIFEST), &release).unwrap();
+        assert_eq!(
+            admit_at(&root, &Some("release".into())).unwrap(),
+            root.join(COMPILE_EXE)
+        );
+        let foreign = if WIN64 {
+            "aarch64-unknown-linux-gnu"
+        } else {
+            "x86_64-pc-windows-msvc"
+        };
         let good = manifest("debug", &digest);
         std::fs::write(root.join(COMPILE_MANIFEST), &good).unwrap();
         assert_eq!(admit_at(&root, &None).unwrap(), root.join(COMPILE_EXE));
@@ -305,7 +340,31 @@ mod admission_tests {
             ),
             (
                 "abi swap",
-                good.replace("aapcs64/priv-i32-bool-v1", "other-abi"),
+                good.replace(
+                    if WIN64 {
+                        "msvc-x64/priv-i32-bool-v1"
+                    } else {
+                        "aapcs64/priv-i32-bool-v1"
+                    },
+                    "other-abi",
+                ),
+                "target/ABI",
+            ),
+            (
+                "foreign execution host",
+                good.replace(
+                    &format!("execution_target={PRODUCER_TARGET}"),
+                    &format!("execution_target={foreign}"),
+                ),
+                "target/ABI",
+            ),
+            (
+                "foreign producer target",
+                good.replacen(
+                    &format!("target={PRODUCER_TARGET}"),
+                    &format!("target={foreign}"),
+                    1,
+                ),
                 "target/ABI",
             ),
             (
