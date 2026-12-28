@@ -4,7 +4,8 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
-use std::io::{BufRead, BufReader, Write};
+use std::io::{BufRead, BufReader, Read, Write};
+use std::sync::{Arc, Mutex};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 
@@ -185,9 +186,14 @@ pub fn encode_lsp_frame(payload: &[u8]) -> Result<Vec<u8>, Error> {
 
 pub fn read_lsp_frame_bounded<R: BufRead>(reader: &mut R) -> Result<Vec<u8>, Error> {
     let mut content_length: Option<usize> = None;
+    // Bound the entire header too, including a peer that never terminates a line.
+    let mut headers = reader.by_ref().take(8 * 1024);
     loop {
         let mut line = String::new();
-        let n = reader.read_line(&mut line)?;
+        let n = headers.read_line(&mut line)?;
+        if headers.limit() == 0 {
+            return Err(Error::Budget("lsp headers"));
+        }
         if n == 0 {
             return Err(Error::Io(std::io::Error::new(
                 std::io::ErrorKind::UnexpectedEof,
@@ -217,8 +223,24 @@ pub fn read_lsp_frame_bounded<R: BufRead>(reader: &mut R) -> Result<Vec<u8>, Err
     Ok(buf)
 }
 
+/// Separate ownership of the OS process from pipe I/O. A host may interrupt a
+/// worker blocked in initialize, a request, or a notification without waiting
+/// for the worker's I/O lock. The owning process still reaps the child.
+#[derive(Clone)]
+pub struct LspInterrupt(Arc<Mutex<Child>>);
+
+impl LspInterrupt {
+    pub fn interrupt(&self) {
+        let _ = self.0.lock().unwrap().kill();
+    }
+
+    pub fn is_alive(&self) -> bool {
+        matches!(self.0.lock().unwrap().try_wait(), Ok(None))
+    }
+}
+
 pub struct ManagedLspProcess {
-    child: Child,
+    child: LspInterrupt,
     stdin: ChildStdin,
     stdout: BufReader<ChildStdout>,
     next_id: u64,
@@ -255,7 +277,7 @@ impl ManagedLspProcess {
             .take()
             .ok_or_else(|| Error::Resource("missing lsp stdout".into()))?;
         Ok(Self {
-            child,
+            child: LspInterrupt(Arc::new(Mutex::new(child))),
             stdin,
             stdout: BufReader::new(stdout),
             next_id: 1,
@@ -264,7 +286,11 @@ impl ManagedLspProcess {
     }
 
     pub fn pid(&self) -> u32 {
-        self.child.id()
+        self.child.0.lock().unwrap().id()
+    }
+
+    pub fn interrupt_handle(&self) -> LspInterrupt {
+        self.child.clone()
     }
 
     pub fn workspace_root(&self) -> &Path {
@@ -272,7 +298,7 @@ impl ManagedLspProcess {
     }
 
     pub fn is_alive(&mut self) -> bool {
-        matches!(self.child.try_wait(), Ok(None))
+        self.child.is_alive()
     }
 
     pub fn request(
@@ -329,7 +355,7 @@ impl ManagedLspProcess {
         &mut self,
         init_options: Option<serde_json::Value>,
     ) -> Result<serde_json::Value, Error> {
-        let root_uri = path_to_file_uri(&self.workspace_root);
+        let root_uri = encoded_file_uri(&self.workspace_root);
         let mut params = serde_json::json!({
             "processId": std::process::id(),
             "rootUri": root_uri,
@@ -458,8 +484,9 @@ impl ManagedLspProcess {
     }
 
     pub fn stop(&mut self) {
-        let _ = self.child.kill();
-        let _ = self.child.wait();
+        let mut child = self.child.0.lock().unwrap();
+        let _ = child.kill();
+        let _ = child.wait();
     }
 }
 
@@ -501,6 +528,22 @@ pub struct LspDocumentSymbol {
 pub struct LspLocation {
     pub uri: String,
     pub range: LspRange,
+}
+
+/// The in-process symbol index uses raw path keys. Encode only at the LSP
+/// wire boundary so names containing spaces, #, % or non-ASCII characters
+/// remain unambiguous for a remote URI parser.
+pub fn encoded_file_uri(path: &Path) -> String {
+    use std::fmt::Write;
+    let mut out = String::new();
+    for byte in path_to_file_uri(path).bytes() {
+        if byte.is_ascii_alphanumeric() || b"-._~/:".contains(&byte) {
+            out.push(byte as char);
+        } else {
+            let _ = write!(out, "%{byte:02X}");
+        }
+    }
+    out
 }
 
 pub fn path_to_file_uri(path: &Path) -> String {
