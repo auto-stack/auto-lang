@@ -32,6 +32,9 @@ use std::rc::Rc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
+#[path = "m5-platform/mod.rs"]
+mod platform;
+use platform::{current_target, is_link, TOOL_REL};
 
 use ace_aac_syntax_conformance::m4_profiles::{
     publish_assembled_profile, reopen_assembled_profile, validate_profile_files,
@@ -47,7 +50,10 @@ use ace_av_core::av::execute_entry_text;
 use ace_av_core::contract::{ExecOutcome, Value, TEXT_STR_ENTRY_CAPABILITY};
 use ace_av_core::function_code::FunctionCode;
 use ace_av_core::mir::OwnerScope;
+#[cfg(not(windows))]
 use ace_av_core::platform_io::LinuxPlatformIo;
+#[cfg(windows)]
+use ace_av_core::platform_io::Win32PlatformIo;
 use ace_av_core::program_snapshot::ProgramSnapshot;
 use ace_av_core::{decode_abc, encode_abc, verify_abc, verify_mir, CancelFlag, ExecLimits};
 use ace_core::runtime_contract::sha256_hex;
@@ -331,21 +337,6 @@ fn current_host() -> String {
     format!("{}/{}", std::env::consts::OS, std::env::consts::ARCH)
 }
 
-fn current_target() -> String {
-    let arch = std::env::consts::ARCH;
-    let os = std::env::consts::OS;
-    let env = if cfg!(target_env = "gnu") {
-        "gnu"
-    } else if cfg!(target_env = "musl") {
-        "musl"
-    } else if cfg!(target_env = "msvc") {
-        "msvc"
-    } else {
-        "unknown"
-    };
-    format!("{arch}-unknown-{os}-{env}")
-}
-
 fn ensure_abs(path: &Path, label: &str) -> Result<(), String> {
     if !path.is_absolute() {
         return Err(format!("{label} must be absolute: {}", path.display()));
@@ -353,10 +344,25 @@ fn ensure_abs(path: &Path, label: &str) -> Result<(), String> {
     Ok(())
 }
 
+fn reject_linked_path(path: &Path) -> Result<(), String> {
+    for ancestor in path.ancestors() {
+        match std::fs::symlink_metadata(ancestor) {
+            Ok(meta) if is_link(&meta) => {
+                return Err(format!("linked plugin path: {}", ancestor.display()))
+            }
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+                return Err(format!("stat {}: {e}", ancestor.display()))
+            }
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
 fn read_regular_file(path: &Path, label: &str) -> Result<Vec<u8>, String> {
     let meta = std::fs::symlink_metadata(path)
         .map_err(|e| format!("{label} missing/unreadable {}: {e}", path.display()))?;
-    if meta.file_type().is_symlink() {
+    if is_link(&meta) {
         return Err(format!("{label} must not be a symlink: {}", path.display()));
     }
     if !meta.file_type().is_file() {
@@ -399,7 +405,7 @@ fn ensure_empty_or_absent_out_dir(out: &Path) -> Result<(), String> {
     match std::fs::symlink_metadata(out) {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
         Ok(meta) => {
-            if meta.file_type().is_symlink() || !meta.file_type().is_dir() {
+            if is_link(&meta) || !meta.file_type().is_dir() {
                 return Err(format!(
                     "ERR_NONEMPTY_OUT: output path exists and is not an empty directory: {}",
                     out.display()
@@ -465,7 +471,7 @@ fn copy_dir_recursive(src: &Path, dst: &Path) -> Result<(), String> {
     for p in entries {
         let meta =
             std::fs::symlink_metadata(&p).map_err(|e| format!("stat {}: {e}", p.display()))?;
-        if meta.file_type().is_symlink() {
+        if is_link(&meta) {
             return Err(format!(
                 "symlink forbidden in input/package: {}",
                 p.display()
@@ -597,6 +603,11 @@ fn parse_rebuild_manifest(raw: &str) -> Result<RebuildManifest, String> {
         .ok_or("manifest missing `generated_frontend` object")?;
     let tgt = v.get("target").ok_or("manifest missing `target` object")?;
 
+    if json_str(gf, "generator_commit")?
+        != ace_aac_syntax_conformance::m4_profiles::AUTO_PARSER_COMMIT
+    {
+        return Err("ERR_CLOSURE_DRIFT: unexpected generator identity".into());
+    }
     let mut overlays = Vec::new();
     for ov in v
         .get("overlays")
@@ -1577,8 +1588,12 @@ fn compile_av_package_units(mods: Vec<(String, String)>) -> Result<CompiledUnits
     if needs_in {
         caps.push(ace_core::source::packages::IN_CAPABILITY.to_string());
     }
-    let ctx =
-        PackageAssemblyContext::new(AssemblyBackend::Av, ProviderChoice::Auto, TargetOs::Linux);
+    let target = if cfg!(windows) {
+        TargetOs::Windows
+    } else {
+        TargetOs::Linux
+    };
+    let ctx = PackageAssemblyContext::new(AssemblyBackend::Av, ProviderChoice::Auto, target);
     let product =
         ace_source_query::modules::packages::compile_package_product_auto_prepared_with_context(
             &inputs,
@@ -1765,7 +1780,13 @@ fn exec_platform_driver(
         max_slot_bytes: 512 * 1024 * 1024,
         ..ExecLimits::default()
     };
+    #[cfg(windows)]
+    let _env = ace_aac_syntax_conformance::windows_driver_env::scoped_environment(env)?;
+    #[cfg(windows)]
+    let mut backend = Win32PlatformIo::default();
+    #[cfg(not(windows))]
     let mut backend = LinuxPlatformIo::default();
+    #[cfg(not(windows))]
     for (k, v) in env {
         backend
             .env_overrides
@@ -1986,12 +2007,13 @@ fn cache_next_generation(cache_dir: &Path) -> Result<String, String> {
 }
 
 fn cache_generation_name(path: &str) -> String {
-    let parts: Vec<&str> = path.trim_end_matches('/').split('/').collect();
-    if parts.len() >= 2 && parts[parts.len() - 1] == "store" {
-        parts[parts.len() - 2].to_string()
-    } else {
-        "none".to_string()
+    let path = Path::new(path);
+    if path.file_name().is_some_and(|s| s == "store") {
+        if let Some(name) = path.parent().and_then(Path::file_name) {
+            return name.to_string_lossy().into_owned();
+        }
     }
+    "none".to_string()
 }
 
 fn cache_identity_env(v: &VerifiedPlugin) -> BTreeMap<String, String> {
@@ -2051,7 +2073,7 @@ fn cache_aware_parse(
 ) -> Result<CacheOutcome, String> {
     ensure_abs(cache_dir, "cache directory")?;
     if let Ok(meta) = std::fs::symlink_metadata(cache_dir) {
-        if meta.file_type().is_symlink() || !meta.file_type().is_dir() {
+        if is_link(&meta) || !meta.file_type().is_dir() {
             return Err(format!(
                 "cache directory must be a real directory: {}",
                 cache_dir.display()
@@ -2156,6 +2178,8 @@ fn cache_aware_parse(
         .is_some_and(|r| r.get("status") == "ok" && r.get("admit_code") == "0")
     {
         let rep = restore_rep.unwrap();
+        // Restore admits an existing record without running the producer.
+        // Only cold reports include freshly derived key fields.
         let line = format!(
             "CACHE|status=ok|hit=1|admit_code={admit_code}|axis={mismatch_axis}|producer_calls=0|action=hit|node_count={}|restore={restore_state}|gen={}|record_key={}|frontend_key={}|bound_key={}|cache_sources={cache_sources}",
             rep.nodes.len(),
@@ -2636,7 +2660,7 @@ fn rebuild_from_manifest(
                 String::from_utf8_lossy(&pout.stderr)
             ));
         }
-        let vout = Command::new(sdk_pkg.join("tool/ace-aac-frontend-sdk"))
+        let vout = Command::new(sdk_pkg.join(TOOL_REL))
             .args([
                 "verify",
                 "--sdk",
@@ -2753,12 +2777,27 @@ struct VerifiedPlugin {
     apg_av_rc: i32,
 }
 
+fn validate_version_name(version: &str) -> Result<(), String> {
+    if version.is_empty()
+        || !version
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
+    {
+        return Err(format!("ERR_ACTIVE_INVALID: {version}"));
+    }
+    Ok(())
+}
+
 fn install_rebuilt_generation(
     rebuilt_dir: &Path,
     install_root: &Path,
     version_name: &str,
 ) -> Result<PathBuf, String> {
+    validate_version_name(version_name)?;
     ensure_abs(rebuilt_dir, "rebuilt dir")?;
+    reject_linked_path(rebuilt_dir)?;
+    reject_linked_path(&rebuilt_dir.join("closure"))?;
+    reject_linked_path(&install_root.join(version_name))?;
     ensure_abs(install_root, "install root")?;
     let gen_dir = install_root.join(version_name);
     if gen_dir.exists() {
@@ -2783,7 +2822,10 @@ fn verify_installed_plugin(
     trusted_manifest_path: &Path,
 ) -> Result<VerifiedPlugin, String> {
     ensure_abs(install_root, "install root")?;
+    validate_version_name(version_name)?;
     ensure_abs(trusted_manifest_path, "trusted manifest")?;
+    reject_linked_path(trusted_manifest_path)?;
+    reject_linked_path(&install_root.join(version_name).join("closure"))?;
     let root_canon = std::fs::canonicalize(install_root)
         .map_err(|e| format!("canonicalize install root: {e}"))?;
     let trusted_canon = std::fs::canonicalize(trusted_manifest_path)
@@ -2919,9 +2961,7 @@ fn verify_installed_plugin(
 fn read_active_version(install_root: &Path) -> Result<String, String> {
     let raw = read_regular_utf8(&install_root.join("active"), "active selector")?;
     let trimmed = raw.trim().to_string();
-    if trimmed.is_empty() || trimmed.contains('/') || trimmed.contains("..") {
-        return Err(format!("ERR_ACTIVE_INVALID: `{trimmed}`"));
-    }
+    validate_version_name(&trimmed)?;
     Ok(trimmed)
 }
 
@@ -3102,6 +3142,32 @@ fn stage_clean_inputs(
         &fixtures_root.join("manifests"),
         &out_inputs_dir.join("manifests"),
     )?;
+    // Target-neutral grammar, APG and frontend identities are unchanged. Bind
+    // staged copies of the pinned Spark source manifests to this native host
+    // before they become the external trust anchors for install and rollback.
+    #[cfg(all(windows, target_arch = "x86_64", target_env = "msvc"))]
+    for item in std::fs::read_dir(out_inputs_dir.join("manifests")).map_err(|e| e.to_string())? {
+        let path = item.map_err(|e| e.to_string())?.path();
+        let mut m: JsonValue =
+            serde_json::from_slice(&read_regular_file(&path, "source manifest")?)
+                .map_err(|e| e.to_string())?;
+        if m["schema"] != MANIFEST_SCHEMA
+            || m["target"]
+                != json!({
+                    "runtime_host": "linux/aarch64", "triple": "aarch64-unknown-linux-gnu"
+                })
+        {
+            return Err(format!(
+                "ERR_TARGET_MISMATCH: unrecognized source manifest {}",
+                path.display()
+            ));
+        }
+        m["target"] = json!({"runtime_host": current_host(), "triple": current_target()});
+        write_atomic_file(
+            &path,
+            &serde_json::to_vec_pretty(&m).map_err(|e| e.to_string())?,
+        )?;
+    }
     copy_dir_recursive(
         &fixtures_root.join("samples"),
         &out_inputs_dir.join("samples"),
@@ -3121,7 +3187,7 @@ fn stage_clean_inputs(
 // CLI entrypoint
 // ---------------------------------------------------------------------------
 
-const USAGE: &str = "usage: m5-dialect-rebuild <stage-inputs|rebuild|verify-plugin|switch|rollback|parse|read-overlay> [options]";
+const USAGE: &str = "usage: m5-dialect-rebuild <stage-inputs|rebuild|install|verify-plugin|switch|rollback|parse|read-overlay> [options]";
 
 fn parse_flags(
     args: Vec<std::ffi::OsString>,
@@ -3372,7 +3438,7 @@ mod tests {
         }
         for d in &dirs {
             for name in names {
-                let cand = d.join(name);
+                let cand = d.join(format!("{name}{}", std::env::consts::EXE_SUFFIX));
                 if cand.is_file() {
                     return cand;
                 }
@@ -3744,6 +3810,14 @@ mod tests {
     }
 
     #[test]
+    fn v03_cache_generation_uses_native_path_components() {
+        assert_eq!(cache_generation_name("cache/gen0/store"), "gen0");
+        assert_eq!(cache_generation_name("cache/gen0/not-store"), "none");
+        #[cfg(windows)]
+        assert_eq!(cache_generation_name(r"C:\cache\gen2\store"), "gen2");
+    }
+
+    #[test]
     fn v03_bad_plugin_rejections_preserve_active_generation() {
         let t0 = Instant::now();
         let (scratch, inputs) = stage_test_inputs("v03-bad");
@@ -4037,6 +4111,8 @@ mod tests {
                 .env_clear()
                 .env("PATH", &path_env)
                 .env("TMPDIR", cwd)
+                .env("TMP", cwd)
+                .env("TEMP", cwd)
                 .args([
                     "rebuild",
                     "--inputs",
@@ -4104,7 +4180,7 @@ mod tests {
         let mut bytes = read_regular_file(&ast, "ast").unwrap();
         bytes.extend_from_slice(b"\n// tamper\n");
         write_atomic_file(&ast, &bytes).unwrap();
-        let bad_v = Command::new(sdk_pkg.join("tool/ace-aac-frontend-sdk"))
+        let bad_v = Command::new(sdk_pkg.join(TOOL_REL))
             .args([
                 "verify",
                 "--sdk",
@@ -4120,7 +4196,7 @@ mod tests {
         );
 
         // And the original untouched SDK in clean-dir-2 still verifies cleanly!
-        let ok_v = Command::new(sdk_pkg.join("tool/ace-aac-frontend-sdk"))
+        let ok_v = Command::new(sdk_pkg.join(TOOL_REL))
             .args([
                 "verify",
                 "--sdk",
@@ -4137,7 +4213,7 @@ mod tests {
         );
         assert_eq!(
             AUTO_PARSER_COMMIT,
-            "216385f9746183bf38e6feb41d301dfe882d15ca"
+            "58dfaa8437e86ce0dab69cc2ab81883684975d03"
         );
         assert!(locked_profile("age-h0").is_some());
 

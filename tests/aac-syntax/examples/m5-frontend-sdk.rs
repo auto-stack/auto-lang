@@ -36,7 +36,10 @@ use ace_artifacts::store::{ManagedStore, PutRequest, StoreError};
 use ace_av::cache::split_units;
 use ace_av_core::function_code::FunctionCode;
 use ace_av_core::mir::OwnerScope;
+#[cfg(not(windows))]
 use ace_av_core::platform_io::LinuxPlatformIo;
+#[cfg(windows)]
+use ace_av_core::platform_io::Win32PlatformIo;
 use ace_av_core::program_snapshot::ProgramSnapshot;
 use ace_av_core::{decode_abc, encode_abc, verify_abc, verify_mir};
 use ace_core::source::packages::{
@@ -69,7 +72,13 @@ const SDK_SCHEMA: &str = "m5-aace-frontend-sdk/1";
 const SDK_VERSION: &str = "m5-sdk/1";
 const MANIFEST_HEADER: &str = "M5SDK-MANIFEST 1";
 const MANIFEST_FILE: &str = "manifest.m5sdk";
-const TOOL_REL: &str = "tool/ace-aac-frontend-sdk";
+#[path = "m5-platform/mod.rs"]
+mod platform;
+use platform::{current_target, is_link, TOOL_REL};
+#[cfg(windows)]
+#[path = "m5-platform/sdk_pe.rs"]
+mod sdk_pe;
+
 const CLOSURE_REL: &str = "closure";
 const TEMPLATE_REL: &str = "template";
 const README_FILE: &str = "README.md";
@@ -674,7 +683,7 @@ fn ensure_absent(path: &Path, label: &str) -> Result<(), String> {
 fn read_regular(path: &Path, label: &str) -> Result<Vec<u8>, String> {
     let meta = std::fs::symlink_metadata(path)
         .map_err(|e| format!("{label} missing/unreadable {}: {e}", path.display()))?;
-    if meta.file_type().is_symlink() {
+    if is_link(&meta) {
         return Err(format!("{label} must not be a symlink: {}", path.display()));
     }
     if !meta.file_type().is_file() {
@@ -693,7 +702,7 @@ fn walk_tree(root: &Path, dir: &Path, out: &mut Vec<FileEntry>) -> Result<(), St
     for path in paths {
         let meta = std::fs::symlink_metadata(&path)
             .map_err(|e| format!("stat tree entry {}: {e}", path.display()))?;
-        if meta.file_type().is_symlink() {
+        if is_link(&meta) {
             return Err(format!("tree must not contain symlink: {}", path.display()));
         }
         if meta.file_type().is_dir() {
@@ -725,7 +734,7 @@ fn walk_tree(root: &Path, dir: &Path, out: &mut Vec<FileEntry>) -> Result<(), St
 fn tree_snapshot(root: &Path) -> Result<Vec<FileEntry>, String> {
     let meta = std::fs::symlink_metadata(root)
         .map_err(|e| format!("tree root missing {}: {e}", root.display()))?;
-    if meta.file_type().is_symlink() || !meta.file_type().is_dir() {
+    if is_link(&meta) || !meta.file_type().is_dir() {
         return Err(format!(
             "tree root must be a real directory: {}",
             root.display()
@@ -754,6 +763,66 @@ fn tree_digest(files: &[FileEntry]) -> String {
     sha256_hex(&buf)
 }
 
+#[cfg(windows)]
+fn runtime_libraries_self() -> Result<Vec<String>, String> {
+    use std::ffi::{c_void, OsString};
+    use std::os::windows::ffi::OsStringExt;
+    type Handle = *mut c_void;
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn GetCurrentProcess() -> Handle;
+        fn K32EnumProcessModules(
+            proc: Handle,
+            modules: *mut Handle,
+            len: u32,
+            needed: *mut u32,
+        ) -> i32;
+        fn GetModuleFileNameW(module: Handle, name: *mut u16, len: u32) -> u32;
+        fn GetSystemDirectoryW(dir: *mut u16, len: u32) -> u32;
+    }
+
+    // Query the current image, matching the Linux /proc/self/maps contract.
+    let mut modules = [std::ptr::null_mut(); 1024];
+    let mut needed = 0;
+    let capacity = std::mem::size_of_val(&modules) as u32;
+    // SAFETY: valid current-process pseudo-handle, writable array of HMODULEs
+    // with its exact byte size, and a writable DWORD receive the snapshot.
+    let ok = unsafe {
+        K32EnumProcessModules(
+            GetCurrentProcess(),
+            modules.as_mut_ptr(),
+            capacity,
+            &mut needed,
+        )
+    };
+    let width = std::mem::size_of::<Handle>() as u32;
+    if ok == 0 || needed == 0 || needed > capacity || needed % width != 0 {
+        return Err(format!(
+            "K32EnumProcessModules: invalid snapshot ({ok}, {needed})"
+        ));
+    }
+    let mut buf = vec![0u16; 32768];
+    // SAFETY: buf is writable for the supplied length in UTF-16 code units.
+    let n = unsafe { GetSystemDirectoryW(buf.as_mut_ptr(), buf.len() as u32) } as usize;
+    if n == 0 || n >= buf.len() {
+        return Err("GetSystemDirectoryW failed".into());
+    }
+    let system = PathBuf::from(OsString::from_wide(&buf[..n]));
+    let mut paths = Vec::new();
+    for &module in &modules[..(needed / width) as usize] {
+        // SAFETY: module belongs to this process and the output slice is live.
+        let n = unsafe { GetModuleFileNameW(module, buf.as_mut_ptr(), buf.len() as u32) } as usize;
+        if n == 0 || n >= buf.len() {
+            return Err("GetModuleFileNameW failed".into());
+        }
+        paths.push(PathBuf::from(OsString::from_wide(&buf[..n])));
+    }
+    let exe = std::env::current_exe().map_err(|e| format!("current SDK path: {e}"))?;
+    let image = std::fs::read(exe).map_err(|e| format!("read SDK executable: {e}"))?;
+    sdk_pe::runtime_libraries(&system, &paths, &sdk_pe::imports(&image)?)
+}
+
+#[cfg(not(windows))]
 fn runtime_libraries_self() -> Result<Vec<String>, String> {
     let maps = std::fs::read_to_string("/proc/self/maps")
         .map_err(|e| format!("read /proc/self/maps: {e}"))?;
@@ -808,21 +877,6 @@ fn runtime_libraries_for_tool(tool: &Path) -> Result<Vec<String>, String> {
         return Err(format!("{} deps reported no libraries", tool.display()));
     }
     Ok(libs.into_iter().collect())
-}
-
-fn current_target() -> String {
-    let arch = std::env::consts::ARCH;
-    let os = std::env::consts::OS;
-    let env = if cfg!(target_env = "gnu") {
-        "gnu"
-    } else if cfg!(target_env = "musl") {
-        "musl"
-    } else if cfg!(target_env = "msvc") {
-        "msvc"
-    } else {
-        "unknown"
-    };
-    format!("{arch}-unknown-{os}-{env}")
 }
 
 fn build_rustc_version() -> String {
@@ -921,10 +975,9 @@ fn delivery_readme(m: &Manifest, closure_bytes: u64, template_bytes: u64) -> Str
         "# M5 generated AACE frontend offline SDK\n\n\
 PLAN-1442 · schema `{schema}` · SDK `{sdk}` · config `{config}` · profile `{profile}`\n\n\
 ## Scope\n\n\
-Research line (`aace-dev`, Spark Linux ARM64) only. The product line (`master`, Windows,\n\
-Aunix) is not changed by this package. Cross-platform rebuild is handed to M8.5.\n\n\
+The package is specific to the declared runtime host and target.\n\n\
 ## Contents\n\n\
-- `tool/ace-aac-frontend-sdk` — native tool, {tool_bytes} bytes, SHA-256 `{tool_sha}`,\n\
+- `{TOOL_REL}` — native tool, {tool_bytes} bytes, SHA-256 `{tool_sha}`,\n\
   tool version `{tool_version}`.\n\
 - `closure/` — the original ten-file assembled closure ({closure_bytes} bytes), never edited.\n\
 - `template/` — std-only consumer Cargo project + `verify.sh` ({template_bytes} bytes).\n\
@@ -961,8 +1014,8 @@ delivered trusted manifest must be kept outside this directory and passed with `
    cached (`action=direct`). `reference-nodes` prints the independent Rust reference\n\
    rows the cached nodes are compared with. Recovery and the PLAN-1461 handoff are in\n\
    the template README.\n\
-Packaging strips debug/symbol tables from the staged tool copy (`strip` is a\n\
-build-host prerequisite); `manifest.m5sdk` binds the delivered stripped bytes.\n\
+The package binds the delivered executable bytes. Unix staging strips symbols.\n\
+MSVC packaging preserves the PE image and omits the separate PDB.\n\
 The repository lock, generator lock and generator source are recorded separately\n\
 above; the delivered tool and generator closure remain independent inputs.\n\n\
 ## Failure classes (rejected before use)\n\n\
@@ -976,11 +1029,8 @@ rejects configuration/profile/overlay/template/README/generated-module drift bef
 parse via its inner PLAN-1438 lock and identity checks (reported by the consumer as\n\
 `tool-failed` with the named detail).\n\
 ## M8.5 handoff (Windows / Aunix)\n\n\
-Only Linux ARM64 was built and exercised here. Missing native pieces on Windows:\n\
-native x86-64/AMD64 build host toolchain and Rust target, Windows loader/runtime\n\
-library inventory, `.exe` tool naming/path rules, and a Windows install/rollback\n\
-checker. Missing on Aunix x64: Aunix native Rust toolchain/target, its dynamic loader\n\
-and system library inventory, Aunix package/install selector rules, and a rebuilt\n\
+This package targets only the declared native host. Other hosts require a native\n\
+toolchain, loader, system library inventory, installation checks, and a rebuilt\n\
 generated closure from the equivalent generator lock. Rebuild steps: build\n\
 `m5-frontend-sdk` there with `--offline --locked`, regenerate/verify the five generated\n\
 modules with the locked generator, package on that host, and run the same consumer\n\
@@ -1091,27 +1141,34 @@ fn package_sdk(
     let raw_tool_bytes = read_regular(tool_bin, "tool binary to package")?;
     let tool_path_stage = staging.join(TOOL_REL);
     write_new_synced(&tool_path_stage, &raw_tool_bytes, 0o755)?;
-    // Minimal delivery: strip debug/symbol tables from the staged copy. The
-    // manifest digests bind the exact stripped bytes the receiver executes.
-    let strip = Command::new(std::env::var_os("STRIP").unwrap_or_else(|| "strip".into()))
-        .arg(&tool_path_stage)
-        .output()
-        .map_err(|e| {
-            format!(
-                "run strip on staged tool {}: {e}",
-                tool_path_stage.display()
-            )
-        })?;
-    if !strip.status.success() {
-        return Err(format!(
-            "strip staged tool {} failed: {}",
-            tool_path_stage.display(),
-            String::from_utf8_lossy(&strip.stderr).trim()
-        ));
+    // MSVC debug symbols live in a separate PDB. Preserve the exact PE image.
+    #[cfg(windows)]
+    auto_host_runtime::aace_cli::verify_pe_x64_bytes(&raw_tool_bytes, TOOL_REL)
+        .map_err(|e| format!("native SDK tool: {e:?}"))?;
+    #[cfg(not(windows))]
+    {
+        // Minimal delivery: strip debug/symbol tables from the staged copy. The
+        // manifest digests bind the exact stripped bytes the receiver executes.
+        let strip = Command::new(std::env::var_os("STRIP").unwrap_or_else(|| "strip".into()))
+            .arg(&tool_path_stage)
+            .output()
+            .map_err(|e| {
+                format!(
+                    "run strip on staged tool {}: {e}",
+                    tool_path_stage.display()
+                )
+            })?;
+        if !strip.status.success() {
+            return Err(format!(
+                "strip staged tool {} failed: {}",
+                tool_path_stage.display(),
+                String::from_utf8_lossy(&strip.stderr).trim()
+            ));
+        }
     }
-    let tool_bytes = read_regular(&tool_path_stage, "staged stripped tool")?;
+    let tool_bytes = read_regular(&tool_path_stage, "staged native tool")?;
     if tool_bytes.is_empty() {
-        return Err("staged stripped tool is empty".into());
+        return Err("staged native tool is empty".into());
     }
 
     for tf in TEMPLATE_FILES {
@@ -1280,7 +1337,7 @@ fn verify_sdk(sdk_dir: &Path, trusted_path: &Path) -> Result<VerifiedSdk, String
     }
     let sdk_meta = std::fs::symlink_metadata(sdk_dir)
         .map_err(|e| format!("SDK dir missing/unreadable {}: {e}", sdk_dir.display()))?;
-    if sdk_meta.file_type().is_symlink() || !sdk_meta.file_type().is_dir() {
+    if is_link(&sdk_meta) || !sdk_meta.file_type().is_dir() {
         return Err(format!(
             "SDK root must be a real directory: {}",
             sdk_dir.display()
@@ -1326,6 +1383,37 @@ fn verify_sdk(sdk_dir: &Path, trusted_path: &Path) -> Result<VerifiedSdk, String
         ));
     }
 
+    let tool_path = sdk_root.join(TOOL_REL);
+    let tool_bytes = read_regular(&tool_path, "installed tool")?;
+    let actual_tool_sha = sha256_hex(&tool_bytes);
+    if tool_bytes.len() as u64 != manifest.tool_bytes || actual_tool_sha != manifest.tool_sha256 {
+        return Err(format!(
+            "tool mismatch: expected {} bytes ({}) got {} bytes ({})",
+            manifest.tool_bytes,
+            manifest.tool_sha256,
+            tool_bytes.len(),
+            actual_tool_sha
+        ));
+    }
+
+    // Inspect the delivered process only after its independently trusted
+    // length and digest have been checked. Test harness DLLs are unrelated.
+    #[cfg(windows)]
+    let actual_libs = {
+        let dir = sdk_root.join("tool");
+        if !std::fs::symlink_metadata(&dir).is_ok_and(|m| m.is_dir() && !is_link(&m))
+            || !std::fs::read_dir(&dir).is_ok_and(|mut entries| {
+                entries
+                    .next()
+                    .is_some_and(|entry| entry.is_ok_and(|e| e.path() == tool_path))
+                    && entries.next().is_none()
+            })
+        {
+            return Err("expected an isolated native tool directory".into());
+        }
+        runtime_libraries_for_tool(&tool_path)?
+    };
+    #[cfg(not(windows))]
     let actual_libs = runtime_libraries_self()?;
     let expected_libs: Vec<String> = manifest.runtime_libraries.clone();
     if actual_libs != expected_libs {
@@ -1349,19 +1437,6 @@ fn verify_sdk(sdk_dir: &Path, trusted_path: &Path) -> Result<VerifiedSdk, String
                 .map(|s| s.as_str())
                 .collect::<Vec<_>>()
                 .join(", ")
-        ));
-    }
-
-    let tool_path = sdk_root.join(TOOL_REL);
-    let tool_bytes = read_regular(&tool_path, "installed tool")?;
-    let actual_tool_sha = sha256_hex(&tool_bytes);
-    if tool_bytes.len() as u64 != manifest.tool_bytes || actual_tool_sha != manifest.tool_sha256 {
-        return Err(format!(
-            "tool mismatch: expected {} bytes ({}) got {} bytes ({})",
-            manifest.tool_bytes,
-            manifest.tool_sha256,
-            tool_bytes.len(),
-            actual_tool_sha
         ));
     }
 
@@ -1981,7 +2056,7 @@ fn cmd_parse(
     }
     let source_meta = std::fs::symlink_metadata(source)
         .map_err(|e| format!("source missing/unreadable {}: {e}", source.display()))?;
-    if source_meta.file_type().is_symlink() || !source_meta.file_type().is_file() {
+    if is_link(&source_meta) || !source_meta.file_type().is_file() {
         return Err(format!(
             "source must be a regular non-symlink file: {}",
             source.display()
@@ -2302,8 +2377,15 @@ fn compile_cache_units(closure: &[(String, String)]) -> Result<CacheUnits, Strin
     if needs_in {
         caps.push(ace_core::source::packages::IN_CAPABILITY.to_string());
     }
-    let ctx =
-        PackageAssemblyContext::new(AssemblyBackend::Av, ProviderChoice::Auto, TargetOs::Linux);
+    let ctx = PackageAssemblyContext::new(
+        AssemblyBackend::Av,
+        ProviderChoice::Auto,
+        if cfg!(windows) {
+            TargetOs::Windows
+        } else {
+            TargetOs::Linux
+        },
+    );
     let product =
         ace_source_query::modules::packages::compile_package_product_auto_prepared_with_context(
             &inputs,
@@ -2403,7 +2485,13 @@ fn run_cache_driver(
         max_slot_bytes: 512 * 1024 * 1024,
         ..ace_av_core::ExecLimits::default()
     };
+    #[cfg(windows)]
+    let _env = ace_aac_syntax_conformance::windows_driver_env::scoped_environment(env)?;
+    #[cfg(windows)]
+    let mut backend = Win32PlatformIo::default();
+    #[cfg(not(windows))]
     let mut backend = LinuxPlatformIo::default();
+    #[cfg(not(windows))]
     for (key, value) in env {
         backend
             .env_overrides
@@ -2630,7 +2718,7 @@ fn cache_aware_parse_with(
         ));
     }
     if let Ok(m) = std::fs::symlink_metadata(cache_dir) {
-        if m.file_type().is_symlink() || !m.file_type().is_dir() {
+        if is_link(&m) || !m.file_type().is_dir() {
             return Err(format!(
                 "cache dir must be a real directory: {}",
                 cache_dir.display()
@@ -2844,13 +2932,13 @@ fn cache_aware_parse_with(
 }
 
 fn cache_generation_name(path: &str) -> String {
-    let parts: Vec<&str> = path.trim_end_matches('/').split('/').collect();
-    let n = parts.len();
-    if n >= 2 && parts[n - 1] == "store" {
-        parts[n - 2].to_string()
-    } else {
-        path.to_string()
+    let p = Path::new(path);
+    if p.file_name().is_some_and(|s| s == "store") {
+        if let Some(name) = p.parent().and_then(Path::file_name) {
+            return name.to_string_lossy().into_owned();
+        }
     }
+    path.to_string()
 }
 
 fn cache_record_metrics(record: &[u8]) -> (String, String, usize) {
@@ -3116,7 +3204,7 @@ mod tests {
         }
         for dir in &dirs {
             for name in ["m5-frontend-sdk", "m5_frontend_sdk"] {
-                let cand = dir.join(name);
+                let cand = dir.join(format!("{name}{}", std::env::consts::EXE_SUFFIX));
                 if cand.is_file() {
                     return cand;
                 }
@@ -3340,7 +3428,11 @@ mod tests {
         // 2. Replaced tool.
         let bad = td.path.join("bad-tool");
         copy_dir_all(&out, &bad).unwrap();
-        std::fs::copy("/bin/true", bad.join(TOOL_REL)).unwrap();
+        #[cfg(windows)]
+        let replacement = std::env::current_exe().expect("test harness executable");
+        #[cfg(not(windows))]
+        let replacement = Path::new("/bin/true");
+        std::fs::copy(replacement, bad.join(TOOL_REL)).unwrap();
         set_mode(&bad.join(TOOL_REL), 0o755).unwrap();
         let err = verify_sdk(&bad, &trusted).unwrap_err();
         assert!(err.contains("tool mismatch"), "{err}");
@@ -3395,12 +3487,14 @@ mod tests {
         std::fs::copy(&trusted, &trusted_host).unwrap();
         for path in [bad.join(MANIFEST_FILE), trusted_host.clone()] {
             let text = std::fs::read_to_string(&path).unwrap();
-            let text2 = text
-                .replace("runtime_host linux/aarch64", "runtime_host linux/x86_64")
-                .replace(
-                    "target aarch64-unknown-linux-gnu",
-                    "target x86_64-unknown-linux-gnu",
-                );
+            let text2 = text.replace(
+                &format!(
+                    "runtime_host {}/{}",
+                    std::env::consts::OS,
+                    std::env::consts::ARCH
+                ),
+                "runtime_host wrong/host",
+            );
             std::fs::write(&path, text2).unwrap();
         }
         let err = verify_sdk(&bad, &trusted_host).unwrap_err();
@@ -3442,11 +3536,30 @@ mod tests {
         std::fs::copy(&trusted, &trusted_lib).unwrap();
         for path in [bad.join(MANIFEST_FILE), trusted_lib.clone()] {
             let mut text = std::fs::read_to_string(&path).unwrap();
-            text.push_str("runtime_library libm5_sdk_missing.so\n");
+            text.push_str(if cfg!(windows) {
+                "runtime_library m5_sdk_missing.dll\n"
+            } else {
+                "runtime_library libm5_sdk_missing.so\n"
+            });
             std::fs::write(&path, text).unwrap();
         }
         let err = verify_sdk(&bad, &trusted_lib).unwrap_err();
         assert!(err.contains("runtime dependency mismatch"), "{err}");
+
+        // A trusted manifest that omits a real DLL is also refused.
+        #[cfg(windows)]
+        {
+            let bad = td.path.join("bad-undeclared");
+            copy_dir_all(&out, &bad).unwrap();
+            let reduced = std::fs::read_to_string(&trusted)
+                .unwrap()
+                .replace("runtime_library kernel32.dll\n", "");
+            let anchor = td.path.join("trusted-undeclared.m5sdk");
+            std::fs::write(&anchor, &reduced).unwrap();
+            std::fs::write(bad.join(MANIFEST_FILE), &reduced).unwrap();
+            let err = verify_sdk(&bad, &anchor).unwrap_err();
+            assert!(err.contains("unexpected [kernel32.dll]"), "{err}");
+        }
 
         // 7. Removing installed tool while original path still exists.
         let bad = td.path.join("bad-removed-tool");
@@ -3919,7 +4032,7 @@ mod tests {
             std::fs::read_to_string(fx.cache.join("visible"))
                 .unwrap()
                 .trim(),
-            fx.cache.join("gen1/store").display().to_string()
+            fx.cache.join("gen1").join("store").display().to_string()
         );
         assert!(visible.exists(), "corrupt generation was removed");
 
@@ -3963,7 +4076,7 @@ mod tests {
             "interrupted publish switched the pointer"
         );
         assert!(
-            fx.cache.join("gen0/store").is_dir(),
+            fx.cache.join("gen0").join("store").is_dir(),
             "no torn generation left"
         );
     }

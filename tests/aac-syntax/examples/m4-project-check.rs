@@ -53,7 +53,10 @@ use std::time::Instant;
 use ace_aac_syntax_conformance::m4_profiles::{assemble_profile_files, fixture_profile_files};
 use ace_av_core::contract::{ExecOutcome, Value};
 use ace_av_core::mir::OwnerScope;
+#[cfg(not(windows))]
 use ace_av_core::platform_io::LinuxPlatformIo;
+#[cfg(windows)]
+use ace_av_core::platform_io::Win32PlatformIo;
 use ace_av_core::program_snapshot::ProgramSnapshot;
 use ace_av_core::{decode_abc, encode_abc, verify_abc, verify_mir};
 use ace_core::source::adapter::RUNTIME_TEXT_CAPABILITY;
@@ -637,7 +640,11 @@ pub fn prepare(out: &Path, config: &str) -> Result<String, String> {
     let ctx = PackageAssemblyContext::new(
         AssemblyBackend::Av,
         ProviderChoice::Auto,
-        TargetOs::Linux,
+        if cfg!(windows) {
+            TargetOs::Windows
+        } else {
+            TargetOs::Linux
+        },
     );
     let product =
         ace_source_query::modules::packages::compile_package_product_auto_prepared_with_context(
@@ -829,8 +836,11 @@ impl Frontend {
             max_slot_bytes: 512 * 1024 * 1024,
             ..ace_av_core::ExecLimits::default()
         };
-        let mut backend = LinuxPlatformIo::default();
-        let names = req.files.iter().map(|f| f.name.as_str()).collect::<Vec<_>>();
+        let names = req
+            .files
+            .iter()
+            .map(|f| f.name.as_str())
+            .collect::<Vec<_>>();
         let versions = req
             .files
             .iter()
@@ -860,6 +870,18 @@ impl Frontend {
                 profile_of(&self.config).unwrap_or("aac").to_string(),
             ),
         ];
+        #[cfg(windows)]
+        let env = env
+            .into_iter()
+            .map(|(key, value)| (key.to_owned(), value))
+            .collect();
+        #[cfg(windows)]
+        let _env = ace_aac_syntax_conformance::windows_driver_env::scoped_environment(&env)?;
+        #[cfg(windows)]
+        let mut backend = Win32PlatformIo::default();
+        #[cfg(not(windows))]
+        let mut backend = LinuxPlatformIo::default();
+        #[cfg(not(windows))]
         for (key, value) in &env {
             backend
                 .env_overrides

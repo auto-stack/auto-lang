@@ -632,9 +632,12 @@ def _run_installed_release_apps(release_dir: Path, run_cwd: Path) -> dict[str, A
     validation = validate_release_dir(release_dir)
     if not validation["valid"]:
         raise ValueError(f"installed release no longer valid: {validation['errors']}")
-    machine = [("pe_machine", "IMAGE_FILE_MACHINE_AMD64")] if WINDOWS else [
-        ("elf_machine", "EM_AARCH64"), ("static_elf", True)
-    ]
+    if WINDOWS:
+        pe = sdk_pkg.inspect_pe_x64(notes_bin.read_bytes())
+        machine = [("pe_machine", pe["machine_name"])]
+    else:
+        elf = sdk_pkg.inspect_elf64_bytes(notes_bin.read_bytes())
+        machine = [("elf_machine", elf["machine_name"]), ("static_elf", elf["static_elf"])]
     notes_proc = subprocess.run([str(notes_bin)], cwd=str(run_cwd), env=env, capture_output=True, text=True)
 
     # 2. settings-core checked s.abc executed by installed SDK pure-Auto `bin/aav`
@@ -643,7 +646,7 @@ def _run_installed_release_apps(release_dir: Path, run_cwd: Path) -> dict[str, A
     aav_proc = subprocess.run(
         [str(aav_bin), settings_abc.as_posix(), "-", "20000000"],
         cwd=str(run_cwd),
-        env=env,
+        env=env if WINDOWS else {},
         capture_output=True,
         text=True, encoding="utf-8",
     )
@@ -1212,7 +1215,7 @@ def run_b3_verification(
     # Persist real user data (UTF-8 Chinese notes + JSON settings) derived from v1 run
     notes_md_path = user_data_dir / "notes/welcome.md"
     notes_md_path.write_text(
-        f"# {TARGET_TRIPLE} 脱 RACE 净仓用户笔记\n\n"
+        f"# {TARGET_TRIPLE if WINDOWS else 'Spark ARM64'} 脱 RACE 净仓用户笔记\n\n"
         "- 安装版本: v1 (`0.6.0-m8.1`)\n"
         f"- 笔记核心检验码: {v1_run['notes_core']['exit_code']}\n"
         "- 跨版本升级与故障回退必须逐字节保留本文件（中文 UTF-8 校验：甲乙丙丁·永不丢失）。\n",

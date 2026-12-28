@@ -33,6 +33,9 @@ use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+#[cfg(windows)]
+const TOOL_REL: &str = "tool/ace-aac-frontend-sdk.exe";
+#[cfg(not(windows))]
 const TOOL_REL: &str = "tool/ace-aac-frontend-sdk";
 const CLOSURE_REL: &str = "closure";
 const MANIFEST_REL: &str = "manifest.m5sdk";
@@ -421,7 +424,7 @@ fn read_regular(path: &Path, label: &str, missing_code: &'static str) -> Result<
             )
         }
     };
-    if meta.file_type().is_symlink() {
+    if is_link(&meta) {
         return reject(
             missing_code,
             format!("{label} must not be a symlink: {}", path.display()),
@@ -451,13 +454,45 @@ fn current_target() -> String {
     } else {
         "unknown"
     };
-    if os == "windows" || os == "macos" {
-        format!("{arch}-unknown-{os}-{env}")
-    } else {
-        format!("{arch}-unknown-{os}-{env}")
-    }
+    let vendor = if cfg!(windows) { "pc" } else { "unknown" };
+    format!("{arch}-{vendor}-{os}-{env}")
 }
 
+fn is_link(meta: &std::fs::Metadata) -> bool {
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        meta.file_attributes() & 0x400 != 0
+    }
+    #[cfg(not(windows))]
+    meta.file_type().is_symlink()
+}
+
+#[cfg(windows)]
+fn library_present(name: &str) -> bool {
+    use std::os::windows::ffi::OsStringExt;
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn GetSystemDirectoryW(dir: *mut u16, len: u32) -> u32;
+    }
+    if !name.ends_with(".dll")
+        || !name
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
+    {
+        return false;
+    }
+    let mut buf = vec![0u16; 32768];
+    // SAFETY: buf is writable for the supplied count of UTF-16 code units.
+    let n = unsafe { GetSystemDirectoryW(buf.as_mut_ptr(), buf.len() as u32) } as usize;
+    if n == 0 || n >= buf.len() {
+        return false;
+    }
+    let dir = PathBuf::from(std::ffi::OsString::from_wide(&buf[..n]));
+    dir.join(name).is_file()
+}
+
+#[cfg(not(windows))]
 fn library_present(name: &str) -> bool {
     if name.is_empty() || name.contains('/') || name.contains('\\') || name == "." || name == ".." {
         return false;
@@ -558,7 +593,7 @@ fn preflight(
             )
         }
     };
-    if sdk_meta.file_type().is_symlink() || !sdk_meta.file_type().is_dir() {
+    if is_link(&sdk_meta) || !sdk_meta.file_type().is_dir() {
         return reject(
             "sdk-root-invalid",
             format!(
@@ -679,6 +714,20 @@ fn preflight(
 
     let tool_display = install_root.join(&active).join(TOOL_REL);
     let tool_path = sdk_root.join(TOOL_REL);
+    #[cfg(windows)]
+    {
+        let dir = sdk_root.join("tool");
+        if !std::fs::symlink_metadata(&dir).is_ok_and(|m| m.is_dir() && !is_link(&m))
+            || !std::fs::read_dir(&dir).is_ok_and(|mut entries| {
+                entries
+                    .next()
+                    .is_some_and(|entry| entry.is_ok_and(|e| e.path() == tool_path))
+                    && entries.next().is_none()
+            })
+        {
+            return reject("tool-missing", "expected an isolated native tool directory");
+        }
+    }
     let tool_bytes = read_regular(&tool_path, "installed tool", "tool-missing")?;
     let actual_tool_sha = sha256_hex(&tool_bytes);
     if tool_bytes.len() as u64 != manifest.tool_bytes || actual_tool_sha != manifest.tool_sha256 {
@@ -704,7 +753,7 @@ fn preflight(
             )
         }
     };
-    if closure_meta.file_type().is_symlink() || !closure_meta.file_type().is_dir() {
+    if is_link(&closure_meta) || !closure_meta.file_type().is_dir() {
         return reject(
             "closure-missing",
             format!(

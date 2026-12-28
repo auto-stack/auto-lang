@@ -36,7 +36,10 @@ use ace_artifacts::identity::QueryKey;
 use ace_artifacts::store::{ManagedStore, PutRequest};
 use ace_av_core::contract::{ExecOutcome, Value};
 use ace_av_core::mir::OwnerScope;
+#[cfg(not(windows))]
 use ace_av_core::platform_io::LinuxPlatformIo;
+#[cfg(windows)]
+use ace_av_core::platform_io::Win32PlatformIo;
 use ace_av_core::program_snapshot::ProgramSnapshot;
 use ace_av_core::{decode_abc, encode_abc, verify_abc, verify_mir};
 use ace_core::source::adapter::RUNTIME_TEXT_CAPABILITY;
@@ -432,7 +435,11 @@ fn compile_prepared_with(
     let ctx = PackageAssemblyContext::new(
         AssemblyBackend::Av,
         ProviderChoice::Auto,
-        TargetOs::Linux,
+        if cfg!(windows) {
+            TargetOs::Windows
+        } else {
+            TargetOs::Linux
+        },
     );
     let product =
         ace_source_query::modules::packages::compile_package_product_auto_prepared_with_context(
@@ -605,7 +612,13 @@ impl PreparedFrontend {
             max_slot_bytes: 512 * 1024 * 1024,
             ..ace_av_core::ExecLimits::default()
         };
+        #[cfg(windows)]
+        let _env = ace_aac_syntax_conformance::windows_driver_env::scoped_environment(env)?;
+        #[cfg(windows)]
+        let mut backend = Win32PlatformIo::default();
+        #[cfg(not(windows))]
         let mut backend = LinuxPlatformIo::default();
+        #[cfg(not(windows))]
         for (key, value) in env {
             backend
                 .env_overrides
@@ -1507,8 +1520,9 @@ mod tests {
             }
             let exe = std::env::current_exe().unwrap();
             let mut cur = exe.parent();
+            let name = format!("m5-frontend-cache{}", std::env::consts::EXE_SUFFIX);
             while let Some(dir) = cur {
-                for cand in [dir.join("m5-frontend-cache"), dir.join("examples/m5-frontend-cache")] {
+                for cand in [dir.join(&name), dir.join("examples").join(&name)] {
                     if cand.is_file() {
                         return cand;
                     }
@@ -1516,7 +1530,8 @@ mod tests {
                 cur = dir.parent();
             }
             let fallback = Path::new(env!("CARGO_MANIFEST_DIR"))
-                .join("../../target/debug/examples/m5-frontend-cache");
+                .join("../../target/debug/examples")
+                .join(&name);
             if fallback.is_file() {
                 return fallback;
             }

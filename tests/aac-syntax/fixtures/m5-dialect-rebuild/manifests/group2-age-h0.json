@@ -49,7 +49,7 @@
   },
   "generated_frontend": {
     "generator": "auto-parser 0.1.0",
-    "generator_commit": "216385f9746183bf38e6feb41d301dfe882d15ca",
+    "generator_commit": "58dfaa8437e86ce0dab69cc2ab81883684975d03",
     "contract_version": 2,
     "codec_version": 6,
     "source_hash": "ec3349ccd3afe4c2aed2f79fe1ad73dd4f5869328e15c0092bdbc73233222711",
@@ -57,8 +57,8 @@
     "files": [
       {
         "name": "aace_frontend_rt.at",
-        "bytes": 38828,
-        "sha256": "d1a653e120c944da32a7f08f59132b6f1e41dcb8bca462a27efbdd38a2141daf"
+        "bytes": 38833,
+        "sha256": "4d8f596602e484aad424250ba8c925a5944c1794902f2720fd5430b792e48dee"
       },
       {
         "name": "aace_gen_kinds.at",
@@ -72,8 +72,8 @@
       },
       {
         "name": "aace_gen_parser.at",
-        "bytes": 104056,
-        "sha256": "e634105623a34aa72845993cebe5383014c93053d6867e51a81cf0f6b70beb56"
+        "bytes": 105575,
+        "sha256": "c2ba9c15a553cbdcf3268c3e3afb519c65b01ce6d75bf24576aa09f7cdbf7823"
       },
       {
         "name": "aace_gen_ast.at",
