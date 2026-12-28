@@ -170,7 +170,7 @@ M3.5 的 S 25、X 5、D 8、W 5、L 2 共 **45 个交付单元**（**45/45 已�
 
 独立工作按依赖启动，里程碑编号表示交付顺序。下表是联合里程碑目标。原草案 M4、M5 保号，新增 M6、M7、M8，原 M6～M10 顺延为 M9～M13。局部计划中的 M、W、R、Phase 和既有标签不随之改号。条目不自动分配计划号或改变执行状态。
 
-[Design 78](design/78-v06-aace-and-product-architecture.md#platform-scope)区分实现、执行方式和目标。M4～M8 只核 Spark 本机真实执行，跨端差额集中交接。M8.5 的 A～E 依次放行，均待实施。M9～M13 的编号、各期验收和最终 Tag 条件不变。
+[Design 78](design/78-v06-aace-and-product-architecture.md#platform-scope)区分实现、执行方式和目标。M4～M8 只核 Spark 本机真实执行，跨端差额集中交接。M8.5 的 A～E 依次放行，进展以[专项路线](design/strategy/v06-m85-delivery-roadmap.md)与 [Windows 实施案](plans/1526-m85-windows-station-c-repair-and-revalidation.md)为准。M9～M13 的编号、各期验收和最终 Tag 条件不变。
 
 | 里程碑 | 主要交付与依赖 | 实施与平台分工 | 进入下一阶段的依据 |
 |---|---|---|---|
@@ -188,7 +188,9 @@ M3.5 的 S 25、X 5、D 8、W 5、L 2 共 **45 个交付单元**（**45/45 已�
 
 M3～M5 可提前整理 FFI 使用清单、测试输入和性能基线。M2 的 Windows 承诺若仍有失败，须由原责任方解决。M6～M8 未签收时继续使用最后通过验证的实现，缺口回到对应责任方。直接 LLVM、完整 AGE Auto 化和所有原生库重写不进入本版必验范围。
 
-**2026-12-28 · [AACE 原生优化专项](design/strategy/v06-ace-performance-roadmap.md#order)。** Spark 上继续 1483、1490 的既有实验。此后直接优化 AAC 和共享后端，不单独优化 RACE。按 [Design 85](design/85-aace-native-optimization.md) 拟从 1520 的真实工程与自举基线出发，筛选 [Auto 中端](design/strategy/ace-middle-end-optimization.md)规则，核 [Bridge 机器码生成](design/strategy/ace-cranelift-optimization.md#aace-bridge)，经 1492 组合复验后由 1522 验证三代固定点、隔离工程和恢复。具体改案与新增计划待确认。保持已签 M7/M8 和 M8.5 跨平台切换的独立边界。
+**2026-12-28 · [M9～M13 总体研发路线](design/strategy/v06-m9-m13-delivery-roadmap.md)**　[Design 86](design/86-v06-typed-instances-and-task-lifetimes.md)提出从具体实例到任务和消息的交接方式。M9 首批 Spark 独立预研待确认。正式实施在 M8.5-E 后，预研成果须在接管版重新核验。
+
+**2026-12-28 · [AACE 原生优化专项](design/strategy/v06-ace-performance-roadmap.md#order)。** 1483、1490 已归档，Spark 已启动 [1520](plans/1520-aace-native-baseline.md)。此后直接优化 AAC 和共享后端，不单独优化 RACE。按 [Design 85](design/85-aace-native-optimization.md) 拟从 1520 的真实工程与自举基线出发，筛选 [Auto 中端](design/strategy/ace-middle-end-optimization.md)规则，核 [Bridge 机器码生成](design/strategy/ace-cranelift-optimization.md#aace-bridge)，经 1492 组合复验后由 1522 验证三代固定点、隔离工程和恢复。1520 之后的专项计划待确认。保持已签 M7/M8 和 M8.5 跨平台切换的独立边界。
 
 <a id="v06-joint-acceptance"></a>
 
