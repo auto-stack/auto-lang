@@ -162,6 +162,8 @@ stage: work · execution_done · PLAN-1490 r1 · outcome: pass。2026-12-28，�
 
 批量责任：PLAN-1490 为整十交付，按 c8dcf43a21 之后的提交窗口触发。主检出 crates/auto-host-runtime/src/host_runtime/time_shims.rs 有本案之外的未提交改动。auto-plan-regress 要求主检出除簿记外干净，cargo t all 在此时为 NOT_RUN，保留本地工作，未推进 covered_commit。
 
+2026-12-28 · stage: merge · archived / cleaned。归档 6703b3b69e，清理前计划/复审/报告 SHA256 前缀 c4bae993f234、8cc215c3cf2f、99c8140a763d，26 个相对链接全核。核对 P 下原热点、F14、标定、t03、pre90、t04、工具、两次固定验证、篡改反例、公开双模式、三代、review、tmp 与专树 target，未发现外置输出。Spark find -P、lstat、属主、分支、进程与映射守卫通过。移除 ~/autostack/.wt/lang-1490/{auto-lang,auto-down,auto-parser}、空组、plan-1490-dev（67,292 文件、35,168,052,171 字节），删除 ~/autostack/plan-artifacts/plan-1490（2,640 文件、5,256,403,952 字节），刷新 policy.json，零持有。上次批次后新交 1517～1519、1523～1525、1483、1490，批量回归仍待干净主检出。
+
 ## 10. 待澄清事项
 
 采样能力与可用符号由 T-01 实测，无法定位时由 work 改用隔离的计数轮并复验灵敏度。仍不可归因则记录缺口。1491 只接受 T-04 已给出可证前提的唯一候选。
