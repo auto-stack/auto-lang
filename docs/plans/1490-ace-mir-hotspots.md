@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1490
-status: executing
+status: execution_done
 plan_revision: 1
 feature_name: ace-mir-hotspots
 author: [Codex]
@@ -12,7 +12,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: []
-current_step: 3
+current_step: 4
 total_steps: 6
 ---
 
@@ -124,6 +124,13 @@ T-02 · 8fb260e668，17:35:24 核空闲。release 入口 0.15 s，`--root "$P" -
 - 标量替换、逃逸与内联。43 栈 PID 2451349/2451370，A 的 165 样本中 Auto 自身 4、运行与支持 161。B 的 153 中 3、150。两臂未知 PC 及未见 Auto 帧均 0。memcpy 自身/含下级为 19/83、19/78，frame_open 为 1/49、0/52，frame_leave 为 8/18、6/17，后者口径重叠。最近 Auto 帧的 paged_get 单元 2730 为 6/4，规则查询单元 486 为 5/6，后者 47 槽含 46 临时，代码 5556/5492 B。含下级不是可消除时间，不能省略帧、可见分配或错误，也不能承受未界定的复制体积和失效范围。长度函数两臂均零栈样本却有真实入口见证，24 帧和暂停调度有偏，未解析的可消除比例仍未知。
 - 时间与分配分别判定，零命中项降级，其余项缺合法性或无可计价的去重成本，均不入围。交 0 条规则，未运行改写或组合试验，不改变原 MIR、ABI、权限、检查、预算、公开模式和 M6～M8.5 认证。后续只向 1520 提供排除依据与负载，1491 仍须真实 AAC 与本案双重证据。
 
+#### 制备、正确性与交接
+
+- 1525 新入口在原专树执行 `AUTO_PARSER_DIR=$(realpath ../auto-parser) cargo run --offline --locked -p ace-aac-gen1-conformance --example prepare_m7_c1_three_gen -- --out "$P/renew/m7-c1"`，锁版 58dfaa8437，13:36:42～14:27:46，3064.321 s，rc=0。只并行编写独立调查例，生成及认证源码、依赖、配置未变，740 项清单全核。顶层 SHA256 bce9f3316237454b4a2b04c2ec2904b5b251cd0af15c51bfee1218350dd5cb5c。Gen2/3 编译器、Boot 与两类 ABC 全等。每代 821 行、752 required 全执行、零复用、646 PASS/4 FAIL/102 named_gap/69 no_paired_av_check，跨代差 0。1338 Spark 142 请求，8 拒绝、133 返回、1 溢出，含 1 个宽退出。正探针不代表真实语料获准。
+- 双公开模式隔离验证首次漏设 ACE_PREPARE_GEN1_COMPILE_ONLY，prepare-gen1 在输出前 rc=1。依指南设为 1 后，显式 runtime-dev、dev Worker/Bridge 去调试和工具制备，`target/release/prepare-gen1 --mode <模式> --cold --cache-dir "$P/m8-final/cache" "$P/m8-final/<模式>"` 各 37.235/67.679 s。分模式设 ACE_GEN1_MODE、AAC1053_GEN1_DIR，`cargo test --offline --locked -p ace-aac-gen1-conformance --features spark-integration --test spark_gen1 --test spec_param_hir -- --test-threads=1` 各 5+4 通过，69.938/52.492 s。
+- work：脚本 retry90.sh，P/work-check，显式 M7_C1_DIR 与 release 准入。固定 ace-native + ace-aac-gen1 联合 prepare-only --debug-tools 113.695 s 后 rc=2，scripts/test-governance/toolchains.json:128 仍取 Windows ace_trace_runtime.lib，Spark 有 libace_trace_runtime.a，未改条件或伪造库。此案加测试例读取已有 Native 观测，不改 Native 代码、协议或测试。直接职责组按 `python3 -B scripts/fixed-tests.py ace-aac-gen1 --prepare-only --debug-tools --out …/prepared-one` → `cargo t ace-aac-gen1 --run-prepared …/prepared-one/prepared.json --out …/validated` 单独复建，准备 1.335 s，运行 15.499 s，命令 15.914 s，78/78 全通过、13 原排除、未跑 0，子校验有效，三代 4 项 1.56/3.32/1.58/8.78 s。补 `cargo test --offline --locked -p ace-native --lib --test spark_async_port_1479 --test spark_elf_1391 --test spark_object_1390 --test spark_runtime_1404 -- --test-threads=1 --skip audit1027_utf_02` 77 通过、28 原忽略、10 过滤，另按原条件显式 spark_runtime_1404 三项和 runtime-release spark_1338 七项，1.984/0.637/16.334 s。Native 全组仍记制备受阻。无新增 warning，既有平台告警保留。固定组替换的 target/debug/abc-av-run 经原 dev 构建命令恢复，19 项 manifest 文件复核全符。
+- 适用性：工作证据在 a8e05a1642e29d075750bd9e5de653fc0a4cc1d9，AC-01～03 完成，T-05 独立重算，T-06 冻结职责组及集成并集按同一范围重放。拟更新专题路线、两份专项进度及后续相对链接，公开契约无变化。
+
 ## 8. 执行步骤
 
 确认后从 Spark `master` 建 `~/autostack/.wt/lang-1490/auto-lang`，分支 `plan-1490-dev`。遵守[专树及证据规则](../design/strategy/v06-ace-performance-roadmap.md#workflow)，主检出仅记计划进度。
@@ -131,7 +138,7 @@ T-02 · 8fb260e668，17:35:24 核空闲。release 入口 0.15 s，`--root "$P" -
 - [✅] T-01 work，依赖 1481。核基面与样本，先冻结主指标、排序及上限，新增 §5 调查入口及身份反控，执行 V-01，闭合 AC-01 的来源核对。
 - [✅] T-02 work，依赖 T-01。通过独立 Gen1 探针重放 F14 与 Worker 拒绝，追踪 `use_matches_suffix`，执行 V-02，闭合 AC-01。
 - [✅] T-03 work，依赖 T-02。对照 `hir_adapter.rs`、对象及运行库路径，分四类归因，执行 V-03，闭合 AC-02。
-- [ ] T-04 work，依赖 T-03、1483。按 V-04 和 §6 固定组复核，记录可复建参数、排名与反例，闭合 AC-03。
+- [✅] T-04 work，依赖 T-03、1483。按 V-04 和 §6 固定组复核，记录可复建参数、排名与反例，闭合 AC-03。
 - [ ] T-05 review，依赖 T-04。独立复审冻结提交、V-01～04、规范影响和未验项，记录 AC-04 裁决。
 - [ ] T-06 merge，依赖 T-05 通过。复核 AC-05，合回 master、更新路线和报告、归档，按守卫清理专树及材料，核批量回归。
 
@@ -144,6 +151,8 @@ T-02 · 8fb260e668，17:35:24 核空闲。release 入口 0.15 s，`--root "$P" -
 2026-12-28 · T-04 续行。1483 已交付，原树 92c13c0069..7a0281b75f 对 98a4bebf5a..5d0bfddb6b 三提交 range-diff 全等，同组补锁版 auto-parser@58dfaa8437。M8 已接 Worker project，V-02 保留 app 四文件、worksheet、原预算与无模板对照，另录 Worker 真实结果，禁止沿用旧拒绝。生成前端样本和锁按现版核验。P/renew/m7-c1 从空根按 1525 独立制备，与本案计时隔离。T-01 主口径不变，先 A/A 再 AB/BA，固定每对 10 轮，每轮两臂交替先后，各 1 次直接 43，gen1-observe 无探针 stages_ns.compile，分母 40 次。六对与八事件按原权重诊断，另列 11 直接 AC 工程对照。只做筛查，不据配置差宣称变换收益。
 
 2026-12-28 · T-04 计量完成，正式系列 t04 在 a8e05a1642 通过，双臂同视图重复均为 0。详见 §7。固定组与复审另记。
+
+stage: work · execution_done · PLAN-1490 r1 · outcome: pass。2026-12-28，实施 a8e05a1642，已验 98a4bebf5a + 本案，主线 1be0d89fbe 只补簿记。证据、适用门与 Native 制备限制见 §7。next: final review。
 
 ## 10. 待澄清事项
 
