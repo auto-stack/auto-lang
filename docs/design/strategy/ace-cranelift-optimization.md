@@ -2,7 +2,7 @@
 
 2026-12-28 · [Design 85 §3](../85-aace-native-optimization.md#bridge) · [专项分案与验收](v06-ace-performance-roadmap.md#order) · [原生性能路线](auto-native-backend-evolution.md#ace-native-performance) · [Auto 中端](ace-middle-end-optimization.md)
 
-**后续优化转向 AACE 实际调用的 Bridge，见 [§6](#aace-bridge)。** 新案与改案待确认。§1～5 保留 2026-12-26 的 Gen1 实验依据。[1481 基线](../../reports/plan-1481.md)和 [1482 配置身份](../../guides/gen1-build-modes.md#spark-identity)已交。[1483](../../plans/1483-ace-cranelift-config-trials.md) 继续按 r1 选型，[1490](../../plans/1490-ace-mir-hotspots.md) 继续按 r1 采样与复核，均保持原样本、分母和门槛。两案只证明各自测过的路径。
+**后续优化转向 AACE 实际调用的 Bridge，见 [§6](#aace-bridge)。** 新案与改案待确认。§1～5 保留 2026-12-26 的 Gen1 实验依据。[1481 基线](../../reports/plan-1481.md)和 [1482 配置身份](../../guides/gen1-build-modes.md#spark-identity)已交。[1483](../../plans/archive/1483-ace-cranelift-config-trials.md) 已按 r1 [完成选型](../../reports/plan-1483.md)，保留 none + backtracking。[1490](../../plans/1490-ace-mir-hotspots.md) 继续按 r1 采样与复核，均保持原样本、分母和门槛。两案只证明各自测过的路径。
 
 **首先回答一个问题。** 修改 AACE 之后，用哪种 Cranelift 配置能最早看到正确结果？同一份 Gen1 如果要运行整批回归，最省时间的配置可能不同。因此同时记录一次修改的等待时间、跑完整批的总时间和构建峰值内存。
 
