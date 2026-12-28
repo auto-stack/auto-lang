@@ -4,6 +4,7 @@
 //! Usage:
 //!   m4-generated-replay prepare-generated <config> <new-absolute-dir>
 //!   m4-generated-replay prepare-handwritten <profile> <new-absolute-dir>
+//!   m4-generated-replay prepare-native-incremental all <new-absolute-dir> (Windows)
 //!
 //! Each command compiles the Auto closure ONCE, lowers to ABC units and writes
 //! `units.bin`, `MANIFEST`, `IDENTITY` to a new directory. Daily tests only
@@ -173,8 +174,12 @@ fn publish(
     if needs_in {
         caps.push(ace_core::source::packages::IN_CAPABILITY.to_string());
     }
-    let ctx =
-        PackageAssemblyContext::new(AssemblyBackend::Av, ProviderChoice::Auto, TargetOs::Linux);
+    let target = if cfg!(windows) {
+        TargetOs::Windows
+    } else {
+        TargetOs::Linux
+    };
+    let ctx = PackageAssemblyContext::new(AssemblyBackend::Av, ProviderChoice::Auto, target);
     let product =
         ace_source_query::modules::packages::compile_package_product_auto_prepared_with_context(
             &inputs,
@@ -245,6 +250,10 @@ fn publish(
         bin.extend_from_slice(&bytes);
     }
     let mut manifest = String::from("m4-1452-replay-frontend/1\n");
+    // The original schema implicitly identifies Linux std.env bytecode.
+    // Bind the Windows variant to the same digest as the unit table.
+    #[cfg(windows)]
+    manifest.push_str("target\twindows\n");
     manifest.push_str(&format!("kind\t{kind}\n"));
     manifest.push_str(&format!("config\t{config}\n"));
     manifest.push_str(&format!("closure\t{closure}\n"));
@@ -310,12 +319,77 @@ fn publish_native(
     Ok(identity)
 }
 
+#[cfg(windows)]
+mod incremental {
+    include!("../tests/m4/incremental_inputs.rs");
+
+    pub(super) fn prepare(out: &std::path::Path) -> Result<(), Box<dyn std::error::Error>> {
+        if !out.is_absolute() {
+            return Err("incremental replay needs a new absolute directory".into());
+        }
+        std::fs::create_dir(out)?;
+        let publish = |tag: &str, mods: &[(String, String)]| -> Result<(), String> {
+            let started = std::time::Instant::now();
+            let id = super::publish_native("incremental", tag, mods, &out.join(tag))?;
+            println!(
+                "PREPARED incremental {tag} identity={id} wall={:.3}s",
+                started.elapsed().as_secs_f64()
+            );
+            Ok(())
+        };
+        let scalar = |tag, src: &str, steps: &[GenStep], cold, at, kind| {
+            publish(tag, &chain_modules("scalar", src, steps, cold, at, kind))
+        };
+        publish("v01-gen-scalar-chain", &scalar_chain_modules())?;
+        publish("v01-lex-bound", &lex_bound_modules())?;
+        publish("v02-store-query-av", &store_query_modules())?;
+        let (src, steps) = scalar_mixed_inputs();
+        scalar("p1453-v01-scalar-100", &src, &steps, 0, -1, 0)?;
+        let (src, steps) = replay_1096_inputs();
+        scalar("p1453-v01-1096", src, &steps, 0, -1, 0)?;
+        let (src, steps) = config_inputs();
+        publish(
+            "p1453-v01-config",
+            &chain_modules("config-document", src, &steps, 0, -1, 0),
+        )?;
+        let (src, _, steps, _) = lex_source_and_steps();
+        scalar("p1453-v02-lexdiags", src, &steps, 0, -1, 0)?;
+        scalar("p1453-v02-coldsub", src, &steps, 1, -1, 0)?;
+        scalar("p1453-v02-tok", src, &steps, 0, 3, 1)?;
+        let (src, steps) = page_inputs();
+        scalar("p1453-v02-page", &src, &steps, 0, -1, 0)?;
+        let (src, _, steps) = invalid_bounds_inputs();
+        scalar("p1453-v02-badbounds", src, &steps, 0, -1, 0)?;
+        let (src, steps) = prior_diagnostic_inputs();
+        scalar("p1453-v02-diagbase", src, &steps, 0, -1, 0)?;
+        scalar("p1453-v02-diag", src, &steps, 0, 0, 2)?;
+        scalar("p1453-v03-reopen", V03_SRC, &reopen_steps(), 0, -1, 0)?;
+        scalar("p1453-v03-edit", V03_SRC, &edit_steps(), 0, -1, 0)?;
+        scalar("p1453-v03-disabled", V03_SRC, &edit_steps(), 2, -1, 0)?;
+        scalar(
+            "p1453-v03-aftererror",
+            V03_SRC,
+            &after_error_steps(),
+            0,
+            -1,
+            0,
+        )?;
+        let (_, mods) = graft_inputs();
+        publish("p1453-v03-graft", &mods)?;
+        Ok(())
+    }
+}
+
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.len() != 3 {
         return Err("usage: m4-generated-replay <prepare-generated|prepare-handwritten> <config> <new-absolute-dir>".into());
     }
     let (kind, config, out) = (args[0].as_str(), args[1].as_str(), PathBuf::from(&args[2]));
+    #[cfg(windows)]
+    if kind == "prepare-native-incremental" && config == "all" {
+        return incremental::prepare(&out);
+    }
     if kind == "prepare-native-generated" || kind == "prepare-native-handwritten" {
         let (nkind, mods) = if kind == "prepare-native-generated" {
             ("observer-generated", generated_observer_sources(config)?)
