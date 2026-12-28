@@ -52,7 +52,7 @@ def make_valid_handoff() -> dict:
             "name": name,
             "frozen_commit": commits[name],
             "frozen_ref": "main",
-            "frozen_cargo_lock_sha256": SAMPLE_SHA64,
+            "frozen_cargo_lock_sha256": cd_kit.PARSER_LOCKS.get(commits[name], SAMPLE_SHA64),
         }
     upstream = {}
     for k in (
@@ -109,6 +109,10 @@ def make_valid_handoff() -> dict:
 def make_valid_station_c_receipt(commit: str = SAMPLE_COMMIT) -> dict:
     return {
         "schema": cd_kit.STATION_C_RECEIPT_SCHEMA,
+        "station": "M8.5-C",
+        "target_triple": "x86_64-pc-windows-msvc",
+        "session_restore_os_error_32_verified": True,
+        "linux_amd64_handoff_manifest_sha256": "a" * 64,
         "host_os": "windows",
         "host_arch": "x86_64",
         "auto_lang_commit": commit,
@@ -116,7 +120,8 @@ def make_valid_station_c_receipt(commit: str = SAMPLE_COMMIT) -> dict:
         "unresolved_diff": 0,
         "silent_fallbacks": 0,
         "checklist_results": {
-            cid: {"status": "PASSED", "evidence": f"Verified {cid} on real Windows 11 x64 MSVC host"}
+            cid: {"status": "PASSED", "evidence": f"Verified {cid} on real Windows 11 x64 MSVC host",
+                  **({"manifest_sha256": "a" * 64} if cid == "C-11" else {})}
             for cid in cd_kit.STATION_C_CHECKLIST_IDS
         },
         "passed": True,
@@ -284,9 +289,28 @@ class TestWindowsCDHandoffAndAntiSpoofing(unittest.TestCase):
         sym["hygiene"]["symlinks_found"] = 1
         self.assertIn(cd_kit.ERR_SYMLINK_FOUND, _codes(cd_kit.validate_handoff_manifest(sym)))
 
+    def test_parser_handoff_pins_each_commit_to_its_own_lock(self) -> None:
+        handoff = make_valid_handoff()
+        parser = handoff["cross_repo_freeze"]["auto-parser"]
+        for pin, lock in cd_kit.PARSER_LOCKS.items():
+            parser.update(frozen_commit=pin, frozen_cargo_lock_sha256=lock)
+            self.assertEqual(cd_kit.validate_handoff_manifest(handoff), [])
+            parser["frozen_cargo_lock_sha256"] = SAMPLE_SHA64
+            self.assertIn(cd_kit.ERR_COMMIT_MISMATCH, _codes(cd_kit.validate_handoff_manifest(handoff)))
+            parser.update(frozen_commit=pin[:10] + "0" * 30, frozen_cargo_lock_sha256=lock)
+            self.assertIn(cd_kit.ERR_COMMIT_MISMATCH, _codes(cd_kit.validate_handoff_manifest(handoff)))
+
     def test_station_c_accepts_windows_x64_and_rejects_spark_aarch64(self) -> None:
         valid_c = make_valid_station_c_receipt(SAMPLE_COMMIT)
         self.assertEqual(cd_kit.validate_station_c_receipt(valid_c, SAMPLE_COMMIT), [])
+        for value in (None, False, 1, "true"):
+            missing = dict(valid_c, session_restore_os_error_32_verified=value)
+            self.assertIn(cd_kit.ERR_INCOMPLETE_CHECKLIST,
+                          _codes(cd_kit.validate_station_c_receipt(missing, SAMPLE_COMMIT)))
+        stale = make_valid_station_c_receipt()
+        stale["checklist_results"]["C-11"]["manifest_sha256"] = "b" * 64
+        self.assertIn(cd_kit.ERR_BUNDLE_MISMATCH,
+                      _codes(cd_kit.validate_station_c_receipt(stale, SAMPLE_COMMIT)))
 
         # Spark Linux aarch64 spoofing Station C MUST be rejected!
         spark_spoof = copy.deepcopy(valid_c)

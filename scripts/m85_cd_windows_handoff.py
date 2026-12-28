@@ -76,6 +76,7 @@ ERR_NOT_PASSED = "M85_CD_NOT_PASSED"
 ERR_HANDOFF_INVALID = "M85_CD_HANDOFF_INVALID"
 ERR_SELF_SIGN_FORBIDDEN = "M85_CD_SELF_SIGN_FORBIDDEN"
 ERR_SYMLINK_FOUND = "M85_CD_SYMLINK_FOUND"
+ERR_BUNDLE_MISMATCH = "M85_CD_BUNDLE_MISMATCH"
 
 HEX40_RE = re.compile(r"^[0-9a-f]{40}$")
 HEX64_RE = re.compile(r"^[0-9a-f]{64}$")
@@ -95,6 +96,15 @@ REQUIRED_10_REPOS: tuple[str, ...] = (
 
 STATION_C_CHECKLIST_IDS: tuple[str, ...] = tuple(f"C-{i:02d}" for i in range(1, 13))
 STATION_D_CHECKLIST_IDS: tuple[str, ...] = tuple(f"D-{i:02d}" for i in range(1, 10))
+
+# The archived M8 handoff remains readable. New deliveries use the same
+# Parser-022 sources with the single missing ace-native dependency locked.
+PARSER_M8 = "d167ed8917f17a4be2f564573f60f3f341b82021"
+PARSER_WINDOWS = "ec94e23571cce8c454720160e29eb6a81109a027"
+PARSER_LOCKS = {
+    PARSER_M8: "e33f47a62a0d4be5f1cfaf0cabdb25ee9507015da83c0143189a8848b6eca640",
+    PARSER_WINDOWS: "8ddfa6ec653e76e984ba0a9567ab7f76a81578ce8020df59b9e454fbd93a9ab8",
+}
 
 
 def _viol(code: str, where: str, detail: str) -> dict[str, str]:
@@ -151,7 +161,19 @@ def _autostack_root(repo_root: Path) -> Path:
 
 
 def build_station_c_checklist(auto_lang_commit: str, auto_parser_commit: str) -> list[dict[str, Any]]:
-    """Return the frozen 12-item Station C (Windows x64) mandatory checklist."""
+    """PLAN-1526 in verification. All items remain unsigned.
+
+    PowerShell 7 commands use the bindings, prerequisites and execution order
+    in docs/guides/m85-windows-intake-and-runbook.md. The full evidence
+    requirements include the independent comparisons and desktop observations.
+    """
+    recovery = (
+        "python -B scripts/m8_c1_three_path_recovery.py --platform windows-x64 "
+        '--gen-next "$D/gen-next.exe" --gen-next-sha256 $GenNextPin --gen1 $G '
+        "--previous-ace $Previous --previous-ace-sha256 $PreviousPin "
+        "--seed-snapshot $Seed --seed-digest $SeedPin --zero-build $Cold "
+        "--frozen-race $Race --race-digest $RacePin --promotions $Stages --promotion-digest $PromotionPin"
+    )
     return [
         OrderedDict([
             ("id", "C-01"),
@@ -159,11 +181,13 @@ def build_station_c_checklist(auto_lang_commit: str, auto_parser_commit: str) ->
             ("milestone_refs", ["M8.5-C", "M5", "M8"]),
             ("required", True),
             ("owner", "auto-lang"),
-            ("claim_cmd", f"git checkout {auto_lang_commit} && git -C ../auto-parser checkout {auto_parser_commit}"),
+            ("claim_cmd", (
+                f"if ((git rev-parse HEAD) -ne '{auto_lang_commit}' -or (git -C ../auto-parser rev-parse HEAD) -ne '{auto_parser_commit}') {{ throw 'wrong candidate' }}"
+            )),
             ("verify_cmd", (
-                "cargo test --offline --locked -p auto-host-runtime --lib ace_impl && "
-                "cargo run --offline --locked -p auto-lang-ace-host --example m8-aace-cli -- check && "
-                "cargo run --offline --locked -p auto-lang-ace-host --example m8-aace-cli -- --ace-impl=auto --sdk-root <WIN_SDK> check"
+                "cargo test --offline --locked -p auto-host-runtime --lib -- ace_impl aace_cli && "
+                "& $Cli --sdk-root \"$P/missing\" --cache-dir \"$P/aace-cache\" --race-cache-dir \"$P/race-cache\" check --project \"$P/apps/counter/src\" && "
+                "& $Cli --ace-impl=auto --sdk-root $WinSdk --cache-dir \"$P/aace-cache\" --race-cache-dir \"$P/race-cache\" check --project \"$P/apps/counter/src\""
             )),
             ("expected_evidence", (
                 "Omitted --ace-impl resolves to RACE (origin=default_omitted, sdk_probed=false, aace_invocations=0); "
@@ -177,11 +201,14 @@ def build_station_c_checklist(auto_lang_commit: str, auto_parser_commit: str) ->
             ("milestone_refs", ["M8.5-C", "M5", "M6"]),
             ("required", True),
             ("owner", "auto-lang"),
-            ("claim_cmd", "vsdevcmd -arch=amd64 -host_arch=amd64 && rustc -vV"),
+            ("claim_cmd", (
+                "rustc -vV"
+            )),
             ("verify_cmd", (
-                "cargo test --offline --locked -p ace-native -- win_msvc && "
-                "dumpbin /HEADERS <out.exe> | findstr /C:\"machine (x64)\" && "
-                "python scripts/m85_cd_windows_handoff.py --check-pe-reject-elf <linux_x64.elf>"
+                "& $Cli --ace-impl=auto --sdk-root $WinSdk --cache-dir \"$P/aace-cache\" --race-cache-dir \"$P/race-cache\" build --project \"$P/apps/counter/src\" --out \"$P/station-c/counter.exe\" --verify-run && "
+                "cargo test --offline --locked -p ace-abi --test conformance -- --test-threads=1 win64 ffi_1b_wide_scalars_1304 ffi_2a_repr_c_struct_enum_1306 && "
+                "python -B scripts/test_m8_sdk_package.py TestM8SdkPackage.test_windows_pe_and_coff_require_real_target_and_valid_layout TestM8SdkPackage.test_guest_elf_and_archives_cannot_be_used_for_windows_or_spark && "
+                "python -B -c \"import sys,pathlib; sys.path.insert(0,'scripts'); import m8_sdk_package as sdk; read=pathlib.Path.read_bytes; pe,elf=map(pathlib.Path,sys.argv[1:]); sys.exit(0 if sdk.inspect_pe_x64(read(pe)).get('valid') and sdk.inspect_pe_x64(read(elf)).get('code')=='aace.sdk/wrong-target' else 1)\" \"$P/station-c/counter.exe\" \"$Bundle/apps/counter/counter.aac.elf\""
             )),
             ("expected_evidence", (
                 "x86_64-pc-windows-msvc PE/COFF machine=0x8664 (AMD64), Win64 shadow-space/calling convention verified, "
@@ -195,10 +222,13 @@ def build_station_c_checklist(auto_lang_commit: str, auto_parser_commit: str) ->
             ("milestone_refs", ["M8.5-C", "M7", "M8"]),
             ("required", True),
             ("owner", "auto-lang"),
-            ("claim_cmd", f"git checkout {auto_lang_commit} && git tag --verify-or-show v0.6-M8"),
+            ("claim_cmd", (
+                "git rev-parse --verify 'v0.6-M7^{commit}'"
+            )),
             ("verify_cmd", (
-                "python scripts/m8_c1_three_path_recovery.py --platform windows-x64 --out <P>/win-c1 && "
-                "python scripts/m8_isolation_audit.py --validate-recovery <P>/win-c1/three-path-recovery.json"
+                "python -B scripts/m7_bootstrap_verify.py --target $Win --gen-next \"$D/gen-next.exe\" --gen1 $G --out \"$P/bootstrap-r1\" && "
+                f'{recovery} --run --path-jobs 1 --out "$P/win-c1" && '
+                f'{recovery} --validate-receipt "$P/win-c1/three-path-recovery.json"'
             )),
             ("expected_evidence", (
                 "Windows Gen1 -> Gen2 -> Gen3 PE fixed point converges byte-identically; all 3 recovery paths "
@@ -212,11 +242,13 @@ def build_station_c_checklist(auto_lang_commit: str, auto_parser_commit: str) ->
             ("milestone_refs", ["M4", "M8.5-C"]),
             ("required", True),
             ("owner", "auto-lang"),
-            ("claim_cmd", f"git checkout {auto_lang_commit}"),
+            ("claim_cmd", (
+                "& \"$EX/m4-checked-events.exe\" prepare --gen1 $G --out \"$P/m4ce-r1\""
+            )),
             ("verify_cmd", (
-                "cargo test --offline --locked -p ace-aac-syntax-conformance --test m4 checked_events && "
-                "cargo test --offline --locked -- lsp_cli_roundtrip_971 && "
-                "cargo test --offline --locked -p ace-aac-syntax -p ace-aac-frontend -p ace-aac-incremental"
+                "cargo test --offline --locked -p ace-aac-syntax-conformance --features portable-frontend --test portable_frontend -- --test-threads=1 m4::checked_events:: && "
+                "cargo test --offline --locked -p ace-aac-syntax-conformance --features portable-frontend --test portable_frontend -- --test-threads=1 --skip m4::checked_events:: --skip ::performance:: && "
+                "cargo test --offline --locked --manifest-path ../auto-ui/Cargo.toml -p auto-lsp --test lsp_cli_roundtrip_971 -- --test-threads=1"
             )),
             ("expected_evidence", (
                 "All 12/12 checked_events cases pass on Windows Gen1 frontend, lsp_cli_roundtrip_971 passes, "
@@ -231,10 +263,13 @@ def build_station_c_checklist(auto_lang_commit: str, auto_parser_commit: str) ->
             ("milestone_refs", ["M5", "M8.5-C"]),
             ("required", True),
             ("owner", "auto-lang"),
-            ("claim_cmd", "mkdir C:\\auto-clean-consumer && set AUTO_ACE_IMPL=auto"),
+            ("claim_cmd", (
+                "python -B scripts/m8_sdk_package.py --target $Win --validate-sdk $WinSdk"
+            )),
             ("verify_cmd", (
-                "cargo test --offline --locked -p auto-host-runtime --lib aace_cli && "
-                "python scripts/m8_sdk_package.py --target x86_64-pc-windows-msvc --out <P>/win-sdk --verify-clean-consumer"
+                "python -B scripts/m8_sdk_package.py --target $Win --verify-relocated --sdk $WinSdk --cli $Cli --workdir \"$P/sdkwork/consumer2\" && "
+                "python -B scripts/test_m8_sdk_package.py && "
+                "Test-WindowsDialectUpgrade"
             )),
             ("expected_evidence", (
                 "Relocatable Windows SDK verified with 0 symlinks, 0 absolute host paths, plugin upgrade/rollback tested, "
@@ -248,10 +283,14 @@ def build_station_c_checklist(auto_lang_commit: str, auto_parser_commit: str) ->
             ("milestone_refs", ["M6", "M8.5-C"]),
             ("required", True),
             ("owner", "auto-lang"),
-            ("claim_cmd", f"git checkout {auto_lang_commit}"),
+            ("claim_cmd", (
+                "& \"$EX/prepare_1398.exe\" \"$P/dll\" $Win"
+            )),
             ("verify_cmd", (
-                "cargo test --offline --locked -p ace-abi -p ace-foreign-contract && "
-                "cargo test --offline --locked -p auto-lang-ace-host -- m6_inprocess_service"
+                "cargo test --offline --locked -p ace-abi --test conformance -- --test-threads=1 ffi_3a_general_callback_1309 ffi_3b_slice_async_parity_1310 win64 CancelScope cancel_scope && "
+                "cargo test --offline --locked -p ace-av --test conformance -- --test-threads=1 sync_cancel_1230::sync_cancel_1230_v01_ && "
+                "cargo test --offline --locked -p ace-av --features test-toolchain --test plan1398_dynamic_scalar --test p1007_foreign_views --test p1007_event_ports --test p1007_event_provider_threads -- --test-threads=1 --skip process_abi_matches_native && "
+                "cargo test --offline --locked -p auto-lang-ace-host --test m6_inprocess_service -- --test-threads=1"
             )),
             ("expected_evidence", (
                 "Win64 struct/float/int ABI, real MSVC DLL export loading, reentrant callbacks, async cancellation "
@@ -265,10 +304,14 @@ def build_station_c_checklist(auto_lang_commit: str, auto_parser_commit: str) ->
             ("milestone_refs", ["M7", "M8.5-C"]),
             ("required", True),
             ("owner", "auto-lang"),
-            ("claim_cmd", f"git checkout {auto_lang_commit} && git -C ../auto-parser checkout {auto_parser_commit}"),
+            ("claim_cmd", (
+                "& \"$D/gen-next.exe\" --build-generator --target windows-x64-msvc $G $ParserRoot \"$P/win-gen\" 900"
+            )),
             ("verify_cmd", (
-                "cargo test --offline --locked -p auto-lang-ace-host -- m7_aav_full_diff m7_aa2r_full_diff && "
-                "python scripts/m7_bootstrap_verify.py --target x86_64-pc-windows-msvc --out <P>/win-m7"
+                "python -B scripts/m85_windows_seed.py verify --seed $Seed --digest $SeedPin --out $Cold && "
+                "cargo test --offline --locked --manifest-path ../auto-parser/Cargo.toml -p auto-parser-dialect --test plan022_pure_auto_generator -- --test-threads=1 && "
+                "cargo test --offline --locked -p ace-aac-syntax-conformance --test m7_generated_frontend_default -- --test-threads=1 && "
+                "cargo test --offline --locked -p ace-aac-gen1-conformance --test certification -- cert_v04_ledger cert_manifest_and_ledger"
             )),
             ("expected_evidence", (
                 "Pure-Auto frontend regenerated on Windows matches Spark grammar digest; Gen2==Gen3 PE fixed point verified; "
@@ -282,9 +325,12 @@ def build_station_c_checklist(auto_lang_commit: str, auto_parser_commit: str) ->
             ("milestone_refs", ["M8", "M8.5-C"]),
             ("required", True),
             ("owner", "auto-lang"),
-            ("claim_cmd", "set CARGO_NET_OFFLINE=true"),
+            ("claim_cmd", (
+                "$env:CARGO_NET_OFFLINE = 'true'"
+            )),
             ("verify_cmd", (
-                "python scripts/m8_b3_install_upgrade_verify.py --target x86_64-pc-windows-msvc --out <P>/win-b3"
+                "python -B scripts/m8_b3_install_upgrade_verify.py --run --target $Win --sdk $WinSdk --cli $Cli --out \"$P/sdkwork/b32\" && "
+                "python -B scripts/test_m8_b3_install_upgrade_verify.py"
             )),
             ("expected_evidence", (
                 "Cold install v1 -> atomic upgrade v2 preserving UTF-8 user data SHA-256 -> corrupt package pre-activation "
@@ -298,12 +344,14 @@ def build_station_c_checklist(auto_lang_commit: str, auto_parser_commit: str) ->
             ("milestone_refs", ["M4", "M8.5-C", "Parser-021"]),
             ("required", True),
             ("owner", "auto-lang"),
-            ("claim_cmd", f"git checkout {auto_lang_commit}"),
+            ("claim_cmd", (
+                "cargo test --offline --locked -p ace-aac-incremental-conformance --test session_restore --no-run"
+            )),
             ("verify_cmd", (
-                "cargo test --offline --locked -p ace-aac-syntax-conformance -- session_restore --nocapture"
+                "foreach ($round in 1..10) { cargo test --offline --locked -p ace-aac-incremental-conformance --test session_restore -- --test-threads=1 --nocapture; if ($LASTEXITCODE) { throw \"session_restore round $round failed\" } }"
             )),
             ("expected_evidence", (
-                "session_restore.rs:476 tempdir/handle cleanup completes cleanly on Windows with 0 OS error 32 "
+                "session_restore.rs:476 and the strict restore failure case (historical line 944) tempdir/handle cleanup completes cleanly on Windows with 0 OS error 32 "
                 "(ERROR_SHARING_VIOLATION) failures across repeated runs."
             )),
             ("status", STATION_C_PENDING_STATUS),
@@ -314,10 +362,16 @@ def build_station_c_checklist(auto_lang_commit: str, auto_parser_commit: str) ->
             ("milestone_refs", ["M4", "M8", "M8.5-C"]),
             ("required", True),
             ("owner", "auto-ui"),
-            ("claim_cmd", "git -C ../auto-ui checkout 05c8068f511bc04f9109745adcf9a6f2451b6116"),
+            ("claim_cmd", (
+                "git -C ../auto-ui rev-parse HEAD && "
+                "cargo build --offline --locked --manifest-path ../auto-ui/Cargo.toml -p auto-ui-runtime --features age-renderqueue --example age_renderqueue --test plan169_age_renderqueue"
+            )),
             ("verify_cmd", (
-                "cargo test --offline --locked --manifest-path ../auto-ui/Cargo.toml -p auto-lsp -p age-ace-session -p auto-ui-tools && "
-                "cargo test --offline --locked -p auto-ape"
+                "cargo test --offline --locked --manifest-path ../auto-ui/Cargo.toml -p auto-lsp --test lsp_cli_roundtrip_971 --test lsp_ace_diagnostics_971 --test integration_test --test lsp_protocol_test -- --test-threads=1 && "
+                "cargo test --offline --locked --manifest-path ../auto-ui/Cargo.toml -p age-ace-session --test m4_aace_checked_events --test m6_aace_age_session -- --test-threads=1 --nocapture && "
+                "cargo test --offline --locked --manifest-path ../auto-ui/Cargo.toml -p auto-ui-tools --test m4_aace_component_event_arguments --test m6_aace_component_session -- --test-threads=1 --nocapture && "
+                "cargo test --offline --locked --manifest-path ../auto-ui/Cargo.toml -p auto-ui-runtime --features age-renderqueue --test plan169_age_renderqueue -- --test-threads=1 && "
+                "cargo test --offline --locked -p auto-ape --lib --tests"
             )),
             ("expected_evidence", (
                 "Real Windows desktop windowing, IDE/LSP diagnostics/hover/goto-def, AGE session & component host pass "
@@ -331,14 +385,18 @@ def build_station_c_checklist(auto_lang_commit: str, auto_parser_commit: str) ->
             ("milestone_refs", ["M8.5-C", "M8.5-D"]),
             ("required", True),
             ("owner", "auto-lang + auto-ui"),
-            ("claim_cmd", "rustup target list --installed | findstr x86_64-unknown-linux-gnu"),
+            ("claim_cmd", (
+                "rustup target list --installed && "
+                "zig version"
+            )),
             ("verify_cmd", (
-                "python scripts/prepare_x64_station_d_bundle.py --out <P>/x64-app-bundle && "
-                "python scripts/verify_elf_bundle.py --machine EM_X86_64 <P>/x64-app-bundle"
+                "python -B scripts/prepare_x64_station_d_bundle.py --work-dir \"$P/xw\" --seed-workspace \"$Seed/workspace\" --seed-manifest-sha256 $SeedPin --station-a-manifest \"$P/spark/bundle-manifest.json\" --windows-sdk $WinSdk --cli $Cli --emitter \"$D/emit-linux-amd64.exe\" --expected-commit $Sha --out $Bundle && "
+                "python -B scripts/verify_elf_bundle.py --machine EM_X86_64 --expected-commit $Sha --expected-sha256 (Get-ContentDigest \"$Bundle/bundle-manifest.json\") $Bundle"
             )),
             ("expected_evidence", (
                 "Same-revision x86_64-unknown-linux-gnu ELF64 app bundle (counter, notes, explorer, launcher, autoterm, settings) "
-                "plus offline x64 SDK/aav emitted with 0 symlinks and EM_X86_64=62 verified for Station D."
+                "plus offline x64 SDK/aav emitted with 0 symlinks and EM_X86_64=62 verified for Station D. "
+                "C-11.manifest_sha256 must equal linux_amd64_handoff_manifest_sha256 and the bundle manifest SHA-256."
             )),
             ("status", STATION_C_PENDING_STATUS),
         ]),
@@ -348,10 +406,11 @@ def build_station_c_checklist(auto_lang_commit: str, auto_parser_commit: str) ->
             ("milestone_refs", ["M8.5-C"]),
             ("required", True),
             ("owner", "auto-lang + auto-ui"),
-            ("claim_cmd", "python -c \"import platform; print(platform.system(), platform.machine())\""),
+            ("claim_cmd", (
+                "python -B scripts/m85_cd_windows_handoff.py --validate-handoff $Handoff"
+            )),
             ("verify_cmd", (
-                "python scripts/m85_cd_windows_handoff.py --validate-c-receipt <P>/station-c-windows-receipt.json "
-                "--handoff <P>/windows-cd-handoff-manifest.json"
+                "python -B scripts/m85_cd_windows_handoff.py --validate-c-receipt $CReceipt --handoff $Handoff --bundle $Bundle"
             )),
             ("expected_evidence", (
                 "Receipt passes m85.station-c-windows-receipt/1 gate with host_os=windows, host_arch=x86_64, "
@@ -527,7 +586,7 @@ def build_station_d_checklist(auto_lang_commit: str, auto_os_commit: str, auto_o
 
 
 def collect_cross_repo_freeze(repo_root: Path) -> tuple[dict[str, Any], dict[str, Any]]:
-    """Load PLAN-1516 10-repo freeze baseline and refresh live auto-lang HEAD + auto-os-distro lock."""
+    """Start from PLAN-1516 and bind the actual language, parser and distro inputs."""
     autostack = _autostack_root(repo_root)
     p1516_path = autostack / "plan-artifacts/plan-1516/m8-c2-final/m85-migration-freeze-manifest.json"
     if not p1516_path.is_file():
@@ -566,7 +625,20 @@ def collect_cross_repo_freeze(repo_root: Path) -> tuple[dict[str, Any], dict[str
                 tags["v0.6-M8"] = v06_m8_tag
                 rec["tags"] = tags
         elif name == "auto-parser":
-            ap_dir = autostack / "auto-parser"
+            ap_dir = repo_root.parent / "auto-parser"
+            if not ap_dir.is_dir():
+                ap_dir = autostack / "auto-parser"
+            if (entry["frozen_commit"] != PARSER_M8
+                    or entry.get("frozen_cargo_lock_sha256") != PARSER_LOCKS[PARSER_M8]):
+                raise RuntimeError("unexpected PLAN-1516 Parser baseline")
+            if (_git_output(ap_dir, ["rev-parse", "HEAD"]) != PARSER_WINDOWS
+                    or _git_output(ap_dir, ["status", "--porcelain"]) != ""
+                    or sha256_file(ap_dir / "Cargo.lock")[0] != PARSER_LOCKS[PARSER_WINDOWS]):
+                raise RuntimeError("expected clean Windows-compatible Parser-022 checkout and lock")
+            rec["m8_baseline_commit"] = PARSER_M8
+            rec["frozen_commit"] = PARSER_WINDOWS
+            rec["frozen_ref"] = _git_output(ap_dir, ["rev-parse", "--abbrev-ref", "HEAD"]) or "HEAD"
+            rec["frozen_cargo_lock_sha256"] = PARSER_LOCKS[PARSER_WINDOWS]
             ap_m8 = _git_output(ap_dir, ["rev-parse", "--verify", "v0.6-M8^{commit}"])
             if ap_m8:
                 tags = OrderedDict(rec["tags"])
@@ -882,11 +954,14 @@ def validate_handoff_manifest(data: Any) -> list[dict[str, str]]:
                     f"invalid 40-hex commit: {commit!r}",
                 ))
         if isinstance(repos.get("auto-parser"), dict):
-            if not str(repos["auto-parser"].get("frozen_commit", "")).startswith("d167ed8917"):
+            parser_repo = repos["auto-parser"]
+            parser_commit = parser_repo.get("frozen_commit")
+            if (not isinstance(parser_commit, str) or parser_commit not in PARSER_LOCKS
+                    or parser_repo.get("frozen_cargo_lock_sha256") != PARSER_LOCKS[parser_commit]):
                 viols.append(_viol(
                     ERR_COMMIT_MISMATCH,
                     "$.cross_repo_freeze.auto-parser.frozen_commit",
-                    "expected auto-parser@d167ed8917",
+                    "expected a frozen Parser-022 commit and its exact Cargo.lock",
                 ))
         if isinstance(repos.get("auto-os"), dict):
             if not str(repos["auto-os"].get("frozen_commit", "")).startswith("5c9024a85b"):
@@ -1092,6 +1167,18 @@ def validate_station_c_receipt(
         ))
 
     viols.extend(_validate_checklist_results(data.get("checklist_results"), STATION_C_CHECKLIST_IDS, "$.checklist_results"))
+    if data.get("station") != "M8.5-C" or data.get("target_triple") != "x86_64-pc-windows-msvc":
+        viols.append(_viol(ERR_WRONG_HOST_PLATFORM, "$.target_triple", "expected Station C and Windows x64 MSVC"))
+    if data.get("session_restore_os_error_32_verified") is not True:
+        viols.append(_viol(ERR_INCOMPLETE_CHECKLIST, "$.session_restore_os_error_32_verified",
+                           "C-09 requires Windows session cleanup verification"))
+    digest = data.get("linux_amd64_handoff_manifest_sha256")
+    items = data.get("checklist_results")
+    c11 = items.get("C-11") if isinstance(items, dict) else None
+    if (not isinstance(digest, str) or not HEX64_RE.fullmatch(digest)
+            or not isinstance(c11, dict) or c11.get("manifest_sha256") != digest):
+        viols.append(_viol(ERR_BUNDLE_MISMATCH, "$.checklist_results.C-11.manifest_sha256",
+                           "C-11 must pin the same AMD64 preparation manifest as the receipt"))
 
     if data.get("passed") is not True:
         viols.append(_viol(ERR_NOT_PASSED, "$.passed", "Station C receipt `passed` must be true"))
@@ -1185,6 +1272,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--out", type=Path, help="Output directory for --emit")
     parser.add_argument("--validate-handoff", type=Path, metavar="FILE", help="Validate m85.windows-cd-handoff/1 JSON")
     parser.add_argument("--validate-c-receipt", type=Path, metavar="FILE", help="Validate m85.station-c-windows-receipt/1 JSON")
+    parser.add_argument("--bundle", type=Path, help="Station C AMD64 output (default: x64-app-bundle beside receipt)")
     parser.add_argument("--validate-d-receipt", type=Path, metavar="FILE", help="Validate m85.station-d-vmware-receipt/1 JSON")
     parser.add_argument("--handoff", type=Path, metavar="FILE", help="Optional handoff manifest pinning expected auto_lang_commit")
     parser.add_argument("--expected-commit", type=str, default=None, help="Explicit expected 40-hex auto_lang_commit")
@@ -1215,11 +1303,30 @@ def main(argv: list[str] | None = None) -> int:
             print(f"  - [{v['code']}] {v['where']}: {v['detail']}", file=sys.stderr)
         return 1
 
-    expected_commit = args.expected_commit or _expected_commit_from_handoff(args.handoff)
-
     if args.validate_c_receipt is not None:
         data = json.loads(args.validate_c_receipt.read_text(encoding="utf-8"))
-        viols = validate_station_c_receipt(data, expected_auto_lang_commit=expected_commit)
+        if args.handoff is None:
+            viols = [_viol(ERR_COMMIT_MISMATCH, "$.auto_lang_commit", "Station C requires --handoff")]
+        else:
+            handoff = json.loads(args.handoff.read_text(encoding="utf-8"))
+            viols = validate_handoff_manifest(handoff)
+            if not viols:
+                repos = handoff["cross_repo_freeze"]
+                expected_commit = repos["auto-lang"]["frozen_commit"]
+                if args.expected_commit is not None and args.expected_commit != expected_commit:
+                    viols.append(_viol(ERR_COMMIT_MISMATCH, "$.auto_lang_commit", "conflicting handoff and commit pins"))
+                if repos["auto-parser"]["frozen_commit"] != PARSER_WINDOWS:
+                    viols.append(_viol(ERR_COMMIT_MISMATCH, "$.cross_repo_freeze.auto-parser",
+                                       "the historical Parser lock cannot authorize Windows Station C"))
+                viols.extend(validate_station_c_receipt(data, expected_auto_lang_commit=expected_commit))
+        if not viols:
+            import struct
+            from verify_elf_bundle import audit
+            try:
+                audit(args.bundle or args.validate_c_receipt.parent / "x64-app-bundle",
+                      data["auto_lang_commit"], data["linux_amd64_handoff_manifest_sha256"])
+            except (OSError, KeyError, TypeError, ValueError, struct.error) as exc:
+                viols.append(_viol(ERR_BUNDLE_MISMATCH, "$.checklist_results.C-11", str(exc)))
         if not viols:
             print(f"m85_cd_windows_handoff --validate-c-receipt: PASS ({args.validate_c_receipt}, 0 violations)")
             return 0
@@ -1229,6 +1336,7 @@ def main(argv: list[str] | None = None) -> int:
         return 1
 
     if args.validate_d_receipt is not None:
+        expected_commit = args.expected_commit or _expected_commit_from_handoff(args.handoff)
         data = json.loads(args.validate_d_receipt.read_text(encoding="utf-8"))
         viols = validate_station_d_receipt(data, expected_auto_lang_commit=expected_commit)
         if not viols:
