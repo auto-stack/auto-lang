@@ -185,6 +185,47 @@ Spark 主检出 master 只负责本案取号与计划簿记。Windows x64 在 `D
 - C-10 `auto-ui@05c8068f511bc04f9109745adcf9a6f2451b6116`，P/sdkwork/c10-r8/audit.json SHA-256 `f4df69f62dffeae1482e88d027463d110541ae70728229e84425c849a5b7d8da`。总 608.217s，包装退出 1。三驱动冷制备 63.397 / 66.487 / 68.965s。默认 LSP、AGE、tools 与无窗 RQ 分别 12、61、2、3 全过，tools 原过滤 16。显式 UI-290/291/295/296 分别 9/10（exit 101，唯一仍是 PLAN-1482 的拒绝分类差异）、10/10、8/8、8/8。8 组准备 349.577s，测试命令 46.178s，内部运行 36.240s。29 项输入与 M5PS 摘要未变。IDE 七组双轨原断言含负控 9/14，实际 9.414s，14 次磁盘不改、Job 归零。跨目录跳转和悬停正确，诊断一轨 source.unsupported、另一轨 source.syntax.5/8/9；nested 拒绝 unsupported-path 无降级，flat 仅显式正常，direct 缺符号，package 双轨诊断未通过。Windows 会话锁定时不注入输入。该 UI 版本 PLAN-169 真窗未接显式 AACE 会话，待外仓决策与交付。
 
 
+
+### T-02～T-08 · 2026-12-28 晚 Windows 固定组与首次差异
+
+- C-02 在 fee692ff36 重新编译 ace-text-runtime（0.640s）、a2x-worker（8.662s），P/t05/five.py prepare 64.058s，沿用同版 sdk8、正式 CLI、path2-r8 和 AMD64 交接树，run 22.188s，dumpbin 0.697s。全部命令退出 0，六应用 30/30，异构格式拒绝 6/6，AAV 活跃分配归零 6/6。24 份原生映像均 PE32+ AMD64，Direct AC / AAC 仅 Kernel32!ExitProcess，A2R / AA2R 9 DLL、84 导入。两轮 24 对程序完整字节 0/24 相等，代码段 24/24 相等。12 个 Direct AC / AAC 仅 COFF 时间戳不同，AA2R 另有调试时间戳及 GUID，A2R 再有 a2x_runtime.rs、generated.rs 的运行目录差异，未归类字节 0。未作归一化，不影响自举原始 PE 独立判据。P/t05/c02-fee/pe-byte-comparison.json SHA-256 `794b243d6f3cd969c260ccb2561115ff9e9904a7d2d1daaf067e04239bd54c28`，P/t05/five/run-1hjpq0fs/five-paths.json `155c192cc0910d2a1891be69698f1bc587751e9062e670efbb16626023e2ed25`。
+- C-03 同版四份 Gen2 Boot 的 PE 均为 `22717d549fdea37db6032deaa7e9bdb302260dd7284659819ab6d48fdebd7ea8`，各 s.abc 均为 `c94a8f280ffd1cccea0171e8f339dd81b20035687392309c188acc602d89958e`。尚未签收 Gen3。
+- C-04 P/fnext8p、fnext8r：cargo t ace-aac-syntax ace-aac-frontend ace-aac-incremental --prepare-only --debug-tools 整条 278.381s，--run-prepared 761.927s，均退出 0。发现耗时 0.600 / 0.597 / 2.913s，运行 24.373 / 706.412 / 26.265s。实跑 71/71、167/167、41/41，未运行 0。前端原忽略仍为 3 项，checked_events 17 项含原 12 项及 5 项 camera 均通过，CJK / emoji / CRLF、诊断范围和阶段等均实跑。child_validation 均有效。
+- C-06 P/t05/c06-fee/summary.json `09460476f132ccedf466b570c4a0b9f90cb42f6f4467374c76336a052758c6a0`。新制备工具 92.935s，夹具 1.162s，核 34 份文件，C 17 导出、Rust 18 导出。首轮采证误取 Rust 不含的 manifest_b64 字段，脚本 KeyError 退出 1，保留 probe-red.json。按实际 Rust 描述符复核。手册四组 87.052s 准备、0.992s 发现，37 项，混合 Linux 的 process_abi_matches_native 按原规则排除 1。6+7+18+5=36 全过（2.750s），含取消和晚到回调、资源单次释放、4 MiB 零拷贝、装卸重载与拒控，无临时残留。
+- C-03 / C-07 P/fgen8p、fgen8r：cargo t ace-aac-gen1 ace-aac-bridge ace-native 两段整条 603.241s（准备 0）、187.144s（执行 1），发现 1.569 / 0.357 / 5.719s，执行 20.814 / 0.957 / 156.613s。Gen1 85/88、桥 13/13、native 547/547。原排除 1 / 0 / 2，另有 33 项 Spark 独占目标不计。Gen1 三红为 Boot 仍断言 rustc、迁移仅复制七件缺 v3 preparation.receipt.json，语料 28 个实跑无值差但 11.213s 超 10s。
+- C-07 P/cl14plus.py 逐代对 47 个文件、821 行原序和 14 字段核查。r8 Gen1 状态序 SHA-256 `70008d5e11f36814c6d0cfba2c7bc5320bc70ebdd3392ecd8547a5493770442c`，11 / 110 / 23 个拒绝均未执行，27 诊断分类与 67 Python 具名边界对应。1143 的 116 项原始身份均有唯一对应且源和 oracle 不变，其中 37 PASS、4 FAIL、75 named_gap。这里仅对照 1509，非全量 CL 证书。
+- r7 与 r8 Gen2 都跑满 752/821，复用 0，内部退出 101。r8 整条 1107.447s，639 PASS、4 FAIL、102 named_gap、7 adapter_error、69 无配对。7 项为 av.parity.1124 的 json-dynamic-tree、json-encodable-schema、json-csv-packages、numbers-exact、pretty-bytes、graft-own-names 和 av.parity.1368.json-dup-type-and-recovery，前 6 项在 1143 内。父申请 25000ms，worker 当前截为 15000ms。单独诊断 P/t05/gen2-diag-cap25（非正式，保留原收据）沿用 1504 显式子代 25/30s 窗口、重放 117 项、复用 635 项，310.531s 仍退出 101，5 项超时。未提高正式时限。P/timing8 仅性能分析，单独从 r8 正式 ABC 生成与原 PE 完全相同的副本和 map。39,540 字节 JSON 输入生成 150,838 字节 MIR 对应的 ABC，采样约 30.063s，代码段内 1644 个样本中 427 个落在 mn_coll_frame_leave 附近。跨负载对照差异大，不能仅据采样归因。
+- C-10 解锁后 P/sdkwork/desktop2 真窗重放 47.799s 退出 1。drop-input 和 disconnect 通过，direct、rq 首帧后未在原时限内更新状态，hold-camera、legacy-ui 超时，reject-age 报 RenderHost connection failed，compare 缺输入。此时存在并发外部编译及图形任务，观测 CPU 100%，未据此判绿。
+
+
+### T-02～T-08 · 2026-12-28 Windows 自举截止与固定组
+
+- fee692ff36 的 P/bootstrap-r8 普通链 5440.919s，P/win-c1-r8 三路 5596.570s，均退出 1。4 份 Gen2 Compiler 与 Boot 各自 PE 和 s.abc 同字节。普通、冻结 RACE、上一版 ACE、零 Auto 分别在 Gen3 Compiler 编译 4200.102 / 4200.105 / 4200.098 / 4200.266s 超时，尚未生成 Gen3 的 s.abc 或执行其 Boot。4 路有重叠并发且同机存在其他重负载，不推断纯编译耗时。r7 属早版，不能为 r8 转签。
+- P/fabi8p、fabi8r 的 cargo t ace-source ace-abi ace-foreign-contract 分段 702.027s（退出 0）、940.709s（退出 1）。发现 1.302 / 4.052 / 0.552s，执行 163.033 / 767.785 / 0.812s。1457/1457（另排除 1）、453/459、75/75。source_crt 两例超出 cl 限制，avrs_tls_1123 v02 运行超时、v03 编译超时，avc_1219 与 stdlib_autodown_ffi_1293 缺 sqlite-provider。
+- C-10 P/sdkwork/desktop3 38.54s 退出 1。drop-input、disconnect、reject-age 过，direct 清理超时，rq 和 hold-camera 未收到新应用状态，legacy-ui 未派发，compare 缺输入。观测到其他图形任务与 CPU 饱和，未收录相机改变为成功。
+- 8fdf05c4f1 修正 Windows AC Boot 身份和 v3 工具迁移测试，保留七件缺回执及缺桥负控。为 ABI 固定组补 sqlite-provider。制备二进制标志搜索改用 skip_until，所有截断、重叠和非 UTF-8 情形仍与逐字节对照一致。仅在 Windows 准入真实显式 Gen2/Gen3 子代且与 1504 原请求吻合时，编译步骤使用 25s。普通阶段、父时限、显式覆盖和已有大小分级不变。r9b-marker 与 r9b-budget 1+4 项通过。对旧制备重放身份和迁移均过，28 探针无值差仍超 10s（13.059s、15.863s）。P/timing8/json-low9 同一诊断输入退出 0，产物逐字节等同，27.259s 仍高于 25s。
+
+
+### T-02、T-05、T-06 与 T-08 · 2026-12-28 Windows 独立重放
+
+- r8 的负收据 P/station-c/station-c-windows-receipt.json（SHA-256 e6f4394e599135aedd8f074f50f1e8ce7e421a5e43ca2b8ef0bca44de2e0d07e）保留在 fee692ff36，不转签。C-03、06、07、10 未通过，C-12 阻断。本地仅核同提交 7 条，python -B scripts/m85_cd_windows_handoff.py --validate-c-receipt 配原 1524 清单和期望提交退出 1（0.296s），共 10 违例，另三条为旧 auto-lang 与 auto-parser 身份不匹配。C-11 静态通过不能授权来宾实跑。
+- 8fdf05c4f1d34649b5a01694b6c1a4d0d79da9df 已 rebase/push 至 plan-1526-dev。P/core9.py 离线 runtime-release 0.321s、工具 7.367s、prepare-gen1 --mode release --cold 224.407s，均退出 0。原工具按摘要保留在 P/frozen8。P/fgen9p、fgen9r 的 cargo t ace-aac-gen1 --prepare-only --debug-tools 与 --run-prepared 13.425 / 19.283s，发现 1.706s、运行 16.915s。93/93（含新增 5 项），原排除 1，未运行 0。语料 28 个探针组整例耗时 8.540s，10s 门通过。P/fabi9p、fabi9r 的 ace-abi 17.752 / 205.320s，发现 1.563s、运行 202.874s。459/459，排除 0、未运行 0。四个命令均退出 0，两组 child_validation 均有效。sqlite-provider 配齐，其他 4 项原时限下重放绿。
+- P/sdkwork/desktop4 原 10s 门和 5s 等待均未改，连续 30s 无其他窗口/编译任务后，启用 AUTO_PLAN060_DIAG 和真实 SendInput 复核，整轮 30.40s 退出 1。两条直绘和 RQ 路径的前台、窗口归属与按钮命中均经核实。日志记录 PointerMoved（73.6、31.2），发送按下与抬起各返回 1，但无对应应用事件、无 application-1.json。仍 3/8，compare 明示缺输入，direct 清理退出 0。此前首帧和点击前的第二次呈现不计为相机变化。无新 UI 交付，尚未核实双轨相机。
+
+
+### T-02 与 T-08 · 2026-12-28 Windows 三代与补充组
+
+- 早版 c294ae0833 的 P/bootstrap-r7/windows-bootstrap.json（SHA-256 ef8c6992ee350cdb8014183a66956a2b4d0a0f48de7deffe0b8dfc608007c753）普通链完整退出 0，8898.815s。Gen3 Compiler 编译 4196.083s、Boot 3358.058s。Gen2→Gen3 PE 与 s.abc 分别逐字节一致。仅证明该次普通链。8fdf05c4f1 的普通与独立三路 P/r9-g2-compare.json，四份 Gen2 Compiler PE 2c6d1043b0786288c730bbe8b7c77637dc3ebf44c599bd70cdac5f641f5ed3a0、s.abc 6efbe056e48553c5b913151f62c2f913db224fe2870f6bda9c48953bafb0e862，Boot 与前轮两项摘要相同。各自工具均为新 worker ead508cd0cdd302105418c4890add675a0565803c8befca3f1b8941b406d0033。
+- cargo t ace-av 两段准备 / 执行 89.170 / 514.95s（0 / 1），发现 3.233s、运行 509.227s。P/fav9r 2635/2642，原条件排除 1、未运行 0。原归档 7 项串行 10.59s 首次诊断 3 项因未带 rustup 工具链环境而在运行库身份拒绝，不能替代。按 rustup show active-toolchain 还原 RUSTUP_TOOLCHAIN 再重放 21.40s，内部 17.659s，同 7 项原因全部复现，nextest 退出 100。高精度小数 2 秒执行超时。1286 shard 5 和 1278 两项在 std::decimal 字节 7246 处拒绝 else if（1466），装配面语法只收块。1235 V03 的 API 参考少 8 项（1466 的 3 项舍入标记与 1480 的 5 项异步接口）。httpclient_1184 的 1369 用例 A2PY 报 l2_out 读已移动，1466 在 RecordCtor 写入 moved_locals 的分支传播待验证。1147 旧拒控要求禁止 f64，1448 后实际支持并返回 0。ct_cancel 的执行计数期望 1 实际 0，1478 已在执行前取消。
+- cargo t ace-a2x ace-adapters 两段 74.130 / 188.70s（0 / 1），发现 6.524 / 0.314s、运行 172.627 / 6.782s。P/fa2x9r 728/729、131/131，分别排除 15、6，未运行 0。boundaries::manifest_face_only_sanctioned_dependencies 拒绝 1499 引入的 a2x-rust 对 ace-native 的开发依赖，归档单例 8.87s 退出 100 复现。各组 child_validation 有效。以上归因基于源码对照，未在 3425d10ce6 独立重跑，不作基面豁免，不修改题面和限额。产品修复按仓约另案。
+
+
+### T-07、T-08 · 2026-12-28 Windows 候选 8fdf05c4f1 的静态交接与语料
+
+- 四个工具相关源文件或测试配置相对 fee692ff36 变动。复核 CLI（SHA-256 f627e42fa97ecfcb1c78acedffee4f21e407a9913a48f12f18b986f27a34887e）、M4CE、既有 SDK、AA2R 快照及运行时，身份未变。发射器已重编，P/bundle9.py 复用未变输入，以 8fdf05c4f1 冻结并重建 P/x64-app-bundle-r9，39.29s。清单 SHA-256 77b072b9b52527e81b5033689ca51fd9eb46b04e83a9081e970fa73e61de225b。verify_elf_bundle.py 3.09s，104 文件、17 个 EM_X86_64、0 链接，制备和验证均退出 0。错摘要与旧提交分别按预期退出 1（0.15 / 0.15s）。六样例五路径重放 27.632s 退出 0，30/30、同架构 ELF 格式拒控 6/6。来宾未执行，动态库解析未实证，D 尚未授权。
+- P/cl9.py 本轮离线冻结 25.646s，Gen1 643.860s，均退出 0。P/cl14plus9.py 对 P/t05/cl-r9/gen1-e8wwr7zm 比对 Spark 1509，47 文件、821 行、14 字段差 0，实跑 752、复用 0，646 PASS、4 FAIL、102 named_gap、69 无配对。原 1143 的 116 项逐一映射，37 PASS、4 FAIL、75 named_gap，源与 oracle 变化 0。自动确认 11/110/23 拒控均未执行，27 个诊断分类和 67 个 Python 边界仍单列。
+- P/ntfs-deps9.json 记录 NTFS 原地压缩闲置的 P/target/debug/deps，限定单硬链接、无 reparse point 的 1379 个编译中间文件，12,176,262,107 字节。逐文件 SHA-256 复核 1379/1379，未删除。P/ntfs-cache.json 另记 P/target/debug/incremental 的 78,674 件 NTFS 压缩。自动审批拒绝删除该缓存及空的 D:/autostack/.wt/fix-1526-parser-lock 组目录，两处保留。
+
 ## 10. 待澄清事项
 
 - T-01 由语言仓核对冻结版与现行 Windows 实现，确定受影响上游重验范围。涉及改变固定点判据或跨仓协议的决策，先提交设计复核，沿用现行验收条件直至确认。
