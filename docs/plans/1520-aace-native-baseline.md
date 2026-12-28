@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1520
-status: drafting
+status: executing
 feature_name: aace-native-baseline
 author: [Codex]
 created_at: 2026-12-28
@@ -20,7 +20,7 @@ total_steps: 6
 
 ## 0. 变更摘要
 
-**新增，待确认。** 把计量入口从 Rust 种子制备移到显式 AAC 编译用户工程和下一代。为中端筛选最多一条规则，同时给共享后端提供逐阶段基线。本案不做优化。
+**r1 已获确认，Spark 执行中。** 把计量入口从 Rust 种子制备移到显式 AAC 编译用户工程和下一代。为中端筛选最多一条规则，同时给共享后端提供逐阶段基线。本案不做优化。
 
 ## 1. 目标
 
@@ -85,7 +85,7 @@ cargo t ace-aac-gen1 ace-aac-bridge ace-aac-frontend ace-facade
 
 ## 8. 执行步骤
 
-确认后在 Spark 从已验 `master` 建 `$HOME/autostack/.wt/lang-1520/auto-lang`、`plan-1520-dev`。登记唯一材料根 `P="$HOME/autostack/plan-artifacts/plan-1520"` 的 owner、用途、路径和在途状态，核实际依赖与任务跟踪。同树实施与独立复审，主检出仅记进度。
+在 Spark 从已验 `master` 建 `$HOME/autostack/.wt/lang-1520/auto-lang`、`plan-1520-dev`。登记唯一材料根 `P="$HOME/autostack/plan-artifacts/plan-1520"` 的 owner、用途、路径和在途状态，核实际依赖与任务跟踪。同树实施与独立复审，主检出仅记进度。
 
 - [ ] T-01 work · 接 1483、1490。核 §4 入口、实交结论与源闭包，冻结 V-01～04 表、预算和工具，AC-01～03。
 - [ ] T-02 work · 接 T-01。在 gen-next 与拟建驱动实现隔离父代、SDK 消费、两类工程和身份反控，V-01/02，AC-01。
@@ -97,6 +97,14 @@ cargo t ace-aac-gen1 ace-aac-bridge ace-aac-frontend ace-facade
 ## 9. 复审记录
 
 2026-12-28 · `stage: new` · `PLAN-1520` · `plan_revision: 1` · `outcome: pass`（仅编制）· `next: work`（须先确认本版，再核 1483、1490 交付）。当前授权限设计与计划。尚未实施、实测或独立复审。
+
+### 2026-12-28 · 启动记录
+
+`stage: work` · PLAN-1520 r1 · executing。用户授权先启动 1520，保持 Windows 验证独立。批准文本为 `0a8f688635:docs/plans/1520-aace-native-baseline.md` §1～8（blob `33301bc56f34327800bdeb67d3252ca8802a4d9d`）。后续性能案未随本案批准。
+
+- Codex 在 `~/autostack/.wt/lang-1520/auto-lang` 独占 `plan-1520-dev`，基面 `0a8f6886351e2247674a61d8e59348957aa14a27`。组内只读 `auto-down@ec81459e1b`、`auto-parser@58dfaa8437`。后者由 `prepare_m7_c1_three_gen` 按 `AUTO_PARSER_COMMIT` 精确核对，和 `d167ed8917` 差异仅为计划簿记。材料已登记至 `~/autostack/plan-artifacts/plan-1520`。本案按 §8 追踪。
+- 与已验 `9ac32d0e9e` 对照，Cargo.toml、Cargo.lock、tests、crates、aac、aav、aa2r、stdlib、grammars 和 scripts 无差异。主检出未提交的 time_shims.rs 未带入。与 Windows [1526](1526-m85-windows-station-c-repair-and-revalidation.md) 的 `fee692ff36` 比较，gen-next、CLI、SDK 制备和恢复脚本均有交集。实验分支不回写 1526、冻结包、认证或 C/D 收据。1526 复验优先，合入前在独立候选上核双方差异，重验受影响入口。
+- T-01 首验在本案树执行。离线锁定 `cargo metadata --format-version 1 --locked --offline` 0.71 s。§6 依赖与 M8 隔离命令另带 `--summary-out "$P/t01/summary.json" --graph-out "$P/t01/graph.json"`，3.17 s，退出 0，40/40 仓内边一致，37 处调用，宿主 67、AAV 7、AA2R 5、生成前端 41 份文件，违规与缺项均 0。仅依赖和隔离检查，尚未开展正式计量。
 
 ## 10. 待澄清事项
 
