@@ -12,7 +12,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-ac/aac-certification]
-current_step: 1
+current_step: 2
 total_steps: 6
 ---
 
@@ -79,7 +79,7 @@ cargo t ace-aac-gen1 --run-prepared "$P/prepared/prepared.json" --out "$P/valida
 ## 8. 执行步骤
 
 - [✅] T-01 work · 获确认后从 master 建独立组，冻结身份、语料及负控，复现并登记首错。
-- [ ] T-02 work · 接 T-01，修复制备器独占调用与重入，执行 V-01，核 AC-01。
+- [✅] T-02 work · 接 T-01，修复制备器独占调用与重入，执行 V-01，核 AC-01。
 - [ ] T-03 work · 接 T-02，三代实跑并核 M8 逐项期望，保留所有拒绝，执行 V-02。
 - [ ] T-04 work · 接 T-03，跑目标组核 AC-02，记录所用制备路径、摘要与量化结果。
 - [ ] T-05 review · 独立审查 AC-01～03，记录规范影响，未通过则原树修复后再审。
@@ -96,6 +96,10 @@ stage: work · T-01 开工 · 主检出 f0e54bac1e 建 ~/autostack/.wt/lang-1525
 T-01 验证口径 · 对照 1501、1509 及 ac_gen1.rs，47 文件原序 821 行，含 69 无配对，752 必需。应为 635+11=646 通过、31−27=4 失败、86+27−11=102 具名缺口，其中 67 Python。144 编译期负控按 parse/resolve/verify 分别 11/110/23，运行出口误接受 0。逐行核状态和路径，单行漂移与等数互换均须拒绝。
 
 stage: work · T-01 完成。候选 f0e54bac1e，首个等待调度器只等未构建，停止自己的等待器后再次核全机空闲。10:08:28～10:15:59 等 edit-039 及 os-148 编译/测试。runtime-release 1.705 s、release 工具 55.861 s、prepare-gen1 --mode release --cold 带 Boot 101.760 s。用同一父件执行 gen-next --target linux-arm64 --build-generator，预建空子目录 rc=1、0.124 s、os error 17 且无写入。改新子路径 rc=0、10.937 s，elf_sha256 2bf101e231e82a30…，无 binary_sha256。独立按原始 suite 顺序提取 case/check/case_file/expect/status，TAB 分列、LF 结行的 821 行 SHA256 70008d5e11f36814c6d0cfba2c7bc5320bc70ebdd3392ecd8547a5493770442c，144 编译负控的 111 通过、33 具名缺口，预期已在真实三代实跑前冻结。next: T-02。
+
+stage: work · T-02 专树 dc9eeaa62d。gen-next 独占创建，按实际 elf_sha256、ABC、静态审计、编译器和 Bridge 实件、10 份锁版源码与独立分代绑定拒绝过期件。cargo test --offline --locked -p ace-aac-gen1-conformance --example prepare_m7_c1_three_gen 显式隔离副本 13/13，编译 40.89 s、运行 5.02 s、整 45.951 s，dev build 29.98/30.024 s。完整冷根、有效重入归 AC-01 合验，未提前签收。
+
+T-03 开始 · 原 1338 Native conformance 7 条在缺 Windows SDK 时全部提前返回，186 过滤，编译/运行/整命令 20.36/0.15/20.568 s，计 0 通过。复用七例原样本、原循环、原断言于显式 Spark ELF 测试。首次 6/7（8.83/16.00/24.894 s），V02 多模块入口需按现有 Linux 命名由 main 对应 d_main。等待 edit-039 PID 1455667 后重放 7/7，69 过滤，6.87/16.79/23.706 s，共 142 次请求、8 源拒绝、133 ELF 返回、1 观察上限拒绝，含完整 496 退出值。1197f09d5d 为制备器增加实跑计数与 CL 全执行见证。
 
 ## 10. 待澄清事项
 
