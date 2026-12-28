@@ -13,7 +13,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-ac/aac-service-boundary, auto-ac/aac-certification, auto-ac/aac-source-frontend]
-current_step: 1
+current_step: 2
 total_steps: 9
 ---
 
@@ -101,7 +101,7 @@ Spark 主检出 master 只负责本案取号与计划簿记。Windows x64 在 `D
 - [ ] T-02（work，依赖 T-01，V-03 / AC-02）修复 tests/aac-gen1、tests/aac-syntax/src/m4_checked_events.rs 及 scripts/m8_c1_three_path_recovery.py 的制备、模式、路径、栈和三路恢复。补齐交接清单引用的 scripts/m7_bootstrap_verify.py 或改为可复验的现有命令，逐项核 1143 台账。
 - [ ] T-03（work，依赖 T-02，V-02、V-06 / AC-01、AC-04）在宿主、CLI、SDK、插件和安装脚本打通原生正向路径及坏包回退，重跑六项目。
 - [ ] T-04（work，依赖 T-02，V-04 / AC-03）按 tests/aac-syntax/tests/m4 与生成驱动定位失败，协调 auto-parser 锁文件，重放 M4、M7 及相关消费者。
-- [ ] T-05（work，依赖 T-01，V-05 / AC-04）检查 tests/incremental/tests/session_restore.rs 的会话释放、crates/abi/tests/cases/ffi_2a_repr_c_struct_enum_1306.rs 的枚举正例及 Win64 消费链，保留独立负控。
+- [✅] T-05（work，依赖 T-01，V-05 / AC-04）检查 tests/incremental/tests/session_restore.rs 的会话释放、crates/abi/tests/cases/ffi_2a_repr_c_struct_enum_1306.rs 的枚举正例及 Win64 消费链，保留独立负控。
 - [ ] T-06（work，依赖 T-03～T-05，V-07 / AC-05）验证项目会话与 IDE、组件及真实桌面，按 auto-ui 交付版本重测，保留真实窗口证据。
 - [ ] T-07（work，依赖 T-03、T-04，V-08 / AC-06）补齐交接清单引用的 scripts/prepare_x64_station_d_bundle.py 与 scripts/verify_elf_bundle.py，或接入等价的现有入口。形成 Linux AMD64 SDK 和六应用交接清单，同步更新手册和清单中的命令。
 - [ ] T-08（work，依赖 T-01～T-07，V-01～V-08 / AC-01～AC-06）冻结并核齐同版依赖，按变更范围由上游重验签收。Windows 逐项生成 C 收据，用 scripts/m85_cd_windows_handoff.py 校验，并独立复核原始输入及全部拒控。
@@ -132,6 +132,18 @@ Spark 主检出 master 只负责本案取号与计划簿记。Windows x64 在 `D
 - T-04 Parser 从 `d167ed8917` 在独立修复树对齐 Cargo.lock 中已有 rustix 依赖，提交 `ec94e23571`。语言仓 Windows 原生 gen-next --build-generator 退出 0（58.688s）。checked_events 首轮编译与新模块交错 E0433，直接运行已编制的原测试后 12/12（1.79s），重新编译后 12/12（1.92s）。STRICT 1/30 问题在仅换 Windows 运行后仍复现，制备端还有 TargetOs::Linux 硬编码，需完整重放。
 - T-05 `f70891b4e8` 独立目录重开 20/20、child_process_restore_probe 10/10、无临时残留。session_restore 12/12（7.603s），real_flow 5/5（2.747s）。回调首次 0xc0000005，原入口单步及组合重放一度转绿，发现 worker_done 信号早于线程实际退出，增加线程退出检查后另验。DLL 初次制备找不到 cl，加载 MSVC 开发环境后退出 0（3.071s）。
 - V-01 增补 C-09 实测标记、C-11 双处摘要一致和实物复核。交接原单及 9+17 个测试通过，旧 C 失败收据被拒，三路脚本 10 项通过。上述均为分项，C-12、虚拟机 D 及生产切换均未放行。
+
+### T-05 · Windows 会话、DLL 和异步释放复验
+
+- `f70891b4e8` 的 V-05 原组、重开和末持有者结果见上。ABI 夹具 `e4a1222008` 核对 SignedMode 合法成员，并保留 5 等非法值的逐次拒绝计数。Windows 异步 C 提供者保留线程句柄，释放前在原预算内等待并关闭，增加已发 done 但仍未退出的反例，阻止过早卸载。首次错误码和中间环境失败均保留。
+- `cargo test --offline --locked -p ace-abi --test conformance --no-run` 240.656s，随后同入口 `-- --test-threads=1`。异步取消单例重放 4/4（整命令含等锁 536.548、125.693、638.669、389.938s），ffi_3a/3b 11/11（运行 15.28s，整条 15.970s），ffi_1b/2a 6/6（7.55s，8.521s）。`sync_cancel_1230` 的 AV 和 AC/PE 2/2（1.98s），`m6_inprocess_service` 6/6（0.14s，含 30 轮关闭与计数检查）。
+- AV 首次使用未建成的 DLL 夹具致 6 例失败。开发环境制备后指定 AV_SCALAR_FIXTURES=P/dll2，原二进制重放 p1007_event_ports、p1007_event_provider_threads、p1007_foreign_views、plan1398_dynamic_scalar，分别 18/18、5/5、7/7、6/6（整条 1.967、0.019、0.177、0.415s）。混合目标中 1 条 Linux 腿排除，不计通过。上述重放均退出 0，发现与清理耗时未独立采集。冻结版整组门禁保留在 T-08。
+
+### T-02～04、06～07 · Windows 分项进度，不替代同版门禁
+
+- CLI 与 SDK 适配 `da792ab4a4`。修复 Parser 命令参数后 SDK 第 2 次迁移消费 5 项均成功（46.000s），六项目 24 条及 4 个拒控（22.016s）、安装升级与回退（25.717s）、选择器 13/13（运行 0.05s）通过。M5 插件正式组 8/9，干净目录有 OS 附加模块 apphelp.dll 差异。SDK 负控还误用 /bin/true。以上待修复复验。
+- 交叉制备脚本 `127905e4fa`。首次 cc-rs 覆写 Zig 目标（43.682s），重排参数后 GNU/MUSL 交叉构建通过（454.967s）。试制目录 P/x64-diagnostic1 计 104 文件、17 ELF、0 链接，清单 SHA-256 `8057433b4c693a15744d2d14f3a078210a5302de9fc0e662965a74dadd8c14b5`。12 个应用均被 Windows PE 检查拒绝，错误摘要和未冻结候选均被拒绝。六项目五路径 30/30 与独立期望一致（36.654s），6 个异构拒控通过。均为中间候选，尚未签发 D 交接，未运行 Linux 或 WSL 用例。
+- LSP 12/12。双轨实测跨目录悬停与定义可指向原文件，但诊断不一致，嵌套路径被 M5 会话拒绝。不能据符号成功签发 C-10。严格保留原手写语法组 54/56 与 20 份相同输入生成前端对照 20/20 的区别。
 
 ## 10. 待澄清事项
 
