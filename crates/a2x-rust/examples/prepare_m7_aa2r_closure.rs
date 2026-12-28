@@ -47,8 +47,6 @@ use ace_core::source::packages::{
     AssemblyBackend, PackageAssemblyContext, PackageModuleInput, ProviderChoice, TargetOs,
     IN_CAPABILITY, PACKAGES_CAPABILITY,
 };
-use ace_core::source::platform_io::PLATFORM_SOURCE_OPS;
-use ace_core::source::resolve::VT;
 use ace_core::verify::CheckedModule;
 use ace_native::gen1_codegen::Config as Gen1Config;
 use ace_native::linux_lang::{
@@ -1392,100 +1390,10 @@ fn serialize_checked_hir_cli(checked: &CheckedModule, pkg_name: &str) -> String 
 // enforcing strict zero handwritten syntax isolation)
 // ---------------------------------------------------------------------------
 
-fn split_name_table(table: &str, key: &str, rows: &str) -> String {
-    let lines: Vec<&str> = rows.lines().collect();
-    let mut out = format!("pub fn {table}({key} Str) int {{\n");
-    if lines.len() < 8 {
-        out.push_str(rows);
-        out.push_str("    return -1\n}\n");
-        return out;
-    }
-    let (first, rest) = lines.split_at(lines.len() / 2);
-    let _ = writeln!(out, "    let early = {table}_first({key}.clone())");
-    let _ = writeln!(out, "    if (early >= 0) {{ return early }}");
-    let _ = writeln!(out, "    return {table}_rest({key})");
-    out.push_str("}\n");
-    for (suffix, half) in [("_first", first), ("_rest", rest)] {
-        let _ = writeln!(out, "pub fn {table}{suffix}({key} Str) int {{");
-        for line in half {
-            out.push_str(line);
-            out.push('\n');
-        }
-        out.push_str("    return -1\n}\n");
-    }
-    out
-}
-
-fn platform_signatures_source() -> String {
-    let mut identity = String::new();
-    let mut shapes = String::from("pub fn platform_args_word(index int) int {\n");
-    let mut symbols = String::from("pub fn platform_symbol(index int) Str {\n");
-    let mut categories = String::from("pub fn platform_category(index int) Str {\n");
-    let mut capabilities = String::from("pub fn platform_capability(index int) Str {\n");
-    let mut limits = String::from("pub fn platform_call_limit(index int) int {\n");
-    let mut cap_ids = String::from("pub fn platform_capability_id(index int) int {\n");
-    let mut symbol_ids = String::new();
-    let mut known_capabilities = BTreeMap::new();
-    for (index, operation) in PLATFORM_SOURCE_OPS.iter().enumerate() {
-        assert_eq!(operation.result, VT::I32);
-        let mut mask = 0;
-        for (position, lane) in operation.params.iter().enumerate() {
-            match lane {
-                VT::I32 => {}
-                VT::Str => mask |= 1 << position,
-                other => panic!("{} unsupported param {other:?}", operation.callee),
-            }
-        }
-        let word = operation.params.len() * 256 + mask;
-        let category = operation
-            .symbol
-            .strip_prefix("auto.platform.")
-            .and_then(|s| s.split('.').next())
-            .unwrap_or("platform");
-        let _ = writeln!(
-            identity,
-            "    if (name == {:?}) {{ return {index} }}",
-            operation.callee
-        );
-        let _ = writeln!(shapes, "    if (index == {index}) {{ return {word} }}");
-        let next_cap = known_capabilities.len();
-        let cap_id = *known_capabilities
-            .entry(operation.capability)
-            .or_insert(next_cap);
-        let _ = writeln!(cap_ids, "    if (index == {index}) {{ return {cap_id} }}");
-        let _ = writeln!(
-            symbol_ids,
-            "    if (symbol == {:?}) {{ return {index} }}",
-            operation.symbol
-        );
-        let _ = writeln!(
-            symbols,
-            "    if (index == {index}) {{ return {:?} }}",
-            operation.symbol
-        );
-        let _ = writeln!(
-            categories,
-            "    if (index == {index}) {{ return {:?} }}",
-            category
-        );
-        let _ = writeln!(
-            capabilities,
-            "    if (index == {index}) {{ return {:?} }}",
-            operation.capability
-        );
-        let _ = writeln!(limits, "    if (index == {index}) {{ return 65536 }}");
-    }
-    let identity = split_name_table("platform_name_index", "name", &identity);
-    shapes.push_str("    return -1\n}\n");
-    cap_ids.push_str("    return -1\n}\n");
-    let symbol_ids = split_name_table("platform_symbol_index", "symbol", &symbol_ids);
-    for s in [&mut symbols, &mut categories, &mut capabilities] {
-        s.push_str("    return \"\"\n}\n");
-    }
-    limits.push_str("    return -1\n}\n");
-    limits.push_str("pub fn platform_import_limit() int { return 16 }\n");
-    identity + &shapes + &symbols + &categories + &capabilities + &limits + &cap_ids + &symbol_ids
-}
+use ace_native::platform_io as platform_wire;
+#[path = "../../../tests/aac-syntax/src/platform_signatures.rs"]
+mod platform_signatures;
+use platform_signatures::platform_signatures_source;
 
 fn schema_nodes(descriptor: &str) -> String {
     let (header, _) = descriptor
@@ -2249,6 +2157,24 @@ fn run_prepare(out_dir: PathBuf, hirs_only: bool) {
             "crates/a2x-rust/examples/prepare_m7_aa2r_closure.rs".into(),
             sha256_hex(include_bytes!("prepare_m7_aa2r_closure.rs")),
         );
+        // The compiler lowering of platform operations depends on the source
+        // catalog, the HOST wire table and the table generator.
+        for (name, bytes) in [
+            (
+                "tests/aac-syntax/src/platform_signatures.rs",
+                include_bytes!("../../../tests/aac-syntax/src/platform_signatures.rs").as_slice(),
+            ),
+            (
+                "crates/av-core/src/platform_io.rs",
+                include_bytes!("../../av-core/src/platform_io.rs").as_slice(),
+            ),
+            (
+                "crates/core/src/source/platform_io.rs",
+                include_bytes!("../../core/src/source/platform_io.rs").as_slice(),
+            ),
+        ] {
+            source_digests.insert(name.into(), sha256_hex(bytes));
+        }
         let mut hashes = String::new();
         for (name, hash) in &source_digests {
             writeln!(hashes, "{hash}  {name}").unwrap();

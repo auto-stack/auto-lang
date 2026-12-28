@@ -7,6 +7,9 @@
 //! `GetSystemInfo`, `VirtualAlloc`, `VirtualFree`) with ZERO libc/ucrtbase/
 //! `malloc`/`free`/`std::io`.
 
+/// The same HOST declarations apply to native tools producing portable ABC.
+pub use ace_av_core::platform_io::{lookup_symbol, MAX_PLATFORM_IMPORTS};
+
 use crate::emit::{make_isa, WINCALL};
 use crate::MnError;
 use ace_av_core::platform_io::{

@@ -82,7 +82,10 @@ def check_sources(inputs):
         records[name] = digest
     require({"Cargo.lock", "aa2r/driver/aa2r_main.at", "aav/driver/aav_main.at",
              "auto-parser-auto/grammar_frontend_gen.at", "tests/aac-syntax/semantic_driver.at",
-             "crates/a2x-rust/examples/prepare_m7_aa2r_closure.rs"} <= records.keys(),
+             "crates/a2x-rust/examples/prepare_m7_aa2r_closure.rs",
+             "tests/aac-syntax/src/platform_signatures.rs",
+             "crates/av-core/src/platform_io.rs",
+             "crates/core/src/source/platform_io.rs"} <= records.keys(),
             "missing-source")
     return records
 

@@ -41,6 +41,39 @@ import m8_isolation_audit as m8_audit  # noqa: E402
 WALL_LIMIT_SECONDS = 10.000
 
 
+class WindowsSeedSourceTests(unittest.TestCase):
+    def test_seed_binds_platform_generator_and_both_operation_tables(self):
+        import m85_windows_seed as seed
+
+        base = ["Cargo.lock", "aa2r/driver/aa2r_main.at", "aav/driver/aav_main.at",
+                "auto-parser-auto/grammar_frontend_gen.at", "tests/aac-syntax/semantic_driver.at",
+                "crates/a2x-rust/examples/prepare_m7_aa2r_closure.rs"]
+        platform = ["tests/aac-syntax/src/platform_signatures.rs",
+                    "crates/av-core/src/platform_io.rs", "crates/core/src/source/platform_io.rs"]
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for name in base + platform:
+                f = root / name
+                f.parent.mkdir(parents=True, exist_ok=True)
+                f.write_text(name, encoding="utf-8")
+            with patch.object(seed, "ROOT", root), patch.dict(
+                os.environ, {"AUTO_PARSER_AUTO_DIR": str(root / "auto-parser-auto")}
+            ):
+                lines = {n: f"{seed.sha(root / n)}  {n}\n" for n in base + platform}
+                manifest = root / "sources.sha256"
+                manifest.write_text("".join(lines.values()), encoding="utf-8")
+                self.assertEqual(set(seed.check_sources(root)), set(lines))
+                for missing in platform:
+                    manifest.write_text("".join(v for k, v in lines.items() if k != missing),
+                                        encoding="utf-8")
+                    with self.assertRaisesRegex(ValueError, "missing-source"):
+                        seed.check_sources(root)
+                manifest.write_text("".join(lines.values()), encoding="utf-8")
+                (root / platform[1]).write_text("changed budget", encoding="utf-8")
+                with self.assertRaisesRegex(ValueError, "stale-source"):
+                    seed.check_sources(root)
+
+
 def _hex(ch: str, n: int = 64) -> str:
     return ch * n
 

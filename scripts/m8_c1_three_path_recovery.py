@@ -2625,6 +2625,9 @@ def admit_windows_inputs(args):
                "the current Gen1 compiler cannot serve as previous ACE")
     cold = args.zero_build.absolute()
     recovered = seed.admit_recovery(args.seed_snapshot.absolute(), args.seed_digest, cold)
+    # The offline build needs only its snapshot. Promotion to the current
+    # compiler also requires the platform declarations used by this checkout.
+    seed.check_sources(args.seed_snapshot.absolute())
     zero = cold / "target/release/aac_recovered.exe"
     race_root = args.frozen_race.absolute()
     # The handwritten M7 image is the first producer, never the final seed.
