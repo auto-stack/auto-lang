@@ -240,3 +240,26 @@ Design 63 的"状态根作首参"（B1）未实现：它要求闭包内所有函
 | `ac.host.shape` | 目录声明的结果形状与调用的 MIR 签名不一致（两侧行将漂移） |
 | `ac.host.frame` | 实参数超过 4，或目录项的参数个数与调用不符 |
 
+
+## 11. Windows x64 离线发行试点（LOCAL-LANG-CALC-AC）
+
+`ac-native build-package <目录> --entry <包名::入口模块> --version <版本> --release --output <目录>`
+读取平级的 Auto 模块。显式传入 `--support-lib` 指定发行文本库，按需再指定进程内集合库。
+`--theme` 提供已导出主题的声明文件，`--overlay` 接收构建工具生成的根组件导入、状态、消息和事件补充。
+两项均属于构建输入。源文件不回写。只将匹配的已声明主题导入交给渲染端。
+当前兼容层在内存中处理旧式字符串返回值、可变局部所有权和简单局部之间的复制。
+它仅覆盖已验证的写法。通用类型推导和任意跨包依赖解析仍受前端支持范围约束。
+
+发行回执保留原始模块标识和 SHA-256。另以 `build` 记录 release、x86_64-pc-windows-msvc、
+Cranelift speed、版本、预处理模块和依赖摘要，区分原始输入与实际代码生成输入。
+生成器将 speed 限于当前包构建，失败退出也要恢复。短路循环每次到达条件都要重算左值，
+仅在需要时计算右值，包括从 continue 返回的情况。不得将产生条件值的语句提升到循环外。
+
+使用存储能力的根组件在已有 ac.mod/1 和 ac.state/1 基础上，额外声明
+`storage_exports` 数组，依次为 `ac_rt_storage_get` 与 `ac_rt_storage_set`。
+加载器核对构建配置、根状态、声明和实际导出。模块只维护进程内表。持久化归宿主，
+须在 Init 前恢复、成功处理消息后按变化写回。此入口交付原生模块与回执，Windows
+窗口、资源及单文件 EXE 组装由 AutoUI 负责。旧入口和既有无存储模块仍可用。
+
+回归绑定见 `crates/native/src/acmod/release.rs` 的测试、
+`crates/core/tests/cases/plan981_age_package_modules.rs` 和本地计划记录的 Win64 正负控。
