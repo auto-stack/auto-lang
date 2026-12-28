@@ -1,12 +1,19 @@
 {
   "schema": "acs.website-catalog-manifest/1",
-  "default_version": "0.6.0-rc1",
-  "source_note": "Pinned versioned public snapshots produced by AutoOS PLAN-114 (ACS-16A). Build never reads sibling developer checkouts.",
+  "default_version": "0.6.0-rc2",
+  "source_note": "Pinned versioned public snapshots produced by AutoOS PLAN-114 / PLAN-149 (ACS-16). Build never reads sibling developer checkouts.",
   "versions": [
     {
+      "version": "0.6.0-rc2",
+      "label_en": "v0.6.0-rc2 (Current Candidate)",
+      "label_zh": "v0.6.0-rc2（当前候选）",
+      "file": "v0.6.0-rc2/acs-catalog.public.json",
+      "sha256": "ede1da01d361a6bad8d60a667ef827d3927a56b6677db7702261e7566dab5a26"
+    },
+    {
       "version": "0.6.0-rc1",
-      "label_en": "v0.6.0-rc1 (Current Candidate)",
-      "label_zh": "v0.6.0-rc1（当前候选）",
+      "label_en": "v0.6.0-rc1 (Historical RC1)",
+      "label_zh": "v0.6.0-rc1（历史候选 RC1）",
       "file": "v0.6.0-rc1/acs-catalog.public.json",
       "sha256": "8f6974d912d53be608380566a7707df0ae1610b3a89c78a7c5ba5efab7d13b17"
     },

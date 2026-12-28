@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url'
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const PINNED_DIR = path.resolve(__dirname, '..', 'content', 'acs-catalog')
 const SNAP_06 = JSON.parse(
-  fs.readFileSync(path.join(PINNED_DIR, 'v0.6.0-rc1', 'acs-catalog.public.json'), 'utf8'),
+  fs.readFileSync(path.join(PINNED_DIR, 'v0.6.0-rc2', 'acs-catalog.public.json'), 'utf8'),
 )
 const SNAP_05 = JSON.parse(
   fs.readFileSync(path.join(PINNED_DIR, 'v0.5.0', 'acs-catalog.public.json'), 'utf8'),
@@ -57,7 +57,7 @@ for (const zh of [false, true]) {
     }
 
     await page.goto(route)
-    await expect(page.locator('.acs-catalog')).toHaveAttribute('data-active-version', '0.6.0-rc1')
+    await expect(page.locator('.acs-catalog')).toHaveAttribute('data-active-version', '0.6.0-rc2')
     await expect(page.locator('.acs-catalog')).toHaveAttribute('data-content-sha256', SNAP_06.integrity.content_sha256)
 
     // Compare every capability key, provider, install button rule, and matrix row status/limitations
@@ -108,7 +108,7 @@ for (const zh of [false, true]) {
     await page.locator(`.resource-links a[href="${route}"]`).click()
     await expect(page).toHaveURL(new RegExp(`${route}$`))
 
-    // 2. Historical version direct link stays on 0.5.0 (never auto-replaced by 0.6.0-rc1)
+    // 2. Historical version direct link stays on 0.5.0 (never auto-replaced by 0.6.0-rc2)
     await page.goto(`${route}?v=0.5.0&platform=windows/amd64&cat=capture&cap=screenshot`)
     await expect(page.locator('.acs-catalog')).toHaveAttribute('data-active-version', '0.5.0')
     await expect(page.locator('.acs-catalog')).toHaveAttribute('data-content-sha256', SNAP_05.integrity.content_sha256)
@@ -132,7 +132,7 @@ for (const zh of [false, true]) {
     await page.locator('.acs-locale-preserve').click()
     await expect(page).toHaveURL(new RegExp(`${route}\\?`))
     await page.getByTestId('reset-filters').click()
-    await page.getByTestId('filter-version').selectOption('0.6.0-rc1')
+    await page.getByTestId('filter-version').selectOption('0.6.0-rc2')
     await page.getByTestId('filter-platform').selectOption('linux/amd64')
     await page.getByTestId('filter-category').selectOption('all')
     await expect(page.locator('#cap-downloads')).toBeVisible()
@@ -140,7 +140,7 @@ for (const zh of [false, true]) {
     await expect(page.locator('header.site-navbar a.nav-lang').first()).toHaveAttribute('href', /platform=linux(%2F|\/)amd64/)
 
     // 4. Unknown capability key & recovery
-    await page.goto(`${route}?v=0.6.0-rc1&cap=nonexistent-cap`)
+    await page.goto(`${route}?v=0.6.0-rc2&cap=nonexistent-cap`)
     await expect(page.getByTestId('unknown-capability-notice')).toBeVisible()
     await page.getByTestId('clear-unknown-cap').click()
     await expect(page.getByTestId('unknown-capability-notice')).toHaveCount(0)

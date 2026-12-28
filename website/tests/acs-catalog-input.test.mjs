@@ -38,7 +38,7 @@ test('V-03.1: missing snapshot blocks publish and preserves previous generated o
     prepareAcsCatalog({ inputDir: tmp, outputFile: outFile })
     const priorBytes = fs.readFileSync(outFile, 'utf8')
 
-    fs.rmSync(path.join(tmp, 'v0.6.0-rc1', 'acs-catalog.public.json'))
+    fs.rmSync(path.join(tmp, 'v0.6.0-rc2', 'acs-catalog.public.json'))
     assert.throws(
       () => prepareAcsCatalog({ inputDir: tmp, outputFile: outFile }),
       (err) => err instanceof AcsCatalogInputError && /missing catalog file/.test(err.message),
@@ -56,12 +56,12 @@ test('V-03.2: substituting another version snapshot is rejected even if sha256 i
     prepareAcsCatalog({ inputDir: tmp, outputFile: outFile })
     const priorBytes = fs.readFileSync(outFile, 'utf8')
 
-    // Copy v0.5.0 bytes into v0.6.0-rc1 slot and update manifest sha256 to match bytes
+    // Copy v0.5.0 bytes into v0.6.0-rc2 slot and update manifest sha256 to match bytes
     const v05Bytes = fs.readFileSync(path.join(tmp, 'v0.5.0', 'acs-catalog.public.json'))
-    fs.writeFileSync(path.join(tmp, 'v0.6.0-rc1', 'acs-catalog.public.json'), v05Bytes)
+    fs.writeFileSync(path.join(tmp, 'v0.6.0-rc2', 'acs-catalog.public.json'), v05Bytes)
     const manifestPath = path.join(tmp, 'manifest.json')
     const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'))
-    manifest.versions[0].sha256 = sha256(v05Bytes)
+    manifest.versions.find((v) => v.version === '0.6.0-rc2').sha256 = sha256(v05Bytes)
     fs.writeFileSync(manifestPath, JSON.stringify(manifest, null, 2) + '\n')
 
     assert.throws(
@@ -82,7 +82,7 @@ test('V-03.3: corrupted file sha256 or tampered content_sha256 is rejected', () 
     const priorBytes = fs.readFileSync(outFile, 'utf8')
 
     // Case A: file sha256 mismatch
-    const snapPath = path.join(tmp, 'v0.6.0-rc1', 'acs-catalog.public.json')
+    const snapPath = path.join(tmp, 'v0.6.0-rc2', 'acs-catalog.public.json')
     const orig = fs.readFileSync(snapPath, 'utf8')
     fs.writeFileSync(snapPath, orig + ' ')
     assert.throws(
@@ -98,7 +98,7 @@ test('V-03.3: corrupted file sha256 or tampered content_sha256 is rejected', () 
     fs.writeFileSync(snapPath, tamperedBytes)
     const manifestPath = path.join(tmp, 'manifest.json')
     const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'))
-    manifest.versions[0].sha256 = sha256(tamperedBytes)
+    manifest.versions.find((v) => v.version === '0.6.0-rc2').sha256 = sha256(tamperedBytes)
     fs.writeFileSync(manifestPath, JSON.stringify(manifest, null, 2) + '\n')
 
     assert.throws(
@@ -127,7 +127,7 @@ test('V-03.4: private fields and machine-local paths are rejected', () => {
     const bytes1 = canonicalJsonBytes(withSecret)
     fs.writeFileSync(snapPath, bytes1)
     const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'))
-    manifest.versions[1].sha256 = sha256(bytes1)
+    manifest.versions.find((v) => v.version === '0.5.0').sha256 = sha256(bytes1)
     fs.writeFileSync(manifestPath, JSON.stringify(manifest, null, 2) + '\n')
 
     assert.throws(
@@ -142,7 +142,7 @@ test('V-03.4: private fields and machine-local paths are rejected', () => {
     withPath.integrity.content_sha256 = sha256(canonicalJsonBytes(body2))
     const bytes2 = canonicalJsonBytes(withPath)
     fs.writeFileSync(snapPath, bytes2)
-    manifest.versions[1].sha256 = sha256(bytes2)
+    manifest.versions.find((v) => v.version === '0.5.0').sha256 = sha256(bytes2)
     fs.writeFileSync(manifestPath, JSON.stringify(manifest, null, 2) + '\n')
 
     assert.throws(
@@ -194,7 +194,7 @@ test('V-03.6: F-02 regressions — missing sha256, symlink dir escape, missing e
   {
     const tmp = makeTempCopy()
     try {
-      const sp = path.join(tmp, 'v0.6.0-rc1', 'acs-catalog.public.json')
+      const sp = path.join(tmp, 'v0.6.0-rc2', 'acs-catalog.public.json')
       const mp = path.join(tmp, 'manifest.json')
       const doc = JSON.parse(fs.readFileSync(sp, 'utf8'))
       const recWithEx = doc.records.find((r) => Array.isArray(r.examples) && r.examples.length > 0)
@@ -204,7 +204,7 @@ test('V-03.6: F-02 regressions — missing sha256, symlink dir escape, missing e
       const bytes = canonicalJsonBytes(doc)
       fs.writeFileSync(sp, bytes)
       const m = JSON.parse(fs.readFileSync(mp, 'utf8'))
-      m.versions[0].sha256 = sha256(bytes)
+      m.versions.find((v) => v.version === '0.6.0-rc2').sha256 = sha256(bytes)
       fs.writeFileSync(mp, JSON.stringify(m, null, 2) + '\n')
       assert.throws(
         () => loadPinnedCatalogBundle(tmp),
@@ -228,7 +228,7 @@ test('V-03.6: F-02 regressions — missing sha256, symlink dir escape, missing e
       const bytes = canonicalJsonBytes(doc)
       fs.writeFileSync(sp, bytes)
       const m = JSON.parse(fs.readFileSync(mp, 'utf8'))
-      m.versions[1].sha256 = sha256(bytes)
+      m.versions.find((v) => v.version === '0.5.0').sha256 = sha256(bytes)
       fs.writeFileSync(mp, JSON.stringify(m, null, 2) + '\n')
       assert.throws(
         () => loadPinnedCatalogBundle(tmp),
@@ -258,7 +258,7 @@ test('V-03.5: valid historical version (v0.5.0) rebuilds cleanly and matches sna
 
     // Item-by-item parity against raw pinned snapshots (full pinned dir)
     const full = loadPinnedCatalogBundle(PINNED_DIR)
-    assert.deepEqual(full.versions.map((v) => v.version), ['0.6.0-rc1', '0.5.0'])
+    assert.deepEqual(full.versions.map((v) => v.version), ['0.6.0-rc2', '0.6.0-rc1', '0.5.0'])
     for (const ver of full.versions) {
       const rawSnap = JSON.parse(
         fs.readFileSync(path.join(PINNED_DIR, `v${ver.version}`, 'acs-catalog.public.json'), 'utf8'),

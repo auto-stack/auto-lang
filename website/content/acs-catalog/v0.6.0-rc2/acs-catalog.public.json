@@ -1,0 +1,3480 @@
+{
+  "capabilities": [
+    {
+      "app_id": null,
+      "capability_key": "ape-readonly-sample",
+      "category": "extension",
+      "delivery_model": "optional_install",
+      "display_name": {
+        "en": "APE Read-Only Status Extension",
+        "zh": "APE 只读状态栏扩展"
+      },
+      "legacy_names": [
+        "acs.ape-sample/1",
+        "ui.status/v1"
+      ],
+      "provider": "auto-os-desktop",
+      "studio_search_terms": [
+        "ape",
+        "plugin",
+        "status",
+        "只读扩展",
+        "状态栏插件"
+      ],
+      "summary": {
+        "en": "Five-way permission-gated read-only status item with crash isolation and zero-side-effect plugin disablement.",
+        "zh": "五重权限交集收口的只读状态栏扩展样板，支持崩溃隔离与禁用零副作用。"
+      },
+      "use_cases": [
+        {
+          "en": "Show active download count without exposing URLs or credentials",
+          "zh": "在状态栏展示活动下载计数且不暴露 URL 或凭据"
+        }
+      ]
+    },
+    {
+      "app_id": null,
+      "capability_key": "autolens",
+      "category": "productivity",
+      "delivery_model": "builtin",
+      "display_name": {
+        "en": "AutoLens Capture & Handoff",
+        "zh": "AutoLens 图文采集与交接"
+      },
+      "legacy_names": [
+        "acs.lens-app/1",
+        "acs.lens-handoff/1",
+        "acs.lens-image/1",
+        "acs.lens/1"
+      ],
+      "provider": "auto-os-desktop",
+      "studio_search_terms": [
+        "autolens",
+        "capture",
+        "lens",
+        "ocr",
+        "图文采集",
+        "摘录",
+        "离线OCR"
+      ],
+      "summary": {
+        "en": "Unified Lens Cap extraction, one-time text handoff, ACS-13 image capture with offline OCR gate, and standalone orchestration.",
+        "zh": "统一的 Lens Cap 离线提取、一次性文字交接、复用 ACS-13 截图的离线 OCR 门禁与独立 AutoLens 编排。"
+      },
+      "use_cases": [
+        {
+          "en": "Capture a screen region or selected text and save cleanly into Notes",
+          "zh": "采集屏幕区域或选区文字并安全收存至笔记"
+        }
+      ]
+    },
+    {
+      "app_id": null,
+      "capability_key": "brick-migration",
+      "category": "system",
+      "delivery_model": "builtin",
+      "display_name": {
+        "en": "Brick Naming & Compatibility Bridge",
+        "zh": "Brick 命名规范与兼容桥接"
+      },
+      "legacy_names": [
+        "acs.brick-migration/1",
+        "fpack"
+      ],
+      "provider": "auto-os-desktop",
+      "studio_search_terms": [
+        "brick",
+        "fpack",
+        "migration",
+        "兼容桥接",
+        "命名迁移"
+      ],
+      "summary": {
+        "en": "Canonical Brick registry bridging legacy *fp packages while preserving wire-protocol *.fpack/1 compatibility.",
+        "zh": "统一 Brick 规范注册与旧 *fp 包别名桥接，同时完整保留 *.fpack/1 在线协议兼容。"
+      },
+      "use_cases": [
+        {
+          "en": "Resolve legacy *fp UI package names to canonical *-brick packages",
+          "zh": "将旧 *fp UI 包名解析至规范 *-brick 包名"
+        }
+      ]
+    },
+    {
+      "app_id": null,
+      "capability_key": "clipboard",
+      "category": "capture",
+      "delivery_model": "platform_delegated",
+      "display_name": {
+        "en": "Clipboard",
+        "zh": "剪贴板"
+      },
+      "legacy_names": [
+        "copy-paste"
+      ],
+      "provider": "auto-ui-platform",
+      "studio_search_terms": [
+        "clipboard",
+        "copy",
+        "paste",
+        "剪贴板",
+        "复制粘贴"
+      ],
+      "summary": {
+        "en": "Platform-delegated copy and paste for text and images.",
+        "zh": "平台代办的文本与图片复制粘贴能力。"
+      },
+      "use_cases": [
+        {
+          "en": "Copy a screenshot and paste into Notes",
+          "zh": "截图后粘贴到笔记"
+        }
+      ]
+    },
+    {
+      "app_id": "auto-get",
+      "capability_key": "downloads",
+      "category": "transfer",
+      "delivery_model": "on_demand_service",
+      "display_name": {
+        "en": "Downloads",
+        "zh": "下载管理"
+      },
+      "legacy_names": [
+        "autoget",
+        "downloads.fpack/1",
+        "downloadsfp"
+      ],
+      "provider": "auto-get",
+      "studio_search_terms": [
+        "AutoGet",
+        "Download Brick",
+        "download",
+        "下载",
+        "后台下载"
+      ],
+      "summary": {
+        "en": "Managed background downloads with embeddable Download Brick and APE status item.",
+        "zh": "受管后台下载，支持可嵌入 Download Brick 与只读 APE 状态项。"
+      },
+      "use_cases": [
+        {
+          "en": "Continue downloading after closing the browser",
+          "zh": "浏览器关闭后继续下载"
+        },
+        {
+          "en": "Reveal a completed download in File Manager",
+          "zh": "下载完成后定位到文件管理器"
+        }
+      ]
+    },
+    {
+      "app_id": "027-file-manager",
+      "capability_key": "file-reveal",
+      "category": "files",
+      "delivery_model": "builtin",
+      "display_name": {
+        "en": "File Reveal",
+        "zh": "文件定位"
+      },
+      "legacy_names": [
+        "027-file-manager",
+        "explorer-reveal"
+      ],
+      "provider": "auto-explorer",
+      "studio_search_terms": [
+        "explorer",
+        "reveal",
+        "文件定位",
+        "文件管理器"
+      ],
+      "summary": {
+        "en": "Reveal a permitted downloaded or saved file inside File Manager.",
+        "zh": "在文件管理器中定位已获准的下载或保存文件。"
+      },
+      "use_cases": [
+        {
+          "en": "Reveal a completed download in File Manager",
+          "zh": "下载完成后定位到文件管理器"
+        }
+      ]
+    },
+    {
+      "app_id": null,
+      "capability_key": "install",
+      "category": "system",
+      "delivery_model": "optional_install",
+      "display_name": {
+        "en": "Software Install",
+        "zh": "软件安装"
+      },
+      "legacy_names": [
+        "auto.install/1",
+        "automan",
+        "installfp"
+      ],
+      "provider": "auto-man",
+      "studio_search_terms": [
+        "AutoMan",
+        "install",
+        "安装",
+        "软件安装"
+      ],
+      "summary": {
+        "en": "Headless software discovery, static crate integration, and Install Brick.",
+        "zh": "无独立应用的软件检索、Rust 静态库与 Install Brick。"
+      },
+      "use_cases": [
+        {
+          "en": "Install optional capability providers via CLI or embedded Brick",
+          "zh": "通过命令行或嵌入组件安装可选能力提供方"
+        }
+      ]
+    },
+    {
+      "app_id": null,
+      "capability_key": "media-focus",
+      "category": "media",
+      "delivery_model": "builtin",
+      "display_name": {
+        "en": "Media Focus & Playback Keys",
+        "zh": "媒体焦点与播放键仲裁"
+      },
+      "legacy_names": [
+        "acs.media-focus/1"
+      ],
+      "provider": "auto-os-desktop",
+      "studio_search_terms": [
+        "audio",
+        "focus",
+        "media",
+        "媒体焦点",
+        "播放键"
+      ],
+      "summary": {
+        "en": "Single-owner audio focus arbitration, foreground-only media key routing, and output-unplug safe pause.",
+        "zh": "单焦点音频仲裁、媒体键仅作用于当前焦点会话以及拔出输出设备自动暂停保进度。"
+      },
+      "use_cases": [
+        {
+          "en": "Hand media focus cleanly between Music Player and Video Player",
+          "zh": "在音乐与视频播放器间安全切换媒体焦点"
+        }
+      ]
+    },
+    {
+      "app_id": null,
+      "capability_key": "multi-dep-discovery",
+      "category": "system",
+      "delivery_model": "builtin",
+      "display_name": {
+        "en": "Multi-Dependency Service Discovery",
+        "zh": "多依赖服务发现与冷启动协调"
+      },
+      "legacy_names": [
+        "acs.discovery/1",
+        "daemon_deps"
+      ],
+      "provider": "auto-os-desktop",
+      "studio_search_terms": [
+        "cold-start",
+        "daemon",
+        "discovery",
+        "冷启动",
+        "多依赖",
+        "服务发现"
+      ],
+      "summary": {
+        "en": "Per-scope singleton cold start, optional dependency degradation, and stale PID recovery across multi-daemon apps.",
+        "zh": "支持多后台依赖应用的按作用域单实例冷启动、可选依赖降级与陈旧 PID 换代回收。"
+      },
+      "use_cases": [
+        {
+          "en": "Cold-start Notes, Calendar, and Reader with multiple daemon dependencies",
+          "zh": "冷启动 Notes、Calendar、Reader 等多依赖应用"
+        }
+      ]
+    },
+    {
+      "app_id": "015-notes",
+      "capability_key": "notes",
+      "category": "productivity",
+      "delivery_model": "optional_install",
+      "display_name": {
+        "en": "Notes",
+        "zh": "笔记"
+      },
+      "legacy_names": [
+        "autonotes",
+        "notes.fpack/1",
+        "notesfp"
+      ],
+      "provider": "auto-notes",
+      "studio_search_terms": [
+        "AutoNotes",
+        "Notes Brick",
+        "note",
+        "摘录",
+        "笔记"
+      ],
+      "summary": {
+        "en": "Shared note creation, attachment capture, and excerpt editing.",
+        "zh": "跨应用笔记创建、图片附件保存与摘录编辑。"
+      },
+      "use_cases": [
+        {
+          "en": "Save excerpts and screenshots into Notes",
+          "zh": "将摘录与截图保存到笔记"
+        }
+      ]
+    },
+    {
+      "app_id": null,
+      "capability_key": "notifications",
+      "category": "system",
+      "delivery_model": "platform_delegated",
+      "display_name": {
+        "en": "Notifications",
+        "zh": "系统通知"
+      },
+      "legacy_names": [
+        "desktop-notify"
+      ],
+      "provider": "auto-os-desktop",
+      "studio_search_terms": [
+        "notify",
+        "提醒",
+        "通知"
+      ],
+      "summary": {
+        "en": "Platform-delegated completion notices with target references only.",
+        "zh": "平台代办的完成通知，仅携带状态与获准目标引用。"
+      },
+      "use_cases": [
+        {
+          "en": "Notify completion without copying private note content",
+          "zh": "仅发送完成状态与目标引用，不复制笔记正文"
+        }
+      ]
+    },
+    {
+      "app_id": null,
+      "capability_key": "print-output",
+      "category": "document",
+      "delivery_model": "platform_delegated",
+      "display_name": {
+        "en": "Document Preview & Print Queue",
+        "zh": "文档预览与打印队列"
+      },
+      "legacy_names": [
+        "acs.print-output/1"
+      ],
+      "provider": "auto-os-desktop",
+      "studio_search_terms": [
+        "preview",
+        "print",
+        "spool",
+        "打印",
+        "文档输出",
+        "预览"
+      ],
+      "summary": {
+        "en": "Pure-library preview without queue side effects, owner-bound spool jobs, and no-auto-reprint on unknown outcome.",
+        "zh": "零队列副作用纯库预览、主体强绑定打印作业与结果未知绝不自动重打保护。"
+      },
+      "use_cases": [
+        {
+          "en": "Preview a document offline before submitting an idempotent print job",
+          "zh": "先离线预览文档再提交幂等打印作业"
+        }
+      ]
+    },
+    {
+      "app_id": "auto-lookup",
+      "capability_key": "quick-lookup",
+      "category": "language",
+      "delivery_model": "optional_install",
+      "display_name": {
+        "en": "Quick Lookup",
+        "zh": "快速查词"
+      },
+      "legacy_names": [
+        "autolookup",
+        "lookupfp",
+        "quick-lookup.fpack/1"
+      ],
+      "provider": "auto-lookup",
+      "studio_search_terms": [
+        "Lookup Brick",
+        "lookup",
+        "划词",
+        "快查",
+        "词典"
+      ],
+      "summary": {
+        "en": "Selection-driven word lookup service and Lookup Brick panel.",
+        "zh": "基于选区的快查服务与可嵌入 Lookup Brick 面板。"
+      },
+      "use_cases": [
+        {
+          "en": "Look up a selected term and save its definition to Notes",
+          "zh": "划词查询并将释义保存到笔记"
+        }
+      ]
+    },
+    {
+      "app_id": null,
+      "capability_key": "screenshot",
+      "category": "capture",
+      "delivery_model": "platform_delegated",
+      "display_name": {
+        "en": "Screenshot",
+        "zh": "截图"
+      },
+      "legacy_names": [
+        "screen-capture"
+      ],
+      "provider": "auto-os-desktop",
+      "studio_search_terms": [
+        "screenshot",
+        "截图",
+        "框选截图"
+      ],
+      "summary": {
+        "en": "User-initiated single-shot region capture delegated to the platform.",
+        "zh": "由用户发起、平台代办的单次框选截图。"
+      },
+      "use_cases": [
+        {
+          "en": "Capture a screen region and send to Clipboard and Notes",
+          "zh": "框选截图并经剪贴板存入笔记"
+        }
+      ]
+    },
+    {
+      "app_id": null,
+      "capability_key": "search-ai",
+      "category": "intelligence",
+      "delivery_model": "builtin",
+      "display_name": {
+        "en": "Authorized Search & AI Budget",
+        "zh": "授权搜索与 AI 配额"
+      },
+      "legacy_names": [
+        "acs.search-ai/1",
+        "auto-ai"
+      ],
+      "provider": "auto-os-desktop",
+      "studio_search_terms": [
+        "AI配额",
+        "ai",
+        "quota",
+        "search",
+        "授权搜索",
+        "本地搜索"
+      ],
+      "summary": {
+        "en": "Local-first multi-source authorized search, revocation cache purge, opt-in AI streaming with cancellable quota accounting.",
+        "zh": "默认本地分来源授权搜索、撤权清缓存，以及显式启用、可随时取消并精确退还配额的 AI 流式接口。"
+      },
+      "use_cases": [
+        {
+          "en": "Search Notes and Jade locally without uploading private data",
+          "zh": "纯本地检索笔记与知识库且零上传"
+        }
+      ]
+    },
+    {
+      "app_id": "os-config",
+      "capability_key": "settings",
+      "category": "system",
+      "delivery_model": "builtin",
+      "display_name": {
+        "en": "System Settings",
+        "zh": "系统设置"
+      },
+      "legacy_names": [
+        "autoos",
+        "os-config"
+      ],
+      "provider": "auto-os-config",
+      "studio_search_terms": [
+        "settings",
+        "系统能力",
+        "系统设置",
+        "配置"
+      ],
+      "summary": {
+        "en": "Offline system capability availability, policies, and deep links to Studio.",
+        "zh": "离线查看本机能力状态、策略与跳转到 ACS Studio。"
+      },
+      "use_cases": [
+        {
+          "en": "Inspect system capability availability offline",
+          "zh": "离线查看系统能力可用性"
+        }
+      ]
+    },
+    {
+      "app_id": null,
+      "capability_key": "stickers",
+      "category": "media",
+      "delivery_model": "builtin",
+      "display_name": {
+        "en": "Stickers & Shared Media",
+        "zh": "贴图与共享素材"
+      },
+      "legacy_names": [
+        "acs.stickers/1",
+        "sticker-brick"
+      ],
+      "provider": "auto-os-desktop",
+      "studio_search_terms": [
+        "emoji",
+        "gif",
+        "sticker",
+        "动图",
+        "表情",
+        "贴图"
+      ],
+      "summary": {
+        "en": "Offline emoji separation, verified GIF/PNG/WebP shared sticker library, local association, and draft-first handoff.",
+        "zh": "独立离线文本 Emoji、真帧校验 GIF/PNG/WebP 贴图库、本地离线联想与先入草稿分享。"
+      },
+      "use_cases": [
+        {
+          "en": "Insert a shared animated sticker into a chat draft without auto-sending",
+          "zh": "将共享动图插入聊天草稿而不自动发送"
+        }
+      ]
+    },
+    {
+      "app_id": "acs-studio",
+      "capability_key": "studio-codegen",
+      "category": "developer",
+      "delivery_model": "optional_install",
+      "display_name": {
+        "en": "ACS Studio Project Scaffolding & Guarded Merge",
+        "zh": "ACS Studio 脚手架生成与受保护合并"
+      },
+      "legacy_names": [
+        "ACS-19",
+        "acs.studio.codegen/1",
+        "acs.studio.exec-gate/1",
+        "acs.studio.merge/1"
+      ],
+      "provider": "auto-acs-studio",
+      "studio_search_terms": [
+        "codegen",
+        "diff",
+        "merge",
+        "scaffold",
+        "合并预览",
+        "工程生成",
+        "授权执行",
+        "脚手架"
+      ],
+      "summary": {
+        "en": "Generate buildable AutoUI projects from Studio flows, preview guarded diffs protecting user edits, and gate real execution.",
+        "zh": "从 Studio 拼装草稿生成可构建 AutoUI 工程、提供保护用户修改的合并差异预览与显式授权执行门禁。"
+      },
+      "use_cases": [
+        {
+          "en": "Generate a runnable AutoUI app scaffold and safely merge updates into an existing project",
+          "zh": "生成可运行的 AutoUI 应用工程并安全合并更新至已有项目"
+        }
+      ]
+    },
+    {
+      "app_id": "039-syslog",
+      "capability_key": "syslog",
+      "category": "diagnostics",
+      "delivery_model": "builtin",
+      "display_name": {
+        "en": "System Logs",
+        "zh": "系统日志"
+      },
+      "legacy_names": [
+        "039-syslog",
+        "host-log-ring"
+      ],
+      "provider": "auto-ui-host",
+      "studio_search_terms": [
+        "syslog",
+        "日志",
+        "系统日志",
+        "诊断"
+      ],
+      "summary": {
+        "en": "Host-ring diagnostic log viewer scoped to authorized sessions.",
+        "zh": "受限于已授权会话的宿主环形诊断日志查看。"
+      },
+      "use_cases": [
+        {
+          "en": "Inspect current session logs without exporting sensitive records",
+          "zh": "查看本次会话日志且不导出敏感记录"
+        }
+      ]
+    },
+    {
+      "app_id": null,
+      "capability_key": "text-surface",
+      "category": "accessibility",
+      "delivery_model": "builtin",
+      "display_name": {
+        "en": "Composite Text Surface & Pickup",
+        "zh": "复合文本表面与防误触取字"
+      },
+      "legacy_names": [
+        "ACS-20B",
+        "acs.text-surface/1"
+      ],
+      "provider": "auto-os-desktop",
+      "studio_search_terms": [
+        "copy",
+        "pickup",
+        "selection",
+        "text",
+        "取字",
+        "跨块选字"
+      ],
+      "summary": {
+        "en": "Cross-block reading-order selection, zero-trigger interactive text pickup, and terminal/editor/password isolation.",
+        "zh": "跨块阅读顺序选择、控件零误触取字及终端/编辑器/密码框隔离。"
+      },
+      "use_cases": [
+        {
+          "en": "Select and copy visible text across cards or buttons without triggering clicks",
+          "zh": "跨卡片或按钮安全选取复制文字且不触发点击"
+        }
+      ]
+    },
+    {
+      "app_id": "013-todo",
+      "capability_key": "work-items",
+      "category": "productivity",
+      "delivery_model": "optional_install",
+      "display_name": {
+        "en": "Work Items",
+        "zh": "工作项与待办"
+      },
+      "legacy_names": [
+        "autotodo",
+        "todo",
+        "work-items.fpack/1",
+        "workitemsfp"
+      ],
+      "provider": "auto-todo",
+      "studio_search_terms": [
+        "Todo Brick",
+        "todo",
+        "工作项",
+        "待办",
+        "日程"
+      ],
+      "summary": {
+        "en": "Shared tasks and schedule items across apps.",
+        "zh": "跨应用共享的待办任务与日程项。"
+      },
+      "use_cases": [
+        {
+          "en": "Create follow-up tasks from notes",
+          "zh": "从笔记生成待办事项"
+        }
+      ]
+    }
+  ],
+  "data_class": "release",
+  "integrity": {
+    "algorithm": "sha256",
+    "content_sha256": "071ebeb9252d025d2c94b7bb9965f5d997738453a349965976302f29850eb783"
+  },
+  "records": [
+    {
+      "access_mode": "service",
+      "artifact_ref": "docs/specs/shell/acs-ape-readonly-sample.md",
+      "capability_key": "ape-readonly-sample",
+      "category": "extension",
+      "contract_version": "acs.ape-sample/1",
+      "delivery_model": "optional_install",
+      "display_name": {
+        "en": "APE Read-Only Status Extension",
+        "zh": "APE 只读状态栏扩展"
+      },
+      "entry": {
+        "app_id": null,
+        "install_artifact_ref": null,
+        "launch_target": null,
+        "studio_route": "acs-studio://capability/ape-readonly-sample?op=render_status"
+      },
+      "events_ref": "docs/specs/shell/acs-ape-readonly-sample.md#events",
+      "evidence_digest": null,
+      "examples": [
+        {
+          "contract_version": "acs.ape-sample/1",
+          "id": "ape-readonly-sample-render_status-verify",
+          "ref": "scripts/tests/verify_acs_ape_sample.py",
+          "title": {
+            "en": "Verify ape-readonly-sample.render_status",
+            "zh": "验证 ape-readonly-sample.render_status"
+          },
+          "verified": false
+        }
+      ],
+      "host": "aunix-desktop",
+      "interface_tier": "general",
+      "legacy_names": [
+        "acs.ape-sample/1",
+        "ui.status/v1"
+      ],
+      "limitations": [
+        "Pending target-host verification outside Spark Linux ARM64."
+      ],
+      "operation": "render_status",
+      "optional_package": null,
+      "params_ref": "docs/specs/shell/acs-ape-readonly-sample.md#params",
+      "provider": "auto-os-desktop",
+      "studio_search_terms": [
+        "ape",
+        "plugin",
+        "status",
+        "只读扩展",
+        "状态栏插件"
+      ],
+      "summary": {
+        "en": "Five-way permission-gated read-only status item with crash isolation and zero-side-effect plugin disablement.",
+        "zh": "五重权限交集收口的只读状态栏扩展样板，支持崩溃隔离与禁用零副作用。"
+      },
+      "support_status": "pending_verification",
+      "target_arch": "amd64",
+      "target_os": "linux",
+      "unsupported_reason": null,
+      "version": "0.6.0-rc2"
+    },
+    {
+      "access_mode": "service",
+      "artifact_ref": "docs/specs/shell/acs-lens-app.md",
+      "capability_key": "autolens",
+      "category": "productivity",
+      "contract_version": "acs.lens-app/1",
+      "delivery_model": "builtin",
+      "display_name": {
+        "en": "AutoLens Capture & Handoff",
+        "zh": "AutoLens 图文采集与交接"
+      },
+      "entry": {
+        "app_id": null,
+        "install_artifact_ref": null,
+        "launch_target": null,
+        "studio_route": "acs-studio://capability/autolens?op=capture_region"
+      },
+      "events_ref": "docs/specs/shell/acs-lens-app.md#events",
+      "evidence_digest": null,
+      "examples": [
+        {
+          "contract_version": "acs.lens-app/1",
+          "id": "autolens-capture_region-verify",
+          "ref": "scripts/tests/verify_acs_lens_app.py",
+          "title": {
+            "en": "Verify autolens.capture_region",
+            "zh": "验证 autolens.capture_region"
+          },
+          "verified": false
+        }
+      ],
+      "host": "aunix-desktop",
+      "interface_tier": "general",
+      "legacy_names": [
+        "acs.lens-app/1",
+        "acs.lens-handoff/1",
+        "acs.lens-image/1",
+        "acs.lens/1"
+      ],
+      "limitations": [
+        "Pending target-host verification outside Spark Linux ARM64."
+      ],
+      "operation": "capture_region",
+      "optional_package": null,
+      "params_ref": "docs/specs/shell/acs-lens-app.md#params",
+      "provider": "auto-os-desktop",
+      "studio_search_terms": [
+        "autolens",
+        "capture",
+        "lens",
+        "ocr",
+        "图文采集",
+        "摘录",
+        "离线OCR"
+      ],
+      "summary": {
+        "en": "Unified Lens Cap extraction, one-time text handoff, ACS-13 image capture with offline OCR gate, and standalone orchestration.",
+        "zh": "统一的 Lens Cap 离线提取、一次性文字交接、复用 ACS-13 截图的离线 OCR 门禁与独立 AutoLens 编排。"
+      },
+      "support_status": "pending_verification",
+      "target_arch": "amd64",
+      "target_os": "linux",
+      "unsupported_reason": null,
+      "version": "0.6.0-rc2"
+    },
+    {
+      "access_mode": "service",
+      "artifact_ref": "docs/specs/shell/acs-brick-migration.md",
+      "capability_key": "brick-migration",
+      "category": "system",
+      "contract_version": "acs.brick-migration/1",
+      "delivery_model": "builtin",
+      "display_name": {
+        "en": "Brick Naming & Compatibility Bridge",
+        "zh": "Brick 命名规范与兼容桥接"
+      },
+      "entry": {
+        "app_id": null,
+        "install_artifact_ref": null,
+        "launch_target": null,
+        "studio_route": "acs-studio://capability/brick-migration?op=resolve_alias"
+      },
+      "events_ref": "docs/specs/shell/acs-brick-migration.md#events",
+      "evidence_digest": null,
+      "examples": [
+        {
+          "contract_version": "acs.brick-migration/1",
+          "id": "brick-migration-resolve_alias-verify",
+          "ref": "scripts/tests/verify_acs_brick_migration.py",
+          "title": {
+            "en": "Verify brick-migration.resolve_alias",
+            "zh": "验证 brick-migration.resolve_alias"
+          },
+          "verified": false
+        }
+      ],
+      "host": "aunix-desktop",
+      "interface_tier": "general",
+      "legacy_names": [
+        "acs.brick-migration/1",
+        "fpack"
+      ],
+      "limitations": [
+        "Pending target-host verification outside Spark Linux ARM64."
+      ],
+      "operation": "resolve_alias",
+      "optional_package": null,
+      "params_ref": "docs/specs/shell/acs-brick-migration.md#params",
+      "provider": "auto-os-desktop",
+      "studio_search_terms": [
+        "brick",
+        "fpack",
+        "migration",
+        "兼容桥接",
+        "命名迁移"
+      ],
+      "summary": {
+        "en": "Canonical Brick registry bridging legacy *fp packages while preserving wire-protocol *.fpack/1 compatibility.",
+        "zh": "统一 Brick 规范注册与旧 *fp 包别名桥接，同时完整保留 *.fpack/1 在线协议兼容。"
+      },
+      "support_status": "pending_verification",
+      "target_arch": "amd64",
+      "target_os": "linux",
+      "unsupported_reason": null,
+      "version": "0.6.0-rc2"
+    },
+    {
+      "access_mode": "service",
+      "artifact_ref": null,
+      "capability_key": "downloads",
+      "category": "transfer",
+      "contract_version": "downloads.fpack/1",
+      "delivery_model": "on_demand_service",
+      "display_name": {
+        "en": "Downloads",
+        "zh": "下载管理"
+      },
+      "entry": {
+        "app_id": "auto-get",
+        "install_artifact_ref": null,
+        "launch_target": "auto-get",
+        "studio_route": "capability/downloads"
+      },
+      "events_ref": "contracts/downloads/v1/submit.events.json",
+      "evidence_digest": null,
+      "examples": [],
+      "host": "aunix-desktop",
+      "interface_tier": "general",
+      "legacy_names": [
+        "autoget",
+        "downloads.fpack/1",
+        "downloadsfp"
+      ],
+      "limitations": [
+        "Aunix Linux AMD64 verification pending M13 joint acceptance"
+      ],
+      "operation": "submit",
+      "optional_package": null,
+      "params_ref": "contracts/downloads/v1/submit.params.json",
+      "provider": "auto-get",
+      "studio_search_terms": [
+        "AutoGet",
+        "Download Brick",
+        "download",
+        "下载",
+        "后台下载"
+      ],
+      "summary": {
+        "en": "Managed background downloads with embeddable Download Brick and APE status item.",
+        "zh": "受管后台下载，支持可嵌入 Download Brick 与只读 APE 状态项。"
+      },
+      "support_status": "pending_verification",
+      "target_arch": "amd64",
+      "target_os": "linux",
+      "unsupported_reason": null,
+      "version": "0.6.0-rc2"
+    },
+    {
+      "access_mode": "service",
+      "artifact_ref": "docs/specs/shell/acs-media-and-print.md",
+      "capability_key": "media-focus",
+      "category": "media",
+      "contract_version": "acs.media-focus/1",
+      "delivery_model": "builtin",
+      "display_name": {
+        "en": "Media Focus & Playback Keys",
+        "zh": "媒体焦点与播放键仲裁"
+      },
+      "entry": {
+        "app_id": null,
+        "install_artifact_ref": null,
+        "launch_target": null,
+        "studio_route": "acs-studio://capability/media-focus?op=request_focus"
+      },
+      "events_ref": "docs/specs/shell/acs-media-and-print.md#events",
+      "evidence_digest": null,
+      "examples": [
+        {
+          "contract_version": "acs.media-focus/1",
+          "id": "media-focus-request_focus-verify",
+          "ref": "scripts/tests/verify_acs_media_print.py",
+          "title": {
+            "en": "Verify media-focus.request_focus",
+            "zh": "验证 media-focus.request_focus"
+          },
+          "verified": false
+        }
+      ],
+      "host": "aunix-desktop",
+      "interface_tier": "general",
+      "legacy_names": [
+        "acs.media-focus/1"
+      ],
+      "limitations": [
+        "Pending target-host verification outside Spark Linux ARM64."
+      ],
+      "operation": "request_focus",
+      "optional_package": null,
+      "params_ref": "docs/specs/shell/acs-media-and-print.md#params",
+      "provider": "auto-os-desktop",
+      "studio_search_terms": [
+        "audio",
+        "focus",
+        "media",
+        "媒体焦点",
+        "播放键"
+      ],
+      "summary": {
+        "en": "Single-owner audio focus arbitration, foreground-only media key routing, and output-unplug safe pause.",
+        "zh": "单焦点音频仲裁、媒体键仅作用于当前焦点会话以及拔出输出设备自动暂停保进度。"
+      },
+      "support_status": "pending_verification",
+      "target_arch": "amd64",
+      "target_os": "linux",
+      "unsupported_reason": null,
+      "version": "0.6.0-rc2"
+    },
+    {
+      "access_mode": "service",
+      "artifact_ref": "docs/specs/shell/acs-multi-dependency-discovery.md",
+      "capability_key": "multi-dep-discovery",
+      "category": "system",
+      "contract_version": "acs.discovery/1",
+      "delivery_model": "builtin",
+      "display_name": {
+        "en": "Multi-Dependency Service Discovery",
+        "zh": "多依赖服务发现与冷启动协调"
+      },
+      "entry": {
+        "app_id": null,
+        "install_artifact_ref": null,
+        "launch_target": null,
+        "studio_route": "acs-studio://capability/multi-dep-discovery?op=resolve_deps"
+      },
+      "events_ref": "docs/specs/shell/acs-multi-dependency-discovery.md#events",
+      "evidence_digest": null,
+      "examples": [
+        {
+          "contract_version": "acs.discovery/1",
+          "id": "multi-dep-discovery-resolve_deps-verify",
+          "ref": "scripts/tests/verify_acs_discovery_multidep.py",
+          "title": {
+            "en": "Verify multi-dep-discovery.resolve_deps",
+            "zh": "验证 multi-dep-discovery.resolve_deps"
+          },
+          "verified": false
+        }
+      ],
+      "host": "aunix-desktop",
+      "interface_tier": "general",
+      "legacy_names": [
+        "acs.discovery/1",
+        "daemon_deps"
+      ],
+      "limitations": [
+        "Pending target-host verification outside Spark Linux ARM64."
+      ],
+      "operation": "resolve_deps",
+      "optional_package": null,
+      "params_ref": "docs/specs/shell/acs-multi-dependency-discovery.md#params",
+      "provider": "auto-os-desktop",
+      "studio_search_terms": [
+        "cold-start",
+        "daemon",
+        "discovery",
+        "冷启动",
+        "多依赖",
+        "服务发现"
+      ],
+      "summary": {
+        "en": "Per-scope singleton cold start, optional dependency degradation, and stale PID recovery across multi-daemon apps.",
+        "zh": "支持多后台依赖应用的按作用域单实例冷启动、可选依赖降级与陈旧 PID 换代回收。"
+      },
+      "support_status": "pending_verification",
+      "target_arch": "amd64",
+      "target_os": "linux",
+      "unsupported_reason": null,
+      "version": "0.6.0-rc2"
+    },
+    {
+      "access_mode": "service",
+      "artifact_ref": "docs/specs/shell/acs-media-and-print.md",
+      "capability_key": "print-output",
+      "category": "document",
+      "contract_version": "acs.print-output/1",
+      "delivery_model": "platform_delegated",
+      "display_name": {
+        "en": "Document Preview & Print Queue",
+        "zh": "文档预览与打印队列"
+      },
+      "entry": {
+        "app_id": null,
+        "install_artifact_ref": null,
+        "launch_target": null,
+        "studio_route": "acs-studio://capability/print-output?op=submit_job"
+      },
+      "events_ref": "docs/specs/shell/acs-media-and-print.md#events",
+      "evidence_digest": null,
+      "examples": [
+        {
+          "contract_version": "acs.print-output/1",
+          "id": "print-output-submit_job-verify",
+          "ref": "scripts/tests/verify_acs_media_print.py",
+          "title": {
+            "en": "Verify print-output.submit_job",
+            "zh": "验证 print-output.submit_job"
+          },
+          "verified": false
+        }
+      ],
+      "host": "aunix-desktop",
+      "interface_tier": "general",
+      "legacy_names": [
+        "acs.print-output/1"
+      ],
+      "limitations": [
+        "Pending target-host verification outside Spark Linux ARM64."
+      ],
+      "operation": "submit_job",
+      "optional_package": null,
+      "params_ref": "docs/specs/shell/acs-media-and-print.md#params",
+      "provider": "auto-os-desktop",
+      "studio_search_terms": [
+        "preview",
+        "print",
+        "spool",
+        "打印",
+        "文档输出",
+        "预览"
+      ],
+      "summary": {
+        "en": "Pure-library preview without queue side effects, owner-bound spool jobs, and no-auto-reprint on unknown outcome.",
+        "zh": "零队列副作用纯库预览、主体强绑定打印作业与结果未知绝不自动重打保护。"
+      },
+      "support_status": "pending_verification",
+      "target_arch": "amd64",
+      "target_os": "linux",
+      "unsupported_reason": null,
+      "version": "0.6.0-rc2"
+    },
+    {
+      "access_mode": "service",
+      "artifact_ref": "docs/specs/shell/acs-search-ai.md",
+      "capability_key": "search-ai",
+      "category": "intelligence",
+      "contract_version": "acs.search-ai/1",
+      "delivery_model": "builtin",
+      "display_name": {
+        "en": "Authorized Search & AI Budget",
+        "zh": "授权搜索与 AI 配额"
+      },
+      "entry": {
+        "app_id": null,
+        "install_artifact_ref": null,
+        "launch_target": null,
+        "studio_route": "acs-studio://capability/search-ai?op=query_local"
+      },
+      "events_ref": "docs/specs/shell/acs-search-ai.md#events",
+      "evidence_digest": null,
+      "examples": [
+        {
+          "contract_version": "acs.search-ai/1",
+          "id": "search-ai-query_local-verify",
+          "ref": "scripts/tests/verify_acs_search_ai.py",
+          "title": {
+            "en": "Verify search-ai.query_local",
+            "zh": "验证 search-ai.query_local"
+          },
+          "verified": false
+        }
+      ],
+      "host": "aunix-desktop",
+      "interface_tier": "general",
+      "legacy_names": [
+        "acs.search-ai/1",
+        "auto-ai"
+      ],
+      "limitations": [
+        "Pending target-host verification outside Spark Linux ARM64."
+      ],
+      "operation": "query_local",
+      "optional_package": null,
+      "params_ref": "docs/specs/shell/acs-search-ai.md#params",
+      "provider": "auto-os-desktop",
+      "studio_search_terms": [
+        "AI配额",
+        "ai",
+        "quota",
+        "search",
+        "授权搜索",
+        "本地搜索"
+      ],
+      "summary": {
+        "en": "Local-first multi-source authorized search, revocation cache purge, opt-in AI streaming with cancellable quota accounting.",
+        "zh": "默认本地分来源授权搜索、撤权清缓存，以及显式启用、可随时取消并精确退还配额的 AI 流式接口。"
+      },
+      "support_status": "pending_verification",
+      "target_arch": "amd64",
+      "target_os": "linux",
+      "unsupported_reason": null,
+      "version": "0.6.0-rc2"
+    },
+    {
+      "access_mode": "service",
+      "artifact_ref": "docs/specs/shell/acs-stickers.md",
+      "capability_key": "stickers",
+      "category": "media",
+      "contract_version": "acs.stickers/1",
+      "delivery_model": "builtin",
+      "display_name": {
+        "en": "Stickers & Shared Media",
+        "zh": "贴图与共享素材"
+      },
+      "entry": {
+        "app_id": null,
+        "install_artifact_ref": null,
+        "launch_target": null,
+        "studio_route": "acs-studio://capability/stickers?op=insert_draft"
+      },
+      "events_ref": "docs/specs/shell/acs-stickers.md#events",
+      "evidence_digest": null,
+      "examples": [
+        {
+          "contract_version": "acs.stickers/1",
+          "id": "stickers-insert_draft-verify",
+          "ref": "scripts/tests/verify_acs_stickers.py",
+          "title": {
+            "en": "Verify stickers.insert_draft",
+            "zh": "验证 stickers.insert_draft"
+          },
+          "verified": false
+        }
+      ],
+      "host": "aunix-desktop",
+      "interface_tier": "general",
+      "legacy_names": [
+        "acs.stickers/1",
+        "sticker-brick"
+      ],
+      "limitations": [
+        "Pending target-host verification outside Spark Linux ARM64."
+      ],
+      "operation": "insert_draft",
+      "optional_package": null,
+      "params_ref": "docs/specs/shell/acs-stickers.md#params",
+      "provider": "auto-os-desktop",
+      "studio_search_terms": [
+        "emoji",
+        "gif",
+        "sticker",
+        "动图",
+        "表情",
+        "贴图"
+      ],
+      "summary": {
+        "en": "Offline emoji separation, verified GIF/PNG/WebP shared sticker library, local association, and draft-first handoff.",
+        "zh": "独立离线文本 Emoji、真帧校验 GIF/PNG/WebP 贴图库、本地离线联想与先入草稿分享。"
+      },
+      "support_status": "pending_verification",
+      "target_arch": "amd64",
+      "target_os": "linux",
+      "unsupported_reason": null,
+      "version": "0.6.0-rc2"
+    },
+    {
+      "access_mode": "service",
+      "artifact_ref": "apps/auto-acs-studio/docs/specs/project-codegen-and-merge.md",
+      "capability_key": "studio-codegen",
+      "category": "developer",
+      "contract_version": "acs.studio.codegen/1",
+      "delivery_model": "optional_install",
+      "display_name": {
+        "en": "ACS Studio Project Scaffolding & Guarded Merge",
+        "zh": "ACS Studio 脚手架生成与受保护合并"
+      },
+      "entry": {
+        "app_id": "acs-studio",
+        "install_artifact_ref": null,
+        "launch_target": "acs-studio",
+        "studio_route": "acs-studio://capability/studio-codegen?op=scaffold_and_merge"
+      },
+      "events_ref": "apps/auto-acs-studio/docs/specs/project-codegen-and-merge.md#events",
+      "evidence_digest": null,
+      "examples": [
+        {
+          "contract_version": "acs.studio.codegen/1",
+          "id": "studio-codegen-scaffold_and_merge-verify",
+          "ref": "apps/auto-acs-studio/tests/studio_project_gen.py",
+          "title": {
+            "en": "Verify studio-codegen.scaffold_and_merge",
+            "zh": "验证 studio-codegen.scaffold_and_merge"
+          },
+          "verified": false
+        }
+      ],
+      "host": "aunix-desktop",
+      "interface_tier": "preview",
+      "legacy_names": [
+        "ACS-19",
+        "acs.studio.codegen/1",
+        "acs.studio.exec-gate/1",
+        "acs.studio.merge/1"
+      ],
+      "limitations": [
+        "Pending target-host verification outside Spark Linux ARM64.",
+        "Preview capability verified on auto-acs-studio@70aab53b5e; AutoOS submodule pin bump deferred to joint release."
+      ],
+      "operation": "scaffold_and_merge",
+      "optional_package": null,
+      "params_ref": "apps/auto-acs-studio/docs/specs/project-codegen-and-merge.md#params",
+      "provider": "auto-acs-studio",
+      "studio_search_terms": [
+        "codegen",
+        "diff",
+        "merge",
+        "scaffold",
+        "合并预览",
+        "工程生成",
+        "授权执行",
+        "脚手架"
+      ],
+      "summary": {
+        "en": "Generate buildable AutoUI projects from Studio flows, preview guarded diffs protecting user edits, and gate real execution.",
+        "zh": "从 Studio 拼装草稿生成可构建 AutoUI 工程、提供保护用户修改的合并差异预览与显式授权执行门禁。"
+      },
+      "support_status": "pending_verification",
+      "target_arch": "amd64",
+      "target_os": "linux",
+      "unsupported_reason": null,
+      "version": "0.6.0-rc2"
+    },
+    {
+      "access_mode": "service",
+      "artifact_ref": "docs/specs/shell/acs-text-surface.md",
+      "capability_key": "text-surface",
+      "category": "accessibility",
+      "contract_version": "acs.text-surface/1",
+      "delivery_model": "builtin",
+      "display_name": {
+        "en": "Composite Text Surface & Pickup",
+        "zh": "复合文本表面与防误触取字"
+      },
+      "entry": {
+        "app_id": null,
+        "install_artifact_ref": null,
+        "launch_target": null,
+        "studio_route": "acs-studio://capability/text-surface?op=copy_selection"
+      },
+      "events_ref": "docs/specs/shell/acs-text-surface.md#events",
+      "evidence_digest": null,
+      "examples": [
+        {
+          "contract_version": "acs.text-surface/1",
+          "id": "text-surface-copy_selection-verify",
+          "ref": "scripts/tests/verify_acs_text_surface.py",
+          "title": {
+            "en": "Verify text-surface.copy_selection",
+            "zh": "验证 text-surface.copy_selection"
+          },
+          "verified": false
+        }
+      ],
+      "host": "aunix-desktop",
+      "interface_tier": "general",
+      "legacy_names": [
+        "ACS-20B",
+        "acs.text-surface/1"
+      ],
+      "limitations": [
+        "Pending target-host verification outside Spark Linux ARM64."
+      ],
+      "operation": "copy_selection",
+      "optional_package": null,
+      "params_ref": "docs/specs/shell/acs-text-surface.md#params",
+      "provider": "auto-os-desktop",
+      "studio_search_terms": [
+        "copy",
+        "pickup",
+        "selection",
+        "text",
+        "取字",
+        "跨块选字"
+      ],
+      "summary": {
+        "en": "Cross-block reading-order selection, zero-trigger interactive text pickup, and terminal/editor/password isolation.",
+        "zh": "跨块阅读顺序选择、控件零误触取字及终端/编辑器/密码框隔离。"
+      },
+      "support_status": "pending_verification",
+      "target_arch": "amd64",
+      "target_os": "linux",
+      "unsupported_reason": null,
+      "version": "0.6.0-rc2"
+    },
+    {
+      "access_mode": "service",
+      "artifact_ref": "docs/specs/shell/acs-ape-readonly-sample.md",
+      "capability_key": "ape-readonly-sample",
+      "category": "extension",
+      "contract_version": "acs.ape-sample/1",
+      "delivery_model": "optional_install",
+      "display_name": {
+        "en": "APE Read-Only Status Extension",
+        "zh": "APE 只读状态栏扩展"
+      },
+      "entry": {
+        "app_id": null,
+        "install_artifact_ref": null,
+        "launch_target": null,
+        "studio_route": "acs-studio://capability/ape-readonly-sample?op=render_status"
+      },
+      "events_ref": "docs/specs/shell/acs-ape-readonly-sample.md#events",
+      "evidence_digest": "6fcd6a1ce7c3b111cd37cb86d1372f7cb83db94336682ce69d7d42e9a5e895eb",
+      "examples": [
+        {
+          "contract_version": "acs.ape-sample/1",
+          "id": "ape-readonly-sample-render_status-verify",
+          "ref": "scripts/tests/verify_acs_ape_sample.py",
+          "title": {
+            "en": "Verify ape-readonly-sample.render_status",
+            "zh": "验证 ape-readonly-sample.render_status"
+          },
+          "verified": true
+        }
+      ],
+      "host": "ace-desktop",
+      "interface_tier": "general",
+      "legacy_names": [
+        "acs.ape-sample/1",
+        "ui.status/v1"
+      ],
+      "limitations": [],
+      "operation": "render_status",
+      "optional_package": null,
+      "params_ref": "docs/specs/shell/acs-ape-readonly-sample.md#params",
+      "provider": "auto-os-desktop",
+      "studio_search_terms": [
+        "ape",
+        "plugin",
+        "status",
+        "只读扩展",
+        "状态栏插件"
+      ],
+      "summary": {
+        "en": "Five-way permission-gated read-only status item with crash isolation and zero-side-effect plugin disablement.",
+        "zh": "五重权限交集收口的只读状态栏扩展样板，支持崩溃隔离与禁用零副作用。"
+      },
+      "support_status": "supported",
+      "target_arch": "arm64",
+      "target_os": "linux",
+      "unsupported_reason": null,
+      "version": "0.6.0-rc2"
+    },
+    {
+      "access_mode": "service",
+      "artifact_ref": "docs/specs/shell/acs-lens-app.md",
+      "capability_key": "autolens",
+      "category": "productivity",
+      "contract_version": "acs.lens-app/1",
+      "delivery_model": "builtin",
+      "display_name": {
+        "en": "AutoLens Capture & Handoff",
+        "zh": "AutoLens 图文采集与交接"
+      },
+      "entry": {
+        "app_id": null,
+        "install_artifact_ref": null,
+        "launch_target": null,
+        "studio_route": "acs-studio://capability/autolens?op=capture_region"
+      },
+      "events_ref": "docs/specs/shell/acs-lens-app.md#events",
+      "evidence_digest": "91f15a56681b85b9329200b68520c4529e79b579e7f8538f5ee719569687a36b",
+      "examples": [
+        {
+          "contract_version": "acs.lens-app/1",
+          "id": "autolens-capture_region-verify",
+          "ref": "scripts/tests/verify_acs_lens_app.py",
+          "title": {
+            "en": "Verify autolens.capture_region",
+            "zh": "验证 autolens.capture_region"
+          },
+          "verified": true
+        }
+      ],
+      "host": "ace-desktop",
+      "interface_tier": "general",
+      "legacy_names": [
+        "acs.lens-app/1",
+        "acs.lens-handoff/1",
+        "acs.lens-image/1",
+        "acs.lens/1"
+      ],
+      "limitations": [],
+      "operation": "capture_region",
+      "optional_package": null,
+      "params_ref": "docs/specs/shell/acs-lens-app.md#params",
+      "provider": "auto-os-desktop",
+      "studio_search_terms": [
+        "autolens",
+        "capture",
+        "lens",
+        "ocr",
+        "图文采集",
+        "摘录",
+        "离线OCR"
+      ],
+      "summary": {
+        "en": "Unified Lens Cap extraction, one-time text handoff, ACS-13 image capture with offline OCR gate, and standalone orchestration.",
+        "zh": "统一的 Lens Cap 离线提取、一次性文字交接、复用 ACS-13 截图的离线 OCR 门禁与独立 AutoLens 编排。"
+      },
+      "support_status": "supported",
+      "target_arch": "arm64",
+      "target_os": "linux",
+      "unsupported_reason": null,
+      "version": "0.6.0-rc2"
+    },
+    {
+      "access_mode": "service",
+      "artifact_ref": "docs/specs/shell/acs-brick-migration.md",
+      "capability_key": "brick-migration",
+      "category": "system",
+      "contract_version": "acs.brick-migration/1",
+      "delivery_model": "builtin",
+      "display_name": {
+        "en": "Brick Naming & Compatibility Bridge",
+        "zh": "Brick 命名规范与兼容桥接"
+      },
+      "entry": {
+        "app_id": null,
+        "install_artifact_ref": null,
+        "launch_target": null,
+        "studio_route": "acs-studio://capability/brick-migration?op=resolve_alias"
+      },
+      "events_ref": "docs/specs/shell/acs-brick-migration.md#events",
+      "evidence_digest": "bc0fb929568d79582afefeac65fcfa9c83f865490e48df40cd977ec02275cd10",
+      "examples": [
+        {
+          "contract_version": "acs.brick-migration/1",
+          "id": "brick-migration-resolve_alias-verify",
+          "ref": "scripts/tests/verify_acs_brick_migration.py",
+          "title": {
+            "en": "Verify brick-migration.resolve_alias",
+            "zh": "验证 brick-migration.resolve_alias"
+          },
+          "verified": true
+        }
+      ],
+      "host": "ace-desktop",
+      "interface_tier": "general",
+      "legacy_names": [
+        "acs.brick-migration/1",
+        "fpack"
+      ],
+      "limitations": [],
+      "operation": "resolve_alias",
+      "optional_package": null,
+      "params_ref": "docs/specs/shell/acs-brick-migration.md#params",
+      "provider": "auto-os-desktop",
+      "studio_search_terms": [
+        "brick",
+        "fpack",
+        "migration",
+        "兼容桥接",
+        "命名迁移"
+      ],
+      "summary": {
+        "en": "Canonical Brick registry bridging legacy *fp packages while preserving wire-protocol *.fpack/1 compatibility.",
+        "zh": "统一 Brick 规范注册与旧 *fp 包别名桥接，同时完整保留 *.fpack/1 在线协议兼容。"
+      },
+      "support_status": "supported",
+      "target_arch": "arm64",
+      "target_os": "linux",
+      "unsupported_reason": null,
+      "version": "0.6.0-rc2"
+    },
+    {
+      "access_mode": "service",
+      "artifact_ref": null,
+      "capability_key": "clipboard",
+      "category": "capture",
+      "contract_version": "autoos.clipboard/1",
+      "delivery_model": "platform_delegated",
+      "display_name": {
+        "en": "Clipboard",
+        "zh": "剪贴板"
+      },
+      "entry": {
+        "app_id": null,
+        "install_artifact_ref": null,
+        "launch_target": null,
+        "studio_route": "capability/clipboard"
+      },
+      "events_ref": "contracts/clipboard/v1/text.events.json",
+      "evidence_digest": "ddad8d4d91d600ffd6e644c07eb19107cdf006f9be55e307367dc6658343dfea",
+      "examples": [],
+      "host": "ace-desktop",
+      "interface_tier": "general",
+      "legacy_names": [
+        "copy-paste"
+      ],
+      "limitations": [
+        "History disabled by default; requires active user focus"
+      ],
+      "operation": "read_write_text",
+      "optional_package": null,
+      "params_ref": "contracts/clipboard/v1/text.params.json",
+      "provider": "auto-ui-platform",
+      "studio_search_terms": [
+        "clipboard",
+        "copy",
+        "paste",
+        "剪贴板",
+        "复制粘贴"
+      ],
+      "summary": {
+        "en": "Platform-delegated copy and paste for text and images.",
+        "zh": "平台代办的文本与图片复制粘贴能力。"
+      },
+      "support_status": "supported",
+      "target_arch": "arm64",
+      "target_os": "linux",
+      "unsupported_reason": null,
+      "version": "0.6.0-rc2"
+    },
+    {
+      "access_mode": "ui_brick",
+      "artifact_ref": "artifacts/v0.6.0-rc1/linux-arm64/downloadsfp.atpkg",
+      "capability_key": "downloads",
+      "category": "transfer",
+      "contract_version": "downloads.fpack/1",
+      "delivery_model": "on_demand_service",
+      "display_name": {
+        "en": "Downloads",
+        "zh": "下载管理"
+      },
+      "entry": {
+        "app_id": "auto-get",
+        "install_artifact_ref": null,
+        "launch_target": "auto-get",
+        "studio_route": "capability/downloads"
+      },
+      "events_ref": "contracts/downloads/v1/brick.events.json",
+      "evidence_digest": "5170c96bf096324119757c2bf0970c66321e9f1a4e28cfb74133ce4850c0a3db",
+      "examples": [
+        {
+          "contract_version": "downloads.fpack/1",
+          "id": "downloads-brick-embed",
+          "ref": "examples/acs/downloads-brick.json",
+          "title": {
+            "en": "Embed Download Brick",
+            "zh": "嵌入 Download Brick 组件"
+          },
+          "verified": true
+        }
+      ],
+      "host": "ace-desktop",
+      "interface_tier": "general",
+      "legacy_names": [
+        "autoget",
+        "downloads.fpack/1",
+        "downloadsfp"
+      ],
+      "limitations": [
+        "Embeds FpDownloadButton, FpDownloadProgress, and FpDownloadList from downloadsfp"
+      ],
+      "operation": "embed_panel",
+      "optional_package": null,
+      "params_ref": "contracts/downloads/v1/brick.params.json",
+      "provider": "auto-get",
+      "studio_search_terms": [
+        "AutoGet",
+        "Download Brick",
+        "download",
+        "下载",
+        "后台下载"
+      ],
+      "summary": {
+        "en": "Managed background downloads with embeddable Download Brick and APE status item.",
+        "zh": "受管后台下载，支持可嵌入 Download Brick 与只读 APE 状态项。"
+      },
+      "support_status": "supported",
+      "target_arch": "arm64",
+      "target_os": "linux",
+      "unsupported_reason": null,
+      "version": "0.6.0-rc2"
+    },
+    {
+      "access_mode": "ape",
+      "artifact_ref": "artifacts/v0.6.0-rc1/linux-arm64/downloads-status.ape",
+      "capability_key": "downloads",
+      "category": "transfer",
+      "contract_version": "ape.status-item/1",
+      "delivery_model": "on_demand_service",
+      "display_name": {
+        "en": "Downloads",
+        "zh": "下载管理"
+      },
+      "entry": {
+        "app_id": "auto-get",
+        "install_artifact_ref": null,
+        "launch_target": "auto-get",
+        "studio_route": "capability/downloads"
+      },
+      "events_ref": "contracts/downloads/v1/ape-status.events.json",
+      "evidence_digest": "6fcd6a1ce7c3b111cd37cb86d1372f7cb83db94336682ce69d7d42e9a5e895eb",
+      "examples": [
+        {
+          "contract_version": "ape.status-item/1",
+          "id": "downloads-ape-status",
+          "ref": "examples/acs/downloads-ape.json",
+          "title": {
+            "en": "Read-only APE download status item",
+            "zh": "只读 APE 下载状态项"
+          },
+          "verified": true
+        }
+      ],
+      "host": "ace-desktop",
+      "interface_tier": "general",
+      "legacy_names": [
+        "autoget",
+        "downloads.fpack/1",
+        "downloadsfp"
+      ],
+      "limitations": [
+        "Read-only status count; requires host ui.render grant and never receives credentials"
+      ],
+      "operation": "status_badge",
+      "optional_package": null,
+      "params_ref": "contracts/downloads/v1/ape-status.params.json",
+      "provider": "auto-scape",
+      "studio_search_terms": [
+        "AutoGet",
+        "Download Brick",
+        "download",
+        "下载",
+        "后台下载"
+      ],
+      "summary": {
+        "en": "Managed background downloads with embeddable Download Brick and APE status item.",
+        "zh": "受管后台下载，支持可嵌入 Download Brick 与只读 APE 状态项。"
+      },
+      "support_status": "supported",
+      "target_arch": "arm64",
+      "target_os": "linux",
+      "unsupported_reason": null,
+      "version": "0.6.0-rc2"
+    },
+    {
+      "access_mode": "service",
+      "artifact_ref": "artifacts/v0.6.0-rc1/linux-arm64/downloads-service.tar.zst",
+      "capability_key": "downloads",
+      "category": "transfer",
+      "contract_version": "downloads.fpack/1",
+      "delivery_model": "on_demand_service",
+      "display_name": {
+        "en": "Downloads",
+        "zh": "下载管理"
+      },
+      "entry": {
+        "app_id": "auto-get",
+        "install_artifact_ref": "artifacts/v0.6.0-rc1/linux-arm64/auto-get.tar.zst",
+        "launch_target": "auto-get",
+        "studio_route": "capability/downloads"
+      },
+      "events_ref": "contracts/downloads/v1/submit.events.json",
+      "evidence_digest": "1ec6307bf2cb6858d10ea128eb0bf1c06cffb132ac68a013e6ad06a06de33ddf",
+      "examples": [
+        {
+          "contract_version": "downloads.fpack/1",
+          "id": "downloads-service-submit",
+          "ref": "examples/acs/downloads-service.json",
+          "title": {
+            "en": "Submit download task via Service",
+            "zh": "通过 Service 提交下载任务"
+          },
+          "verified": true
+        }
+      ],
+      "host": "ace-desktop",
+      "interface_tier": "general",
+      "legacy_names": [
+        "autoget",
+        "downloads.fpack/1",
+        "downloadsfp"
+      ],
+      "limitations": [
+        "On-demand daemon starts on first download request"
+      ],
+      "operation": "submit",
+      "optional_package": {
+        "artifact_ref": "artifacts/v0.6.0-rc1/linux-arm64/auto-get.tar.zst",
+        "available": true,
+        "name": "auto-get",
+        "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "version": "0.6.0-rc1"
+      },
+      "params_ref": "contracts/downloads/v1/submit.params.json",
+      "provider": "auto-get",
+      "studio_search_terms": [
+        "AutoGet",
+        "Download Brick",
+        "download",
+        "下载",
+        "后台下载"
+      ],
+      "summary": {
+        "en": "Managed background downloads with embeddable Download Brick and APE status item.",
+        "zh": "受管后台下载，支持可嵌入 Download Brick 与只读 APE 状态项。"
+      },
+      "support_status": "supported",
+      "target_arch": "arm64",
+      "target_os": "linux",
+      "unsupported_reason": null,
+      "version": "0.6.0-rc2"
+    },
+    {
+      "access_mode": "service",
+      "artifact_ref": null,
+      "capability_key": "file-reveal",
+      "category": "files",
+      "contract_version": "autoos.file-reveal/1",
+      "delivery_model": "builtin",
+      "display_name": {
+        "en": "File Reveal",
+        "zh": "文件定位"
+      },
+      "entry": {
+        "app_id": "027-file-manager",
+        "install_artifact_ref": null,
+        "launch_target": "027-file-manager",
+        "studio_route": "capability/file-reveal"
+      },
+      "events_ref": "contracts/file-reveal/v1/reveal.events.json",
+      "evidence_digest": "56189ce311ca7f2d43ae9320356105257e5863b71de39447671618e9c87789b8",
+      "examples": [],
+      "host": "ace-desktop",
+      "interface_tier": "general",
+      "legacy_names": [
+        "027-file-manager",
+        "explorer-reveal"
+      ],
+      "limitations": [
+        "Requires valid non-expired file reference"
+      ],
+      "operation": "reveal_path",
+      "optional_package": null,
+      "params_ref": "contracts/file-reveal/v1/reveal.params.json",
+      "provider": "auto-explorer",
+      "studio_search_terms": [
+        "explorer",
+        "reveal",
+        "文件定位",
+        "文件管理器"
+      ],
+      "summary": {
+        "en": "Reveal a permitted downloaded or saved file inside File Manager.",
+        "zh": "在文件管理器中定位已获准的下载或保存文件。"
+      },
+      "support_status": "supported",
+      "target_arch": "arm64",
+      "target_os": "linux",
+      "unsupported_reason": null,
+      "version": "0.6.0-rc2"
+    },
+    {
+      "access_mode": "static_link",
+      "artifact_ref": "artifacts/v0.6.0-rc1/linux-arm64/auto-man-install.rlib",
+      "capability_key": "install",
+      "category": "system",
+      "contract_version": "auto.install/1",
+      "delivery_model": "optional_install",
+      "display_name": {
+        "en": "Software Install",
+        "zh": "软件安装"
+      },
+      "entry": {
+        "app_id": null,
+        "install_artifact_ref": null,
+        "launch_target": null,
+        "studio_route": "capability/install"
+      },
+      "events_ref": "contracts/install/v1/search.events.json",
+      "evidence_digest": "4ff3fb647e75cd1f9bb2546026b6448ad7a7c848c80e5ebbd4662ab53aa3a043",
+      "examples": [],
+      "host": "ace-desktop",
+      "interface_tier": "general",
+      "legacy_names": [
+        "auto.install/1",
+        "automan",
+        "installfp"
+      ],
+      "limitations": [
+        "Source/Rust crate dependency; standalone store app separate"
+      ],
+      "operation": "search_packages",
+      "optional_package": null,
+      "params_ref": "contracts/install/v1/search.params.json",
+      "provider": "auto-man",
+      "studio_search_terms": [
+        "AutoMan",
+        "install",
+        "安装",
+        "软件安装"
+      ],
+      "summary": {
+        "en": "Headless software discovery, static crate integration, and Install Brick.",
+        "zh": "无独立应用的软件检索、Rust 静态库与 Install Brick。"
+      },
+      "support_status": "supported",
+      "target_arch": "arm64",
+      "target_os": "linux",
+      "unsupported_reason": null,
+      "version": "0.6.0-rc2"
+    },
+    {
+      "access_mode": "service",
+      "artifact_ref": "docs/specs/shell/acs-media-and-print.md",
+      "capability_key": "media-focus",
+      "category": "media",
+      "contract_version": "acs.media-focus/1",
+      "delivery_model": "builtin",
+      "display_name": {
+        "en": "Media Focus & Playback Keys",
+        "zh": "媒体焦点与播放键仲裁"
+      },
+      "entry": {
+        "app_id": null,
+        "install_artifact_ref": null,
+        "launch_target": null,
+        "studio_route": "acs-studio://capability/media-focus?op=request_focus"
+      },
+      "events_ref": "docs/specs/shell/acs-media-and-print.md#events",
+      "evidence_digest": "eb2933a3cc7ab917e084dce5e713495aed97b051fec687679cb34e3f3863130d",
+      "examples": [
+        {
+          "contract_version": "acs.media-focus/1",
+          "id": "media-focus-request_focus-verify",
+          "ref": "scripts/tests/verify_acs_media_print.py",
+          "title": {
+            "en": "Verify media-focus.request_focus",
+            "zh": "验证 media-focus.request_focus"
+          },
+          "verified": true
+        }
+      ],
+      "host": "ace-desktop",
+      "interface_tier": "general",
+      "legacy_names": [
+        "acs.media-focus/1"
+      ],
+      "limitations": [],
+      "operation": "request_focus",
+      "optional_package": null,
+      "params_ref": "docs/specs/shell/acs-media-and-print.md#params",
+      "provider": "auto-os-desktop",
+      "studio_search_terms": [
+        "audio",
+        "focus",
+        "media",
+        "媒体焦点",
+        "播放键"
+      ],
+      "summary": {
+        "en": "Single-owner audio focus arbitration, foreground-only media key routing, and output-unplug safe pause.",
+        "zh": "单焦点音频仲裁、媒体键仅作用于当前焦点会话以及拔出输出设备自动暂停保进度。"
+      },
+      "support_status": "supported",
+      "target_arch": "arm64",
+      "target_os": "linux",
+      "unsupported_reason": null,
+      "version": "0.6.0-rc2"
+    },
+    {
+      "access_mode": "service",
+      "artifact_ref": "docs/specs/shell/acs-multi-dependency-discovery.md",
+      "capability_key": "multi-dep-discovery",
+      "category": "system",
+      "contract_version": "acs.discovery/1",
+      "delivery_model": "builtin",
+      "display_name": {
+        "en": "Multi-Dependency Service Discovery",
+        "zh": "多依赖服务发现与冷启动协调"
+      },
+      "entry": {
+        "app_id": null,
+        "install_artifact_ref": null,
+        "launch_target": null,
+        "studio_route": "acs-studio://capability/multi-dep-discovery?op=resolve_deps"
+      },
+      "events_ref": "docs/specs/shell/acs-multi-dependency-discovery.md#events",
+      "evidence_digest": "1b4cc63662d8e8746b64a6df398ddb95c874491a6012b8b20f2b256e819333ef",
+      "examples": [
+        {
+          "contract_version": "acs.discovery/1",
+          "id": "multi-dep-discovery-resolve_deps-verify",
+          "ref": "scripts/tests/verify_acs_discovery_multidep.py",
+          "title": {
+            "en": "Verify multi-dep-discovery.resolve_deps",
+            "zh": "验证 multi-dep-discovery.resolve_deps"
+          },
+          "verified": true
+        }
+      ],
+      "host": "ace-desktop",
+      "interface_tier": "general",
+      "legacy_names": [
+        "acs.discovery/1",
+        "daemon_deps"
+      ],
+      "limitations": [],
+      "operation": "resolve_deps",
+      "optional_package": null,
+      "params_ref": "docs/specs/shell/acs-multi-dependency-discovery.md#params",
+      "provider": "auto-os-desktop",
+      "studio_search_terms": [
+        "cold-start",
+        "daemon",
+        "discovery",
+        "冷启动",
+        "多依赖",
+        "服务发现"
+      ],
+      "summary": {
+        "en": "Per-scope singleton cold start, optional dependency degradation, and stale PID recovery across multi-daemon apps.",
+        "zh": "支持多后台依赖应用的按作用域单实例冷启动、可选依赖降级与陈旧 PID 换代回收。"
+      },
+      "support_status": "supported",
+      "target_arch": "arm64",
+      "target_os": "linux",
+      "unsupported_reason": null,
+      "version": "0.6.0-rc2"
+    },
+    {
+      "access_mode": "service",
+      "artifact_ref": null,
+      "capability_key": "notes",
+      "category": "productivity",
+      "contract_version": "notes.fpack/1",
+      "delivery_model": "optional_install",
+      "display_name": {
+        "en": "Notes",
+        "zh": "笔记"
+      },
+      "entry": {
+        "app_id": "015-notes",
+        "install_artifact_ref": null,
+        "launch_target": "015-notes",
+        "studio_route": "capability/notes"
+      },
+      "events_ref": "contracts/notes/v1/create_note.events.json",
+      "evidence_digest": "1b4cc63662d8e8746b64a6df398ddb95c874491a6012b8b20f2b256e819333ef",
+      "examples": [],
+      "host": "ace-desktop",
+      "interface_tier": "general",
+      "legacy_names": [
+        "autonotes",
+        "notes.fpack/1",
+        "notesfp"
+      ],
+      "limitations": [
+        "Requires explicit notes write policy grant"
+      ],
+      "operation": "create_note",
+      "optional_package": {
+        "artifact_ref": null,
+        "available": false,
+        "name": "auto-notes",
+        "sha256": null,
+        "version": "0.6.0-rc1"
+      },
+      "params_ref": "contracts/notes/v1/create_note.params.json",
+      "provider": "auto-notes",
+      "studio_search_terms": [
+        "AutoNotes",
+        "Notes Brick",
+        "note",
+        "摘录",
+        "笔记"
+      ],
+      "summary": {
+        "en": "Shared note creation, attachment capture, and excerpt editing.",
+        "zh": "跨应用笔记创建、图片附件保存与摘录编辑。"
+      },
+      "support_status": "supported",
+      "target_arch": "arm64",
+      "target_os": "linux",
+      "unsupported_reason": null,
+      "version": "0.6.0-rc2"
+    },
+    {
+      "access_mode": "service",
+      "artifact_ref": null,
+      "capability_key": "notifications",
+      "category": "system",
+      "contract_version": "autoos.notifications/1",
+      "delivery_model": "platform_delegated",
+      "display_name": {
+        "en": "Notifications",
+        "zh": "系统通知"
+      },
+      "entry": {
+        "app_id": null,
+        "install_artifact_ref": null,
+        "launch_target": null,
+        "studio_route": "capability/notifications"
+      },
+      "events_ref": "contracts/notifications/v1/post.events.json",
+      "evidence_digest": "2ec23a8c83b26367d8fdadbb69fbbfb3833db78d643797e62a1ef0c75f8181d8",
+      "examples": [],
+      "host": "ace-desktop",
+      "interface_tier": "general",
+      "legacy_names": [
+        "desktop-notify"
+      ],
+      "limitations": [
+        "Completion status and approved target references only"
+      ],
+      "operation": "post_notice",
+      "optional_package": null,
+      "params_ref": "contracts/notifications/v1/post.params.json",
+      "provider": "auto-os-desktop",
+      "studio_search_terms": [
+        "notify",
+        "提醒",
+        "通知"
+      ],
+      "summary": {
+        "en": "Platform-delegated completion notices with target references only.",
+        "zh": "平台代办的完成通知，仅携带状态与获准目标引用。"
+      },
+      "support_status": "supported",
+      "target_arch": "arm64",
+      "target_os": "linux",
+      "unsupported_reason": null,
+      "version": "0.6.0-rc2"
+    },
+    {
+      "access_mode": "service",
+      "artifact_ref": "docs/specs/shell/acs-media-and-print.md",
+      "capability_key": "print-output",
+      "category": "document",
+      "contract_version": "acs.print-output/1",
+      "delivery_model": "platform_delegated",
+      "display_name": {
+        "en": "Document Preview & Print Queue",
+        "zh": "文档预览与打印队列"
+      },
+      "entry": {
+        "app_id": null,
+        "install_artifact_ref": null,
+        "launch_target": null,
+        "studio_route": "acs-studio://capability/print-output?op=submit_job"
+      },
+      "events_ref": "docs/specs/shell/acs-media-and-print.md#events",
+      "evidence_digest": "eb2933a3cc7ab917e084dce5e713495aed97b051fec687679cb34e3f3863130d",
+      "examples": [
+        {
+          "contract_version": "acs.print-output/1",
+          "id": "print-output-submit_job-verify",
+          "ref": "scripts/tests/verify_acs_media_print.py",
+          "title": {
+            "en": "Verify print-output.submit_job",
+            "zh": "验证 print-output.submit_job"
+          },
+          "verified": true
+        }
+      ],
+      "host": "ace-desktop",
+      "interface_tier": "general",
+      "legacy_names": [
+        "acs.print-output/1"
+      ],
+      "limitations": [],
+      "operation": "submit_job",
+      "optional_package": null,
+      "params_ref": "docs/specs/shell/acs-media-and-print.md#params",
+      "provider": "auto-os-desktop",
+      "studio_search_terms": [
+        "preview",
+        "print",
+        "spool",
+        "打印",
+        "文档输出",
+        "预览"
+      ],
+      "summary": {
+        "en": "Pure-library preview without queue side effects, owner-bound spool jobs, and no-auto-reprint on unknown outcome.",
+        "zh": "零队列副作用纯库预览、主体强绑定打印作业与结果未知绝不自动重打保护。"
+      },
+      "support_status": "supported",
+      "target_arch": "arm64",
+      "target_os": "linux",
+      "unsupported_reason": null,
+      "version": "0.6.0-rc2"
+    },
+    {
+      "access_mode": "ui_brick",
+      "artifact_ref": "artifacts/v0.6.0-rc1/linux-arm64/lookupfp.atpkg",
+      "capability_key": "quick-lookup",
+      "category": "language",
+      "contract_version": "quick-lookup.fpack/1",
+      "delivery_model": "optional_install",
+      "display_name": {
+        "en": "Quick Lookup",
+        "zh": "快速查词"
+      },
+      "entry": {
+        "app_id": "auto-lookup",
+        "install_artifact_ref": null,
+        "launch_target": "auto-lookup",
+        "studio_route": "capability/quick-lookup"
+      },
+      "events_ref": "contracts/quick-lookup/v1/brick.events.json",
+      "evidence_digest": "5170c96bf096324119757c2bf0970c66321e9f1a4e28cfb74133ce4850c0a3db",
+      "examples": [],
+      "host": "ace-desktop",
+      "interface_tier": "general",
+      "legacy_names": [
+        "autolookup",
+        "lookupfp",
+        "quick-lookup.fpack/1"
+      ],
+      "limitations": [
+        "Embeds FpLookupPanel via lookupfp alias"
+      ],
+      "operation": "embed_panel",
+      "optional_package": null,
+      "params_ref": "contracts/quick-lookup/v1/brick.params.json",
+      "provider": "auto-lookup",
+      "studio_search_terms": [
+        "Lookup Brick",
+        "lookup",
+        "划词",
+        "快查",
+        "词典"
+      ],
+      "summary": {
+        "en": "Selection-driven word lookup service and Lookup Brick panel.",
+        "zh": "基于选区的快查服务与可嵌入 Lookup Brick 面板。"
+      },
+      "support_status": "supported",
+      "target_arch": "arm64",
+      "target_os": "linux",
+      "unsupported_reason": null,
+      "version": "0.6.0-rc2"
+    },
+    {
+      "access_mode": "service",
+      "artifact_ref": "artifacts/v0.6.0-rc1/linux-arm64/quick-lookup-service.tar.zst",
+      "capability_key": "quick-lookup",
+      "category": "language",
+      "contract_version": "quick-lookup.fpack/1",
+      "delivery_model": "optional_install",
+      "display_name": {
+        "en": "Quick Lookup",
+        "zh": "快速查词"
+      },
+      "entry": {
+        "app_id": "auto-lookup",
+        "install_artifact_ref": null,
+        "launch_target": "auto-lookup",
+        "studio_route": "capability/quick-lookup"
+      },
+      "events_ref": "contracts/quick-lookup/v1/query.events.json",
+      "evidence_digest": "2d10baf14656d8ea609392c012e564bbdd1167c8a619fd4bcd2698a3c474e001",
+      "examples": [
+        {
+          "contract_version": "quick-lookup.fpack/1",
+          "id": "lookup-service-query",
+          "ref": "examples/acs/lookup-service.json",
+          "title": {
+            "en": "Query Quick Lookup service",
+            "zh": "调用快查服务"
+          },
+          "verified": true
+        }
+      ],
+      "host": "ace-desktop",
+      "interface_tier": "general",
+      "legacy_names": [
+        "autolookup",
+        "lookupfp",
+        "quick-lookup.fpack/1"
+      ],
+      "limitations": [
+        "Selection bridge requires explicit user lookup trigger"
+      ],
+      "operation": "lookup_term",
+      "optional_package": null,
+      "params_ref": "contracts/quick-lookup/v1/query.params.json",
+      "provider": "auto-lookup",
+      "studio_search_terms": [
+        "Lookup Brick",
+        "lookup",
+        "划词",
+        "快查",
+        "词典"
+      ],
+      "summary": {
+        "en": "Selection-driven word lookup service and Lookup Brick panel.",
+        "zh": "基于选区的快查服务与可嵌入 Lookup Brick 面板。"
+      },
+      "support_status": "supported",
+      "target_arch": "arm64",
+      "target_os": "linux",
+      "unsupported_reason": null,
+      "version": "0.6.0-rc2"
+    },
+    {
+      "access_mode": "service",
+      "artifact_ref": null,
+      "capability_key": "screenshot",
+      "category": "capture",
+      "contract_version": "autoos.screenshot/1",
+      "delivery_model": "platform_delegated",
+      "display_name": {
+        "en": "Screenshot",
+        "zh": "截图"
+      },
+      "entry": {
+        "app_id": null,
+        "install_artifact_ref": null,
+        "launch_target": null,
+        "studio_route": "capability/screenshot"
+      },
+      "events_ref": "contracts/screenshot/v1/capture.events.json",
+      "evidence_digest": "3d786d2e4d181f1bc39d6764b01d20100b02d8f09bd83cbfaac82728cf8bb9f0",
+      "examples": [],
+      "host": "ace-desktop",
+      "interface_tier": "general",
+      "legacy_names": [
+        "screen-capture"
+      ],
+      "limitations": [
+        "Single-shot user portal selection only; no background capture"
+      ],
+      "operation": "capture_region",
+      "optional_package": null,
+      "params_ref": "contracts/screenshot/v1/capture.params.json",
+      "provider": "auto-os-desktop",
+      "studio_search_terms": [
+        "screenshot",
+        "截图",
+        "框选截图"
+      ],
+      "summary": {
+        "en": "User-initiated single-shot region capture delegated to the platform.",
+        "zh": "由用户发起、平台代办的单次框选截图。"
+      },
+      "support_status": "supported",
+      "target_arch": "arm64",
+      "target_os": "linux",
+      "unsupported_reason": null,
+      "version": "0.6.0-rc2"
+    },
+    {
+      "access_mode": "service",
+      "artifact_ref": "docs/specs/shell/acs-search-ai.md",
+      "capability_key": "search-ai",
+      "category": "intelligence",
+      "contract_version": "acs.search-ai/1",
+      "delivery_model": "builtin",
+      "display_name": {
+        "en": "Authorized Search & AI Budget",
+        "zh": "授权搜索与 AI 配额"
+      },
+      "entry": {
+        "app_id": null,
+        "install_artifact_ref": null,
+        "launch_target": null,
+        "studio_route": "acs-studio://capability/search-ai?op=query_local"
+      },
+      "events_ref": "docs/specs/shell/acs-search-ai.md#events",
+      "evidence_digest": "94a3ecd767be352a8f11beacf07c1555b98bc30410598a1d81d5ba0decb7e74a",
+      "examples": [
+        {
+          "contract_version": "acs.search-ai/1",
+          "id": "search-ai-query_local-verify",
+          "ref": "scripts/tests/verify_acs_search_ai.py",
+          "title": {
+            "en": "Verify search-ai.query_local",
+            "zh": "验证 search-ai.query_local"
+          },
+          "verified": true
+        }
+      ],
+      "host": "ace-desktop",
+      "interface_tier": "general",
+      "legacy_names": [
+        "acs.search-ai/1",
+        "auto-ai"
+      ],
+      "limitations": [],
+      "operation": "query_local",
+      "optional_package": null,
+      "params_ref": "docs/specs/shell/acs-search-ai.md#params",
+      "provider": "auto-os-desktop",
+      "studio_search_terms": [
+        "AI配额",
+        "ai",
+        "quota",
+        "search",
+        "授权搜索",
+        "本地搜索"
+      ],
+      "summary": {
+        "en": "Local-first multi-source authorized search, revocation cache purge, opt-in AI streaming with cancellable quota accounting.",
+        "zh": "默认本地分来源授权搜索、撤权清缓存，以及显式启用、可随时取消并精确退还配额的 AI 流式接口。"
+      },
+      "support_status": "supported",
+      "target_arch": "arm64",
+      "target_os": "linux",
+      "unsupported_reason": null,
+      "version": "0.6.0-rc2"
+    },
+    {
+      "access_mode": "dynamic_link",
+      "artifact_ref": "artifacts/v0.6.0-rc1/linux-arm64/libauto_os_config_back.so",
+      "capability_key": "settings",
+      "category": "system",
+      "contract_version": "autoos.settings/1",
+      "delivery_model": "builtin",
+      "display_name": {
+        "en": "System Settings",
+        "zh": "系统设置"
+      },
+      "entry": {
+        "app_id": "os-config",
+        "install_artifact_ref": null,
+        "launch_target": "os-config",
+        "studio_route": "capability/settings"
+      },
+      "events_ref": "contracts/settings/v1/inspect.events.json",
+      "evidence_digest": "3e46da74ea2ed341c2a73aaab43b230d75481695c2717119f6f146f107f02d7b",
+      "examples": [],
+      "host": "ace-desktop",
+      "interface_tier": "host_only",
+      "legacy_names": [
+        "autoos",
+        "os-config"
+      ],
+      "limitations": [
+        "Host-only cdylib; no standalone third-party SDK"
+      ],
+      "operation": "inspect_capabilities",
+      "optional_package": null,
+      "params_ref": "contracts/settings/v1/inspect.params.json",
+      "provider": "auto-os-config",
+      "studio_search_terms": [
+        "settings",
+        "系统能力",
+        "系统设置",
+        "配置"
+      ],
+      "summary": {
+        "en": "Offline system capability availability, policies, and deep links to Studio.",
+        "zh": "离线查看本机能力状态、策略与跳转到 ACS Studio。"
+      },
+      "support_status": "host_only",
+      "target_arch": "arm64",
+      "target_os": "linux",
+      "unsupported_reason": null,
+      "version": "0.6.0-rc2"
+    },
+    {
+      "access_mode": "service",
+      "artifact_ref": "docs/specs/shell/acs-stickers.md",
+      "capability_key": "stickers",
+      "category": "media",
+      "contract_version": "acs.stickers/1",
+      "delivery_model": "builtin",
+      "display_name": {
+        "en": "Stickers & Shared Media",
+        "zh": "贴图与共享素材"
+      },
+      "entry": {
+        "app_id": null,
+        "install_artifact_ref": null,
+        "launch_target": null,
+        "studio_route": "acs-studio://capability/stickers?op=insert_draft"
+      },
+      "events_ref": "docs/specs/shell/acs-stickers.md#events",
+      "evidence_digest": "a30d080038a59e2900e54713449419762f7baafa025389eaaaa9c0b0b4734d1e",
+      "examples": [
+        {
+          "contract_version": "acs.stickers/1",
+          "id": "stickers-insert_draft-verify",
+          "ref": "scripts/tests/verify_acs_stickers.py",
+          "title": {
+            "en": "Verify stickers.insert_draft",
+            "zh": "验证 stickers.insert_draft"
+          },
+          "verified": true
+        }
+      ],
+      "host": "ace-desktop",
+      "interface_tier": "general",
+      "legacy_names": [
+        "acs.stickers/1",
+        "sticker-brick"
+      ],
+      "limitations": [],
+      "operation": "insert_draft",
+      "optional_package": null,
+      "params_ref": "docs/specs/shell/acs-stickers.md#params",
+      "provider": "auto-os-desktop",
+      "studio_search_terms": [
+        "emoji",
+        "gif",
+        "sticker",
+        "动图",
+        "表情",
+        "贴图"
+      ],
+      "summary": {
+        "en": "Offline emoji separation, verified GIF/PNG/WebP shared sticker library, local association, and draft-first handoff.",
+        "zh": "独立离线文本 Emoji、真帧校验 GIF/PNG/WebP 贴图库、本地离线联想与先入草稿分享。"
+      },
+      "support_status": "supported",
+      "target_arch": "arm64",
+      "target_os": "linux",
+      "unsupported_reason": null,
+      "version": "0.6.0-rc2"
+    },
+    {
+      "access_mode": "service",
+      "artifact_ref": "apps/auto-acs-studio/docs/specs/project-codegen-and-merge.md",
+      "capability_key": "studio-codegen",
+      "category": "developer",
+      "contract_version": "acs.studio.codegen/1",
+      "delivery_model": "optional_install",
+      "display_name": {
+        "en": "ACS Studio Project Scaffolding & Guarded Merge",
+        "zh": "ACS Studio 脚手架生成与受保护合并"
+      },
+      "entry": {
+        "app_id": "acs-studio",
+        "install_artifact_ref": null,
+        "launch_target": "acs-studio",
+        "studio_route": "acs-studio://capability/studio-codegen?op=scaffold_and_merge"
+      },
+      "events_ref": "apps/auto-acs-studio/docs/specs/project-codegen-and-merge.md#events",
+      "evidence_digest": "4115532809628cd5232bd44b9dafa7cdb85dacdb6d5199429c437990fa44df0d",
+      "examples": [
+        {
+          "contract_version": "acs.studio.codegen/1",
+          "id": "studio-codegen-scaffold_and_merge-verify",
+          "ref": "apps/auto-acs-studio/tests/studio_project_gen.py",
+          "title": {
+            "en": "Verify studio-codegen.scaffold_and_merge",
+            "zh": "验证 studio-codegen.scaffold_and_merge"
+          },
+          "verified": true
+        }
+      ],
+      "host": "ace-desktop",
+      "interface_tier": "preview",
+      "legacy_names": [
+        "ACS-19",
+        "acs.studio.codegen/1",
+        "acs.studio.exec-gate/1",
+        "acs.studio.merge/1"
+      ],
+      "limitations": [
+        "Preview capability verified on auto-acs-studio@70aab53b5e; AutoOS submodule pin bump deferred to joint release."
+      ],
+      "operation": "scaffold_and_merge",
+      "optional_package": null,
+      "params_ref": "apps/auto-acs-studio/docs/specs/project-codegen-and-merge.md#params",
+      "provider": "auto-acs-studio",
+      "studio_search_terms": [
+        "codegen",
+        "diff",
+        "merge",
+        "scaffold",
+        "合并预览",
+        "工程生成",
+        "授权执行",
+        "脚手架"
+      ],
+      "summary": {
+        "en": "Generate buildable AutoUI projects from Studio flows, preview guarded diffs protecting user edits, and gate real execution.",
+        "zh": "从 Studio 拼装草稿生成可构建 AutoUI 工程、提供保护用户修改的合并差异预览与显式授权执行门禁。"
+      },
+      "support_status": "preview",
+      "target_arch": "arm64",
+      "target_os": "linux",
+      "unsupported_reason": null,
+      "version": "0.6.0-rc2"
+    },
+    {
+      "access_mode": "service",
+      "artifact_ref": null,
+      "capability_key": "syslog",
+      "category": "diagnostics",
+      "contract_version": "autoos.syslog/1",
+      "delivery_model": "builtin",
+      "display_name": {
+        "en": "System Logs",
+        "zh": "系统日志"
+      },
+      "entry": {
+        "app_id": "039-syslog",
+        "install_artifact_ref": null,
+        "launch_target": "039-syslog",
+        "studio_route": "capability/syslog"
+      },
+      "events_ref": "contracts/syslog/v1/ring.events.json",
+      "evidence_digest": "fc3f153a8ca8f656e2c3514b2eaa16cbf643e950cbb0d15e62685c82d1ab0291",
+      "examples": [],
+      "host": "ace-desktop",
+      "interface_tier": "host_only",
+      "legacy_names": [
+        "039-syslog",
+        "host-log-ring"
+      ],
+      "limitations": [
+        "Current session ring only; export requires elevated authorization"
+      ],
+      "operation": "read_session_ring",
+      "optional_package": null,
+      "params_ref": "contracts/syslog/v1/ring.params.json",
+      "provider": "auto-ui-host",
+      "studio_search_terms": [
+        "syslog",
+        "日志",
+        "系统日志",
+        "诊断"
+      ],
+      "summary": {
+        "en": "Host-ring diagnostic log viewer scoped to authorized sessions.",
+        "zh": "受限于已授权会话的宿主环形诊断日志查看。"
+      },
+      "support_status": "host_only",
+      "target_arch": "arm64",
+      "target_os": "linux",
+      "unsupported_reason": null,
+      "version": "0.6.0-rc2"
+    },
+    {
+      "access_mode": "service",
+      "artifact_ref": "docs/specs/shell/acs-text-surface.md",
+      "capability_key": "text-surface",
+      "category": "accessibility",
+      "contract_version": "acs.text-surface/1",
+      "delivery_model": "builtin",
+      "display_name": {
+        "en": "Composite Text Surface & Pickup",
+        "zh": "复合文本表面与防误触取字"
+      },
+      "entry": {
+        "app_id": null,
+        "install_artifact_ref": null,
+        "launch_target": null,
+        "studio_route": "acs-studio://capability/text-surface?op=copy_selection"
+      },
+      "events_ref": "docs/specs/shell/acs-text-surface.md#events",
+      "evidence_digest": "b36d4b4574873478e045c09f6a08df9fe66c7b2f79353f3b809894d0793879a0",
+      "examples": [
+        {
+          "contract_version": "acs.text-surface/1",
+          "id": "text-surface-copy_selection-verify",
+          "ref": "scripts/tests/verify_acs_text_surface.py",
+          "title": {
+            "en": "Verify text-surface.copy_selection",
+            "zh": "验证 text-surface.copy_selection"
+          },
+          "verified": true
+        }
+      ],
+      "host": "ace-desktop",
+      "interface_tier": "general",
+      "legacy_names": [
+        "ACS-20B",
+        "acs.text-surface/1"
+      ],
+      "limitations": [],
+      "operation": "copy_selection",
+      "optional_package": null,
+      "params_ref": "docs/specs/shell/acs-text-surface.md#params",
+      "provider": "auto-os-desktop",
+      "studio_search_terms": [
+        "copy",
+        "pickup",
+        "selection",
+        "text",
+        "取字",
+        "跨块选字"
+      ],
+      "summary": {
+        "en": "Cross-block reading-order selection, zero-trigger interactive text pickup, and terminal/editor/password isolation.",
+        "zh": "跨块阅读顺序选择、控件零误触取字及终端/编辑器/密码框隔离。"
+      },
+      "support_status": "supported",
+      "target_arch": "arm64",
+      "target_os": "linux",
+      "unsupported_reason": null,
+      "version": "0.6.0-rc2"
+    },
+    {
+      "access_mode": "service",
+      "artifact_ref": null,
+      "capability_key": "work-items",
+      "category": "productivity",
+      "contract_version": "work-items.fpack/1",
+      "delivery_model": "optional_install",
+      "display_name": {
+        "en": "Work Items",
+        "zh": "工作项与待办"
+      },
+      "entry": {
+        "app_id": "013-todo",
+        "install_artifact_ref": null,
+        "launch_target": "013-todo",
+        "studio_route": "capability/work-items"
+      },
+      "events_ref": "contracts/work-items/v1/list_items.events.json",
+      "evidence_digest": "1b4cc63662d8e8746b64a6df398ddb95c874491a6012b8b20f2b256e819333ef",
+      "examples": [],
+      "host": "ace-desktop",
+      "interface_tier": "general",
+      "legacy_names": [
+        "autotodo",
+        "todo",
+        "work-items.fpack/1",
+        "workitemsfp"
+      ],
+      "limitations": [
+        "Scoped per caller principal"
+      ],
+      "operation": "list_items",
+      "optional_package": {
+        "artifact_ref": null,
+        "available": false,
+        "name": "auto-todo",
+        "sha256": null,
+        "version": "0.6.0-rc1"
+      },
+      "params_ref": "contracts/work-items/v1/list_items.params.json",
+      "provider": "auto-todo",
+      "studio_search_terms": [
+        "Todo Brick",
+        "todo",
+        "工作项",
+        "待办",
+        "日程"
+      ],
+      "summary": {
+        "en": "Shared tasks and schedule items across apps.",
+        "zh": "跨应用共享的待办任务与日程项。"
+      },
+      "support_status": "supported",
+      "target_arch": "arm64",
+      "target_os": "linux",
+      "unsupported_reason": null,
+      "version": "0.6.0-rc2"
+    },
+    {
+      "access_mode": "service",
+      "artifact_ref": "docs/specs/shell/acs-ape-readonly-sample.md",
+      "capability_key": "ape-readonly-sample",
+      "category": "extension",
+      "contract_version": "acs.ape-sample/1",
+      "delivery_model": "optional_install",
+      "display_name": {
+        "en": "APE Read-Only Status Extension",
+        "zh": "APE 只读状态栏扩展"
+      },
+      "entry": {
+        "app_id": null,
+        "install_artifact_ref": null,
+        "launch_target": null,
+        "studio_route": "acs-studio://capability/ape-readonly-sample?op=render_status"
+      },
+      "events_ref": "docs/specs/shell/acs-ape-readonly-sample.md#events",
+      "evidence_digest": null,
+      "examples": [
+        {
+          "contract_version": "acs.ape-sample/1",
+          "id": "ape-readonly-sample-render_status-verify",
+          "ref": "scripts/tests/verify_acs_ape_sample.py",
+          "title": {
+            "en": "Verify ape-readonly-sample.render_status",
+            "zh": "验证 ape-readonly-sample.render_status"
+          },
+          "verified": false
+        }
+      ],
+      "host": "ace-desktop",
+      "interface_tier": "general",
+      "legacy_names": [
+        "acs.ape-sample/1",
+        "ui.status/v1"
+      ],
+      "limitations": [
+        "Pending target-host verification outside Spark Linux ARM64."
+      ],
+      "operation": "render_status",
+      "optional_package": null,
+      "params_ref": "docs/specs/shell/acs-ape-readonly-sample.md#params",
+      "provider": "auto-os-desktop",
+      "studio_search_terms": [
+        "ape",
+        "plugin",
+        "status",
+        "只读扩展",
+        "状态栏插件"
+      ],
+      "summary": {
+        "en": "Five-way permission-gated read-only status item with crash isolation and zero-side-effect plugin disablement.",
+        "zh": "五重权限交集收口的只读状态栏扩展样板，支持崩溃隔离与禁用零副作用。"
+      },
+      "support_status": "pending_verification",
+      "target_arch": "amd64",
+      "target_os": "windows",
+      "unsupported_reason": null,
+      "version": "0.6.0-rc2"
+    },
+    {
+      "access_mode": "service",
+      "artifact_ref": "docs/specs/shell/acs-lens-app.md",
+      "capability_key": "autolens",
+      "category": "productivity",
+      "contract_version": "acs.lens-app/1",
+      "delivery_model": "builtin",
+      "display_name": {
+        "en": "AutoLens Capture & Handoff",
+        "zh": "AutoLens 图文采集与交接"
+      },
+      "entry": {
+        "app_id": null,
+        "install_artifact_ref": null,
+        "launch_target": null,
+        "studio_route": "acs-studio://capability/autolens?op=capture_region"
+      },
+      "events_ref": "docs/specs/shell/acs-lens-app.md#events",
+      "evidence_digest": null,
+      "examples": [
+        {
+          "contract_version": "acs.lens-app/1",
+          "id": "autolens-capture_region-verify",
+          "ref": "scripts/tests/verify_acs_lens_app.py",
+          "title": {
+            "en": "Verify autolens.capture_region",
+            "zh": "验证 autolens.capture_region"
+          },
+          "verified": false
+        }
+      ],
+      "host": "ace-desktop",
+      "interface_tier": "general",
+      "legacy_names": [
+        "acs.lens-app/1",
+        "acs.lens-handoff/1",
+        "acs.lens-image/1",
+        "acs.lens/1"
+      ],
+      "limitations": [
+        "Pending target-host verification outside Spark Linux ARM64."
+      ],
+      "operation": "capture_region",
+      "optional_package": null,
+      "params_ref": "docs/specs/shell/acs-lens-app.md#params",
+      "provider": "auto-os-desktop",
+      "studio_search_terms": [
+        "autolens",
+        "capture",
+        "lens",
+        "ocr",
+        "图文采集",
+        "摘录",
+        "离线OCR"
+      ],
+      "summary": {
+        "en": "Unified Lens Cap extraction, one-time text handoff, ACS-13 image capture with offline OCR gate, and standalone orchestration.",
+        "zh": "统一的 Lens Cap 离线提取、一次性文字交接、复用 ACS-13 截图的离线 OCR 门禁与独立 AutoLens 编排。"
+      },
+      "support_status": "pending_verification",
+      "target_arch": "amd64",
+      "target_os": "windows",
+      "unsupported_reason": null,
+      "version": "0.6.0-rc2"
+    },
+    {
+      "access_mode": "service",
+      "artifact_ref": "docs/specs/shell/acs-brick-migration.md",
+      "capability_key": "brick-migration",
+      "category": "system",
+      "contract_version": "acs.brick-migration/1",
+      "delivery_model": "builtin",
+      "display_name": {
+        "en": "Brick Naming & Compatibility Bridge",
+        "zh": "Brick 命名规范与兼容桥接"
+      },
+      "entry": {
+        "app_id": null,
+        "install_artifact_ref": null,
+        "launch_target": null,
+        "studio_route": "acs-studio://capability/brick-migration?op=resolve_alias"
+      },
+      "events_ref": "docs/specs/shell/acs-brick-migration.md#events",
+      "evidence_digest": null,
+      "examples": [
+        {
+          "contract_version": "acs.brick-migration/1",
+          "id": "brick-migration-resolve_alias-verify",
+          "ref": "scripts/tests/verify_acs_brick_migration.py",
+          "title": {
+            "en": "Verify brick-migration.resolve_alias",
+            "zh": "验证 brick-migration.resolve_alias"
+          },
+          "verified": false
+        }
+      ],
+      "host": "ace-desktop",
+      "interface_tier": "general",
+      "legacy_names": [
+        "acs.brick-migration/1",
+        "fpack"
+      ],
+      "limitations": [
+        "Pending target-host verification outside Spark Linux ARM64."
+      ],
+      "operation": "resolve_alias",
+      "optional_package": null,
+      "params_ref": "docs/specs/shell/acs-brick-migration.md#params",
+      "provider": "auto-os-desktop",
+      "studio_search_terms": [
+        "brick",
+        "fpack",
+        "migration",
+        "兼容桥接",
+        "命名迁移"
+      ],
+      "summary": {
+        "en": "Canonical Brick registry bridging legacy *fp packages while preserving wire-protocol *.fpack/1 compatibility.",
+        "zh": "统一 Brick 规范注册与旧 *fp 包别名桥接，同时完整保留 *.fpack/1 在线协议兼容。"
+      },
+      "support_status": "pending_verification",
+      "target_arch": "amd64",
+      "target_os": "windows",
+      "unsupported_reason": null,
+      "version": "0.6.0-rc2"
+    },
+    {
+      "access_mode": "service",
+      "artifact_ref": "artifacts/v0.6.0-rc1/windows-amd64/downloads-service.zip",
+      "capability_key": "downloads",
+      "category": "transfer",
+      "contract_version": "downloads.fpack/1",
+      "delivery_model": "on_demand_service",
+      "display_name": {
+        "en": "Downloads",
+        "zh": "下载管理"
+      },
+      "entry": {
+        "app_id": "auto-get",
+        "install_artifact_ref": "artifacts/v0.6.0-rc1/windows-amd64/auto-get.zip",
+        "launch_target": "auto-get",
+        "studio_route": "capability/downloads"
+      },
+      "events_ref": "contracts/downloads/v1/submit.events.json",
+      "evidence_digest": "1ec6307bf2cb6858d10ea128eb0bf1c06cffb132ac68a013e6ad06a06de33ddf",
+      "examples": [],
+      "host": "ace-desktop",
+      "interface_tier": "general",
+      "legacy_names": [
+        "autoget",
+        "downloads.fpack/1",
+        "downloadsfp"
+      ],
+      "limitations": [
+        "On-demand daemon starts on first download request"
+      ],
+      "operation": "submit",
+      "optional_package": {
+        "artifact_ref": "artifacts/v0.6.0-rc1/windows-amd64/auto-get.zip",
+        "available": true,
+        "name": "auto-get",
+        "sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "version": "0.6.0-rc1"
+      },
+      "params_ref": "contracts/downloads/v1/submit.params.json",
+      "provider": "auto-get",
+      "studio_search_terms": [
+        "AutoGet",
+        "Download Brick",
+        "download",
+        "下载",
+        "后台下载"
+      ],
+      "summary": {
+        "en": "Managed background downloads with embeddable Download Brick and APE status item.",
+        "zh": "受管后台下载，支持可嵌入 Download Brick 与只读 APE 状态项。"
+      },
+      "support_status": "supported",
+      "target_arch": "amd64",
+      "target_os": "windows",
+      "unsupported_reason": null,
+      "version": "0.6.0-rc2"
+    },
+    {
+      "access_mode": "service",
+      "artifact_ref": "docs/specs/shell/acs-media-and-print.md",
+      "capability_key": "media-focus",
+      "category": "media",
+      "contract_version": "acs.media-focus/1",
+      "delivery_model": "builtin",
+      "display_name": {
+        "en": "Media Focus & Playback Keys",
+        "zh": "媒体焦点与播放键仲裁"
+      },
+      "entry": {
+        "app_id": null,
+        "install_artifact_ref": null,
+        "launch_target": null,
+        "studio_route": "acs-studio://capability/media-focus?op=request_focus"
+      },
+      "events_ref": "docs/specs/shell/acs-media-and-print.md#events",
+      "evidence_digest": null,
+      "examples": [
+        {
+          "contract_version": "acs.media-focus/1",
+          "id": "media-focus-request_focus-verify",
+          "ref": "scripts/tests/verify_acs_media_print.py",
+          "title": {
+            "en": "Verify media-focus.request_focus",
+            "zh": "验证 media-focus.request_focus"
+          },
+          "verified": false
+        }
+      ],
+      "host": "ace-desktop",
+      "interface_tier": "general",
+      "legacy_names": [
+        "acs.media-focus/1"
+      ],
+      "limitations": [
+        "Pending target-host verification outside Spark Linux ARM64."
+      ],
+      "operation": "request_focus",
+      "optional_package": null,
+      "params_ref": "docs/specs/shell/acs-media-and-print.md#params",
+      "provider": "auto-os-desktop",
+      "studio_search_terms": [
+        "audio",
+        "focus",
+        "media",
+        "媒体焦点",
+        "播放键"
+      ],
+      "summary": {
+        "en": "Single-owner audio focus arbitration, foreground-only media key routing, and output-unplug safe pause.",
+        "zh": "单焦点音频仲裁、媒体键仅作用于当前焦点会话以及拔出输出设备自动暂停保进度。"
+      },
+      "support_status": "pending_verification",
+      "target_arch": "amd64",
+      "target_os": "windows",
+      "unsupported_reason": null,
+      "version": "0.6.0-rc2"
+    },
+    {
+      "access_mode": "service",
+      "artifact_ref": "docs/specs/shell/acs-multi-dependency-discovery.md",
+      "capability_key": "multi-dep-discovery",
+      "category": "system",
+      "contract_version": "acs.discovery/1",
+      "delivery_model": "builtin",
+      "display_name": {
+        "en": "Multi-Dependency Service Discovery",
+        "zh": "多依赖服务发现与冷启动协调"
+      },
+      "entry": {
+        "app_id": null,
+        "install_artifact_ref": null,
+        "launch_target": null,
+        "studio_route": "acs-studio://capability/multi-dep-discovery?op=resolve_deps"
+      },
+      "events_ref": "docs/specs/shell/acs-multi-dependency-discovery.md#events",
+      "evidence_digest": null,
+      "examples": [
+        {
+          "contract_version": "acs.discovery/1",
+          "id": "multi-dep-discovery-resolve_deps-verify",
+          "ref": "scripts/tests/verify_acs_discovery_multidep.py",
+          "title": {
+            "en": "Verify multi-dep-discovery.resolve_deps",
+            "zh": "验证 multi-dep-discovery.resolve_deps"
+          },
+          "verified": false
+        }
+      ],
+      "host": "ace-desktop",
+      "interface_tier": "general",
+      "legacy_names": [
+        "acs.discovery/1",
+        "daemon_deps"
+      ],
+      "limitations": [
+        "Pending target-host verification outside Spark Linux ARM64."
+      ],
+      "operation": "resolve_deps",
+      "optional_package": null,
+      "params_ref": "docs/specs/shell/acs-multi-dependency-discovery.md#params",
+      "provider": "auto-os-desktop",
+      "studio_search_terms": [
+        "cold-start",
+        "daemon",
+        "discovery",
+        "冷启动",
+        "多依赖",
+        "服务发现"
+      ],
+      "summary": {
+        "en": "Per-scope singleton cold start, optional dependency degradation, and stale PID recovery across multi-daemon apps.",
+        "zh": "支持多后台依赖应用的按作用域单实例冷启动、可选依赖降级与陈旧 PID 换代回收。"
+      },
+      "support_status": "pending_verification",
+      "target_arch": "amd64",
+      "target_os": "windows",
+      "unsupported_reason": null,
+      "version": "0.6.0-rc2"
+    },
+    {
+      "access_mode": "service",
+      "artifact_ref": "docs/specs/shell/acs-media-and-print.md",
+      "capability_key": "print-output",
+      "category": "document",
+      "contract_version": "acs.print-output/1",
+      "delivery_model": "platform_delegated",
+      "display_name": {
+        "en": "Document Preview & Print Queue",
+        "zh": "文档预览与打印队列"
+      },
+      "entry": {
+        "app_id": null,
+        "install_artifact_ref": null,
+        "launch_target": null,
+        "studio_route": "acs-studio://capability/print-output?op=submit_job"
+      },
+      "events_ref": "docs/specs/shell/acs-media-and-print.md#events",
+      "evidence_digest": null,
+      "examples": [
+        {
+          "contract_version": "acs.print-output/1",
+          "id": "print-output-submit_job-verify",
+          "ref": "scripts/tests/verify_acs_media_print.py",
+          "title": {
+            "en": "Verify print-output.submit_job",
+            "zh": "验证 print-output.submit_job"
+          },
+          "verified": false
+        }
+      ],
+      "host": "ace-desktop",
+      "interface_tier": "general",
+      "legacy_names": [
+        "acs.print-output/1"
+      ],
+      "limitations": [
+        "Pending target-host verification outside Spark Linux ARM64."
+      ],
+      "operation": "submit_job",
+      "optional_package": null,
+      "params_ref": "docs/specs/shell/acs-media-and-print.md#params",
+      "provider": "auto-os-desktop",
+      "studio_search_terms": [
+        "preview",
+        "print",
+        "spool",
+        "打印",
+        "文档输出",
+        "预览"
+      ],
+      "summary": {
+        "en": "Pure-library preview without queue side effects, owner-bound spool jobs, and no-auto-reprint on unknown outcome.",
+        "zh": "零队列副作用纯库预览、主体强绑定打印作业与结果未知绝不自动重打保护。"
+      },
+      "support_status": "pending_verification",
+      "target_arch": "amd64",
+      "target_os": "windows",
+      "unsupported_reason": null,
+      "version": "0.6.0-rc2"
+    },
+    {
+      "access_mode": "service",
+      "artifact_ref": null,
+      "capability_key": "screenshot",
+      "category": "capture",
+      "contract_version": "autoos.screenshot/1",
+      "delivery_model": "platform_delegated",
+      "display_name": {
+        "en": "Screenshot",
+        "zh": "截图"
+      },
+      "entry": {
+        "app_id": null,
+        "install_artifact_ref": null,
+        "launch_target": null,
+        "studio_route": "capability/screenshot"
+      },
+      "events_ref": "contracts/screenshot/v1/capture.events.json",
+      "evidence_digest": null,
+      "examples": [],
+      "host": "ace-desktop",
+      "interface_tier": "general",
+      "legacy_names": [
+        "screen-capture"
+      ],
+      "limitations": [
+        "Single-shot user confirmation required"
+      ],
+      "operation": "capture_region",
+      "optional_package": null,
+      "params_ref": "contracts/screenshot/v1/capture.params.json",
+      "provider": "auto-os-desktop",
+      "studio_search_terms": [
+        "screenshot",
+        "截图",
+        "框选截图"
+      ],
+      "summary": {
+        "en": "User-initiated single-shot region capture delegated to the platform.",
+        "zh": "由用户发起、平台代办的单次框选截图。"
+      },
+      "support_status": "pending_verification",
+      "target_arch": "amd64",
+      "target_os": "windows",
+      "unsupported_reason": null,
+      "version": "0.6.0-rc2"
+    },
+    {
+      "access_mode": "service",
+      "artifact_ref": "docs/specs/shell/acs-search-ai.md",
+      "capability_key": "search-ai",
+      "category": "intelligence",
+      "contract_version": "acs.search-ai/1",
+      "delivery_model": "builtin",
+      "display_name": {
+        "en": "Authorized Search & AI Budget",
+        "zh": "授权搜索与 AI 配额"
+      },
+      "entry": {
+        "app_id": null,
+        "install_artifact_ref": null,
+        "launch_target": null,
+        "studio_route": "acs-studio://capability/search-ai?op=query_local"
+      },
+      "events_ref": "docs/specs/shell/acs-search-ai.md#events",
+      "evidence_digest": null,
+      "examples": [
+        {
+          "contract_version": "acs.search-ai/1",
+          "id": "search-ai-query_local-verify",
+          "ref": "scripts/tests/verify_acs_search_ai.py",
+          "title": {
+            "en": "Verify search-ai.query_local",
+            "zh": "验证 search-ai.query_local"
+          },
+          "verified": false
+        }
+      ],
+      "host": "ace-desktop",
+      "interface_tier": "general",
+      "legacy_names": [
+        "acs.search-ai/1",
+        "auto-ai"
+      ],
+      "limitations": [
+        "Pending target-host verification outside Spark Linux ARM64."
+      ],
+      "operation": "query_local",
+      "optional_package": null,
+      "params_ref": "docs/specs/shell/acs-search-ai.md#params",
+      "provider": "auto-os-desktop",
+      "studio_search_terms": [
+        "AI配额",
+        "ai",
+        "quota",
+        "search",
+        "授权搜索",
+        "本地搜索"
+      ],
+      "summary": {
+        "en": "Local-first multi-source authorized search, revocation cache purge, opt-in AI streaming with cancellable quota accounting.",
+        "zh": "默认本地分来源授权搜索、撤权清缓存，以及显式启用、可随时取消并精确退还配额的 AI 流式接口。"
+      },
+      "support_status": "pending_verification",
+      "target_arch": "amd64",
+      "target_os": "windows",
+      "unsupported_reason": null,
+      "version": "0.6.0-rc2"
+    },
+    {
+      "access_mode": "service",
+      "artifact_ref": "docs/specs/shell/acs-stickers.md",
+      "capability_key": "stickers",
+      "category": "media",
+      "contract_version": "acs.stickers/1",
+      "delivery_model": "builtin",
+      "display_name": {
+        "en": "Stickers & Shared Media",
+        "zh": "贴图与共享素材"
+      },
+      "entry": {
+        "app_id": null,
+        "install_artifact_ref": null,
+        "launch_target": null,
+        "studio_route": "acs-studio://capability/stickers?op=insert_draft"
+      },
+      "events_ref": "docs/specs/shell/acs-stickers.md#events",
+      "evidence_digest": null,
+      "examples": [
+        {
+          "contract_version": "acs.stickers/1",
+          "id": "stickers-insert_draft-verify",
+          "ref": "scripts/tests/verify_acs_stickers.py",
+          "title": {
+            "en": "Verify stickers.insert_draft",
+            "zh": "验证 stickers.insert_draft"
+          },
+          "verified": false
+        }
+      ],
+      "host": "ace-desktop",
+      "interface_tier": "general",
+      "legacy_names": [
+        "acs.stickers/1",
+        "sticker-brick"
+      ],
+      "limitations": [
+        "Pending target-host verification outside Spark Linux ARM64."
+      ],
+      "operation": "insert_draft",
+      "optional_package": null,
+      "params_ref": "docs/specs/shell/acs-stickers.md#params",
+      "provider": "auto-os-desktop",
+      "studio_search_terms": [
+        "emoji",
+        "gif",
+        "sticker",
+        "动图",
+        "表情",
+        "贴图"
+      ],
+      "summary": {
+        "en": "Offline emoji separation, verified GIF/PNG/WebP shared sticker library, local association, and draft-first handoff.",
+        "zh": "独立离线文本 Emoji、真帧校验 GIF/PNG/WebP 贴图库、本地离线联想与先入草稿分享。"
+      },
+      "support_status": "pending_verification",
+      "target_arch": "amd64",
+      "target_os": "windows",
+      "unsupported_reason": null,
+      "version": "0.6.0-rc2"
+    },
+    {
+      "access_mode": "service",
+      "artifact_ref": "apps/auto-acs-studio/docs/specs/project-codegen-and-merge.md",
+      "capability_key": "studio-codegen",
+      "category": "developer",
+      "contract_version": "acs.studio.codegen/1",
+      "delivery_model": "optional_install",
+      "display_name": {
+        "en": "ACS Studio Project Scaffolding & Guarded Merge",
+        "zh": "ACS Studio 脚手架生成与受保护合并"
+      },
+      "entry": {
+        "app_id": "acs-studio",
+        "install_artifact_ref": null,
+        "launch_target": "acs-studio",
+        "studio_route": "acs-studio://capability/studio-codegen?op=scaffold_and_merge"
+      },
+      "events_ref": "apps/auto-acs-studio/docs/specs/project-codegen-and-merge.md#events",
+      "evidence_digest": null,
+      "examples": [
+        {
+          "contract_version": "acs.studio.codegen/1",
+          "id": "studio-codegen-scaffold_and_merge-verify",
+          "ref": "apps/auto-acs-studio/tests/studio_project_gen.py",
+          "title": {
+            "en": "Verify studio-codegen.scaffold_and_merge",
+            "zh": "验证 studio-codegen.scaffold_and_merge"
+          },
+          "verified": false
+        }
+      ],
+      "host": "ace-desktop",
+      "interface_tier": "preview",
+      "legacy_names": [
+        "ACS-19",
+        "acs.studio.codegen/1",
+        "acs.studio.exec-gate/1",
+        "acs.studio.merge/1"
+      ],
+      "limitations": [
+        "Pending target-host verification outside Spark Linux ARM64.",
+        "Preview capability verified on auto-acs-studio@70aab53b5e; AutoOS submodule pin bump deferred to joint release."
+      ],
+      "operation": "scaffold_and_merge",
+      "optional_package": null,
+      "params_ref": "apps/auto-acs-studio/docs/specs/project-codegen-and-merge.md#params",
+      "provider": "auto-acs-studio",
+      "studio_search_terms": [
+        "codegen",
+        "diff",
+        "merge",
+        "scaffold",
+        "合并预览",
+        "工程生成",
+        "授权执行",
+        "脚手架"
+      ],
+      "summary": {
+        "en": "Generate buildable AutoUI projects from Studio flows, preview guarded diffs protecting user edits, and gate real execution.",
+        "zh": "从 Studio 拼装草稿生成可构建 AutoUI 工程、提供保护用户修改的合并差异预览与显式授权执行门禁。"
+      },
+      "support_status": "pending_verification",
+      "target_arch": "amd64",
+      "target_os": "windows",
+      "unsupported_reason": null,
+      "version": "0.6.0-rc2"
+    },
+    {
+      "access_mode": "service",
+      "artifact_ref": "docs/specs/shell/acs-text-surface.md",
+      "capability_key": "text-surface",
+      "category": "accessibility",
+      "contract_version": "acs.text-surface/1",
+      "delivery_model": "builtin",
+      "display_name": {
+        "en": "Composite Text Surface & Pickup",
+        "zh": "复合文本表面与防误触取字"
+      },
+      "entry": {
+        "app_id": null,
+        "install_artifact_ref": null,
+        "launch_target": null,
+        "studio_route": "acs-studio://capability/text-surface?op=copy_selection"
+      },
+      "events_ref": "docs/specs/shell/acs-text-surface.md#events",
+      "evidence_digest": null,
+      "examples": [
+        {
+          "contract_version": "acs.text-surface/1",
+          "id": "text-surface-copy_selection-verify",
+          "ref": "scripts/tests/verify_acs_text_surface.py",
+          "title": {
+            "en": "Verify text-surface.copy_selection",
+            "zh": "验证 text-surface.copy_selection"
+          },
+          "verified": false
+        }
+      ],
+      "host": "ace-desktop",
+      "interface_tier": "general",
+      "legacy_names": [
+        "ACS-20B",
+        "acs.text-surface/1"
+      ],
+      "limitations": [
+        "Pending target-host verification outside Spark Linux ARM64."
+      ],
+      "operation": "copy_selection",
+      "optional_package": null,
+      "params_ref": "docs/specs/shell/acs-text-surface.md#params",
+      "provider": "auto-os-desktop",
+      "studio_search_terms": [
+        "copy",
+        "pickup",
+        "selection",
+        "text",
+        "取字",
+        "跨块选字"
+      ],
+      "summary": {
+        "en": "Cross-block reading-order selection, zero-trigger interactive text pickup, and terminal/editor/password isolation.",
+        "zh": "跨块阅读顺序选择、控件零误触取字及终端/编辑器/密码框隔离。"
+      },
+      "support_status": "pending_verification",
+      "target_arch": "amd64",
+      "target_os": "windows",
+      "unsupported_reason": null,
+      "version": "0.6.0-rc2"
+    }
+  ],
+  "release": {
+    "targets": [
+      {
+        "host": "aunix-desktop",
+        "target_arch": "amd64",
+        "target_os": "linux"
+      },
+      {
+        "host": "ace-desktop",
+        "target_arch": "arm64",
+        "target_os": "linux"
+      },
+      {
+        "host": "ace-desktop",
+        "target_arch": "amd64",
+        "target_os": "windows"
+      }
+    ],
+    "version": "0.6.0-rc2"
+  },
+  "schema": "acs.catalog.public/1"
+}
