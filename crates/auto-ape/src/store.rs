@@ -1995,3 +1995,20 @@ pub fn inspect_apepkg(pkg_path: &Path) -> Result<Package, Error> {
     let (package, _) = open_distribution_any(pkg_path)?;
     Ok(package)
 }
+
+/// Inspect digest-checked parser assets before activation. The consuming host
+/// owns the parser ABI and must still verify trust on install/update.
+pub fn inspect_parser_bundles(
+    path: &Path,
+) -> Result<Vec<(Contribution, crate::parser_point::EditorParserBundleBytes)>, Error> {
+    let (package, payloads) = open_distribution_any(path)?;
+    let read = |hash: &str| payloads.get(hash).cloned().ok_or(Error::Integrity);
+    package.contributions().into_iter()
+        .filter(|c| c.point == crate::parser_point::EDITOR_PARSER_POINT)
+        .map(|c| {
+            let manifest = crate::parser_point::parse_editor_parser_manifest(&read(&c.digest)?)?;
+            let grammar_apg = read(&manifest.grammar_sha256)?;
+            let symbols = manifest.symbols_sha256.as_deref().map(read).transpose()?;
+            Ok((c, crate::parser_point::EditorParserBundleBytes { manifest, grammar_apg, symbols }))
+        }).collect()
+}
