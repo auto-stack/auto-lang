@@ -39,7 +39,7 @@ Spark Linux ARM64，`aac/hir`、`aac/mir`、Auto 编译驱动、`gen-next`、`m8
 - 依据[规范总览](../specs/overview.md)、[Design 85](../design/85-aace-native-optimization.md)、[专项顺序](../design/strategy/v06-ace-performance-roadmap.md#order)、[AAC lowering](../specs/auto-ac/aac-mir-lowering.md)、[服务边界](../specs/auto-ac/aac-service-boundary.md)、[认证](../specs/auto-ac/aac-certification.md)及[M8 CLI](../guides/m8-aace-cli-and-sdk.md)。M7/M8 已交基础能力，新增规则须重新验证。
 - `master@2753f8ddfe` 上，`tests/aac-syntax/semantic_driver.at` 的普通 MIR 和 CT 都可用 control 4。`aac/hir/core_hir.at::emit_base_mir` 调 `lower_base`、`verify_base_with_blame`、`encode_base_abc_with_foreign`，control 12 是诊断旁路。现有 Rust Gen1 配置只管种子制备，无法证明 AAC 命中。
 - `crates/auto-lang-ace-host/examples/m8-aace-cli.rs` 的 build 和 run 均可请求 `mir`，仅 build 经 `invoke_sdk_bridge` 链接。`tests/aac-gen1/src/bin/gen-next.rs` 的 `compile_project` 和 CLI 的 `run_aac_compile` 都清空环境。gen-next 可命中 Stage 1 ABC、外部种子或 Stage 2 对象，普通父件校验绑定源码指纹。SDK 打包脚本有历史件默认路径。
-- [1490](1490-ace-mir-hotspots.md) r1 取证与 1483 r1 实验按原范围独立保留。[1520](1520-aace-native-baseline.md) 提供同源基线、过渡种子和重放输入。1521 在本案定案后串行接入后端配置。1492 只组合实际保留项，[1522](1522-aace-optimized-bootstrap-recovery.md) 负责最终全链自举与恢复。
+- [1490](archive/1490-ace-mir-hotspots.md) r1 取证与 1483 r1 实验按原范围独立保留。[1520](1520-aace-native-baseline.md) 提供同源基线、过渡种子和重放输入。1521 在本案定案后串行接入后端配置。1492 只组合实际保留项，[1522](1522-aace-optimized-bootstrap-recovery.md) 负责最终全链自举与恢复。
 
 ## 5. 详细设计
 

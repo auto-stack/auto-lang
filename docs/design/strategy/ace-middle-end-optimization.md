@@ -2,7 +2,7 @@
 
 2026-12-28 · [Design 85 §2](../85-aace-native-optimization.md#mir) · [Spark 专项顺序](v06-ace-performance-roadmap.md#order) · [Design 43](../43-ac-av-typed-mir-and-abc.md#ace-mir-clif) · [Cranelift 使用优化](ace-cranelift-optimization.md)
 
-**方向已定，实施方案待确认。** 1483、1490 继续按 r1 对照 Rust 直接 AC 生成的 Gen1。后续语言级优化只在 AACE 的 Auto 编译器 AAC 中实现。取消从直接 AC 向 AAC 移植规则的旧安排。首轮至多验证一条可独立关闭的局部规则，不引入通用 SSA 或新的机器 IR。
+**方向已定，实施方案待确认。** 1483、1490 已按 r1 对照 Rust 直接 AC 生成的 Gen1。后续语言级优化只在 AACE 的 Auto 编译器 AAC 中实现。取消从直接 AC 向 AAC 移植规则的旧安排。首轮至多验证一条可独立关闭的局部规则，不引入通用 SSA 或新的机器 IR。
 
 ## 1. 哪一层拥有决策
 
@@ -26,13 +26,13 @@
 
 ## 3. 首个实验如何选
 
-**在途 r1。** [1490](../../plans/1490-ace-mir-hotspots.md) 在未改写的直接 AC 上调查重复计算、所有权操作、分配复制及标量替换等机会。T-04 接 1483 的原配置与 `speed` 对照，核 [Rust HIR 降级](../../../crates/lowering/src/hir_adapter.rs)、受检 MIR 和实际指令，排除后端已消除的工作。诊断计数与无探针计时分开。
+**r1 已交付。** [1490](../../plans/archive/1490-ace-mir-hotspots.md) 在未改写的直接 AC 上调查重复计算、所有权操作、分配复制及标量替换等机会。T-04 接 1483 的原配置与 `speed` 对照，核 [Rust HIR 降级](../../../crates/lowering/src/hir_adapter.rs)、受检 MIR 和实际指令，排除后端已消除的工作。诊断计数与无探针计时分开。
 
 **拟议复核。** [1520](../../plans/1520-aace-native-baseline.md) 在当前 [AAC 降级](../../../aac/mir/lower_base.at) 与实际 Bridge 对象之间重新查证候选及反例。仅当原案候选仍有真实动态命中、可消除成本和等价证明时，才交 1491。任一轮有证据否决则不实施。观测不足保持待验，新机会另案。
 
 ### 文本长度复用的判定
 
-[`use_matches_suffix`](../../../aac/semantics/instances/instances_types.at) 是调查起点。[1490 T-02～03](../../plans/1490-ace-mir-hotspots.md) 的 F14 模板探针实测调用 17 次、七处求长共 103 次，无模板对照均为零。九个已查受检单元未见相邻同视图重复。不同借用、临时槽及集合投影中的取出与归还都可能使复用失效。
+[`use_matches_suffix`](../../../aac/semantics/instances/instances_types.at) 是调查起点。[1490 T-04](../../plans/archive/1490-ace-mir-hotspots.md) 的 F14 模板探针实测调用 17 次、七处求长共 103 次，无模板对照均为零。两臂各重验 3,828 个已发射单元，206 个函数含 656 处求长，同块同一视图重复均为零。[筛选结论](../../reports/plan-1490.md)为零条规则，1491 暂无入围项。不同借用、临时槽及集合投影中的取出与归还都可能使复用失效。
 
 | 必须核对的条件 | 无法证明时的行为 |
 |---|---|

@@ -38,7 +38,7 @@ total_steps: 6
 
 [Design 85](../design/85-aace-native-optimization.md) · [专项顺序](../design/strategy/v06-ace-performance-roadmap.md#order) · [计量与取舍](../design/strategy/v06-ace-performance-roadmap.md#gates) · [总览](../specs/overview.md) · [AAC 服务](../specs/auto-ac/aac-service-boundary.md) · [代际认证](../specs/auto-ac/aac-certification.md)。基面 `master@2753f8ddfe`，实施前在当前已验主线复核。
 
-- [1483](archive/1483-ace-cranelift-config-trials.md) 已交付，等 [1490](1490-ace-mir-hotspots.md) 在原树交付。沿用 1481 的同源控制、1482 的身份负控、1483 的配置事实与 1490 的原始候选，不迁移其绝对时间、噪声和排名。
+- [1483](archive/1483-ace-cranelift-config-trials.md) 和 [1490](archive/1490-ace-mir-hotspots.md) 均已交付。1490 交零条规则，保留求长反例。沿用 1481 的同源控制、1482 的身份负控、1483 的配置事实与 1490 的原始候选，不迁移其绝对时间、噪声和排名。
 - [M8 指南](../guides/m8-aace-cli-and-sdk.md)的用户入口是 `crates/auto-lang-ace-host/examples/m8-aace-cli.rs`，build 和 run 同取 MIR，仅前者进原生 Bridge。`scripts/m8_sdk_package.py` 的工具默认值引用历史材料，必须显式指定新件。
 - `tests/aac-gen1/src/bin/gen-next.rs` 的 admit_parent_compile 核同源指纹，run_for_target 可从 seed、stage1 或 stage2 命中。跨版本旧编译器不能直接冒充当前父件。`scripts/m8_c1_three_path_recovery.py` 已有历史种子、装配与静态链接入口。
 - AAC 在 `aac/hir/core_hir.at` 按条件选可达定义，再由 `aac/mir/lower_base.at` 和 `verify_base.at` 降级、验证。实测扫描和复制时只归因于实际调用。1484、1487 的 Rust 专用工作不进入此案。
