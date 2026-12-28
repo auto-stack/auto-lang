@@ -20,6 +20,13 @@ use std::time::Instant;
 
 const CACHE_DIR: &str = "native-closures";
 
+// Native project checkers recurse through the generated grammar on the
+// main thread. rustc is invoked directly here, outside Cargo's link flags.
+#[cfg(all(windows, target_arch = "x86_64", target_env = "msvc"))]
+const DRIVER_LINK_FLAGS: &[&str] = &["-C", "link-arg=/STACK:33554432"];
+#[cfg(not(all(windows, target_arch = "x86_64", target_env = "msvc")))]
+const DRIVER_LINK_FLAGS: &[&str] = &[];
+
 fn retain_reachable_std_inputs(
     std_inputs: Vec<PackageModuleInput>,
     app_files: &[(String, String)],
@@ -92,6 +99,10 @@ pub fn native_program(tag: &str, files: &[(String, String)]) -> Result<NativePro
     }
     identity.update(&toolchain.stdout);
     identity.update(include_str!("../../../Cargo.lock").as_bytes());
+    for flag in DRIVER_LINK_FLAGS {
+        identity.update(&[0]);
+        identity.update(flag.as_bytes());
+    }
     let key = identity.finalize().to_hex().to_string();
     let dir = target_dir().join(CACHE_DIR).join(&key);
     let exe = dir.join("case");
@@ -244,6 +255,7 @@ fn build_native(tag: &str, files: &[(String, String)], dir: &Path) -> Result<(),
     }
     let step = Instant::now();
     let compiler = Command::new(std::env::var_os("RUSTC").unwrap_or_else(|| "rustc".into()))
+        .args(DRIVER_LINK_FLAGS)
         .args([
             "--edition",
             "2021",
