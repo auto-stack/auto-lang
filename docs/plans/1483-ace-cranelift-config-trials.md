@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1483
-status: execution_done
+status: reviewed
 feature_name: ace-cranelift-config-trials
 author: [Codex]
 created_at: 2026-12-26
@@ -12,7 +12,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-ac/aac-service-boundary]
-current_step: 4
+current_step: 5
 total_steps: 6
 ---
 
@@ -208,6 +208,7 @@ Spark ARM64，专树 5432d9b49c（后继 54b7c11631 仅复审文档）。锁 aut
 
 
 
+
 ## 8. 执行步骤
 
 确认且 1482 合回后从已验 `master` 建 `$HOME/autostack/.wt/lang-1483/auto-lang`（`plan-1483-dev`），登记 `P=$HOME/autostack/plan-artifacts/plan-1483`。主检出只作簿记，按任务号同步可用跟踪器。
@@ -216,7 +217,7 @@ Spark ARM64，专树 5432d9b49c（后继 54b7c11631 仅复审文档）。锁 aut
 - [✅] T-02 work · 接 T-01，扩充 `tests/aac-gen1/examples/gen1-cycle.rs` 和 `src/mode_diff.rs` 复用入口，跑身份、独立预期与变异，V-01/02、AC-01/02。
 - [✅] T-03 work · 接 T-02，按 §6 的 `configs` 顺序先比较 A/B 再 A/C，按条件补 S，核首个结果、整批与资源，V-03、AC-03。
 - [✅] T-04 work · 接 T-03，重放最差项和退回 A，按 §6 回归，记录分场景结论与未获益项，提交专树，V-01～04、AC-01～03。
-- [ ] T-05 review · 接 T-04，同树独立重算收益并重放错件、语义变异和代表性对照，核遗漏、告警及 AC-01～04，写 `docs/reviews/plan-1483.md`。
+- [✅] T-05 review · 接 T-04，同树独立重算收益并重放错件、语义变异和代表性对照，核遗漏、告警及 AC-01～04，写 `docs/reviews/plan-1483.md`。
 - [ ] T-06 merge · 独立通过后冻结 §6 并集，核批次到期，合回 `master`，写 `docs/reports/plan-1483.md` 与路线，归档、按守卫清理及对账，AC-04。
 
 ## 9. 复审记录
@@ -246,6 +247,8 @@ stage: merge · PLAN-1483 r1 · outcome: blocked · 2026-12-28 · reviewed_commi
 next: 1525 获确认并按独立流程修复合入后，在本案原专树同步、重制并复核受影响组与审定差异，完成 T-06 后再交 1490 T-04。主树未接入候选代码，未归档或删除专树。1483 组内三树 clean、无链接，两个在途材料目录均登记为 active。批次核对 c8dcf43a21 及 92199e41b1 的 1516/M8 实际收据，之后交付 1517～1519、1523、1524，M8.5 未联合签收。1483 本次未交付，未推进批次水位。
 
 stage: merge → review · 1525 已交付 ad4690bd75 并归档清理 c78655dfe4，解除 D-1483-01。沿用 1483 原树，复核三树后重放到最新 master，既有候选 54b7c11631 相对 74f234bb3f。新基面除文档外仅 1525 的制备器、日测及 Native 测试适配。依原预算在本案独立全新 renew/m7-c1 及空缓存重制，不复用 1525 材料。提交后仅针对受影响部分补充独立复审，原实验选型及未受影响输入保留。
+
+stage: review · final pass · 1525 后续合流独立补审。原 9 条提交重放到 17e3e6aeca，全等。reviewed_commit 66f7960cfc13e0d1a3a6d436ba4dbf407de7a40e，纯文档 5bee6e3209。等待 os-122 181 s 后，M7_C1_DIR=$P/renew/m7-c1 新根及新缓存独立制备，整 2823.159 s，Gen1 release 未命中 97.68 s，Gen2 277.87/287.54 s、Gen3 1441.01/1494.80 s。三份生成器 11.63/60.20/60.02 s，CL 各执行 752、复用 0，用时 255.38/349.52/349.52 s。740 项原始清单及三代逐行核对一致，顶层 SHA256 d25862b17ca5276a6b58ee38313fbd59dcfc6aa903b2b69f8ba2747df2ef4d0f。独立父门探针 rc=0、0.923666 s，真实 646/752 rc=3、0.788335 s，日测 V01～04 各 1.55/3.33/1.60/8.68 s。原 14 段基线和 32 段配对重算无漂移。control4 的 19 个旧路径中 target/release/prepare-gen1 和 target/debug/abc-av-run 后续重建，当前摘要分别 e6147a645304、586f8e8e8a8b，保留按原身份复核的旧证据，未混作当轮实件。无规范增量，AC-04 冻结并集归 merge。
 
 ## 10. 待澄清事项
 
