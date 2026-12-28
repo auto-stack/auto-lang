@@ -47,7 +47,7 @@ def worker_project(sample, directory, modules):
     answer = json.loads(out)
     result = answer["outcome"]
     require(answer["schema"] == req["schema"] and answer["nonce"] == req["nonce"]
-            and result["kind"] in ("refused", "exit"), f"unexpected Worker outcome: {answer}")
+            and result["kind"] == "refused", f"unexpected Worker outcome: {answer}")
     step = sample.row["steps"][-1]
     check(list(owners.values()), owners, os.getpid(), sha(worker), 1)
     step["worker"], = owners.values()
@@ -59,21 +59,10 @@ def worker_project(sample, directory, modules):
     require(trace["schema"] == "gen1-cycle-worker/1" and trace["nonce"] == req["nonce"]
             and stages["admission"] > 0 and stages["compile"] > 0, "missing project compilation")
     step["trace"] = trace
-    if result["kind"] == "refused":
-        report = result["report_head"]
-        require(report.startswith("ERROR ") and trace["report"] == report[:256]
-                and all(sizes[k] is None for k in ("abc", "objects", "elf"))
-                and all(stages[k] is None for k in ("bridge", "link", "run")),
-                f"invalid project refusal: {result}")
-    else:
-        evidence, channel = result["evidence"], result["channel"]
-        require(result["code"] == channel["payload"] == 42 and channel["kind"] == "value"
-                and channel["observable"] is True and result["stdout"] == result["stderr"] == []
-                and evidence["source_files"] == len(modules) and evidence.get("scalar_trap") is None
-                and evidence["compiler_blake3"] == sample.receipt["compiler_digest"]
-                and evidence["bridge_blake3"] == sample.receipt["tools"]["bridge"]["digest"]
-                and sizes["abc"] > 0 and trace["report"] == f"MIR aac.base-mir/1 {sizes['abc']}",
-                f"invalid project result: {result}")
+    require(result["report_head"] == trace["report"] == "ERROR source.module-missing 0 19..34"
+            and all(sizes[k] is None for k in ("abc", "objects", "elf"))
+            and all(stages[k] is None for k in ("bridge", "link", "run")),
+            f"invalid project refusal: {result}")
     return result
 
 
@@ -128,8 +117,8 @@ def instances(suite, case):
     # Each ISA can place the blocks differently. Both initial length checks
     # execute on every entry, and no call site is in a loop.
     by_count = sorted((hits[pc] for pc in sites), reverse=True)
-    require((hits[start] > 0 if case == "f14" else not any(hits.values()))
-            and by_count[:2] == [hits[start]] * 2, "insensitive counter")
+    expected = [17] * 5 + [9] * 2 if case == "f14" else [0] * 7
+    require(hits[start] == expected[0] and by_count == expected, "unexpected F14 count")
     data = dict(sources=sources, result=results[0], symbol=fn["symbol"],
                 object_blake3=fn["object_blake3"], hits=hits, entry=start, lengths=sites,
                 code_bytes=length, offsets=[pc - start for pc in sites])

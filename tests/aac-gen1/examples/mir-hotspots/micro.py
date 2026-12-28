@@ -32,13 +32,13 @@ def measure(suite):
         ops = [inst["op"].split()[0] for inst in row["mir"]["instructions"]]
         require(ops.count("StrLen") == 2, f"{case} length count")
         if case in ("end", "write", "projection"):
-            require(ops.count("BorrowEnd") >= 2 and not row["mir"]["adjacent_same_view"],
+            require(ops.count("BorrowEnd") >= 2 and not row["mir"]["block_same_view"],
                     "borrow lifetime conflated")
             if case == "projection":
                 require(ops.count("ListRemove") == ops.count("ListInsert") == 2,
                         "missing extraction or restoration")
         else:
-            require(ops.count("StrLenBytes") == 1 and row["mir"]["adjacent_same_view"] == 1,
+            require(ops.count("StrLenBytes") == 1 and row["mir"]["adjacent_same_view"] == row["mir"]["block_same_view"] == 1,
                     "expected two adjacent reads, one byte operation")
         row.update(pid=pid, counts=hits)
         print(case, pid, row["expected"], ops, hits, flush=True)

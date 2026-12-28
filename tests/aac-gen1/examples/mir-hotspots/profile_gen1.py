@@ -43,7 +43,8 @@ def analyze(exe, out, lane):
     stacks = classify(exe, [list(map(int, row.split())) for _, row in entries])
     hits = {name: stack for (name, _), stack in zip(entries, stacks)}
     require(len(hits) == len(entries) and all(row[0] == name for name, row in hits.items())
-            and {"mn_coll_str_len", "ac_rt_text_scalars"} <= hits.keys(), "invalid witness")
+            and {"mn_coll_str_len", "ac_rt_text_scalars", "mn_coll_clone", "mn_coll_share",
+                 "mn_coll_move", "ac_rt_own_clone", "ac_rt_own_from_lit"} == hits.keys(), "invalid witness")
     payload = {name: int(n) for name, n in re.findall(r"^copied (\S+) (\d+)$", out, re.M)}
     require(payload.keys() == hits.keys() & {"ac_rt_own_clone", "ac_rt_own_from_lit"},
             "copy return missing")

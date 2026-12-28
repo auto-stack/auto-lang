@@ -97,10 +97,12 @@ def verify_samples(rows):
         hits = data["hits"]
         instances[case] = dict(sources=data["sources"], result=data["result"],
                                entry=hits[str(data["entry"])],
-                               lengths=[hits[str(site)] for site in data["lengths"]])
-    worker = rows["f14"]["instances"]["worker"]
+                               lengths=sorted(hits[str(site)] for site in data["lengths"]))
+    native, = rows["native"]["projects"]
+    native_values = [(s["scenario"], s["exit_code"]) for s in native["samples"]]
     return dict(observations=observations, events=configs.events(events), instances=instances,
-                worker={key: worker.get(key) for key in ("kind", "report_head", "code")})
+                native=native_values, worker=rows["f14"]["instances"]["worker"],
+                copies=rows["witness"]["profile"]["first_success_payload_bytes"])
 
 
 def compare(a, b):
