@@ -2209,19 +2209,31 @@ EVENT-DIAG\tsource.type-mismatch\ttypecheck\tapp.main\t3\t4\targument 0 disagree
 
     /// A minimal v3 manifest whose fields match the public `debug` contract.
     fn public_manifest(package: &str, compiler: &str, mode: &str) -> String {
-        let (path, backend, purpose_backend, abi) = match mode {
-            "debug" => (
-                "direct-ac",
-                "cranelift",
-                "direct-ac",
+        let (target, debug_abi, release_abi) = if cfg!(all(
+            target_os = "windows",
+            target_arch = "x86_64",
+            target_env = "msvc"
+        )) {
+            (
+                "x86_64-pc-windows-msvc",
+                "msvc-x64/priv-i32-bool-v1",
+                "x86_64-pc-windows-msvc",
+            )
+        } else {
+            (
+                "aarch64-unknown-linux-gnu",
                 "aapcs64/priv-i32-bool-v1",
-            ),
-            _ => ("a2r", "rustc-llvm", "a2r", "aapcs64-linux-gnu"),
+                "aapcs64-linux-gnu",
+            )
+        };
+        let (path, backend, purpose_backend, abi) = match mode {
+            "debug" => ("direct-ac", "cranelift", "direct-ac", debug_abi),
+            _ => ("a2r", "rustc-llvm", "a2r", release_abi),
         };
         format!(
             "{package}\n{compiler}\npurpose=gen1-compile-entry\nmode={mode}\ncompile_path={path}\n\
-             codegen_backend={backend}\nbackend={purpose_backend}\ntarget=aarch64-unknown-linux-gnu\n\
-             abi={abi}\nexecution_target=aarch64-unknown-linux-gnu\nformat=gen1-compile-manifest/3\n"
+             codegen_backend={backend}\nbackend={purpose_backend}\ntarget={target}\n\
+             abi={abi}\nexecution_target={target}\nformat=gen1-compile-manifest/3\n"
         )
     }
 
@@ -2248,6 +2260,72 @@ EVENT-DIAG\tsource.type-mismatch\ttypecheck\tapp.main\t3\t4\targument 0 disagree
         std::fs::remove_dir_all(&dir).ok();
         let err = load_producer(&dir).err().expect("missing refused");
         assert!(err.starts_with("producer-manifest-missing"), "{err}");
+    }
+
+    #[test]
+    fn wrong_request_package_is_rejected_but_conflicting_preparation_fails_first() {
+        let digest = blake3::hash(b"prepared compiler").to_hex().to_string();
+        let package = "b".repeat(64);
+        let other = "c".repeat(64);
+        let dir = producer_dir("package", &public_manifest(&package, &digest, "release"));
+        std::fs::write(
+            dir.join("preparation.receipt.json"),
+            json!({"fingerprint": package, "compiler_digest": digest}).to_string(),
+        )
+        .unwrap();
+        let state = dir.join("state");
+        std::fs::create_dir(&state).unwrap();
+        let last_good = state.join("result.json");
+        let old = br#"{"status":"ok","request_id":"last-good"}"#;
+        std::fs::write(&last_good, old).unwrap();
+        let opts = CheckOptions {
+            gen1: dir.clone(),
+            request: dir.join("request.json"),
+            state: Some(state.clone()),
+            timeout_ms: DEFAULT_TIMEOUT_MS,
+            cancel_file: None,
+            max_report_bytes: MAX_REPORT_BYTES,
+        };
+        let check = |expected: &str, exit| -> Value {
+            let mut req = request_value();
+            req["expected"]["compiler"] = json!(digest);
+            req["expected"]["package"] = json!(expected);
+            std::fs::write(&opts.request, req.to_string()).unwrap();
+            assert_eq!(check_command(&opts), exit);
+            assert_eq!(std::fs::read(&last_good).unwrap(), old);
+            assert!(!state.join("accepted.json").exists());
+            let error = std::fs::read(state.join("error.json")).unwrap();
+            assert_eq!(
+                error,
+                std::fs::read(state.join("last-response.json")).unwrap()
+            );
+            serde_json::from_slice(&error).unwrap()
+        };
+
+        let wrong = check(&other, EXIT_REJECTED);
+        assert_eq!(wrong["status"], "rejected");
+        assert_eq!(wrong["stage"], "identity");
+        assert_eq!(wrong["code"], "wrong-package");
+        assert_eq!(wrong["identity"]["package"], package);
+
+        // UI-290: only the manifest is altered. The original receipt still
+        // binds the package, so PLAN-1482 fails admission before any request.
+        std::fs::write(
+            dir.join("compile.manifest"),
+            public_manifest(&other, &digest, "release"),
+        )
+        .unwrap();
+        let conflict = check(&package, EXIT_FAILED);
+        assert_eq!(conflict["status"], "failed");
+        assert_eq!(conflict["stage"], "producer");
+        assert_eq!(conflict["code"], "producer-manifest-refused");
+        assert_eq!(
+            conflict["message"],
+            "stripped or conflicting event preparation identity"
+        );
+        assert!(conflict.get("identity").is_none());
+        assert!(conflict.get("request_id").is_none());
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     /// PLAN-1454 F-01: the out-of-process entry must refuse what the library
