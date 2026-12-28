@@ -12,7 +12,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-ac/aac-certification]
-current_step: 0
+current_step: 1
 total_steps: 6
 ---
 
@@ -78,7 +78,7 @@ cargo t ace-aac-gen1 --run-prepared "$P/prepared/prepared.json" --out "$P/valida
 
 ## 8. 执行步骤
 
-- [ ] T-01 work · 获确认后从 master 建独立组，冻结身份、语料及负控，复现并登记首错。
+- [✅] T-01 work · 获确认后从 master 建独立组，冻结身份、语料及负控，复现并登记首错。
 - [ ] T-02 work · 接 T-01，修复制备器独占调用与重入，执行 V-01，核 AC-01。
 - [ ] T-03 work · 接 T-02，三代实跑并核 M8 逐项期望，保留所有拒绝，执行 V-02。
 - [ ] T-04 work · 接 T-03，跑目标组核 AC-02，记录所用制备路径、摘要与量化结果。
@@ -94,6 +94,8 @@ stage: work · 用户已确认 PLAN-1525 r1（e722d97299 §0～8，blob c63c9b78
 stage: work · T-01 开工 · 主检出 f0e54bac1e 建 ~/autostack/.wt/lang-1525/auto-lang（plan-1525-dev），同组 auto-down@ec81459e1b、auto-parser@58dfaa8437 均 detached，三仓 clean、无链接。材料 ~/autostack/plan-artifacts/plan-1525 已登记。Cargo.lock 5cc066a37f65、profiles.locked.json 2ebec8b04e66、language.suite.ad 939069704eed636a827215f41f16c573c8f8ffbad6deca5a2764b5f7eccc66cc。保持原 8s/10s 与 25s/30s 及 Gen2/3 1200/3600s。原树 1483 的前置实跑在 1887.307 s 失败，三代固定点通过，gen-next.output 报 os error 17。本树独立冷制备复现，不取用原件。首次启动器误留 1483 分支守卫，rc=1，未构建，已改为 1525。检测到 edit-039 Cargo PID 1343763，等待期间只做静态核对。
 
 T-01 验证口径 · 对照 1501、1509 及 ac_gen1.rs，47 文件原序 821 行，含 69 无配对，752 必需。应为 635+11=646 通过、31−27=4 失败、86+27−11=102 具名缺口，其中 67 Python。144 编译期负控按 parse/resolve/verify 分别 11/110/23，运行出口误接受 0。逐行核状态和路径，单行漂移与等数互换均须拒绝。
+
+stage: work · T-01 完成。候选 f0e54bac1e，首个等待调度器只等未构建，停止自己的等待器后再次核全机空闲。10:08:28～10:15:59 等 edit-039 及 os-148 编译/测试。runtime-release 1.705 s、release 工具 55.861 s、prepare-gen1 --mode release --cold 带 Boot 101.760 s。用同一父件执行 gen-next --target linux-arm64 --build-generator，预建空子目录 rc=1、0.124 s、os error 17 且无写入。改新子路径 rc=0、10.937 s，elf_sha256 2bf101e231e82a30…，无 binary_sha256。独立按原始 suite 顺序提取 case/check/case_file/expect/status，TAB 分列、LF 结行的 821 行 SHA256 70008d5e11f36814c6d0cfba2c7bc5320bc70ebdd3392ecd8547a5493770442c，144 编译负控的 111 通过、33 具名缺口，预期已在真实三代实跑前冻结。next: T-02。
 
 ## 10. 待澄清事项
 
