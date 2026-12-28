@@ -5,7 +5,7 @@ plan_revision: 1
 feature_name: ace-mir-hotspots
 author: [Codex]
 created_at: 2026-12-26
-updated_at: 2026-12-26
+updated_at: 2026-12-28
 priority: P1
 depends_on: [PLAN-1481]
 supersedes_spec_components: []
@@ -118,6 +118,8 @@ T-02 · 8fb260e668，17:35:24 核空闲。release 入口 0.15 s，`--root "$P" -
 `stage: new` · `PLAN-1490` · `plan_revision: 1` · `outcome: pass`（仅编制）· `next: work`（用户确认且 1481 交付后）。依据 `595d7013f1` 与 §4 所列设计。执行、实测和独立复审均未开始。
 
 用户已确认批次 00e2119348 r1。2026-12-26 以已交付 1481 的 master@7f02da7324 为基面，专树 ~/autostack/.wt/lang-1490/auto-lang，分支 plan-1490-dev。材料归已登记 P。当前进入 T-01。1490 先取证，结论待 1483，计时窗口独占。
+
+2026-12-28 · T-04 续行。1483 已交付，原树 92c13c0069..7a0281b75f 对 98a4bebf5a..5d0bfddb6b 三提交 range-diff 全等，同组补锁版 auto-parser@58dfaa8437。M8 已接 Worker project，V-02 保留 app 四文件、worksheet、原预算与无模板对照，另录 Worker 真实结果，禁止沿用旧拒绝。生成前端样本和锁按现版核验。P/renew/m7-c1 从空根按 1525 独立制备，与本案计时隔离。T-01 主口径不变，先 A/A 再 AB/BA，固定每对 10 轮，每轮两臂交替先后，各 1 次直接 43，gen1-observe 无探针 stages_ns.compile，分母 40 次。六对与八事件按原权重诊断，另列 11 直接 AC 工程对照。只做筛查，不据配置差宣称变换收益。
 
 ## 10. 待澄清事项
 
