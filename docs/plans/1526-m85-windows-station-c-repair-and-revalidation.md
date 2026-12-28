@@ -13,7 +13,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-ac/aac-service-boundary, auto-ac/aac-certification, auto-ac/aac-source-frontend]
-current_step: 0
+current_step: 1
 total_steps: 9
 ---
 
@@ -97,7 +97,7 @@ Spark 主检出 master 只负责本案取号与计划簿记。Windows x64 在 `D
 
 ## 8. 执行步骤
 
-- [ ] T-01（work，起点，V-01 / AC-01）核对最新 master 与旧候选差异、外仓锁和取号提交，建立专树，修复 scripts/m7_baseline_audit.py 及交接依赖的 Windows 导入，固定首红。
+- [✅] T-01（work，起点，V-01 / AC-01）核对最新 master 与旧候选差异、外仓锁和取号提交，建立专树，修复 scripts/m7_baseline_audit.py 及交接依赖的 Windows 导入，固定首红。
 - [ ] T-02（work，依赖 T-01，V-03 / AC-02）修复 tests/aac-gen1、tests/aac-syntax/src/m4_checked_events.rs 及 scripts/m8_c1_three_path_recovery.py 的制备、模式、路径、栈和三路恢复。补齐交接清单引用的 scripts/m7_bootstrap_verify.py 或改为可复验的现有命令，逐项核 1143 台账。
 - [ ] T-03（work，依赖 T-02，V-02、V-06 / AC-01、AC-04）在宿主、CLI、SDK、插件和安装脚本打通原生正向路径及坏包回退，重跑六项目。
 - [ ] T-04（work，依赖 T-02，V-04 / AC-03）按 tests/aac-syntax/tests/m4 与生成驱动定位失败，协调 auto-parser 锁文件，重放 M4、M7 及相关消费者。
@@ -114,6 +114,13 @@ Spark 主检出 master 只负责本案取号与计划簿记。Windows x64 在 `D
 首轮证据位于 Windows `D:/autostack/plan-artifacts/plan-1524/station-c/`。报告 `windows-validation.md` SHA-256 为 `d1280732f5a6f70308fc8c9eb685af446c0a056636121b37d1931ad00418dc7e`，失败收据 `station-c-windows-receipt.json` SHA-256 为 `91653426be2a3afbbe3ba45300194b793a33d5019adc166da6856e969ab990e0`。保留原始命令记录，仓外对照不作为产品通过证据。
 
 2026-12-28 · stage: work · 用户确认 PLAN-1526 r1。执行依据为 `6802d58cccc49a6817d065c927fef0b32aa7159f` 的 §1～§8，Windows 专树 `D:/autostack/.wt/lang-1526/auto-lang`，分支 `plan-1526-dev`，同一提交起步。计划材料已登记为 `lang-1526-win`，默认 RACE。C 通过后通知用户，由用户开启 Aunix 虚拟机。
+
+### T-01 · 2026-12-28 Windows 首轮复现与导入修复
+
+专树提交 `7ef5866593`。核实 1524 清单的 11 仓 Git 对象、各原始 Cargo.lock 与 8 份 Spark 收据，另核组内 Parser、UI 的冻结提交和锁。当前语言仓 Cargo.lock 为 `95d3482696657d4b1765097b9acde232acb82606bac400c739f704a893d90cf1`。从 `4c57dffa36` 到起步提交的锁差异为新增 ace-lowering，另有 native 与三代制备变更，旧签收不外推。Windows 17:48:58 开始时未见竞争，首次冷编译期间有外部构建进入。
+
+- 原生 Python 3.14 执行 §6 V-01。修复前 handoff、CDE、双轨在导入 resource 时均退出 1。将资源限制操作限定在 POSIX 子进程，保留 Linux 行为。修复后 `--validate-handoff` 退出 0（0.580s），CDE 9/9（2.392s），双轨 17/17（0.392s，隔离用户目录放入实收 A1），依赖检查 0 违例（4.990s）。向校验器传入旧 Windows 失败收据，退出 1（0.602s），拒绝未通过的前置项。均为原有检查，未单计发现与清理。
+- T-05 基线按 V-05 冷编译 187.496s，命令运行 10.07s（测试 8.72s），11 过 1 失败。独立 child_process_restore_probe 在 session_restore.rs:944 再现 OS 32。T-02 首次组合构建与源码编辑相交，prepare-native 引用尚未重编的导出，E0432，196.92s，待重编。
 
 ## 10. 待澄清事项
 
