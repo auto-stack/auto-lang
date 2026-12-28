@@ -1781,6 +1781,19 @@ fn check_write_condition(dest: &Path, condition: &WriteCondition, stage: &'stati
                 e.current = Some(current);
                 return Err(e);
             }
+            // On Unix, permission to rename a sibling does not imply permission
+            // to edit the target. A chmod alone does not change its version.
+            #[cfg(unix)]
+            if current.readonly {
+                let mut e = WriteError::new(
+                    WriteErrorKind::Rejected,
+                    "target_readonly",
+                    stage,
+                    format!("target {:?} is read-only", dest),
+                );
+                e.current = Some(current);
+                return Err(e);
+            }
         }
     }
     Ok(current)
@@ -1852,7 +1865,15 @@ impl Rope {
             let mut found = None;
             for attempt in 0..16u32 {
                 let cand = m5_temp_path(dest, attempt);
-                match std::fs::OpenOptions::new().write(true).create_new(true).open(&cand) {
+                let mut open = std::fs::OpenOptions::new();
+                open.write(true).create_new(true);
+                #[cfg(unix)]
+                if matches!(opts.condition, WriteCondition::MustMatch(_)) {
+                    use std::os::unix::fs::OpenOptionsExt;
+                    // Keep unpublished edits private, independent of the umask.
+                    open.mode(0o600);
+                }
+                match open.open(&cand) {
                     Ok(f) => {
                         found = Some((cand, f));
                         break;
@@ -1949,9 +1970,6 @@ impl Rope {
                 return Err(err);
             }
         };
-        drop(file);
-        let temp_stamp = DiskStamp::read(&tmp);
-
         // 4. Re-check condition + paged source before replacement.
         let recheck = (|| -> Result<(), WriteError> {
             check_write_condition(dest, &opts.condition, "publish")?;
@@ -1970,8 +1988,42 @@ impl Rope {
                     }
                 }
             }
+            #[cfg(unix)]
+            if matches!(opts.condition, WriteCondition::MustMatch(_)) {
+                use std::os::unix::fs::PermissionsExt;
+                // Check effective write access without truncation. Copy ordinary
+                // access bits only, never setuid/setgid bits, to the new inode.
+                let permissions = std::fs::OpenOptions::new()
+                    .write(true)
+                    .open(dest)
+                    .and_then(|target| target.metadata())
+                    .map_err(|e| {
+                        if e.kind() == io::ErrorKind::PermissionDenied {
+                            WriteError::new(
+                                WriteErrorKind::Rejected, "target_readonly", "publish", e.to_string(),
+                            )
+                        } else {
+                            WriteError::new(
+                                WriteErrorKind::IoError, "target_access_failed", "publish", e.to_string(),
+                            )
+                        }
+                    })?
+                    .permissions();
+                if permissions.readonly() {
+                    return Err(WriteError::new(
+                        WriteErrorKind::Rejected, "target_readonly", "publish",
+                        format!("target {:?} is read-only", dest),
+                    ));
+                }
+                file.set_permissions(std::fs::Permissions::from_mode(permissions.mode() & 0o777))
+                    .map_err(|e| WriteError::new(
+                        WriteErrorKind::IoError, "permissions_failed", "publish", e.to_string(),
+                    ))?;
+            }
             Ok(())
         })();
+        drop(file);
+        let temp_stamp = DiskStamp::read(&tmp);
         if let Err(mut err) = recheck {
             let cleaned = cleanup_temp(&tmp);
             if !cleaned {
@@ -2938,6 +2990,59 @@ mod prune_span_reference {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         dir
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn m5_checked_write_rejects_readonly_after_open_and_allows_retry() {
+        use std::os::unix::fs::PermissionsExt;
+        let _guard = M5_ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let dir = m5_temp_dir("readonly");
+        let dest = dir.join("doc.txt");
+        std::fs::write(&dest, b"old").unwrap();
+        let opts = WriteOptions {
+            bom: false,
+            eol: EolMode::Lf,
+            condition: WriteCondition::MustMatch(DiskStamp::read(&dest)),
+            check_source: false,
+        };
+        let rope = Rope::from_str("changed");
+        std::fs::set_permissions(&dest, std::fs::Permissions::from_mode(0o400)).unwrap();
+        let readonly = DiskStamp::read(&dest);
+        let err = rope.write_file_checked(&dest, &opts).unwrap_err();
+        assert_eq!(err.kind, WriteErrorKind::Rejected);
+        assert_eq!((err.code, err.stage), ("target_readonly", "preflight"));
+        let late = check_write_condition(&dest, &opts.condition, "publish").unwrap_err();
+        assert_eq!((late.code, late.stage), ("target_readonly", "publish"));
+        assert_eq!(DiskStamp::read(&dest), readonly);
+        assert_eq!(std::fs::read(&dest).unwrap(), b"old");
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
+        std::fs::set_permissions(&dest, std::fs::Permissions::from_mode(0o600)).unwrap();
+        rope.write_file_checked(&dest, &opts).unwrap();
+        assert_eq!(std::fs::read(&dest).unwrap(), b"changed");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn m5_checked_write_preserves_unix_access_bits() {
+        use std::os::unix::fs::PermissionsExt;
+        let _guard = M5_ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let dir = m5_temp_dir("private");
+        let dest = dir.join("doc.txt");
+        std::fs::write(&dest, b"old").unwrap();
+        for mode in [0o600, 0o640] {
+            std::fs::set_permissions(&dest, std::fs::Permissions::from_mode(mode)).unwrap();
+            let opts = WriteOptions {
+                bom: false,
+                eol: EolMode::Lf,
+                condition: WriteCondition::MustMatch(DiskStamp::read(&dest)),
+                check_source: false,
+            };
+            Rope::from_str("new").write_file_checked(&dest, &opts).unwrap();
+            assert_eq!(std::fs::metadata(&dest).unwrap().permissions().mode() & 0o777, mode);
+        }
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
