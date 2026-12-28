@@ -209,7 +209,7 @@ fn add_component_views(
                 span,
             });
         }
-        let mut views = build_view(node, &symbol, sites, binding, view_params)?;
+        let (mut views, _) = build_view(node, &symbol, sites, binding, view_params)?;
         let Some(Item::Fn(mut view)) = views.pop() else {
             unreachable!("checked view builder ends with the entry function");
         };
@@ -261,7 +261,7 @@ pub(super) fn build_view(
     sites: &[AgeWidgetRef],
     binding: FieldBinding<'_>,
     params: Vec<Param>,
-) -> Result<Vec<Item>, Vec<Diagnostic>> {
+) -> Result<(Vec<Item>, BTreeSet<String>), Vec<Diagnostic>> {
     let span = node.head_span;
     let scope = ViewScope::with_binding(symbol, node, binding, &[])?;
     let out = ident(&format!("{symbol}_output"), span);
@@ -296,6 +296,7 @@ pub(super) fn build_view(
         output_ty: &ret,
         emitted_cells: 0,
         fragments: Vec::new(),
+        input_fields: BTreeSet::new(),
         option_guards: super::view_option_guards(node),
         in_option_branch: false,
     };
@@ -319,6 +320,7 @@ pub(super) fn build_view(
         span,
     });
     let mut functions = build.fragments;
+    let input_fields = build.input_fields;
     functions.push(Item::Fn(FnItem {
         name: ident(symbol, span),
         type_params: Vec::new(),
@@ -335,7 +337,7 @@ pub(super) fn build_view(
         proto: false,
         test_attribute: None,
     }));
-    Ok(functions)
+    Ok((functions, input_fields))
 }
 
 // Split ordered tape appends before large views accumulate a wide MIR frame.
@@ -352,6 +354,7 @@ struct ViewBody<'a> {
     output_ty: &'a TypeAnn,
     emitted_cells: usize,
     fragments: Vec<Item>,
+    input_fields: BTreeSet<String>,
     option_guards: Vec<super::ViewOptionGuard<'a>>,
     in_option_branch: bool,
 }
@@ -655,6 +658,9 @@ impl ViewBody<'_> {
             }) = &entry.value
             {
                 if matches!(&base.kind, ExprKind::Var(root) if root.name == "self") {
+                    // Collect during lowering, including hidden branches, loops
+                    // and split fragments. The first rendered frame is only a subset.
+                    self.input_fields.insert(name.name.clone());
                     self.emit(stmts, "value-field", [literal(&name.name, span)]);
                 }
             }

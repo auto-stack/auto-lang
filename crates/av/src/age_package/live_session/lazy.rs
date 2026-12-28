@@ -819,7 +819,7 @@ impl WidgetLazyBackend {
         mini_mir.init.clear();
         mini_mir.entry = entry_idx;
         live_view::retain_closures(&mut mini_mir, &[entry_idx])?;
-        ace_av_core::mir_verify::verify_mir(&mini_mir)
+        ace_av_core::mir_verify::validate_mir(&mini_mir)
             .map_err(|error| format!("verify lazy handler `{}` MIR: {error:?}", spec.message))?;
 
         // Namespace helper functions deterministically BEFORE `split_units` so zero
@@ -831,7 +831,13 @@ impl WidgetLazyBackend {
             }
         }
 
-        let mut units = crate::cache::split_units(&mini_mir)?
+        // Appended cells still need the entry unit's complete type mapping.
+        let split = if new_globals.is_empty() {
+            crate::cache::split_widget_units(&mini_mir)?
+        } else {
+            crate::cache::split_units(&mini_mir)?
+        };
+        let mut units = split
             .into_iter()
             .map(|unit| {
                 let name = unit.funcs[0].name.clone();

@@ -655,10 +655,6 @@ impl ChildrenProgram {
         Ok(())
     }
 
-    pub(super) fn model_cells(&self) -> impl Iterator<Item = u32> + '_ {
-        self.components.values().filter_map(|child| child.model)
-    }
-
     /// PLAN-110：实例路径当前挂载的子模型单元。
     pub(super) fn model_at(&self, position: &[usize], children: &Children) -> Result<u32, String> {
         let path = children

@@ -1022,6 +1022,18 @@ pub fn caps_fingerprint(caps: &[String]) -> String {
 /// other module functions become unit imports (`fn:<name>`) carrying the
 /// callee signature; test-mark imports are copied verbatim.
 pub fn split_units(m: &MirModule) -> Result<Vec<MirModule>, String> {
+    split_with_globals(m, &m.globals)
+}
+
+/// For a validated widget module whose complete cell table is retained by
+/// the program and checked again at snapshot link. Like decoded ABC units,
+/// these carry field types through slots, but no copy of every widget model.
+/// Standalone consumers and lazy extensions defining new cells use split_units.
+pub(crate) fn split_widget_units(m: &MirModule) -> Result<Vec<MirModule>, String> {
+    split_with_globals(m, &[])
+}
+
+fn split_with_globals(m: &MirModule, globals: &[MirGlobal]) -> Result<Vec<MirModule>, String> {
     let mut units = Vec::with_capacity(m.funcs.len());
     for f in m.funcs.iter() {
         let mut unit = MirModule::unit(m.owner.clone());
@@ -1034,14 +1046,12 @@ pub fn split_units(m: &MirModule) -> Result<Vec<MirModule>, String> {
         // and the ENTRY unit is exactly the one the driver executes).
         unit.entry_kind = m.entry_kind;
         unit.capabilities = m.capabilities.clone();
-        // PLAN-960: the global cell table travels with every unit so unit
-        // verification range-checks global references (cells themselves are
-        // program-scoped at link, never persisted per unit).
+        // Standalone units carry the global types for reference checks.
         let mut ty_map: Vec<TypeIdx> = vec![u32::MAX; m.types.len()];
         let mut c_map: Vec<u32> = vec![u32::MAX; m.consts.len()];
         // Needed types: own sig + slots + callee sigs + referenced import sigs.
         let mut needed: Vec<TypeIdx> = vec![f.sig];
-        needed.extend(m.globals.iter().map(|global| global.ty));
+        needed.extend(globals.iter().map(|global| global.ty));
         for s in &f.slots {
             needed.push(s.ty);
         }
@@ -1358,8 +1368,7 @@ pub fn split_units(m: &MirModule) -> Result<Vec<MirModule>, String> {
             return Err(format!("unit `{}`: unresolved type closure", f.name));
         }
 
-        unit.globals = m
-            .globals
+        unit.globals = globals
             .iter()
             .map(|global| {
                 let mut remapped = global.clone();

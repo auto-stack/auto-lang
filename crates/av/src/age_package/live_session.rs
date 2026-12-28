@@ -442,13 +442,27 @@ impl WidgetProgram {
         // PLAN-110：宿主键入经 `value: .field` 回写模型（与旧车道「先写绑定字段、
         // 再跑 handler 体」同语义）。入口是合成并受检的 MIR 函数，不是宿主直写单元。
         let mut program_input_setters = BTreeMap::new();
-        let mut input_model_cells = vec![model_cell as u32];
-        if let Some(children) = &children {
-            input_model_cells.extend(children.model_cells());
-        }
-        for cell in input_model_cells {
-            for (field, index) in model_text_fields(&mir, cell) {
-                let setter = add_model_text_setter(&mut mir, cell, index)?;
+        // A shared store can add hundreds of readable strings to every child.
+        // Only direct input bindings need a checked write-back entry.
+        for component in &compiled.widget_runtime {
+            if component.input_fields.is_empty() {
+                continue;
+            }
+            let cell = if component.node == index {
+                model_cell as u32
+            } else if let Some(cell) = children.as_ref()
+                .and_then(|c| c.components.get(&component.node))
+                .and_then(|child| child.model)
+            {
+                cell
+            } else {
+                continue;
+            };
+            for (field, field_index) in model_text_fields(&mir, cell) {
+                if !component.input_fields.contains(&field) {
+                    continue;
+                }
+                let setter = add_model_text_setter(&mut mir, cell, field_index)?;
                 program_input_setters.insert((cell, field), setter);
             }
         }
@@ -516,7 +530,7 @@ impl WidgetProgram {
         let uses_http = mir_uses_http
             || compiled.lazy_hints.as_ref().is_some_and(|h| h.uses_http);
         let t_admit = std::time::Instant::now();
-        ace_av_core::mir_verify::verify_mir(&mir).map_err(|error| {
+        ace_av_core::mir_verify::validate_mir(&mir).map_err(|error| {
             if let MirVerifyError::Invalid { span: Some(span), .. } = &error {
                 // Spans keep their original function coordinates when the
                 // runtime's reachable function table is compacted.
@@ -535,7 +549,7 @@ impl WidgetProgram {
             .iter()
             .map(|&index| mir.funcs[index as usize].name.clone())
             .collect::<Vec<_>>();
-        let codes = crate::cache::split_units(&mir)?
+        let codes = crate::cache::split_widget_units(&mir)?
             .into_iter()
             .map(|unit| {
                 let name = unit.funcs[0].name.clone();
@@ -547,11 +561,12 @@ impl WidgetProgram {
             .collect::<Result<Vec<_>, _>>()?;
         if std::env::var_os("AUTO_AV_CACHE_DIAG").is_some() {
             eprintln!(
-                "[ace-phase-av] lower_ms={} verify_mir_ms={} admit_ms={} units={}",
+                "[ace-phase-av] lower_ms={} verify_mir_ms={} admit_ms={} units={} input_setters={}",
                 lower_ms,
                 verify_mir_ms,
                 t_split.elapsed().as_millis(),
                 codes.len(),
+                program_input_setters.len(),
             );
         }
         let lazy_entries: Vec<String> = lazy_specs.keys().cloned().collect();
@@ -2749,6 +2764,52 @@ widget App {
         session.dispatch_input(&[], "Typed", &[], Some(("query", "status?")), &limits).unwrap();
         let view = format!("{:?}", session.package_view(&compiled.description, &compiled.widget_refs, &limits).unwrap());
         assert!(view.contains("seen status?"), "{view}");
+    }
+
+    #[test]
+    fn widget_inputs_keep_hidden_bindings_but_not_read_only_fields_or_global_copies() {
+        let inputs = [PackageModuleInput {
+            package: "app".into(),
+            version: "1.0.0".into(),
+            id: "app".into(),
+            source: r#"
+widget App {
+    msg { Show, Typed }
+    model {
+        var show bool = false
+        var query str = ""
+        var seen str = ""
+    }
+    on {
+        .Show -> { .show = true }
+        .Typed -> { .seen = .query }
+    }
+    view {
+        col {
+            if .show {
+                input { value: .query, oninput: .Typed }
+                input { value: .query, oninput: .Typed }
+            }
+            text f"seen ${.seen}" {}
+        }
+    }
+}
+"#.into(),
+            provider: None,
+        }];
+        let compiled = compile_age_package_widget_runtime(
+            &inputs, "app::app", LegacyWidgetAlias::Accept, &[PACKAGES_CAPABILITY.into()],
+        ).unwrap();
+        let program = WidgetProgram::prepare(&compiled, "app::app").unwrap();
+        assert_eq!(program.input_setters.len(), 1);
+        assert!(!program.mir.globals.is_empty());
+        assert!(program.codes.iter().all(|code| code.unit().module().globals.is_empty()));
+        let limits = ExecLimits::default();
+        let session = program.open(1, &limits).unwrap();
+        session.dispatch_input(&[], "Show", &[], None, &limits).unwrap();
+        session.dispatch_input(&[], "Typed", &[], Some(("query", "玉简")), &limits).unwrap();
+        let view = session.package_view(&compiled.description, &compiled.widget_refs, &limits).unwrap();
+        assert!(format!("{view:?}").contains("seen 玉简"));
     }
 
     /// PLAN-110（017 原验收 T4 反例）：子组件发送 handler 的守卫

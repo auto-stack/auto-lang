@@ -90,6 +90,8 @@ pub struct AgeWidgetRuntimeComponent {
     pub initialize: Option<String>,
     /// Source name of the view that accepts widget value inputs and the current model, if any.
     pub view: String,
+    /// Fields for which this component's view emits an input write-back binding.
+    pub input_fields: BTreeSet<String>,
     pub handlers: Vec<AgeWidgetRuntimeHandler>,
     /// Phase 2 (`SP2-C`): component handlers deferred for on-demand compilation.
     pub lazy_handlers: Vec<AgeWidgetRuntimeLazyHandler>,
@@ -250,6 +252,7 @@ pub(crate) fn add_widget_runtime_state(
                         node: index,
                         initialize: None,
                         view: format!("{AGE_PACKAGE_HIDDEN_PREFIX}runtime_view_{index}"),
+                        input_fields: BTreeSet::new(),
                         handlers: Vec::new(),
                         lazy_handlers: Vec::new(),
                         timers: Vec::new(),
@@ -516,6 +519,7 @@ fn add_model(
         node: index,
         initialize: None,
         view,
+        input_fields: BTreeSet::new(),
         handlers: Vec::new(),
         lazy_handlers: Vec::new(),
         timers: Vec::new(),
@@ -534,13 +538,15 @@ fn add_model(
     let mut view_params = widget_input_params(node);
     view_params.extend(model_param.iter().cloned());
     if !single_mode {
-        items.extend(live_view::build_view(
+        let (views, input_fields) = live_view::build_view(
             node,
             &output.view,
             sites,
             binding,
             view_params.clone(),
-        )?);
+        )?;
+        output.input_fields = input_fields;
+        items.extend(views);
         output.timers = runtime_timers(node, index, binding, &view_params, items)?;
         if model_param.is_some() {
             for member in &node.members {
