@@ -32,6 +32,7 @@
 //!
 //! Usage:
 //!   cargo run --offline --locked -p ace-a2x-rust --example prepare_m7_aa2r_closure -- [OUT_DIR]
+//!   prepare_m7_aa2r_closure --hirs-only OUT_DIR  (portable input preparation, no native builds)
 
 use ace_a2x_rust::lower_coll::lower_language_program;
 use ace_a2x_rust::{assemble_language_file_set, canonical_execution_config, SemanticView};
@@ -58,12 +59,13 @@ use ace_native::mn_target::TargetDesc;
 use ace_native::platform_io_linux::audit_elf_for_target;
 use ace_source_query::modules::packages::{
     assemble_auto_package_stdlib_inputs, assemble_stdlib_sys_inputs,
-    compile_assembled_aggregates_inputs, compile_package_product_auto,
+    compile_assembled_aggregates_inputs, compile_package_product_auto_prepared_with_context,
 };
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::env;
 use std::fmt::Write as _;
 use std::fs;
+#[cfg(unix)]
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -220,30 +222,32 @@ use std.file.write_text
 
 fn read_full_argv() List<Str> {
     var out = List<Str>.new()
-    let raw = read_bytes("/proc/self/cmdline")
-    is raw {
-        Some(bytes) -> {
-            let n = bytes.len()
-            var pos = 0
-            for (pos < n) {
-                var bs = List<int>.new()
-                var end = pos
-                for (end < n) {
-                    let b = bytes.get(end)
-                    if (b == 0) { break }
-                    bs.push(b)
-                    end = end + 1
-                }
-                let dec = decode_utf8(bs)
-                is dec {
-                    Some(s) -> { out.push(s.move) }
-                    None -> { out.push("") }
-                }
-                pos = end + 1
+    let reg = mem_alloc(65536)
+    if (reg < 0) { return out }
+    let n = proc_cmdline_fill_bytes(reg, 65536, 0)
+    if (n <= 0 || n >= 65536) {
+        let _free = mem_free(reg)
+        return out
+    }
+    var pos = 0
+    for (pos < n) {
+        var bs = List<int>.new()
+        for (pos < n) {
+            let b = mem_read_u8(reg, pos)
+            pos = pos + 1
+            if (b == 0) { break }
+            bs.push(b)
+        }
+        let dec = decode_utf8(bs)
+        is dec {
+            Some(s) -> { out.push(s.move) }
+            None -> {
+                let _bad = mem_free(reg)
+                return List<Str>.new()
             }
         }
-        None -> {}
     }
+    let _done = mem_free(reg)
     return out
 }
 
@@ -1618,24 +1622,35 @@ fn compile_aac_checked(closure: &[(String, String)]) -> (CheckedModule, String) 
     if needs_in {
         caps.push(IN_CAPABILITY.to_string());
     }
-    let product =
-        compile_package_product_auto(&inputs, "app::main", &caps, FrontBudget::WORK_OWNED_64MIB)
-            .unwrap_or_else(|ds| {
-                for d in ds.iter().take(10) {
-                    eprintln!(
-                        "AAC_COMPILE_DIAG {} {} {} @{}..{}",
-                        d.module,
-                        d.diagnostic.code,
-                        d.diagnostic.message,
-                        d.diagnostic.span.start,
-                        d.diagnostic.span.end
-                    );
-                }
-                panic!(
-                    "compile_package_product_auto(aac) failed ({} diags)",
-                    ds.len()
-                );
-            });
+    // AA2R's portable Rust runtime implements the byte-oriented sys facade.
+    // Bind the same input modules as the Spark snapshot on every preparation
+    // host. The recovered executables target the native Cargo build host.
+    let ctx =
+        PackageAssemblyContext::new(AssemblyBackend::Av, ProviderChoice::Auto, TargetOs::Linux);
+    let product = compile_package_product_auto_prepared_with_context(
+        &inputs,
+        "app::main",
+        &caps,
+        FrontBudget::WORK_OWNED_64MIB,
+        Some(&ctx),
+        |_| Ok(()),
+    )
+    .unwrap_or_else(|ds| {
+        for d in ds.iter().take(10) {
+            eprintln!(
+                "AAC_COMPILE_DIAG {} {} {} @{}..{}",
+                d.module,
+                d.diagnostic.code,
+                d.diagnostic.message,
+                d.diagnostic.span.start,
+                d.diagnostic.span.end
+            );
+        }
+        panic!(
+            "compile_package_product_auto(aac) failed ({} diags)",
+            ds.len()
+        );
+    });
     (product.compiled.checked, product.compiled.input_hash)
 }
 
@@ -2132,12 +2147,10 @@ fn build_native_aac_reference(
     (out_bin, sha)
 }
 
-fn run_prepare(out_dir: PathBuf) {
+fn run_prepare(out_dir: PathBuf, hirs_only: bool) {
     let total_t0 = Instant::now();
     let repo = repo_root();
     let ap_dir = auto_parser_auto_dir();
-    let linker = ensure_linux_elf_linker();
-    let collections_lib = prepare_collections_lib(&repo);
 
     let native_dir = out_dir.join("native");
     let hirs_dir = out_dir.join("hirs");
@@ -2146,9 +2159,11 @@ fn run_prepare(out_dir: PathBuf) {
     let gen2_dir = out_dir.join("gen2");
     let fixtures_dir = out_dir.join("fixtures");
 
-    for d in [&native_dir, &hirs_dir, &fixtures_dir] {
-        fs::create_dir_all(d).unwrap_or_else(|e| panic!("mkdir {}: {e}", d.display()));
+    if hirs_only {
+        fs::create_dir(&out_dir).expect("--hirs-only needs a new directory in an existing parent");
     }
+    fs::create_dir_all(&hirs_dir).expect("mkdir hirs");
+    fs::create_dir_all(&fixtures_dir).expect("mkdir fixtures");
 
     // -----------------------------------------------------------------------
     // 1. Collect live source files + SHA-256 digests for all 4 pure Auto closures
@@ -2198,8 +2213,68 @@ fn run_prepare(out_dir: PathBuf) {
     eprintln!("[m7-c2] all 4 closures checked in {check_ms}ms");
 
     // -----------------------------------------------------------------------
-    // 3. Build native static ELF64 `aa2r` & `aav` via Direct AC + native `aac` ref
+    // 3. Serialize all 4 CheckedModules to pure Checked HIR (`aa2r.checked-hir/1`)
     // -----------------------------------------------------------------------
+    let t_hir = Instant::now();
+    let components: [(&str, &str, &CheckedModule); 4] = [
+        ("aa2r_recovered", "aa2r-closure.hir", &aa2r_checked),
+        ("aav_recovered", "aav-closure.hir", &aav_checked),
+        (
+            "autoparser_recovered",
+            "autoparser-closure.hir",
+            &ap_checked,
+        ),
+        ("aac_recovered", "aac-closure.hir", &aac_checked),
+    ];
+    let mut hir_shas: BTreeMap<String, String> = BTreeMap::new();
+    let mut hir_sizes: BTreeMap<String, usize> = BTreeMap::new();
+    for (pkg, fname, checked) in components {
+        let hir_text = serialize_checked_hir_cli(checked, pkg);
+        let p = hirs_dir.join(fname);
+        fs::write(&p, &hir_text).unwrap_or_else(|e| panic!("write {}: {e}", p.display()));
+        hir_sizes.insert(pkg.to_string(), hir_text.len());
+        hir_shas.insert(pkg.to_string(), sha256_hex(hir_text.as_bytes()));
+        eprintln!(
+            "[m7-c2] serialized {fname}: {} bytes (sha={})",
+            hir_text.len(),
+            &hir_shas[pkg][..12]
+        );
+    }
+    let hir_ms = t_hir.elapsed().as_millis();
+    if hirs_only {
+        // This stage produces inputs only. The recovery receipt belongs to
+        // the separate offline build and byte-for-byte replay.
+        source_digests.insert("Cargo.lock".into(), repo_cargo_lock_sha);
+        source_digests.insert(
+            "crates/a2x-rust/examples/prepare_m7_aa2r_closure.rs".into(),
+            sha256_hex(include_bytes!("prepare_m7_aa2r_closure.rs")),
+        );
+        let mut hashes = String::new();
+        for (name, hash) in &source_digests {
+            writeln!(hashes, "{hash}  {name}").unwrap();
+        }
+        fs::write(out_dir.join("sources.sha256"), hashes).expect("write source identities");
+        for &(name, src, _) in AAC_SAMPLE_CASES {
+            fs::write(fixtures_dir.join(format!("{name}.at")), src).unwrap();
+        }
+        fs::write(fixtures_dir.join("semantic_negative.at"), AAC_NEGATIVE_SAMPLE).unwrap();
+        fs::write(fixtures_dir.join("closure_42.abc"), build_closure_abc()).unwrap();
+        fs::write(fixtures_dir.join("age_counter.abc"), build_age_counter_abc()).unwrap();
+        fs::write(
+            fixtures_dir.join("cte_forbidden_import.abc"),
+            build_cte_forbidden_import_abc(),
+        )
+        .unwrap();
+        println!("READY_CHECKED_HIRS out={} count=4", out_dir.display());
+        return;
+    }
+
+    // -----------------------------------------------------------------------
+    // 4. Build native static ELF64 `aa2r` & `aav` via Direct AC + native `aac` ref
+    // -----------------------------------------------------------------------
+    let linker = ensure_linux_elf_linker();
+    let collections_lib = prepare_collections_lib(&repo);
+    fs::create_dir_all(&native_dir).expect("mkdir native");
     let t_nat = Instant::now();
     let native_aa2r = native_dir.join("aa2r");
     {
@@ -2223,9 +2298,12 @@ fn run_prepare(out_dir: PathBuf) {
             LinuxAcBuildOutcome::Ready { .. } => {}
             other => panic!("Direct AC build of native aa2r failed: {other:?}"),
         }
-        let mut perms = fs::metadata(&native_aa2r).unwrap().permissions();
-        perms.set_mode(0o755);
-        fs::set_permissions(&native_aa2r, perms).unwrap();
+        #[cfg(unix)]
+        {
+            let mut perms = fs::metadata(&native_aa2r).unwrap().permissions();
+            perms.set_mode(0o755);
+            fs::set_permissions(&native_aa2r, perms).unwrap();
+        }
     }
     let (native_aa2r_bytes, native_aa2r_sha) = verify_static_elf64_aarch64(&native_aa2r, true);
 
@@ -2255,9 +2333,12 @@ fn run_prepare(out_dir: PathBuf) {
             LinuxAcBuildOutcome::Ready { .. } => {}
             other => panic!("Direct AC build of native aav failed: {other:?}"),
         }
-        let mut perms = fs::metadata(&native_aav).unwrap().permissions();
-        perms.set_mode(0o755);
-        fs::set_permissions(&native_aav, perms).unwrap();
+        #[cfg(unix)]
+        {
+            let mut perms = fs::metadata(&native_aav).unwrap().permissions();
+            perms.set_mode(0o755);
+            fs::set_permissions(&native_aav, perms).unwrap();
+        }
     }
     let (native_aav_bytes, native_aav_sha) = verify_static_elf64_aarch64(&native_aav, false);
 
@@ -2274,35 +2355,6 @@ fn run_prepare(out_dir: PathBuf) {
     );
 
     // -----------------------------------------------------------------------
-    // 4. Serialize all 4 CheckedModules to pure Checked HIR (`aa2r.checked-hir/1`)
-    // -----------------------------------------------------------------------
-    let t_hir = Instant::now();
-    let components: [(&str, &str, &CheckedModule); 4] = [
-        ("aa2r_recovered", "aa2r-closure.hir", &aa2r_checked),
-        ("aav_recovered", "aav-closure.hir", &aav_checked),
-        (
-            "autoparser_recovered",
-            "autoparser-closure.hir",
-            &ap_checked,
-        ),
-        ("aac_recovered", "aac-closure.hir", &aac_checked),
-    ];
-    let mut hir_shas: BTreeMap<String, String> = BTreeMap::new();
-    let mut hir_sizes: BTreeMap<String, usize> = BTreeMap::new();
-    for (pkg, fname, checked) in components {
-        let hir_text = serialize_checked_hir_cli(checked, pkg);
-        let p = hirs_dir.join(fname);
-        fs::write(&p, &hir_text).unwrap_or_else(|e| panic!("write {}: {e}", p.display()));
-        hir_sizes.insert(pkg.to_string(), hir_text.len());
-        hir_shas.insert(pkg.to_string(), sha256_hex(hir_text.as_bytes()));
-        eprintln!(
-            "[m7-c2] serialized {fname}: {} bytes (sha={})",
-            hir_text.len(),
-            &hir_shas[pkg][..12]
-        );
-    }
-    let hir_ms = t_hir.elapsed().as_millis();
-
     // -----------------------------------------------------------------------
     // 5. Invoke ONLY native static ELF64 `aa2r` to emit all 4 crates into `snapshot-workspace/`
     //    ZERO manual edits to any generated `.rs` file!
@@ -2946,7 +2998,15 @@ members = [
 
 fn main() {
     let args: Vec<String> = env::args().skip(1).collect();
-    let out_dir = if args.len() >= 2 && args[0] == "--out" {
+    let hirs_only = args.first().is_some_and(|s| s == "--hirs-only");
+    assert!(
+        cfg!(target_os = "linux") || hirs_only,
+        "use --hirs-only OUT_DIR on this host"
+    );
+    let out_dir = if hirs_only {
+        assert_eq!(args.len(), 2, "usage: --hirs-only OUT_DIR");
+        PathBuf::from(&args[1])
+    } else if args.len() >= 2 && args[0] == "--out" {
         PathBuf::from(&args[1])
     } else if let Some(first) = args.first() {
         PathBuf::from(first)
@@ -2958,7 +3018,7 @@ fn main() {
     let handle = std::thread::Builder::new()
         .name("prepare-m7-aa2r-closure".into())
         .stack_size(64 * 1024 * 1024)
-        .spawn(move || run_prepare(out_dir))
+        .spawn(move || run_prepare(out_dir, hirs_only))
         .expect("spawn prep thread");
     handle.join().expect("prepare_m7_aa2r_closure panicked");
 }

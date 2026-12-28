@@ -1,6 +1,4 @@
-// AA2R Driver: Hosted pure Auto CLI entry for Spark Linux ARM64 (PLAN-1499).
-// Compiled directly to static ELF64 AArch64 via Direct AC — zero Rust emitter
-// callbacks.
+// AA2R Driver: pure Auto CLI for Direct AC and the offline recovery workspace.
 //
 // Usage:
 //   aa2r emit <hir-file> <out-dir>
@@ -15,7 +13,6 @@ use app.project_emit.emit_project_from_file
 use std.bytes.decode_utf8
 use std.env.get
 use std.file.exists
-use std.file.read_bytes
 use std.process.args
 
 fn is_ok_status(res Str) bool {
@@ -26,43 +23,38 @@ fn is_ok_status(res Str) bool {
     return true
 }
 
-// Decode full-length NUL-delimited Linux `/proc/self/cmdline` so paths > 64 bytes
-// are never truncated by `std.sysplat_lnx.pf_args`'s 64-byte token loop.
+// Read the host's NUL-delimited UTF-8 argv, as in AAV. The final argument may
+// have no terminator. Never interpret a full (possibly truncated) buffer.
 fn read_full_argv() List<Str> {
     var out = List<Str>.new()
-    let raw = read_bytes("/proc/self/cmdline")
-    is raw {
-        Some(bs) -> {
-            if (bs.len() > 0) {
-                var cur = List<int>.new()
-                var i = 0
-                for (i < bs.len()) {
-                    let b = bs.get(i)
-                    if (b == 0) {
-                        let dec = decode_utf8(cur)
-                        is dec {
-                            Some(s) -> { out.push(s.move) }
-                            None -> { out.push("") }
-                        }
-                        cur = List<int>.new()
-                    } else {
-                        cur.push(b)
-                    }
-                    i = i + 1
-                }
-                if (cur.len() > 0) {
-                    let dec2 = decode_utf8(cur)
-                    is dec2 {
-                        Some(s) -> { out.push(s.move) }
-                        None -> {}
-                    }
-                }
-                return out
+    let reg = mem_alloc(65536)
+    if (reg < 0) { return out }
+    let n = proc_cmdline_fill_bytes(reg, 65536, 0)
+    if (n <= 0 || n >= 65536) {
+        let _free = mem_free(reg)
+        if (n == -10) { return args() }
+        return out
+    }
+    var pos = 0
+    for (pos < n) {
+        var bs = List<int>.new()
+        for (pos < n) {
+            let b = mem_read_u8(reg, pos)
+            pos = pos + 1
+            if (b == 0) { break }
+            bs.push(b)
+        }
+        let dec = decode_utf8(bs)
+        is dec {
+            Some(s) -> { out.push(s.move) }
+            None -> {
+                let _bad = mem_free(reg)
+                return List<Str>.new()
             }
         }
-        None -> {}
     }
-    return args()
+    let _done = mem_free(reg)
+    return out
 }
 
 fn run_emit(in_path Str, out_dir Str) int {
@@ -103,6 +95,10 @@ fn run_check(in_path Str) int {
 
 fn main() int {
     let argv = read_full_argv()
+    if (argv.len() == 0) {
+        eprint("AA2R_REJECT:USAGE:missing, oversized or invalid argv")
+        return 2
+    }
     var cmd = ""
     var arg1 = ""
     var arg2 = ""
