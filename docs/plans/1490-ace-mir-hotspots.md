@@ -102,6 +102,28 @@ T-02 · 8fb260e668，17:35:24 核空闲。release 入口 0.15 s，`--root "$P" -
 
 暂不选变换。T-04 在原树同步 1483 后按 V-04 双配置、独占时窗复核，并补真实 ELF 换件、缺符号和异结果反控、完整分母及未归因上限，固定组待跑。
 
+### T-04 · 最终取证与量法
+
+- 2026-12-28 Spark ARM64，批准快照 00e2119348 的 r1。原专树三补丁等值重放至含 1483 的 98a4bebf5a 后，50db9978de 接 M8 及全量读回，a8e05a1642 固定反例。除 Gen1 测试例、既有 lowering 的 dev 依赖与锁条目外不动生产者。P=~/autostack/plan-artifacts/plan-1490。T-01～03 仅作历史诊断，旧 Worker 边界和函数序号均已变化。
+- 先设 TMPDIR=$P/tmp、AUTO_PLAN_ARTIFACTS=$P、RUSTC_WRAPPER 为空、CARGO_BUILD_JOBS=12、ulimit -s 32768。按[制备指南](../guides/gen1-build-modes.md)在专树 target/aarch64-unknown-linux-gnu/runtime-dev 构建 collections、text、sched，设 M35_RUNTIME_DIR、ACE_AAC_COLLECTIONS_LIB、ACE_LINUX_TEXT_OBJECT 及 Rust 工具链 gcc-ld/ld.lld。离线锁版显式 dev 构建 ace-aac-bridge、gen1-worker、abc-av-run。专项另以 `cargo build --offline --locked --release -p ace-aac-gen1-conformance --bin prepare-gen1 --example gen1-cycle --example gen1-observe --example gen1-project-cycle --example mir-hotspots` 制备。只在专项显式运行，日常测试零新增、无隐式构建。
+- `target/release/examples/mir-hotspots --root "$P" --campaign t04 --phase <阶段>`，每次新 campaign，从 prepare 起，A/B 分别 none、speed，均 backtracking、非 PIC、verifier 开、手写文件 0、generated-auto-av、规则关闭。两次强冷独立工具收据和 PIN，全序逐一绑定 ISA、对象与 ELF。先在 50db9978de 的 pre90 探路，全部 rc=0，A/A 噪声 4.5351%，A/B −4.2821%，不并样。锁定实际拒绝与计数后，在 a8e05a1642 的 t04 先计时后观测。14:32:46～14:36:56 +08，逐阶段先查占用，运行中每秒复核，全 11 段检测到的外部占用均 0。prepare/timing/micro-build/micro/witness/sample/mir/f14/no-template/verify/compare 分别 82.884/18.841/2.212/1.800/2.565/2.714/55.488/14.330/1.650/61.457/5.352 s，均 rc=0。长段是独立专项构建、全量降级或多样本批，非日常 case。A/B 的 census 分别 19.05/23.20 s，详细重降级 6.16/6.14 s，均未计入主指标。
+- t04 的 manifest.json、origin.json、rows.jsonl、A/rows.jsonl、B/rows.jsonl、timing.json、comparison.json SHA256 前缀依次 b9972f06f30b70、5cccb6ba2313df、e1c1738c6ddd21、bd3993f64da1ea、3a7740dbf35b99、9fabe2e906fda2、bef8f50e5fd7e1。Gen1 ELF SHA256 前缀 5f357f593dea59、432dc8a84ff760。两臂重新降级的有序 MIR SHA256 均为 8480986377cb2011d381863d9228146a71a6c67375a4057c9a04fe8597f67bc6，3,828/3,828 项 MIR、符号、序号、估算字节与本臂制备追踪相符，逐对象摘要全变。每臂链接 3,825，三个 ctx_is_domain 定义因不可达未保留，无缺失当零。互换真实编译器副本双向均在准入时拒绝，副本正控先通过。错 PID、错 ELF、删观测符号表条目、异报告、异 ABC 均拒绝。
+
+#### 对照及计时分母
+
+1. V-01 每臂 6 次直接 + 6 次 Worker + 8 次事件 = 20/20 个 Gen1，零排除。核子进程 PID、启动 tick、祖先和 ELF，43 直接子 PID 2453019/2453873。五例值 14/257/43/17/42，ABC 280/140/210/280/210 B，报告、AV、原生、摘要全符。missing_name 首诊 bind.unresolved 0 23..35，无 ABC 或 Bridge。八事件 49/49/50/51/49/冲突 −10 无产物/49/[(7,7),(12,5)]。各权重一，带观测 Worker 五例 15.261/15.348 s，六例 18.121/18.224 s，另加事件 8.320/8.351 s，合计 26.442/26.575 s，不再累加直接编译。43 Worker 准入/编译/桥/链接/运行 A 2049/307/31/57/4 ms，B 2039/281/30/59/4 ms，不含其余父侧。每臂另跑 11/11 直接 AC 原生工程对照，1.037/1.097 s，body=43、signature=44、余项 42，不计入 Gen1。
+2. V-02 每臂 2 输入 × 普通/计数 + 1 Worker = 5/5，排除零。F14 原 app 四文件、536870912、typed/instances、worksheet，核双 Box、wrap_i32 与 CALL 131..138，报告及 worksheet 等值。单元 2492，A/B 对象摘要前缀 0ca07eca68a1df/6c924bdc870612，机器码 3916/3692 B。LDR→B→BLR 相对偏移 A 416/504/640/720/864/1464/1544，B 412/492/616/696/844/1440/1520。入口均 17，七点 17/17/17/17/17/9/9 共 103，无模板全零。Worker 仍用原拼写，按当前 auto 包、Linux、MIR 无 worksheet 实际进入编译，定位 app.helper.wrap 的 ERROR source.module-missing 0 19..34，无 ABC、对象、ELF、Bridge、链接或执行，已固定此首诊，旧 scope.project 拒绝失效。
+3. V-03 每臂独立重建 7 个直接 AC 标定件（相同标定链，非配置收益），每件原跑和 GDB 各一次，14/14，无排除。空、ASCII、你好、非 BMP 返回 0/63/46/24，标量与字节分列，各有 1 个结构候选。结束借用、写、集合投影返回 22/21/22，候选均 0。每件实际命中两次 scalars。主负载每臂另跑 witness 和 sample 各一正控、一观测，4/4，报告和 ABC 一致。
+4. V-04 仅无探针 43 直接编译，33554432、8 s 原预算，40/40，零排除。各组 10，按 P50/P90/[min,max] ms 报告。A/A 为 303.402/304.942/[278.411,306.204] 与 280.740/305.644/[277.914,306.029]，相对 MAD 0.4581%/0.9299%，噪声下限 7.4692%。交错 AB/BA 为 304.152/305.702/[279.381,306.851] 与 303.271/305.701/[278.166,306.101]，相对 MAD 0.6984%/0.8672%。中位差 −0.881 ms（−0.2896%），配对差中位 −1.248 ms，P90 差 −0.001 ms，低于噪声。进程树峰值中位 104650/104294 KiB。强冷单次带观测制备 39.638/41.650 s，树峰值 2106072/3237696 KiB，内核高水位 2106072/2106408 KiB，启动 1 ms 后常规 10 ms 采样可能漏短进程或重复共享页。对象合计 23499968/23212792 B，ELF 15373024/15082304 B，去调试 13997240/13706520 B。强冷无命中，无函数或工程缓存，不重做 1483 编辑矩阵。单次制备与配置差均不能证明同后端变换收益。
+
+#### 四类筛选与裁决
+
+- 重复计算与检查。全体 181959 槽，临时 148651，206 个函数共 656 处 StrLen。按块、视图槽、定义和 BorrowEnd 分隔，甚至尚未扣除别名、调用、失败与事件风险时，两臂同视图重复和相邻重复已均为 0。use_matches_suffix 块 2 的视图 16、18、21 对应不同借用，不能跨越结束点复用。保留 UTF-8、错误和 TEXT-SCALARS。此规则在两臂可消除的动态操作、时间和分配上界均为 0，扣除分析和重验成本至多 0，低于 M 的 10% 与噪声门。
+- 所有权。两臂实见 d_main 的 share、env_get 的 move、pf_env_get_opt 块 0 视图 20 求长，块 6 Clone 37 ← 0 后原 key 还须 encode_into，末次使用前提不成立。不能合并共享、转移和深复制。
+- 分配与复制。首个成功 from_lit 和 own_clone 各 13 B，非累计。原生工程 ownership/error_cleanup/text_128 的分配和释放分别 2/2、12/12、129/129，峰值 814/2534/958 B，live/invalid 为 0。跨投影有两次移出和放回，未证明别名、释放和预算等价。除零命中规则外，可省分配字节未知，不拿峰值计价。
+- 标量替换、逃逸与内联。43 栈 PID 2451349/2451370，A 的 165 样本中 Auto 自身 4、运行与支持 161。B 的 153 中 3、150。两臂未知 PC 及未见 Auto 帧均 0。memcpy 自身/含下级为 19/83、19/78，frame_open 为 1/49、0/52，frame_leave 为 8/18、6/17，后者口径重叠。最近 Auto 帧的 paged_get 单元 2730 为 6/4，规则查询单元 486 为 5/6，后者 47 槽含 46 临时，代码 5556/5492 B。含下级不是可消除时间，不能省略帧、可见分配或错误，也不能承受未界定的复制体积和失效范围。长度函数两臂均零栈样本却有真实入口见证，24 帧和暂停调度有偏，未解析的可消除比例仍未知。
+- 时间与分配分别判定，零命中项降级，其余项缺合法性或无可计价的去重成本，均不入围。交 0 条规则，未运行改写或组合试验，不改变原 MIR、ABI、权限、检查、预算、公开模式和 M6～M8.5 认证。后续只向 1520 提供排除依据与负载，1491 仍须真实 AAC 与本案双重证据。
+
 ## 8. 执行步骤
 
 确认后从 Spark `master` 建 `~/autostack/.wt/lang-1490/auto-lang`，分支 `plan-1490-dev`。遵守[专树及证据规则](../design/strategy/v06-ace-performance-roadmap.md#workflow)，主检出仅记计划进度。
@@ -120,6 +142,8 @@ T-02 · 8fb260e668，17:35:24 核空闲。release 入口 0.15 s，`--root "$P" -
 用户已确认批次 00e2119348 r1。2026-12-26 以已交付 1481 的 master@7f02da7324 为基面，专树 ~/autostack/.wt/lang-1490/auto-lang，分支 plan-1490-dev。材料归已登记 P。当前进入 T-01。1490 先取证，结论待 1483，计时窗口独占。
 
 2026-12-28 · T-04 续行。1483 已交付，原树 92c13c0069..7a0281b75f 对 98a4bebf5a..5d0bfddb6b 三提交 range-diff 全等，同组补锁版 auto-parser@58dfaa8437。M8 已接 Worker project，V-02 保留 app 四文件、worksheet、原预算与无模板对照，另录 Worker 真实结果，禁止沿用旧拒绝。生成前端样本和锁按现版核验。P/renew/m7-c1 从空根按 1525 独立制备，与本案计时隔离。T-01 主口径不变，先 A/A 再 AB/BA，固定每对 10 轮，每轮两臂交替先后，各 1 次直接 43，gen1-observe 无探针 stages_ns.compile，分母 40 次。六对与八事件按原权重诊断，另列 11 直接 AC 工程对照。只做筛查，不据配置差宣称变换收益。
+
+2026-12-28 · T-04 计量完成，正式系列 t04 在 a8e05a1642 通过，双臂同视图重复均为 0。详见 §7。固定组与复审另记。
 
 ## 10. 待澄清事项
 
