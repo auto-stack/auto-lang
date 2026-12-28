@@ -31,7 +31,6 @@ import os
 from pathlib import Path
 import platform
 import re
-import resource
 import shutil
 import subprocess
 import sys
@@ -603,7 +602,10 @@ def run_cmd(
 ) -> dict[str, Any]:
     started = monotonic()
     preexec = None
-    if stack_32m:
+    # Windows takes its stack reserve from the PE header and has no preexec_fn.
+    if stack_32m and os.name == "posix":
+        import resource
+
         def _raise_stack() -> None:
             soft, hard = resource.getrlimit(resource.RLIMIT_STACK)
             want = 32 * 1024 * 1024

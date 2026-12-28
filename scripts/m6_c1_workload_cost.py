@@ -36,7 +36,6 @@ import os
 from pathlib import Path
 import platform
 import re
-import resource
 import shutil
 import statistics
 import subprocess
@@ -585,6 +584,8 @@ def resolve_lld() -> Path:
 
 def stack_preexec_32m():
     """Raise soft stack limit to 32 MiB (capped by hard limit) for Gen1/AV drivers."""
+    import resource
+
     soft, hard = resource.getrlimit(resource.RLIMIT_STACK)
     target = 32 * 1024 * 1024
     if hard == resource.RLIM_INFINITY or target <= hard:
@@ -615,7 +616,7 @@ def run_measured(
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
         timeout=timeout,
-        preexec_fn=stack_preexec_32m if stack_32m else None,
+        preexec_fn=stack_preexec_32m if stack_32m and os.name == "posix" else None,
     )
     wall_ms = (time.perf_counter() - t0) * 1000.0
     peak_rss_kb = 0
