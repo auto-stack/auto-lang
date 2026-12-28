@@ -27,23 +27,54 @@ pub fn wrap<T>(v T) int {
 PLAIN = {"main": "fn main() int { return 81 - 38 }\n"}
 
 
-def refusal(sample, directory, modules):
+def worker_project(sample, directory, modules):
+    # Keep the original app.helper.wrap spelling. The Worker now compiles
+    # projects as package auto, target Linux, MIR, without a worksheet.
+    # Its result is a separate observation, never the typed-instance oracle.
     req = dict(schema="gen1worker/1", nonce=sample.row["id"], mode="debug",
                prep_dir=str(sample.dest), source_path=str(directory / "main.at"),
                project=dict(root=str(directory), files=[n + ".at" for n in modules]),
                budget_ms=5000, observe=["channel"])
+    require(req["project"]["files"][0] == "main.at", "project entry must come first")
     path = sample.dir / "request.json"
     path.write_text(json.dumps(req) + "\n")
     # meter.run captures output and owns the PID. Replace sh with the worker
     # after connecting the single request, without a shell-expanded string.
     worker = sample.dest / "gen1-worker.exe"
-    out = sample.call("worker", ["sh", "-c", 'exec "$1" < "$2"', "worker", worker, path])
+    with watch(worker) as owners, watch(sample.suite.exe) as seen:
+        out = sample.call("worker", ["sh", "-c", 'exec "$1" < "$2"', "worker", worker, path],
+                          dict(ACE_GEN1_CYCLE_NONCE=req["nonce"], TMPDIR=str(sample.dir)))
     answer = json.loads(out)
+    result = answer["outcome"]
     require(answer["schema"] == req["schema"] and answer["nonce"] == req["nonce"]
-            and answer["outcome"] == {"kind": "failure", "code": "gen1.scope.project",
-                                      "detail": "Spark accepts one source file"},
-            f"unexpected Worker outcome: {answer}")
-    return answer["outcome"]
+            and result["kind"] in ("refused", "exit"), f"unexpected Worker outcome: {answer}")
+    step = sample.row["steps"][-1]
+    check(list(owners.values()), owners, os.getpid(), sha(worker), 1)
+    step["worker"], = owners.values()
+    require(step["worker"]["pid"] == step["pid"], "unexpected Worker PID")
+    check(list(seen.values()), seen, step["pid"], sample.suite.sha256, 1)
+    step["gen1"], = seen.values()
+    trace = json.loads((sample.dir / "worker.stderr").read_text())
+    stages, sizes = trace["stages_ns"], trace["bytes"]
+    require(trace["schema"] == "gen1-cycle-worker/1" and trace["nonce"] == req["nonce"]
+            and stages["admission"] > 0 and stages["compile"] > 0, "missing project compilation")
+    step["trace"] = trace
+    if result["kind"] == "refused":
+        report = result["report_head"]
+        require(report.startswith("ERROR ") and trace["report"] == report[:256]
+                and all(sizes[k] is None for k in ("abc", "objects", "elf"))
+                and all(stages[k] is None for k in ("bridge", "link", "run")),
+                f"invalid project refusal: {result}")
+    else:
+        evidence, channel = result["evidence"], result["channel"]
+        require(result["code"] == channel["payload"] == 42 and channel["kind"] == "value"
+                and channel["observable"] is True and result["stdout"] == result["stderr"] == []
+                and evidence["source_files"] == len(modules) and evidence.get("scalar_trap") is None
+                and evidence["compiler_blake3"] == sample.receipt["compiler_digest"]
+                and evidence["bridge_blake3"] == sample.receipt["tools"]["bridge"]["digest"]
+                and sizes["abc"] > 0 and trace["report"] == f"MIR aac.base-mir/1 {sizes['abc']}",
+                f"invalid project result: {result}")
+    return result
 
 
 def instances(suite, case):
@@ -85,17 +116,27 @@ def instances(suite, case):
         output = report.read_text()
         require(output.startswith("aac.type-report/1\n"), f"bad report {output[:200]}")
         if case == "f14":
-            require(all(s in sheet.read_text() for s in ("Box_bool", "Box_i32")), "missing instances")
+            lines = sheet.read_text().splitlines()
+            require(lines[0] == "aac.instance-report/1" and {"TYPE Box_bool", "TYPE Box_i32"} <= set(lines)
+                    and any(s.startswith("INSTANCE ") and s.endswith(" wrap i32 wrap_i32") for s in lines)
+                    and any(s.startswith("CALL ") and s.endswith(" app.main 131..138") for s in lines),
+                    "missing F14 instances")
         else:
             require(not sheet.exists(), "unexpected worksheet")
         results.append((sha(report), sha(sheet) if sheet.exists() else None))
     require(results[0] == results[1], "observation changed report or worksheet")
+    # Each ISA can place the blocks differently. Both initial length checks
+    # execute on every entry, and no call site is in a loop.
+    by_count = sorted((hits[pc] for pc in sites), reverse=True)
     require((hits[start] > 0 if case == "f14" else not any(hits.values()))
-            and hits[sites[0]] == hits[sites[1]] == hits[start], "insensitive counter")
+            and by_count[:2] == [hits[start]] * 2, "insensitive counter")
     data = dict(sources=sources, result=results[0], symbol=fn["symbol"],
-                object_blake3=fn["object_blake3"], hits=hits, entry=start, lengths=sites)
+                object_blake3=fn["object_blake3"], hits=hits, entry=start, lengths=sites,
+                code_bytes=length, offsets=[pc - start for pc in sites])
     if case == "f14":
-        data["worker"] = refusal(sample, inputs, modules)
+        data["worker"] = worker_project(sample, inputs, modules)
+    require(sources == {name: sha(inputs / f"{name}.at") for name in modules},
+            "project input changed")
     sample.row["instances"] = data
     sample.finish()
     print(json.dumps(data))

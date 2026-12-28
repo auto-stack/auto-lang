@@ -1,5 +1,7 @@
 """Opt-in Spark diagnostic. Run --phase prepare first in a new campaign.
-Use --phase verify for the frozen Gen1, Worker and event workloads.
+Run --phase timing in a quiet window (A/A then AB/BA). Diagnostics:
+micro-build, micro, witness, sample, mir, f14, no-template, verify,
+compare. Each phase visits both arms. Use a fresh campaign for replays.
 Commands and process measurements retain PLAN-1481's Sample contract.
 """
 import argparse
@@ -8,11 +10,15 @@ import json
 import os
 from pathlib import Path
 import re
+import subprocess
 import sys
 from types import SimpleNamespace
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "gen1-cycle"))
 import cycle
+import configs
+import identity
+import paired
 from account import check_native
 from cycle import CASES, Sample, append, read, require, sha
 from processes import check, controls, watch
@@ -29,24 +35,27 @@ def load(path):
 def prepare(args):
     args.root.mkdir(mode=0o700)
     suite = cycle.Suite(args)
-    sample = Sample(suite, "debug", "hotspots")
-    sample.prepare(sample.dir / "cache", cold=True, detail=True)
-    sample.finish()
-    # Only use a completed prepare. Do not infer identity from a filename.
-    (args.root / "origin.json").write_text(json.dumps({
-        "directory": sample.dir.name, "run_id": sample.row["id"],
-        "pid": sample.row["steps"][0]["pid"],
-        "sha256": sample.row["elf"]["sha256"],
-        "native_sha256": sha(sample.dir / "native.json"),
-        "receipt_sha256": sha(sample.dest / "preparation.receipt.json"),
-    }))
+    origins = {}
+    for arm in args.pair:
+        sample = configs.Trial(suite, arm, "hotspots")
+        sample.prepare_arm(sample.dir / "cache", cold=True, detail=True)
+        sample.finish()
+        (args.root / arm).mkdir()
+        origins[arm] = dict(directory=sample.dir.name, run_id=sample.row["id"],
+                            pid=sample.row["steps"][0]["pid"], pin=sample.row["pin"],
+                            sha256=sample.row["elf"]["sha256"],
+                            native_sha256=sha(sample.dir / "native.json"),
+                            receipt_sha256=sha(sample.dest / identity.RECEIPT))
+    require(origins["A"]["sha256"] != origins["B"]["sha256"], "identical compilers")
+    (args.root / "origin.json").write_text(json.dumps(origins))
 
 
-def reopen(args):
+def reopen(args, arm):
     manifest = load(args.root / "manifest.json")
-    origin = load(args.root / "origin.json")
+    origin = load(args.root / "origin.json")[arm]
     require(manifest["commit"] == args.commit and manifest["compile_fingerprint"] == args.fingerprint
-            and tuple(manifest["cases"]) == CASES == summary.CASES, "wrong source or workload")
+            and tuple(manifest["cases"]) == CASES == summary.CASES and manifest["pair"] == args.pair,
+            "wrong source or workload")
     for path, digest in manifest["files_sha256"].items():
         require(sha(Path(path)) == digest, f"stale dependency: {path}")
     prepared = args.root / origin["directory"]
@@ -58,20 +67,24 @@ def reopen(args):
     r, trace = load(path), load(prepared / "native.json")
     direct = r["generation_details"]["direct_ac"]
     check_native(trace, origin["run_id"], origin["pid"], direct)
+    identity.verify(r, *configs.ARMS[arm], args.fingerprint)
     isa = trace["isa"]
-    require((isa["opt_level"], isa["regalloc_algorithm"], isa["is_pic"]) ==
-            ("none", "backtracking", False), "unexpected baseline configuration")
-    admitted = json.loads(read(args.launcher, "--admit", dest))
-    exe = Path(admitted["exe"])
-    require(admitted["closure"] == direct["closure_compare"]
-            and admitted["closure"]["ok"] is True and r["fingerprint"] == args.fingerprint
-            and admitted["elf"] == direct["elf_blake3"] == r["compiler_digest"]
-            and sha(exe) == origin["sha256"], "wrong closure or executable")
+    require((isa["opt_level"], isa["regalloc_algorithm"]) == configs.ARMS[arm]
+            and isa["is_pic"] is False, "unexpected configuration")
     env = {k: v for k, v in os.environ.items()
            if not k.startswith(("ACE_GEN1_", "AAC", "A2X_RT_", "ACE_PREPARE_"))}
-    return SimpleNamespace(root=args.root, env=env, tag=manifest["tag"], commit=args.commit,
-                           dest=dest, exe=exe, sha256=origin["sha256"], trace=trace, abc={},
-                           launcher=args.launcher)
+    env[identity.PIN] = origin["pin"]
+    admitted = json.loads(subprocess.check_output([args.launcher, "--admit", dest], env=env))
+    exe = Path(admitted["exe"])
+    require(admitted["closure"] == direct["closure_compare"] and admitted["closure"]["ok"] is True
+            and admitted["fingerprint"] == args.fingerprint and admitted["key"] == r["key"]
+            and admitted["native_id"] == origin["pin"].split(":")[0]
+            and admitted["frontend_mode"] == "generated-auto-av" and admitted["handwritten_syntax_files"] == 0
+            and admitted["elf"] == direct["elf_blake3"] == r["compiler_digest"]
+            and exe == dest / identity.COMPILER and sha(exe) == origin["sha256"], "wrong closure or executable")
+    return SimpleNamespace(root=args.root / arm, env=env, tag=manifest["tag"] + "-" + arm,
+                           commit=args.commit, dest=dest, exe=exe, sha256=origin["sha256"],
+                           trace=trace, abc={}, launcher=args.launcher, arm=arm, receipt=r)
 
 
 def verify(suite):
@@ -102,7 +115,12 @@ def verify(suite):
     check(list(seen.values()), seen, step["pid"], suite.sha256, len(names))
     step["gen1"] = [dict(child, scenario=name) for child, name in zip(seen.values(), names)]
     sample.finish()
-    print(json.dumps({"direct_and_worker": CASES, "events": names, "excluded": [],
+    # This direct AC control does not execute Gen1. Keep its denominator separate.
+    native = Sample(suite, "debug", "native")
+    native.project("native")
+    controls_native = [n for n, _ in summary.project_samples(native.row, native.row["projects"][0])]
+    native.finish()
+    print(json.dumps({"native": controls_native, "direct_and_worker": CASES, "events": names, "excluded": [],
                       "rejected": ["wrong Gen1 PID", "wrong Gen1 ELF"]}))
 
 
@@ -113,7 +131,8 @@ def main():
     parser.add_argument("--root", type=Path, required=True)
     parser.add_argument("--campaign", default="hotspots")
     parser.add_argument("--phase", choices=["prepare", "verify", "f14", "no-template",
-                        "sample", "witness", "micro-build", "micro", "mir"], default="verify")
+                        "sample", "witness", "micro-build", "micro", "mir", "timing", "compare"], default="verify")
+    parser.set_defaults(suite="configs", pair="AB", round=0)
     args = parser.parse_args()
     repo, p = Path.cwd(), args.root
     branch = re.fullmatch(r"plan-(\d+)-dev", read("git", "branch", "--show-current"))
@@ -133,13 +152,21 @@ def main():
         try:
             if args.phase == "prepare":
                 prepare(args)
-            elif args.phase in ("f14", "no-template"):
-                instances(reopen(args), args.phase)
-            elif args.phase in ("sample", "witness"):
-                profile(reopen(args), args.phase)
             else:
-                {"verify": verify, "micro-build": micro.prepare,
-                 "micro": micro.measure, "mir": micro.units}[args.phase](reopen(args))
+                arms = [reopen(args, name) for name in args.pair]
+                if args.phase == "timing":
+                    paired.timing(*arms)
+                elif args.phase == "compare":
+                    paired.compare(*arms)
+                else:
+                    for arm in arms:
+                        if args.phase in ("f14", "no-template"):
+                            instances(arm, args.phase)
+                        elif args.phase in ("sample", "witness"):
+                            profile(arm, args.phase)
+                        else:
+                            {"verify": verify, "micro-build": micro.prepare, "micro": micro.measure,
+                             "mir": micro.units}[args.phase](arm)
             require(args.commit == read("git", "rev-parse", "HEAD")
                     and not read("git", "status", "--porcelain"), "source changed")
         except BaseException as exc:

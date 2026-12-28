@@ -2,7 +2,7 @@
 //! sampler uses the same children and running contract as gen1-cycle.
 use ace_aac_gen1_conformance as gen1;
 use serde_json::json;
-use std::{env, fs, path::Path, process::Command};
+use std::{env, path::Path, process::Command};
 
 #[cfg(all(target_os = "linux", target_arch = "aarch64", target_env = "gnu"))]
 #[path = "mir-hotspots/units.rs"]
@@ -21,19 +21,27 @@ fn main() -> Result<()> {
     #[cfg(all(target_os = "linux", target_arch = "aarch64", target_env = "gnu"))]
     match args.as_slice() {
         [flag] if flag == "--micro" => return units::micro(),
+        [flag, dir] if flag == "--census" => return units::units(Path::new(dir), None),
         [flag, dir, names @ ..] if flag == "--units" && !names.is_empty() => {
-            return units::units(Path::new(dir), names)
+            return units::units(Path::new(dir), Some(names))
         }
         _ => {}
     }
     if let [flag, dir] = args.as_slice() {
         if flag == "--admit" {
-            let path =
-                gen1::admit_compile_from_with_mode(Path::new(dir), Some(gen1::Gen1Mode::Debug))?;
+            // The caller supplies the producer's pin for experimental artifacts.
+            // Admission reads the executable and verifies its digest and ISA proof.
+            let (path, manifest) =
+                gen1::admit_consumer(Path::new(dir), Some(gen1::Gen1Mode::Debug))?;
             println!(
                 "{}",
-                json!({"exe": path, "elf": gen1::host_tool_digest(&fs::read(&path)?)?.to_string(),
-                       "closure": gen1::direct_ac::closure_compare()})
+                json!({
+                    "exe": path, "elf": manifest.digest, "key": manifest.key,
+                    "fingerprint": manifest.fingerprint, "native_id": manifest.native_id,
+                    "frontend_mode": manifest.frontend_mode,
+                    "handwritten_syntax_files": manifest.handwritten_syntax_files,
+                    "closure": gen1::direct_ac::closure_compare(),
+                })
             );
             return Ok(());
         }

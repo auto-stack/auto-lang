@@ -59,12 +59,21 @@ def units(suite):
                  key=sampled["nearest_auto"].get, reverse=True)[:5]
     stack = [s for row in witness["witness"].values() for s in row if s in auto]
     names = sorted({suffix, *(auto[s]["name"] for s in [*top, *stack])})
+    census = json.loads(sample.call("census", [suite.launcher, "--census", suite.dest]))
+    require(census["ordered_mir_sha256"] == suite.trace["ordered_mir_sha256"], "wrong census")
+    for item, entry in zip(census["functions"], suite.trace["functions"], strict=True):
+        require(all(item[k] == entry[k] for k in ("index", "name", "symbol", "mir_blake3"))
+                and item["estimated_bytes"] == entry["mir_estimate_bytes"], "wrong emitted unit")
+    sample.row["census"] = census
     result = json.loads(sample.call("units", [suite.launcher, "--units", suite.dest, *names]))
     require([row["name"] for row in result] == names, "incomplete MIR")
     for row in result:
         entry = by_name[row["name"]]
-        require(row["symbol"] == entry["symbol"] and row["estimated_bytes"] == entry["mir_estimate_bytes"],
+        require(row["symbol"] == entry["symbol"] and row["estimated_bytes"] == entry["mir_estimate_bytes"]
+                and row["index"] == entry["index"] and row["mir_blake3"] == entry["mir_blake3"],
                 "wrong lowered unit")
+        item = census["functions"][row["index"]]
+        require(all(row[k] == v for k, v in item.items()), "census mismatch")
         row["object"] = entry
         print(row["name"], row["slots"], row["temp_slots"], row["adjacent_same_view"])
     sample.row["units"] = result

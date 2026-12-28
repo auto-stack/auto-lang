@@ -50,6 +50,11 @@ def analyze(exe, out, lane):
     return dict(witness=hits, first_success_payload_bytes=payload)
 
 
+def check_result(report, abc, oracle):
+    require(report == oracle["report"] and abc == oracle["abc_sha256"],
+            "instrumentation changed the result")
+
+
 def profile(suite, lane):
     sample = Sample(suite, "debug", lane)
     sample.bind(suite.dest)
@@ -75,8 +80,7 @@ def profile(suite, lane):
     child, = seen.values()
     require(re.findall(r"^probe-pid (\d+)$", out, re.M) == [str(child["pid"])]
             and re.findall(r"^probe-exit (.*)$", out, re.M) == ["0"], "missing process outcome")
-    require(report.read_text().rstrip() == oracle["report"] and sha(abc) == oracle["abc_sha256"],
-            "instrumentation changed the result")
+    check_result(report.read_text().rstrip(), sha(abc), oracle)
     data = analyze(suite.exe, out, lane)
     sample.row["profile"] = data | dict(source_sha256=sha(source), gen1=child)
     sample.finish()

@@ -1,6 +1,6 @@
 //! Isolated read-only lowering. No edits to the production verifier or emitter.
 use super::{gen1, json, Result};
-use ace_aac_syntax_conformance::{semantic_modules, BUDGET};
+use ace_aac_syntax_conformance::BUDGET;
 use ace_av_core::{
     contract::fnv1a64,
     mir::{MirInstr, SlotKind},
@@ -15,17 +15,48 @@ use ace_native::{
     mn_target::TargetDesc,
 };
 use ace_source_query::modules::packages::{
-    assemble_stdlib_sys_inputs, compile_assembled_aggregates_inputs,
+    assemble_stdlib_sys_inputs, assembled_aggregates_caps,
+    compile_package_product_auto_prepared_with_context,
 };
 use serde_json::Value;
+use sha2::{Digest, Sha256};
 use std::{
+    collections::BTreeMap,
     env,
     ffi::OsString,
     fs,
     path::{Path, PathBuf},
 };
 
-fn describe(module: &MirModule, name: &str) -> Result<Value> {
+// Independently reproduce native::gen1_trace::unit_mir_blake3 for the
+// selected functions. ABC alone omits owners, slot names and globals/init.
+fn unit_mir_blake3(unit: &MirModule, abc: &[u8]) -> Result<String> {
+    let [f] = unit.funcs.as_slice() else {
+        return Err("expected one Gen1 function per object".into());
+    };
+    let envelope = serde_json::to_vec(&(
+        &unit.profile,
+        unit.entry_kind.map(|k| k.as_str()),
+        &unit.owner.schema,
+        &unit.owner.module,
+        &f.owner.schema,
+        &f.owner.module,
+        f.slots.iter().map(|s| &s.name).collect::<Vec<_>>(),
+        unit.globals
+            .iter()
+            .map(|g| (&g.name, g.ty, g.mutable))
+            .collect::<Vec<_>>(),
+        &unit.init,
+    ))?;
+    let mut h = blake3::Hasher::new();
+    h.update(b"gen1-unit-mir/1");
+    h.update(&(envelope.len() as u64).to_le_bytes());
+    h.update(&envelope);
+    h.update(abc);
+    Ok(h.finalize().to_string())
+}
+
+fn describe(module: &MirModule, name: &str, index: Option<usize>, detail: bool) -> Result<Value> {
     let checked = verify_mir(module).map_err(|e| format!("{e:?}"))?;
     let unit = checked.module();
     let f = unit
@@ -37,44 +68,86 @@ fn describe(module: &MirModule, name: &str) -> Result<Value> {
         .map_err(|e| format!("{e:?}"))?
         .to_flat();
     let mut instructions = Vec::new();
+    let mut str_len = 0usize;
     let mut adjacent = 0;
+    let mut pairs = Vec::new();
     for (block, b) in f.blocks.iter().enumerate() {
+        // Structural upper bound only. Count each later query once, up to
+        // rebinding or BorrowEnd of this view. Calls, result liveness, aliasing,
+        // budgets and observable events still need a separate legality proof.
+        let mut previous = BTreeMap::new();
         for (ip, op) in b.instrs.iter().enumerate() {
+            if let Some(dst) = op.def_slot() {
+                previous.remove(&dst);
+            }
+            match op {
+                MirInstr::BorrowEnd { token } => {
+                    previous.remove(token);
+                }
+                MirInstr::StrLen { view, dst } => {
+                    str_len += 1;
+                    if let Some((prior, old)) = previous.insert(*view, (ip, *dst)) {
+                        pairs.push((block, prior, ip, *view));
+                        if prior + 1 == ip && old != *dst {
+                            adjacent += 1;
+                        }
+                    }
+                }
+                _ => {}
+            }
+            if !detail {
+                continue;
+            }
             let flat = f.block_base(block as u32) + ip as u32;
             let location = f
                 .spans
                 .iter()
                 .find(|(idx, _)| *idx == flat)
                 .map(|(_, span)| [span.start, span.end]);
-            // A deliberately narrow *structural* count. This says nothing
-            // about budgets, observable diagnostics or legal elimination.
-            if let MirInstr::StrLen { view, dst } = op {
-                if ip > 0
-                    && matches!(b.instrs[ip-1], MirInstr::StrLen { view: prev, dst: old }
-                        if prev == *view && old != *dst)
-                {
-                    adjacent += 1;
-                }
-            }
             instructions
                 .push(json!({"block":block,"ip":ip,"span":location,"op":format!("{op:?}")}));
         }
     }
-    Ok(
-        json!({"name":name,"symbol":ace_native::symbols::function_symbol(&unit.owner,name),
-        "mir_blake3":blake3::hash(&bytes).to_string(),"snapshot":f.source_snapshot,
-        "estimated_bytes":unit.heap_estimate(),"slots":f.slots.len(),
-        "temp_slots":f.slots.iter().filter(|s| s.kind==SlotKind::Temp).count(),
-        "adjacent_same_view":adjacent,"instructions":instructions}),
-    )
+    let symbol = ace_native::symbols::function_symbol(&unit.owner, name);
+    let abc_blake3 = blake3::hash(&bytes).to_string();
+    let mut row = json!({
+        "name": name, "symbol": symbol, "snapshot": f.source_snapshot,
+        "abc_blake3": abc_blake3, "estimated_bytes": unit.heap_estimate(),
+        "slots": f.slots.len(),
+        "temp_slots": f.slots.iter().filter(|s| s.kind == SlotKind::Temp).count(),
+        "str_len": str_len, "adjacent_same_view": adjacent,
+        "block_same_view": pairs.len(), "pairs": pairs,
+    });
+    if detail {
+        row["instructions"] = Value::Array(instructions);
+    }
+    if let Some(index) = index {
+        row["index"] = json!(index);
+        row["mir_blake3"] = json!(unit_mir_blake3(unit, &bytes)?);
+    } else {
+        // Standalone micro controls retain the original whole-module digest.
+        row["mir_blake3"] = json!(abc_blake3);
+    }
+    Ok(row)
 }
 
-pub(super) fn units(dir: &Path, names: &[OsString]) -> Result<()> {
-    gen1::admit_compile_from_with_mode(dir, Some(gen1::Gen1Mode::Debug))?;
-    let receipt: Value = serde_json::from_slice(&fs::read(dir.join("preparation.receipt.json"))?)?;
-    let direct = &receipt["generation_details"]["direct_ac"];
+pub(super) fn units(dir: &Path, names: Option<&[OsString]>) -> Result<()> {
+    let (_, manifest) = gen1::admit_consumer(dir, Some(gen1::Gen1Mode::Debug))?;
+    let receipt: Value = serde_json::from_slice(&fs::read(dir.join(gen1::RECEIPT_FILE))?)?;
+    if manifest.native_id.is_none() {
+        return Err("missing Gen1 native identity".into());
+    }
+    gen1::native_identity::check_receipt(&manifest, &receipt, None, false)?;
+    let producer = receipt.get("produced_by").unwrap_or(&receipt);
+    let direct = &producer["generation_details"]["direct_ac"];
+    let symbols = direct["stage_trace"]["isa_readback"]["symbols"]
+        .as_array()
+        .ok_or("missing ISA symbols")?;
     let closure = gen1::direct_ac::closure_compare();
-    if direct["closure_compare"] != closure || closure["ok"] != true {
+    if direct["closure_compare"] != closure
+        || closure["ok"] != true
+        || direct["module_manifest"]["assembled_digest"] != closure["direct_ac"]["digest"]
+    {
         return Err("input closure mismatch".into());
     }
     let digest = blake3::Hash::from_hex(
@@ -83,28 +156,85 @@ pub(super) fn units(dir: &Path, names: &[OsString]) -> Result<()> {
             .ok_or("missing digest")?,
     )?;
     let snapshot = u64::from_le_bytes(digest.as_bytes()[..8].try_into()?);
-    let mut files = semantic_modules();
+    let mut files = gen1::gen1_compile_modules();
     files.push(("main.at".to_owned(), gen1::COMPILE_DRIVER_SOURCE.to_owned()));
     let mut ctx =
         PackageAssemblyContext::new(AssemblyBackend::Ac, ProviderChoice::Auto, TargetOs::Linux);
     let inputs = assemble_stdlib_sys_inputs(&files, "app::main", &mut ctx)?;
-    let product = compile_assembled_aggregates_inputs(&inputs, "app::main", BUDGET, &ctx)
-        .map_err(|_| "Gen0 check failed")?;
+    let product = compile_package_product_auto_prepared_with_context(
+        &inputs,
+        "app::main",
+        &assembled_aggregates_caps(),
+        BUDGET,
+        Some(&ctx),
+        |_| Ok(()),
+    )
+    .map_err(|ds| format!("Gen0 check failed: {:?}", ds.first()))?;
     let checked = &product.compiled.checked;
     let mut caps = ace_lowering::base_capabilities(checked);
     caps.extend(serde_json::from_value::<Vec<String>>(
         direct["stage_trace"]["granted_caps"].clone(),
     )?);
-    let mut units = Vec::new();
-    for name in names {
-        let name = name.to_str().ok_or("bad unit name")?;
+    // Readback binds the emitted order, including objects removed by the linker.
+    // An ac8 symbol is ac8.<owner-axis>.<unit-name>. Preserve dots in the name
+    // and verify the entire symbol against the independently lowered unit.
+    let emitted = symbols
+        .iter()
+        .enumerate()
+        .map(|(index, s)| {
+            let name = s
+                .as_str()
+                .and_then(|s| s.splitn(3, '.').nth(2))
+                .ok_or("invalid ISA symbol")?;
+            Ok((index, name))
+        })
+        .collect::<Result<Vec<_>>>()?;
+    let selected = match names {
+        None => emitted,
+        Some(names) => names
+            .iter()
+            .map(|name| {
+                let name = name.to_str().ok_or("bad unit name")?;
+                emitted
+                    .iter()
+                    .copied()
+                    .find(|(_, n)| *n == name)
+                    .ok_or_else(|| format!("missing ISA readback for {name}").into())
+            })
+            .collect::<Result<Vec<_>>>()?,
+    };
+    let mut units = Vec::with_capacity(selected.len());
+    let mut hash = Sha256::new();
+    hash.update(b"gen1-ordered-mir/1");
+    for (index, name) in selected {
         let m = ace_lowering::lower_function_closures_unit(checked.bundle(), name, &caps, snapshot)
-            .map_err(|e| format!("{e:?}"))?;
+            .map_err(|e| format!("{name}: {e:?}"))?;
         ace_native::closures_lower::admit_layouts_platform(&m, false, true)
-            .map_err(|e| format!("{e:?}"))?;
-        units.push(describe(&m, name)?);
+            .map_err(|e| format!("{name}: {e:?}"))?;
+        let row = describe(&m, name, Some(index), names.is_some())?;
+        if row["symbol"] != symbols[index] {
+            return Err(format!("wrong symbol at ISA index {index} for {name}").into());
+        }
+        if names.is_none() {
+            let symbol = row["symbol"].as_str().ok_or("missing symbol")?;
+            hash.update((symbol.len() as u64).to_le_bytes());
+            hash.update(symbol.as_bytes());
+            hash.update(
+                row["mir_blake3"]
+                    .as_str()
+                    .ok_or("missing MIR digest")?
+                    .as_bytes(),
+            );
+        }
+        units.push(row);
     }
-    println!("{}", json!(units));
+    if names.is_some() {
+        println!("{}", Value::Array(units));
+    } else {
+        let mut census = json!({"ordered_mir_sha256": format!("{:x}", hash.finalize())});
+        census["functions"] = Value::Array(units);
+        println!("{census}");
+    }
     Ok(())
 }
 
@@ -158,7 +288,7 @@ fn build(artifacts: &Path, libs: &Path, case: &str, body: &str, expected: i32) -
         fnv1a64(src.as_bytes()),
     )
     .map_err(|e| format!("{case}: {e:?}"))?;
-    let mir = describe(&module, "d_main")?;
+    let mir = describe(&module, "d_main", None, true)?;
     let outcome = build_direct_ac_linux_for_target(
         TargetDesc::LINUX_AARCH64,
         "ac/mir-native-language-v1",
