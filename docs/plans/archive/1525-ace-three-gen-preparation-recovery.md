@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1525
-status: reviewed
+status: archived
 feature_name: ace-three-gen-preparation-recovery
 author: [Codex]
 created_at: 2026-12-28
@@ -12,7 +12,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-ac/aac-certification]
-current_step: 5
+current_step: 6
 total_steps: 6
 ---
 
@@ -36,7 +36,7 @@ DGX Spark Linux ARM64，Cargo 锁版，release 自举工具、runtime-release、
 
 ## 4. 需求分析与背景调查
 
-[总览](../specs/overview.md) · [认证 §7～9](../specs/auto-ac/aac-certification.md) · [Design 78 §4～5](../design/78-v06-aace-and-product-architecture.md) · [M8 路线](../design/strategy/v06-m8-delivery-roadmap.md) · [M7 签收](../guides/m7-bootstrap-signoff-checklist.md) · [M8 签收](../guides/m8-candidate-signoff-checklist.md) · [1508](../reports/plan-1508.md) · [1509](../reports/plan-1509.md)
+[总览](../../specs/overview.md) · [认证 §7～9](../../specs/auto-ac/aac-certification.md) · [Design 78 §4～5](../../design/78-v06-aace-and-product-architecture.md) · [M8 路线](../../design/strategy/v06-m8-delivery-roadmap.md) · [M7 签收](../../guides/m7-bootstrap-signoff-checklist.md) · [M8 签收](../../guides/m8-candidate-signoff-checklist.md) · [1508](../../reports/plan-1508.md) · [1509](../../reports/plan-1509.md)
 
 - master@997217a845 与 1483@5432d9b49c 的下述三个文件无差异。scripts/test-groups.toml 的 ace-aac-gen1 包含四项三代日常测试，必须先有真实 m7-c1-receipt.json。1508 的分步生成器验证和 1509 的单代 CL 不能替代本案三代复验。
 - tests/aac-gen1/examples/prepare_m7_c1_three_gen.rs:801 预建 generator/genN 目录。src/bin/gen-next.rs:1014、1313 委托独占 create_dir。用同版 release Gen1 和锁版解析器在隔离空子目录复现 --build-generator，0.130 s 返回 1、gen-next.output、os error 17，目录为空。制备器重用分支读取 binary_sha256，实际 m8.a2.generator-direct-aac-build/1 写 elf_sha256。仅删 mkdir 仍不能安全重入。
@@ -83,7 +83,7 @@ cargo t ace-aac-gen1 --run-prepared "$P/prepared/prepared.json" --out "$P/valida
 - [✅] T-03 work · 接 T-02，三代实跑并核 M8 逐项期望，保留所有拒绝，执行 V-02。
 - [✅] T-04 work · 接 T-03，跑目标组核 AC-02，记录所用制备路径、摘要与量化结果。
 - [✅] T-05 review · 独立审查 AC-01～03，记录规范影响，未通过则原树修复后再审。
-- [ ] T-06 merge · 接 T-05 通过，冻结组核 AC-04，合回 master、报告、归档、清理和批次检查。
+- [✅] T-06 merge · 接 T-05 通过，冻结组核 AC-04，合回 master、报告、归档、清理和批次检查。
 
 ## 9. 复审记录
 
@@ -118,6 +118,13 @@ stage: review · r1 独立复审 review1525，候选 9b376e838d，正式记录 4
 stage: work · T-02～04 修复 F-01，候选 cfd48819660180276f0703818789293ea4fa5709。新旧路径共用 CL producer 身份及 evaluate_corpus_ledger 校验，完整清单、实际生成器、47 份源码、三代路径及语料均在删除前验证。显式 tests::reject_relocated_preparation_without_writes 在真实完整副本上同时测两种入口，2.81 s 含复制和清理，编译 2.88 s、整 5.725 s，顶层时间戳与全目录摘要不变。dev build 4.307 s。原根同命令复验 81.514 s，前后 18+18 摘要一致；独立复算 0.057 s 全同。V01～04 各 1.51/3.34/1.59/8.74 s，共 4/4，命令整 1.676/3.495/1.757/8.904 s。复用原生产者及全量冷证据，改动只提前重入校验并提取已有裁决逻辑，原命令、输入与预算不变。diff、格式检查通过。
 
 stage: review · r1 第二轮独立终审 review1525 · outcome: pass，reviewed_commit cfd48819660180276f0703818789293ea4fa5709，纯文档 f96a2f92de，F-01 关闭。等 os-122 139+25 s。独立例程 16/16 共 8.444 s（新增搬移反控 2.813477 s），Gen3 错路径、错源与正控 3/3 用时 0.599 s，原件重算 0.713 s。已有显式制备 CLI 普通与 --fresh 分别 19.091650/19.211938 s，拒绝错根前后 741 项 SHA、mtime、ctime、inode 全同。AC-01～03 通过。交付合同不变，三个规范元数据列表均空。next: merge AC-04。
+
+stage: merge · r1 · prepared / landed / canonical_verified · AC-04。主线 733c0fc15c 仅新增簿记与 M8.5 文档，三树干净、零链接。7 条提交 range-diff 全等，逐文件无差异，cfd4881966 对应 dd3a543ae3，f96a2f92de 对应 ad4690bd75e8457ce66e4f325182a27272b6eff6。12:31:00 master --ff-only 合入，用户 time_shims.rs 工作保留。无规范或里程碑调整。[复审](../../reviews/plan-1525.md) · [报告](../../reports/plan-1525.md)。
+
+- 等 os-122 75 s 后，cargo t --list、cargo t ace-aac-gen1 ace-native --select-only 0.282/0.112 s。scripts/fixed-tests.py 双组 --prepare-only --debug-tools 115.501 s、rc=2。trace-runtime 构建成功（0.16 s），toolchains.json:128 需要 Windows 的 ace_trace_runtime.lib，与 Spark libace_trace_runtime.a 不同，prepare_tools.py:171 判缺件。后置 grep 因日志未列文件名返回 1，经核文件与代码后单独验证。原 Native 全组不记通过，原 Windows/跨平台条件、audit1027_utf_02 不动。
+- 以 §6 的 ace-aac-gen1 --prepare-only --debug-tools、cargo t ace-aac-gen1 --run-prepared "$P/prepared/prepared.json" 验证。整 1.678/16.419 s，制备/驱动 1.547/16.030 s，组 16.013 s，发现清理含组内。source_state 双方 5cda3faffdc2d24f…，78 选中均执行通过，13 原排除，child_validation.valid=true，not_run=0。V01～04 依次 2.221311/4.063670/1.666105/9.157056 s。
+- 按 1449、1482 的 Spark 等价验证，cargo test --offline --locked -p ace-native --lib --test spark_async_port_1479 --test spark_elf_1391 --test spark_object_1390 --test spark_runtime_1404 -- --test-threads=1 --skip audit1027_utf_02，77 通过、28 忽略、10 过滤（2.036 s）。runtime 单跑 --ignored project_entry collection_ownership collection_error_cleanup 为 3/3，9 过滤（0.661 s）。显式 --lib spark_1338 -- --ignored --test-threads=1 --nocapture 为 7/7，69 过滤，142 真实请求（16.433 s）。双模式以 public/{debug,release} 执行 --features spark-integration --test spark_gen1 --test spec_param_hir，各 5+4 通过（25.613/18.557 s）。无新增未处理告警。最终顶层收据 c1a40e950c84706f…。
+- 归档准备。核 P、专树及兄弟树均无链接和进程引用。第一轮与失败汇总分区、临时副本、复审、制备缓存、public、选择与执行目录全部在本 scope，编译目录在本专树，无外置安装、持有或其他待清理路径。待清理回执。
 
 ## 10. 待澄清事项
 

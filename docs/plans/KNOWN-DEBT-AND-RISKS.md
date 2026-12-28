@@ -8599,9 +8599,10 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
   - 在 `aac/semantics/{desugar_source.at,semantic_tree.at,typecheck.at}`、`aac/semantics/instances/{instances_core.at,instances_methods.at,instances_types.at}` 与 `aac/hir/core_hir.at` 完整修复全部 5 组根因并同步关闭 `3` 条 `while` 语法用例（不触碰冻结 `aac/syntax/`）。
   - Spark ARM64 冷构建 release Gen1（`frontend_mode=generated-auto-av`，`handwritten_syntax_files=0`，`compiler_digest=645dfa1faf4b52261cae5225ce04919e2ba39d74680edb4056fd7f29bade61a0`）全量 752 行 `gen1_cl_matrix_replay`（`reused=0`，`gen1-cl-receipt.json` SHA-256 `ce230dd0b7810e77fd5ec70f7176d4a948b7ea76f86e686a39f4bc8d82c65725`）实测 **`646 PASS / 4 FAIL / 102 named_gap / 0 adapter_error`**（基线 `635 PASS` → `646 PASS`，`+11` 含 8/8 `D-M7-B2-01..05` + 3/3 `while`，0 回归、0 编译期误接受），且 1338 内存安全 `21/21`、AMP `57/57 + 26/26`、`spark_gen1` `5/5`、`ace-aac-bridge` `23/23`、`m7_aav_full_diff` `9/9`、`m7_aa2r_full_diff` `10/10` 与 `aace-module-dependencies.py --check --check-m8-isolation` 全绿。
 
-## D-1483-01 · M8 主线三代认证制备被生成器输出目录冲突阻断（OPEN，2026-12-28）
+## D-1483-01 · M8 主线三代认证制备被生成器输出目录冲突阻断（CLOSED，2026-12-28）
 
-- **归属**　PLAN-1525 r1 待确认。影响 Spark ARM64 的 ace-aac-gen1 四个三代认证用例及依赖该固定组的合入。
+- **归属**　[PLAN-1525 r1](archive/1525-ace-three-gen-preparation-recovery.md) 已交付。影响 Spark ARM64 的 ace-aac-gen1 四个三代认证用例及依赖该固定组的合入。
 - **实证**　PLAN-1483 在 master@74f234bb3f 基面用锁定 auto-parser@58dfaa8437 跑 prepare_m7_c1_three_gen，1887.307 s 返回 1。Gen2 与 Gen3 编译器、Boot 及 ABC 完全一致，12 个搬移探针通过。tests/aac-gen1/examples/prepare_m7_c1_three_gen.rs 预建 generator/gen1，随后 gen-next --build-generator 要求独占新建同一目录，报 gen-next.output / os error 17。另以空子目录独立重现，无完整收据。
-- **待核**　重入分支读取 binary_sha256，M8 生成器写 elf_sha256。V03、V04 固定 M7 的 635/752，1509 已交 M8 Gen1 单代 646/752。未执行到这两项，禁止以预期代替实测。
+- **原待核项**　重入分支读取 binary_sha256，M8 生成器写 elf_sha256。V03、V04 固定 M7 的 635/752，1509 已交 M8 Gen1 单代 646/752。未执行到这两项，禁止以预期代替实测。
 - **关闭条件**　同版干净制备与安全重入、错件拒绝、三代实跑逐行对账和独立父门通过，四项测试及固定组按原边界复验。保留历史 M7 签收。
+- **关闭实证**　[交付报告](../reports/plan-1525.md)，ad4690bd75。Spark 冷制备 2698.234 秒，修复 F-01 后重入 81.514 秒。三代 821 行逐项一致，各代执行 752、复用 0。日常 4/4，真实 646/752 仍由父门以退出码 3 拒绝。1483 在原专树单独重制。
