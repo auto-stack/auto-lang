@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1526
-status: drafting
+status: executing
 feature_name: m85-windows-station-c-repair-and-revalidation
 author: [Codex]
 created_at: 2026-12-28
@@ -112,6 +112,8 @@ Spark 主检出 master 只负责本案取号与计划簿记。Windows x64 在 `D
 2026-12-28 · stage: new · PLAN-1526 r1 · outcome: pass（计划起草）· next: 用户确认 r1 后进入 work。用户已授权在 Spark 取号、rebase、提交和推送。本轮仅交付计划，§6～8 未执行，未授权切换生产默认。
 
 首轮证据位于 Windows `D:/autostack/plan-artifacts/plan-1524/station-c/`。报告 `windows-validation.md` SHA-256 为 `d1280732f5a6f70308fc8c9eb685af446c0a056636121b37d1931ad00418dc7e`，失败收据 `station-c-windows-receipt.json` SHA-256 为 `91653426be2a3afbbe3ba45300194b793a33d5019adc166da6856e969ab990e0`。保留原始命令记录，仓外对照不作为产品通过证据。
+
+2026-12-28 · stage: work · 用户确认 PLAN-1526 r1。执行依据为 `6802d58cccc49a6817d065c927fef0b32aa7159f` 的 §1～§8，Windows 专树 `D:/autostack/.wt/lang-1526/auto-lang`，分支 `plan-1526-dev`，同一提交起步。计划材料已登记为 `lang-1526-win`，默认 RACE。C 通过后通知用户，由用户开启 Aunix 虚拟机。
 
 ## 10. 待澄清事项
 
