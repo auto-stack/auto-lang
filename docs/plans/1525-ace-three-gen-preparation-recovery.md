@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1525
-status: executing
+status: execution_done
 feature_name: ace-three-gen-preparation-recovery
 author: [Codex]
 created_at: 2026-12-28
@@ -12,7 +12,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-ac/aac-certification]
-current_step: 3
+current_step: 4
 total_steps: 6
 ---
 
@@ -81,7 +81,7 @@ cargo t ace-aac-gen1 --run-prepared "$P/prepared/prepared.json" --out "$P/valida
 - [✅] T-01 work · 获确认后从 master 建独立组，冻结身份、语料及负控，复现并登记首错。
 - [✅] T-02 work · 接 T-01，修复制备器独占调用与重入，执行 V-01，核 AC-01。
 - [✅] T-03 work · 接 T-02，三代实跑并核 M8 逐项期望，保留所有拒绝，执行 V-02。
-- [ ] T-04 work · 接 T-03，跑目标组核 AC-02，记录所用制备路径、摘要与量化结果。
+- [✅] T-04 work · 接 T-03，跑目标组核 AC-02，记录所用制备路径、摘要与量化结果。
 - [ ] T-05 review · 独立审查 AC-01～03，记录规范影响，未通过则原树修复后再审。
 - [ ] T-06 merge · 接 T-05 通过，冻结组核 AC-04，合回 master、报告、归档、清理和批次检查。
 
@@ -110,6 +110,8 @@ T-03 · 10:31:30～11:17:13 专树 bf894a7f02 全程首轮。Gen2 编译器/Boot
 stage: work · T-03 完成。专树 9b376e838ddc2e2edb2dbf887b490fe2bd783e7e。原件只保留于本 scope 下 failed-aggregation。新校验器按正式 suite 解码、read_bounded 读取全部文件。显式重核首轮三代 0.17 s，15/15 共 5.16 s。等待 os-121 PID 1856071。11:23:08～12:08:06 新空根、空缓存及原预算从头实跑，rc=0，整 2698.234 s。Gen1 release 未命中 97.74 s。Gen2 279.33/290.30、Gen3 1441.14/1495.85 s，两代编译器与 Boot 及两 ABC 逐字节同。三份生成器 11.58/60.04/59.97 s。前端 15 个文件、8 profile 和单字节变异通过。CL 冻结 4.11 s，三代全重放 249.98/351.07/350.38 s。独立重算 0.056 s，三代各 821 行、752 执行、0 复用、0 适配错误、14 字段逐行一致，535 运行通过和 111 编译期拒绝通过；4 FAIL、102 named_gap、69 无配对。JSONL SHA256 前缀 0dc2993614a5、8b9c137f37f2、01dac3e23fc8。CS 135×3，AMP 57+26，1338 8+7+6，实证请求 142。顶层 SHA256 5e8dcb05736861e31051489954dcc6e4ad3b8e010da81b55a033404c150fa1df。
 
 T-04 目标验证 · 以 §6 同根重入 79.632 s，三代生成器均重新校验实件、CL 均核编译器和逐行身份，sha256sum -c 对生成器收据/ELF/ABC/独立绑定及 CL 收据/JSONL 共 18/18 不变。重入顶层 eab59518e3c97a65…，重复计时不作冷制备。四项日常测试 4/4，编译 0.15、执行 15.17、整 15.355 s。另以 --exact 单跑 V01～04 各 1.49/3.31/1.59/8.76 s，整命令 1.671/3.481/1.747/8.918 s，均含清理。四探针候选正控通过，真实 646/752 明确 rc=3 cert.cl-incomplete，等总数交换及全部父门负控按预期拒绝。
+
+stage: work · T-04 完成，execution_done，候选 9b376e838ddc2e2edb2dbf887b490fe2bd783e7e，基面 f0e54bac1e。AC-01、02 已验证。Cargo --offline --locked 原分组定向验证及新增反例见上。补跑 ace-source-cte 57（51.610 s），ace-av conformance 8（16.564 s，2080 过滤），auto-lang-ace-host m6_inprocess_service 6（84.740 s），ace-native --lib spark_1338 -- --ignored --test-threads=1 --nocapture 7（16.460 s，69 过滤，独立 stderr 142 行）。原 PE 入口复验 4.994 s，7 条 infra-blocked 未计通过。原 1338 同一函数体、样本、断言、循环的 Spark 映射 V01～06、V08 共 3/5/2/5/11/2/114 次，逐项 0.192246/0.349515/0.180659/0.392665/1.313388/0.302464/13.261381 s。最后一项为原 performance::plan1338_v08_native_sustained_memory_bounds，保留 114 次原规模与压力属性，仅显式集成，未降格日常。制备例程 15 例按 --list 名称顺序单进程 --exact 含启停 0.456225/0.314625/0.001460/0.011563/0.323240/0.178408/0.451851/0.462063/0.462964/0.458601/0.446018/0.446923/0.446309/0.455488/0.445855 s。逐文件 rustfmt --edition 2021 --config skip_children=true --check、diff --check 通过。public/{release,debug} 同版制备 27.632/58.741 s，release 命中并 cmp 冷根 Boot 及编译器，debug 未命中。待独立复审与冻结 ace-aac-gen1、ace-native 并集及实收据，按 1449 处理平台条件。无产品规范增量。
 
 ## 10. 待澄清事项
 
