@@ -257,6 +257,8 @@ stage: merge · prepared / landed / canonical_verified · AC-04。审定后仅�
 - Native 按上列 1449 等价命令复验，77 过、28 忽略、10 过滤（1.958 s），显式 runtime 3 过、9 过滤（0.661 s），--lib spark_1338 -- --ignored --test-threads=1 --nocapture 实跑 7/7、69 过滤（16.143 s），142 次请求。Windows 和其他平台排除未计入。
 - 冻结配置 A 保留，B 和 C 未达门槛，S 无触发。1483 的测量不能代替 M8 的 1520，1490 独立核候选。临时命令、探针、测量、实验缓存、复制件、复审和重制输出均在专树及已登记 P，均无链接或进程持有，未发现外置消费或安装遗留。待清理回执。
 
+stage: merge · archived / cleaned · outcome: pass。归档 ff2dba2736，计划/复审/报告 SHA256 前缀 7a42ec8609a7、3d1aa39c469e、8cca5bda6120，21 链接均有效。Spark find -P、lstat、分支、进程及路径核验后移除 ~/autostack/.wt/lang-1483/{auto-lang,auto-down,auto-parser}、空组及 plan-1483-dev（73,183 文件、38,425,422,313 字节）。删除 P=~/autostack/plan-artifacts/plan-1483 共 3,621,158 文件、189,373,028,324 字节，更新 policy.json，无遗留或持有。上次 c8dcf43a21 后含 1517～1519、1523～1525 与本案，无整十或新里程碑，全量未到期。
+
 ## 10. 待澄清事项
 
 T-01 由计量负责人用 1481 实测确定噪声界、样本和体积触发条件，先登记再看候选。若平台无法支持某种配置，T-02 交原始拒绝和适用范围，保留其他有效对照。若需要改变公开合同、预算或验收范围，先提交修订供确认。
