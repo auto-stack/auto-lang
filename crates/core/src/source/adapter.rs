@@ -6576,6 +6576,59 @@ fn stmt_term_memo(s: &RStmt, terms: &BTreeMap<usize, Option<Term>>) -> Term {
     }
 }
 
+/// A synthetic Unit return belongs only on a reachable fall-through path.
+/// Use the same iterative classification as block planning, including nested
+/// branches and returning loops. Never discard a user-written statement.
+pub(super) fn ends_in_return(block: &RBlock) -> bool {
+    match block.stmts.last() {
+        Some(RStmt::Return { .. } | RStmt::Fail { .. }) => true,
+        Some(last @ (RStmt::If { els: Some(_), .. } | RStmt::Loop { unwind: None, .. })) => {
+            stmt_term_memo(last, &block_terms(block)) == Term::Ret
+        }
+        _ => false,
+    }
+}
+
+#[cfg(test)]
+mod unit_tail_tests {
+    use super::*;
+
+    #[test]
+    fn nested_terminators_do_not_create_an_unreachable_synthetic_return() {
+        let src = r#"
+type Counter {
+    n int
+    mut fn set(x int) void {
+        if x > 0 {
+            if x > 1 { self.n = 3; return } else { return }
+        } else { self.n = 4; return }
+    }
+}
+fn main() int { var c = Counter { n: 1 }; c.set(3); return c.n }
+"#;
+        let caps = ["ac.source.language.av/v1".to_string()];
+        compile_language_source(src, "main.at", &caps).expect("nested terminal arms");
+    }
+
+    #[test]
+    fn explicit_dead_code_after_returning_arms_still_fails_at_the_user_statement() {
+        let src = r#"
+fn choose(x int) void {
+    if x > 0 { return } else { return }
+    let dead = 7
+}
+fn main() int { choose(1); return 1 }
+"#;
+        let caps = ["ac.source.language.av/v1".to_string()];
+        let Err(errors) = compile_language_source(src, "main.at", &caps) else {
+            panic!("explicit dead code must still fail");
+        };
+        assert!(errors.iter().any(|e| {
+            e.code == "verify.block-structure" && e.span.slice(src).contains("dead")
+        }), "{errors:?}");
+    }
+}
+
 /// First-terminator classification of every block in the tree, keyed by
 /// block address, computed bottom-up with an explicit stack (R6: unlimited
 /// block nesting — the recursive per-level restatement was both a depth

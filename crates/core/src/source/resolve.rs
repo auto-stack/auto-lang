@@ -4251,10 +4251,7 @@ fn normalize_aggregates_bodies(
                 if let Some(sig) = sigs.get_mut(&f.name) {
                     sig.result = VT::Unit;
                 }
-                if !matches!(
-                    f.body.stmts.last(),
-                    Some(RStmt::Return { .. } | RStmt::Fail { .. })
-                ) {
+                if !super::adapter::ends_in_return(&f.body) {
                     f.body.stmts.push(RStmt::Return {
                         value: ResolvedExpr {
                             kind: RExprKind::Unit,
@@ -4266,10 +4263,7 @@ fn normalize_aggregates_bodies(
                 }
             }
         } else if f.result == VT::Unit {
-            if !matches!(
-                f.body.stmts.last(),
-                Some(RStmt::Return { .. } | RStmt::Fail { .. })
-            ) {
+            if !super::adapter::ends_in_return(&f.body) {
                 f.body.stmts.push(RStmt::Return {
                     value: ResolvedExpr {
                         kind: RExprKind::Unit,
