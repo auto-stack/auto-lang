@@ -3,6 +3,8 @@
 use super::*;
 
 #[cfg(test)]
+mod component_tests;
+#[cfg(test)]
 mod tests;
 use crate::source::record_expansion::{self as records, ImportRule};
 
@@ -11,6 +13,19 @@ struct Pending {
     request: ImportRule,
     span: Span,
     input: String,
+    // Symbols in rule order, independent of the spelling of import aliases.
+    components: Vec<String>,
+}
+
+impl Pending {
+    fn dependencies(&self) -> impl Iterator<Item = (&str, Span)> {
+        let layout = (self.input.as_str(), self.span);
+        std::iter::once(layout).chain(self.request.methods.merge.iter().flat_map(move |rule| {
+            self.components
+                .iter()
+                .map(move |id| (id.as_str(), rule.span))
+        }))
+    }
 }
 
 #[derive(Default)]
@@ -75,6 +90,7 @@ impl Rounds {
                         request,
                         span: output.span,
                         input: String::new(),
+                        components: Vec::new(),
                     },
                 );
             } else {
@@ -96,13 +112,16 @@ impl Rounds {
         let request = &mut pending.request;
         // Use the explicit import binding directly. A second lookup by
         // spelling could reinterpret e.g. an alias called Iter as a builtin.
-        let Some(binding) = walker.binds.get(&request.input).filter(|b| {
-            b.is_type
-                && walker.units[walker.key]
-                    .imports
-                    .iter()
-                    .any(|i| i.bound_name() == request.input)
-        }) else {
+        let imported = |name: &str| {
+            walker.binds.get(name).filter(|b| {
+                b.is_type
+                    && walker.units[walker.key]
+                        .imports
+                        .iter()
+                        .any(|i| i.bound_name() == name)
+            })
+        };
+        let Some(binding) = imported(&request.input) else {
             return Err(fail(
                 walker.key,
                 "source.cte.record",
@@ -118,6 +137,30 @@ impl Rounds {
         }
         if let Some(body) = &mut rules.body {
             sh(&mut body.span, offset);
+        }
+        if let Some(rule) = &mut rules.merge {
+            // The layout may itself be a component, but no component can
+            // contribute twice under different aliases.
+            for component in &rule.components {
+                let Some(binding) = imported(&component.input) else {
+                    return Err(fail(
+                        walker.key,
+                        "source.cte.component",
+                        "ct_merge expects explicitly imported components",
+                        rule.span,
+                    ));
+                };
+                if pending.components.contains(&binding.symbol) {
+                    return Err(fail(
+                        walker.key,
+                        "source.cte.duplicate",
+                        "duplicate ct_merge component type",
+                        rule.span,
+                    ));
+                }
+                pending.components.push(binding.symbol.clone());
+            }
+            sh(&mut rule.span, offset);
         }
         Ok(())
     }
@@ -147,18 +190,35 @@ impl Rounds {
             let ready: Vec<_> = self
                 .pending
                 .iter()
-                .filter(|(_, job)| !self.pending.contains_key(&job.input))
+                .filter(|(_, job)| {
+                    job.dependencies()
+                        .all(|(id, _)| !self.pending.contains_key(id))
+                })
                 .map(|(k, _)| k.clone())
                 .collect();
             if ready.is_empty() {
-                let job = self.pending.values().next().unwrap();
+                // With no ready jobs every remaining record has a pending
+                // dependency. Follow those edges to report a real cycle,
+                // rather than an unrelated downstream record waiting on it.
+                let mut current = self.pending.keys().next().unwrap().as_str();
+                let mut seen = BTreeSet::new();
+                let span = loop {
+                    let (next, span) = self.pending[current]
+                        .dependencies()
+                        .find(|(id, _)| self.pending.contains_key(*id))
+                        .expect("blocked record has a pending dependency");
+                    if !seen.insert(current) {
+                        break span;
+                    }
+                    current = next;
+                };
                 return Err(locate_flat(
                     segments,
                     Diagnostic::new(
                         Stage::Bind,
                         "source.cte.cycle",
-                        "circular ct_from dependencies",
-                        job.span,
+                        "circular record generation dependencies",
+                        span,
                     ),
                 ));
             }
@@ -179,15 +239,20 @@ impl Rounds {
                 let Item::Type(mut target) = items[index].clone() else {
                     return Err(reject());
                 };
-                let Some(Item::Type(input)) = indices.get(&job.input).map(|&i| &items[i]) else {
-                    return Err(reject());
+                let concrete = |id: &str| match &items[*indices.get(id)?] {
+                    Item::Type(t) if t.type_params.is_empty() && t.instance.is_none() => Some(t),
+                    _ => None,
                 };
-                if !input.type_params.is_empty() || input.instance.is_some() {
-                    return Err(reject());
+                let input = concrete(&job.input).ok_or_else(reject)?;
+                let mut depth = 1;
+                for (id, span) in job.dependencies() {
+                    depth = depth.max(self.depth.get(id).copied().unwrap_or(0) + 1);
+                    if depth > records::MAX_ROUNDS {
+                        return Err(locate_flat(segments, records::budget(span)));
+                    }
                 }
-                let depth = self.depth.get(&job.input).copied().unwrap_or(0) + 1;
                 self.fields += input.fields.len();
-                if depth > records::MAX_ROUNDS || self.fields > records::MAX_FIELDS {
+                if self.fields > records::MAX_FIELDS {
                     return Err(locate_flat(segments, records::budget(job.span)));
                 }
                 records::populate(
@@ -199,6 +264,26 @@ impl Rounds {
                     &job.request.methods,
                 )
                 .map_err(|d| locate_flat(segments, d))?;
+                if let Some(rule) = &job.request.methods.merge {
+                    let mut components = Vec::with_capacity(job.components.len());
+                    for id in &job.components {
+                        let (Some((_, _, name)), Some(ty)) = (type_origins.get(id), concrete(id))
+                        else {
+                            return Err(locate_flat(
+                                segments,
+                                Diagnostic::new(
+                                    Stage::Bind,
+                                    "source.cte.component",
+                                    "ct_merge requires concrete imported components",
+                                    rule.span,
+                                ),
+                            ));
+                        };
+                        components.push((name.as_str(), ty));
+                    }
+                    records::merge(input, &mut target, rule, &components)
+                        .map_err(|d| locate_flat(segments, d))?;
+                }
                 let (pkg, module, name) = type_origins.get(&owner).ok_or_else(reject)?;
                 for method in &target.methods {
                     let sym = format!("{owner}.{}", method.name.name);
