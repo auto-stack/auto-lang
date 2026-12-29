@@ -21,7 +21,7 @@ total_steps: 6
 
 ## 0. 变更摘要
 
-r1 已确认，Spark 执行中。用现有 Auto 语法实现一个有限的名义约束求解原型，逐个调用对照真实 AAC。交 [1530](1530-m9-spark-fact-handoff.md) 可重放的约束事实和反例。
+r1 预研已独立复审通过。用现有 Auto 语法实现一个有限的名义约束求解原型，逐个调用对照真实 AAC。交 [1530](1530-m9-spark-fact-handoff.md) 可重放的约束事实和反例。
 
 ## 1. 目标
 
@@ -113,9 +113,12 @@ python3 -B tests/m9/constraints/replay.py --cli "$CLI" --sdk "$SDK" --out "$P/re
 - 1510 SDK `check` 全 12 例只达 `aac.pending-work/1`。真实 `run` 的组合、两条隔离合法调用均得 42。三个原反例及 mixed、swapped，`run` 和 `build` 均 rc=1、`resolve/source.instances-bound`，类型/约束分别 SecondOnly/First、Plain/Second、Lookalike/First、Beta/First ×2。每个诊断轮 strace 仅见 CLI → AAC，无 AAV/桥、无新 ABC/ELF；独立工作表拒绝轮无新表；AAC 位置均 `0..0`，模型只将混合与换序冲突定位于 [471,483)、[460,472) 的槽 1。位置不能用模型代填。
 - 交替原文与恢复版工作表 2 实例 3 调用，`run` rc=3、19 步 AAV `av.trap.unsupported`，同字节码 `build --verify-run` 实际退出 42，原文 guard 联合核 42、43、42。两条嵌套例 1510 MIR 分别 `hir.unsupported 0 423..433`、`type.unresolved 0 195..213`，继承例工作表仅 3 行 TYPE。额外 1509 Gen1 直编 + SDK AAV 各得 42。以上是具名产品差距，未计成 SDK 全绿。E 后换接管基面须重测。
 - 1530 取审定实现提交的 `tests/m9/constraints/{cases.json,solver.at,replay.py}`，保持同目录，在拥有原始 1364 语料的仓根用 §6 显式集成命令加 `--anchor-only`（不需 1509 对照）。`<out>/facts.json` 的 `cases[0]` 提供 `sha256,module,calls[{span,args,slice,value,slots,bounds,...}],check,run,build,worksheet,value_observation,gaps`；value 是原文 guard 的独立预期，模型只求解 slots。三文件 SHA-256 顺序如下。
+
+```text
 5c52cb101f23ee0be658630efe6d1e1fcebeb4c3378c8d28440a6a1a46194998  tests/m9/constraints/cases.json
 45a30c175a4a60fec2ee967f85f103a2c15a79645e3b221e79e63de018cfba6d  tests/m9/constraints/solver.at
 614605eccec66d63a4d0b59d62ae9a884f1f5ce1bc1699f7c7f0ff3b74593d7b  tests/m9/constraints/replay.py
+```
 
 `stage: work` · PLAN-1527 r1 · `outcome: pass`（预研取证）· `execution_done` · 冻结 `6a81dfe50f38f04d8866aca1fd47181844d1812d`。已知产品差距不计语义通过。规范增量为空，`next: review`。
 
@@ -123,7 +126,7 @@ python3 -B tests/m9/constraints/replay.py --cli "$CLI" --sdk "$SDK" --out "$P/re
 
 `stage: review` · PLAN-1527 r1 · `review_scope: final` · `outcome: pass`。复审人 Codex 独立上下文 `review_1527`，基面 `0bdc9c67ec`，`reviewed_commit` 为 `6a81dfe50f38f04d8866aca1fd47181844d1812d`。正式记录见专树文档提交 `git show 67013b4bfbe0a354592823ea45e40b8ef33449d1:docs/reviews/plan-1527.md`。
 
-AC-01～03 通过。单测 9/9 用时 0.051839176 s，集成 12+7 例 6.986971064 s，Git 导出锚点 1.971810937 s。错读槽、提前接受环均被检出。保留泛型嵌套、零跨度及 AAV 异常。 规范无增量。保留分支与材料，T-06 等 M8.5-E 后的采用决定与复验。
+AC-01～03 通过。单测 9/9 用时 0.051839176 s，集成 12+7 例 6.986971064 s，Git 导出锚点 1.971810937 s。错读槽、提前接受环均被检出。保留泛型嵌套、零跨度及 AAV 异常。规范无增量。保留分支与材料，T-06 等 M8.5-E 后的采用决定与复验。
 
 ## 10. 待澄清事项
 

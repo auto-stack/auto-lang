@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1530
-status: execution_done
+status: reviewed
 feature_name: m9-spark-fact-handoff
 author: [Codex]
 created_at: 2026-12-28
@@ -13,7 +13,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-ac/aac-instantiation-and-cte, auto-ac/aac-incremental-driver, auto-ac/aac-complete-semantics]
-current_step: 4
+current_step: 5
 total_steps: 6
 ---
 
@@ -21,7 +21,7 @@ total_steps: 6
 
 ## 0. 变更摘要
 
-r1 已确认，三份输入通过独立复审，Spark 执行中。首批收尾只验证一个只读消费者能否区分已确定、失败、缺失和失效的事实，并交付接管后的重放清单。首批前三案分别通过独立复审后才启动本案。无须等它们合回主线。
+r1 预研已独立复审通过。首批收尾只验证一个只读消费者能否区分已确定、失败、缺失和失效的事实，并交付接管后的重放清单。首批前三案分别通过独立复审后才启动本案。无须等它们合回主线。
 
 ## 1. 目标
 
@@ -85,7 +85,7 @@ python3 -B tests/m9/facts/replay.py --sources tests/m9/facts/sources.json --out 
 - [✅] T-02 work · 接 T-01。实现 `replay.py` 的输入核对和三案重放，V-01，AC-01。
 - [✅] T-03 work · 接 T-02。实现 `consume.py`、`test_facts.py` 和状态反例，V-02/03，AC-02。
 - [✅] T-04 work · 接 T-03。补显式 AAV 对照并完整运行 §6，汇总接管后的逐项决策，V-01～04，AC-01～03。
-- [ ] T-05 review · 接 T-04。独立复审并登记 AC-04，E 前最多到 reviewed。
+- [✅] T-05 review · 接 T-04。独立复审并登记 AC-04，E 前最多到 reviewed。
 - [ ] T-06 merge · 接 T-05 和 E 签收。按 AC-05 核取舍与复验，未经确认不推广产品功能。
 
 ## 9. 复审记录
@@ -147,6 +147,12 @@ AC-01/03 通过，AC-02 有两处阻断。单测 7/7，整案重放 5.346338321 
 - 首次新增反控的计时辅助方法错误引用 super，改用共同测试基类。三个新用例在首版实际检出 5 个失败及 10 个错误，覆盖跨类型复用、形状与六个 KeyError。临时复核脚本初版也曾在合法签名已加入缓存后比较旧缓存。改为逐个拒绝操作前后核缓存，使用本案新重放的 1528 base 第二处记录复核，合计 0.000524104 s。False、0.0 各用 23.216、16.768 μs，删除模型 body、Beta.first、Alpha.second、signature 各 77.282、77.745、72.593、64.193 μs，删除工作表 body、signature 各 69.409、65.520 μs。缺证均无越权结果或拒绝写入，恢复后求值 43。
 - §6 同环境新目录 `--out "$P/repair"`，仅定向，无统一组排队和额外制备。单元 10/10 含发现、回收、进程 0.048347456 s。新增 partial_model、partial_worksheet、warm_validation 各 0.000335045、0.000079377、0.000579081 s。原七项按首轮顺序各 0.000305252、0.000241124、0.010923346、0.000024944、0.000038801、0.000044992、0.000069873 s。
 - 显式集成 5.331477492 s，预核 0.129305093 s。三案导出及执行各 2.011512248、2.817493083、0.075325349 s。base、shift、body、signature、missing、restore 六组各 0.000383542、0.000406806、0.000376918、0.000377589、0.000301668、0.000351269 s。独立三项 CTE 各 0.020303114、0.039988125、0.076934253 s，仍为 4/11/2001 步，外调及存活全零。原生 42、AAV 陷阱等既有结论不变。两命令退出 0，零跳过。材料在途留存，未清理。记录 `$P/repair/facts.json` SHA-256 `acde1b01918ab8b66910715b6929c19d33f81426268a40266dfef6945b92c17e`。
+
+### 2026-12-29 · 独立复审 · 1e0957ec04
+
+`stage: review` · PLAN-1530 r1 · `review_scope: final` · `outcome: pass`。复审人 Codex 独立上下文 `review_1530`，基面 `0bdc9c67ec`，`reviewed_commit` 为 `7ae63d0523ef31a6bd4f3205d6eb332c19574550`。正式记录见专树文档提交 `git show 1e0957ec04b35c06d029eb862f48510c342e5e0e:docs/reviews/plan-1530.md`。
+
+F-01、F-02 已关闭，AC-01～04 通过。单测 10/10，0.047396842 s。三案完整重放 5.175963290 s。对第二处调用另跑 14 组反例共 0.001561234 s，冷、暖均拒绝无效输入，恢复得 43。三项真实 CTE 分别 4、11、2001 步，外调和存活均为零。保留原生与 AAV 的差异及零跨度。规范无增量。保留分支与材料，T-06 等 M8.5-E 后的采用决定与复验。
 
 ## 10. 待澄清事项
 
