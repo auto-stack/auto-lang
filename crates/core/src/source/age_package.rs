@@ -1944,7 +1944,7 @@ fn compile_age_package_event_lane(
     // The package entry serves the state-root lane, so it runs the derivation
     // under that lane's (wider) model-field surface.
     let derived = crate::source::age_component::with_root_lane(|| {
-        crate::source::age_component::derive_component_event_items_for_package(
+        crate::source::age_component::derive_package_event_items(
             inputs,
             entry,
             alias,
@@ -1952,6 +1952,7 @@ fn compile_age_package_event_lane(
             node_index,
             emit_texts,
             entry_node,
+            static_seed_pages.is_some(),
         )
     })?;
     let mut derived = derived;
@@ -2247,7 +2248,7 @@ fn compile_age_package_event_lane(
             _ => false,
         }
     });
-    let profile = if needs_auto {
+    let profile = if needs_auto || (static_root && derived.hir_profile == SourceProfile::Auto) {
         crate::source::SourceProfile::Auto
     } else {
         crate::source::SourceProfile::AgePackage
@@ -8984,6 +8985,58 @@ widget App {
         assert_eq!(arity(&pages[0]), 127);
         assert_eq!(arity(&pages[1]), 3);
         assert_eq!(arity(&program.handlers.iter().find(|h| h.msg == "Set").unwrap().def_id), 1);
+    }
+
+    #[test]
+    fn static_print_preserves_store_callers_and_excludes_unavailable_effects() {
+        let input = |id: &str, source: &str| PackageModuleInput {
+            package: "app".into(),
+            id: id.into(),
+            version: "0.1.0".into(),
+            source: source.into(),
+            provider: None,
+        };
+        let app = r#"
+use storemod: Demo
+widget App {
+    model { var interval int = 800 }
+    msg Msg { Init }
+    on { .Init -> { store.Load() } }
+    view { text "ok" }
+}
+"#;
+        let store = r#"
+store Demo {
+    model { var count int = 0 }
+    msg Msg { Load }
+    on {
+        .Load -> {
+            if .count == 0 { print("bench") }
+            .count = .count + 1
+        }
+    }
+}
+"#;
+        let units = [input("app", app), input("storemod", store)];
+        let (program, _) = compile_static_age_package_events(
+            &units, "app::app", LegacyWidgetAlias::Accept, &caps(), None,
+        ).unwrap_or_else(|ds| panic!("static print: {ds:?}"));
+        assert!(program.absent_handlers.is_empty(), "{:?}", program.absent_handlers);
+        for msg in ["Init", "St_Load"] {
+            assert!(program.handlers.iter().any(|h| h.msg == msg));
+        }
+        let legacy = compile_age_package_event_program(
+            &units, "app::app", LegacyWidgetAlias::Accept, &caps(), None, false,
+        ).unwrap_or_else(|ds| panic!("non-static: {ds:?}"));
+        let unsupported = [input("app", app), input("storemod", &store.replace("print", "toast"))];
+        let toast_error = compile_static_age_package_events(
+            &unsupported, "app::app", LegacyWidgetAlias::Accept, &caps(), None,
+        ).err().expect("toast is not a console operation");
+        assert!(toast_error.iter().any(|d| d.code == "source.module-symbol" && d.message.contains("toast")));
+        for msg in ["Init", "St_Load"] {
+            assert!(legacy.absent_handlers.iter().any(|(name, _)| name == msg));
+            assert!(!legacy.handlers.iter().any(|h| h.msg == msg));
+        }
     }
 
     #[test]

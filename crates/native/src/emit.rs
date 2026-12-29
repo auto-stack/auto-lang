@@ -783,12 +783,20 @@ pub fn emit_program_unit_stateful_with(
     unit: &MirModule,
     lang_err: bool,
 ) -> Result<UnitObject, MnError> {
+    emit_stateful_unit_with_console(unit, lang_err, false)
+}
+
+pub(crate) fn emit_stateful_unit_with_console(
+    unit: &MirModule,
+    lang_err: bool,
+    console: bool,
+) -> Result<UnitObject, MnError> {
     emit_unit_coff_mode(
         unit,
         None,
         None,
         lower::LowerMode::Stateful,
-        false,
+        console,
         TargetDesc::WINDOWS_X86_64,
         None,
         lang_err,
@@ -1685,7 +1693,7 @@ fn emit_unit_coff_mode(
 ) -> Result<(UnitObject, Option<ace_source_query::resources::Reservation>), MnError> {
     if sched.is_some() {
         admit_sched_unit(unit)?;
-    } else if console {
+    } else if console && mode != lower::LowerMode::Stateful {
         admit_console_unit(unit)?;
     } else if let Some(environment) = environment {
         if environment.manifest().target != target.triple()

@@ -108,7 +108,9 @@ const T_I64: cranelift_codegen::ir::types::Type = cranelift_codegen::ir::types::
 /// dispatch). Status: 0 written; 1 per-call budget; 2 cumulative budget;
 /// 3 OS write failure.
 pub fn emit_console_shim_coff() -> Result<Vec<u8>, MnError> {
-    let isa = emit::make_isa()?;
+    // A static package links this writer into the same optimized image.
+    // Outside a package, isa() retains the standalone console defaults.
+    let isa = crate::acmod::release::isa()?;
     let builder = ObjectBuilder::new(isa, "mn-console-shim", default_libcall_names())
         .map_err(|e| MnError::Backend(format!("object builder: {e}")))?;
     let mut om = ObjectModule::new(builder);

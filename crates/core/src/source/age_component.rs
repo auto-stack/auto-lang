@@ -364,19 +364,27 @@ fn has_foreign_handler_calls_in(stmts: &[ComponentStmt], declared: &[String]) ->
 const FOREIGN_EFFECT_BUILTINS: &[&str] = &["print", "toast"];
 
 pub(crate) fn has_foreign_effect_builtin(stmts: &[ComponentStmt]) -> bool {
+    has_unavailable_effect(stmts, false)
+}
+
+// The Windows static lane can link the standard console writer. Other
+// lanes retain their own effect contract, and toast still needs a host.
+fn has_unavailable_effect(stmts: &[ComponentStmt], console: bool) -> bool {
+    let nested = |stmts: &[ComponentStmt]| has_unavailable_effect(stmts, console);
     stmts.iter().any(|stmt| match stmt {
         ComponentStmt::Effect { value, .. } | ComponentStmt::Call { call: value, .. } => {
             matches!(&value.kind, ExprKind::Call { callee, .. }
-                if FOREIGN_EFFECT_BUILTINS.contains(&callee.name.as_str()))
+                if FOREIGN_EFFECT_BUILTINS.contains(&callee.name.as_str())
+                    && !(console && callee.name == "print"))
         }
         ComponentStmt::If { then, els, .. } => {
-            has_foreign_effect_builtin(then) || els.as_deref().is_some_and(has_foreign_effect_builtin)
+            nested(then) || els.as_deref().is_some_and(nested)
         }
         ComponentStmt::For { body, .. } | ComponentStmt::While { body, .. } => {
-            has_foreign_effect_builtin(body)
+            nested(body)
         }
         ComponentStmt::Try { body, catch, .. } => {
-            has_foreign_effect_builtin(body) || has_foreign_effect_builtin(catch)
+            nested(body) || nested(catch)
         }
         _ => false,
     })
@@ -11884,6 +11892,7 @@ fn derive_event_items(
     record_names: &[String],
     allow_stateless: bool,
     emit_texts: bool,
+    console: bool,
 ) -> Result<DerivedEventItems, Vec<Diagnostic>> {
     let items = base_items;
     // PLAN-1273：本单元声明的顶层 `fn`。调用它们的 handler 不再整段缺席
@@ -12410,7 +12419,7 @@ fn derive_event_items(
         // `print`/`toast` are projected as effects (named explicitly); other
         // foreign bodies arrive through `body_foreign`. Do not mint an entry
         // that would call an unknown function; dispatch refuses the message.
-        if h.body_foreign || h.unprojected_body || has_foreign_effect_builtin(&h.stmts) {
+        if h.body_foreign || h.unprojected_body || has_unavailable_effect(&h.stmts, console) {
             absent_handlers.push((
                 h.msg.clone(),
                 format!(
@@ -13070,7 +13079,10 @@ fn derive_event_items(
     }) || node.messages.iter().any(|m| {
         m.payload.iter().any(|p| p == "str")
     });
-    let hir_profile = if record_holds_list
+    let has_console = console && node.handlers.iter().any(|handler| {
+        has_foreign_effect_builtin(&handler.stmts) && !has_unavailable_effect(&handler.stmts, true)
+    });
+    let hir_profile = if has_console || record_holds_list
         || has_list_fields
         || ((handler_collections || materializes_view_data) && has_borrowed_str_param)
     {
@@ -13205,6 +13217,22 @@ pub fn derive_component_event_items_for_package(
     node_index: Option<usize>,
     emit_texts: bool,
     entry_node: Option<&str>,
+) -> Result<PackageEventDerivation, Vec<Diagnostic>> {
+    derive_package_event_items(
+        units, entry, alias, capabilities, node_index, emit_texts, entry_node, false,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(super) fn derive_package_event_items(
+    units: &[crate::source::packages::PackageModuleInput],
+    entry: &str,
+    alias: LegacyWidgetAlias,
+    capabilities: &[String],
+    node_index: Option<usize>,
+    emit_texts: bool,
+    entry_node: Option<&str>,
+    console: bool,
 ) -> Result<PackageEventDerivation, Vec<Diagnostic>> {
     // 1) Bind exactly as the package lane does (one parse/visibility/mangle).
     let scenario = ComponentScenario {
@@ -13372,6 +13400,7 @@ pub fn derive_component_event_items_for_package(
         &record_names,
         true,
         emit_texts,
+        console,
     )?;
     let mut derived = derived;
     // The component's synthesized record types (record-list element shapes such
@@ -13509,7 +13538,7 @@ fn compile_component_event_program_inner(
         list_fields,
         absent_handlers,
         mut hir_profile,
-    } = derive_event_items(node, items, src, &record_names, allow_stateless, emit_texts)?;
+    } = derive_event_items(node, items, src, &record_names, allow_stateless, emit_texts, false)?;
     let desugared = Program { items: out_items };
     let parts = with_f64_literal_texts(src, || {
         super::adapter::compile_program_parts_age_elem_view(

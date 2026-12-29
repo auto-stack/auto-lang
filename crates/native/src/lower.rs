@@ -1800,6 +1800,12 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
     /// `brif(cond → reject, else cont)`; the continuation is sealed and
     /// becomes the current block (single-predecessor shape).
     fn console_guard(&mut self, cond: cranelift_codegen::ir::Value) -> Result<(), String> {
+        if self.mode == LowerMode::Stateful {
+            // A desktop event reports a failed write to the caller. Never
+            // route a state-root error through the CLI's process exit path.
+            self.branch_to_trap_on(cond, 47);
+            return Ok(());
+        }
         let reject = self.ensure_console_reject_block();
         let cont = self.fb.create_block();
         self.fb.ins().brif(cond, reject, &[], cont, &[]);
@@ -2241,6 +2247,13 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                 let ptr = self.use_ptr(arg)?;
                 let len32 = self.use_len(arg)?;
                 let len = self.fb.ins().uextend(types::I64, len32);
+                // Reserve the trailing LF before copying any guest text to
+                // the fixed scratch buffer. A post-copy size check is too late.
+                let limit = self.fb.ins().iconst(
+                    types::I64, ace_av_core::host::MAX_CALL_BYTES as i64,
+                );
+                let too_long = self.fb.ins().icmp(IntCC::UnsignedGreaterThanOrEqual, len, limit);
+                self.console_guard(too_long)?;
                 let loop_blk = self.fb.create_block();
                 let done_blk = self.fb.create_block();
                 self.fb.append_block_param(loop_blk, types::I64); // i
@@ -5689,7 +5702,9 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                     "av.closures/1 instructions are outside the mn scalar surface".to_string(),
                 );
             }
-            MirInstr::HostCall { host, arg } if self.mode.allows_host_calls() => {
+            MirInstr::HostCall { host, arg }
+                if self.mode.allows_host_calls()
+                    || (self.mode == LowerMode::Stateful && self.console_write.is_some()) => {
                 self.emit_console_host_call(*host, *arg)?;
             }
             MirInstr::PlatformCall { dst, host, args } if self.mode.allows_host_calls() => {
@@ -11524,10 +11539,17 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                     self.drop_cell(cell)?;
                     return Ok(());
                 }
-                // A list/Dyn destination takes the runtime Cell image as-is
-                // (DynTake transfers the reference; the exit sweep drops it).
+                // An element read hands us an owned cell. Loop iterations
+                // reuse the same destination slot. Commit the new owner and
+                // release the previous element before the next iteration.
+                // A bare cell copy leaks every element except the final one.
                 let to = self.agg_addr(dst)?;
-                self.copy_cell(cell, to);
+                let status = self.coll_i32_call(
+                    "mn_coll_move",
+                    &[types::I64, types::I64],
+                    &[to, cell],
+                )?;
+                self.negative_guard(status)?;
                 Ok(())
             }
             _ => Err("PLAN-1167 T-02b: record list elements need the host value model".to_string()),

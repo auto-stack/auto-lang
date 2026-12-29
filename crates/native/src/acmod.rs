@@ -812,6 +812,14 @@ fn build_root_from_program(
     let units = ace_av::cache::split_units(&module)
         .map_err(|e| MnError::Unsupported("component-units", e))?;
     let mut objects: Vec<ObjectInput> = Vec::with_capacity(units.len() + 3);
+    let console = static_link && module.host_imports.iter()
+        .any(|import| import.symbol.starts_with("auto.console."));
+    if console {
+        objects.push(ObjectInput {
+            name: crate::config::CONSOLE_WRITE_SYMBOL.into(),
+            bytes: crate::console::emit_console_shim_coff()?,
+        });
+    }
     // PLAN-1172: the units share one host context while they lower.
     let emitted_units = crate::acmod_host::with_context(&host, root_layout.host_off, || {
         units
@@ -819,9 +827,10 @@ fn build_root_from_program(
             // PLAN-1190: a unit with error edges catches its guarded
             // failures; every other unit keeps its frozen emission.
             .map(|unit| {
-                emit::emit_program_unit_stateful_with(
+                emit::emit_stateful_unit_with_console(
                     unit,
                     crate::collections_lower::module_has_error_edges(unit),
+                    console,
                 )
             })
             .collect::<Result<Vec<_>, MnError>>()
