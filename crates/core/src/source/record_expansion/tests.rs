@@ -106,3 +106,51 @@ fn ordinary_records_do_not_need_capabilities_or_generate_items() {
     assert_eq!(program.items.len(), 1);
     assert_eq!(names(record(&program, "Plain")), ["code"]);
 }
+
+#[test]
+fn program_only_bridge_cannot_silently_drop_a_request() {
+    use crate::source::{parser::parse_program_with, SourceProfile};
+    let src = r#"#[ct_fields("Row", "{field}")]
+type Point { x int }"#;
+    let err = parse_program_with(src, SourceProfile::Auto).unwrap_err();
+    assert_eq!(err.code, "source.attribute-position");
+    assert_eq!(&src[err.span.start..err.span.end], "ct_fields");
+}
+
+#[test]
+fn reserves_names_removed_by_projection() {
+    for decl in ["type Taken = int", "type Taken<T> { x T }"] {
+        let src = format!("{decl}\n#[ct_fields(\"Taken\", \"{{field}}\")]\ntype Point {{ x int }}");
+        let (mut program, _, metadata) = parse_auto_program_for_instances(&src).unwrap();
+        let err = expand(&mut program, &metadata, &[META_CAPABILITY.to_owned()]).unwrap_err();
+        assert_eq!(err.code, "source.cte.duplicate");
+    }
+}
+
+#[test]
+fn source_budgets_are_inclusive_and_shared_by_annotations() {
+    for (count, width, pass) in [(64, 32, true), (65, 1, false), (64, 33, false)] {
+        let mut src = String::new();
+        for n in 0..count {
+            src.push_str(&format!(
+                "#[ct_fields(\"{{type}}Out\", \"v{{index}}\")]\ntype T{n} {{\n"
+            ));
+            for i in 0..width {
+                src.push_str(&format!("    f{i} int\n"));
+            }
+            src.push_str("}\n");
+        }
+        let (mut program, _, metadata) = parse_auto_program_for_instances(&src).unwrap();
+        let result = expand(&mut program, &metadata, &[META_CAPABILITY.to_owned()]);
+        if pass {
+            result.unwrap();
+            assert_eq!(program.items.len(), count * 2);
+            let last = &record(&program, "T63Out").fields[31];
+            assert_eq!(last.name.name, "v31");
+            assert_eq!(&src[last.name.span.start..last.name.span.end], "f31");
+        } else {
+            assert_eq!(result.unwrap_err().code, "source.cte.budget");
+            assert_eq!(program.items.len(), count);
+        }
+    }
+}

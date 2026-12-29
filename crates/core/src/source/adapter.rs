@@ -304,7 +304,13 @@ pub fn compile_language_source_with_metadata(
         module_path,
         capabilities,
     };
-    let parse = || super::parser::parse_auto_program_for_instances(src).map_err(|d| vec![d]);
+    let parse = || {
+        let (mut program, has_instances, metadata) =
+            super::parser::parse_auto_program_for_instances(src).map_err(|d| vec![d])?;
+        super::record_expansion::expand(&mut program, &metadata, capabilities)
+            .map_err(|d| vec![d])?;
+        Ok::<_, Vec<Diagnostic>>((program, has_instances, metadata))
+    };
     let (program, has_instances, metadata) = parse()?;
     let names = super::stdlib_refs::analyze(&program);
     let declared = super::stdlib_refs::declared_names(&program);

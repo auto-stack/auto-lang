@@ -56,6 +56,7 @@ pub mod packages;
 pub mod parser;
 pub mod platform_io;
 pub mod py;
+mod record_expansion;
 pub mod resolve;
 /// PLAN-1350：受检 Web 函数绑定（`use.web <fn> from "<path>"` 的宿主绑定与包计划）。
 pub mod web_imports;

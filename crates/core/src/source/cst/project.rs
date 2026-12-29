@@ -1014,6 +1014,21 @@ pub(crate) fn project_program_with_caps_and_specs(
     if let Some(first) = eng.cx.first_diag() {
         return Err(vec![first]);
     }
+    // Reserve source names that may disappear before ct_fields expansion.
+    let mut projected_type_names = Vec::new();
+    if eng
+        .cx
+        .annotations
+        .iter()
+        .any(|a| matches!(a.kind, SourceAnnotationKind::CtFields { .. }))
+    {
+        projected_type_names.extend(aliases.iter().map(|a| a.name.name.clone()));
+        projected_type_names.extend(specs.iter().map(|s| s.name.name.clone()));
+        projected_type_names.extend(items.iter().filter_map(|item| match item {
+            Item::Type(t) if !t.type_params.is_empty() => Some(t.name.name.clone()),
+            _ => None,
+        }));
+    }
     // PLAN-963（T-03）：类型别名展开（先于泛型记录单态化：别名目标里的
     // `Point<int>` 在展开后落在使用位，再由单态化遍换名）。
     for d in expand_type_aliases(&mut items, &aliases, profile.is_auto_language()) {
@@ -1086,6 +1101,7 @@ pub(crate) fn project_program_with_caps_and_specs(
         SourceMetadata {
             pragmas,
             annotations: eng.cx.annotations,
+            projected_type_names,
         },
         specs,
     ))

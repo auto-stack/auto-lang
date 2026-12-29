@@ -18,6 +18,8 @@ pub enum SourceMode {
 pub struct SourceMetadata {
     pub pragmas: SourcePragmas,
     pub annotations: Vec<SourceAnnotation>,
+    /// Names erased by projection, reserved when expanding ct_fields.
+    pub projected_type_names: Vec<String>,
 }
 
 #[derive(Clone, PartialEq, Eq, Debug)]

@@ -109,3 +109,22 @@ A 片（本文件）已验收；B 片（985 承接）未开工——不得据本
 普通 Auto 前门复用本版装配选择，涵盖单文件的声明和语句，以及包闭包里的受检导入。AV worker 以本地 AV 目标作为显式装配输入。包绑定也接受调用方给的 `PackageAssemblyContext`，目标选择读取 `sys.current`，编译宿主事实由 `sys.host` 单独提供。两项事实参与包输入身份。原 `packages-ct` 和其他窄面沿用原多后端合同。
 
 普通 AV 的 `#{expr}` 在装配和实例化后由 source-cte 服务，再交共享类型验证。前门要求 `ac.source.cte.scalar/v1`，元数据仍受原授权控制。冻结的 AV 表面值使用 `int/i32` 与 `bool`。本地 AV 把四个日志宏投影为受检的控制台操作，其他 `#name(args)` 走普通函数绑定。装配有选择跨度，CT 失败带 demand 源跨度。具体行为和验收范围见 [PLAN-1091](../../plans/archive/1091-av-parity-comptime-and-macros.md)。
+
+## 单文件 Auto 的有界记录生成（Autustry PLAN-012）
+
+普通 `compile_language_source_with_metadata` 入口接受一个独立可见具体记录上的单个 `ct_fields`。例如
+
+```auto
+#[ct_fields("{type}View", "c{index}_{field}", "Packed{type}", "p_{field}")]
+type Reading {
+    value int
+    valid bool
+}
+```
+
+每两个位置字符串给出一轮的记录名和字段名。第一轮读取原记录，下一轮读取刚生成的记录。类型模板仅可插入 `{type}`，字段模板另可插入 `{field}`、从零开始的十进制 `{index}`。按当轮声明顺序枚举，保留解析后的字段类型、只读性和原字段跨度。例中产生 ReadingView.c1_valid 和 PackedReadingView.p_c1_valid。原记录与各轮记录都参与普通绑定和类型检查。输出只含字段，不继承方法和 spec。源输入的别名和泛型投影先完成。随后在标准库依赖分析、函数实例化和标量 CTE 前展开，标量查询能读取产物。运行期没有反射入口。
+
+- 每次展开都要求 `cte.meta.fields/v1`，缺失报 `source.cte.meta-capability`。标量表达式另需原权限。普通无标注程序无新增权限。包、AGE、只返回 Program 的编译桥不接受此标注。泛型模板不能充当输入记录。
+- 每个标注 1 至 8 轮，每文件新增至多 64 个记录、2048 个字段。每个解码后模板至多 256 字节、结果名至多 128 字节。超限报 `source.cte.budget`。生成名须为 ASCII 标识符，禁止单独的下划线与当前 Auto 扫描器的关键字。未识别的占位符、非法名报 `source.cte.name`。空记录也会验证模板。
+- 新记录名不能占用已有声明（含投影消除的别名、泛型记录和 spec）或其他输出名。字段在单个记录内不能重名。冲突报 `source.cte.duplicate`。任一轮失败都不提交新增声明。生成错误指向原标注，使用错误由普通检查器报告。
+- 这是声明级的受限字段遍历。未开放用户宏、任意 AST 写入、动态方法体或不限轮次的递归。覆盖见 `ace-core` 的 `source::record_expansion::tests` 和 Autustry 的 `tests/cte/records.py`。

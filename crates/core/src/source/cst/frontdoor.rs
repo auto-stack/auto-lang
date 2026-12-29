@@ -5183,7 +5183,22 @@ fn parse_whole_module(src: &str, profile: SourceProfile, budget: FrontBudget) ->
 /// 旧签名兼容桥（§5.1：`parse_program_with` 保兼容返回类型，七 profile
 /// 路由至通用 CST）。typed 分类由 [`parse_front`] 承载；本桥只作单诊断投影。
 pub fn parse_program_via_cst(src: &str, profile: SourceProfile) -> Result<Program, Diagnostic> {
-    parse_whole_front_ok(src, profile).map(|ok| ok.program)
+    let ok = parse_whole_front_ok(src, profile)?;
+    // This bridge discards metadata and cannot check expansion capabilities.
+    if let Some(attr) = ok
+        .source_metadata
+        .annotations
+        .iter()
+        .find(|a| matches!(a.kind, super::SourceAnnotationKind::CtFields { .. }))
+    {
+        return Err(Diagnostic::new(
+            crate::atom_text::Stage::Bind,
+            "source.attribute-position",
+            "ct_fields requires the standalone Auto compiler",
+            attr.span,
+        ));
+    }
+    Ok(ok.program)
 }
 
 /// Find instance syntax in the admitted CST without traversing or cloning
