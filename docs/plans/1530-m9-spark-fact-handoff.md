@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1530
-status: executing
+status: execution_done
 feature_name: m9-spark-fact-handoff
 author: [Codex]
 created_at: 2026-12-28
@@ -13,7 +13,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-ac/aac-instantiation-and-cte, auto-ac/aac-incremental-driver, auto-ac/aac-complete-semantics]
-current_step: 0
+current_step: 4
 total_steps: 6
 ---
 
@@ -55,7 +55,7 @@ Spark Linux ARM64，Python 3 标准库、当前 Auto、独立制备的 AAC、AAV
 
 ## 6. 测试设计
 
-全部未执行。按 [M8 SDK 指南](../guides/m8-aace-cli-and-sdk.md)显式制备本案 CLI 和离线 SDK，核实际路径、目标、锁、五模块和工具摘要。拟提供以下入口，日常单测不构建。拟新增自动用例及测试包装各自计时，含子进程、清理均 ≤10 s。制备与集成开销另列。
+执行记录见 §9。按 [M8 SDK 指南](../guides/m8-aace-cli-and-sdk.md)显式制备本案 CLI 和离线 SDK，核实际路径、目标、锁、五模块和工具摘要。拟提供以下入口，日常单测不构建。拟新增自动用例及测试包装各自计时，含子进程、清理均 ≤10 s。制备与集成开销另列。
 
 ```bash
 python3 -B -m unittest discover -s tests/m9/facts -p 'test_*.py' -v
@@ -81,10 +81,10 @@ python3 -B tests/m9/facts/replay.py --sources tests/m9/facts/sources.json --out 
 
 仅在确认且三案审定提交可领取后从已核主线建 `~/autostack/.wt/lang-1530/auto-lang`、`plan-1530-dev`，登记 `P="$HOME/autostack/plan-artifacts/plan-1530"` 的 owner、用途和在途状态。主检出仅做计划簿记。
 
-- [ ] T-01 work · 核依赖与提交，冻结 `sources.json`、`queries.json` 和原文核对表，V-01～03，AC-01/02。
-- [ ] T-02 work · 接 T-01。实现 `replay.py` 的输入核对和三案重放，V-01，AC-01。
-- [ ] T-03 work · 接 T-02。实现 `consume.py`、`test_facts.py` 和状态反例，V-02/03，AC-02。
-- [ ] T-04 work · 接 T-03。补显式 AAV 对照并完整运行 §6，汇总接管后的逐项决策，V-01～04，AC-01～03。
+- [✅] T-01 work · 核依赖与提交，冻结 `sources.json`、`queries.json` 和原文核对表，V-01～03，AC-01/02。
+- [✅] T-02 work · 接 T-01。实现 `replay.py` 的输入核对和三案重放，V-01，AC-01。
+- [✅] T-03 work · 接 T-02。实现 `consume.py`、`test_facts.py` 和状态反例，V-02/03，AC-02。
+- [✅] T-04 work · 接 T-03。补显式 AAV 对照并完整运行 §6，汇总接管后的逐项决策，V-01～04，AC-01～03。
 - [ ] T-05 review · 接 T-04。独立复审并登记 AC-04，E 前最多到 reviewed。
 - [ ] T-06 merge · 接 T-05 和 E 签收。按 AC-05 核取舍与复验，未经确认不推广产品功能。
 
@@ -109,6 +109,29 @@ python3 -B tests/m9/facts/replay.py --sources tests/m9/facts/sources.json --out 
 | 1529 | `89c6f29aa2c8848274262d8f4430a7bb2a3ba4b4` | `a9a2198343` |
 
 Codex 使用 `~/autostack/.wt/lang-1530/auto-lang` 的 `plan-1530-dev`，沿用共同基面 `0bdc9c67ec848a11f94d681a83409d5ed3782581`（到审批提交仅文档差异），兄弟 `auto-parser@58dfaa8437`、`auto-down@ec81459e1b`。无链接，`P=~/autostack/plan-artifacts/plan-1530` 已独立登记。按共同制备步骤另核 1510 工具和库，七项 SHA 一致，显式打包 0.49 s，独立校验 0.11 s。SDK 摘要 `2d33ca91844c6757880b4a3da26598b2d65101c4aa275ea4fafca555bf127bf7`。与 1520、1526 分离。
+
+### 2026-12-29 · Spark 工作交接
+
+`stage: work` · PLAN-1530 r1 · T-01～04 / AC-01～03 · `outcome: pass` · `next: review`。仅预研。专树 `~/autostack/.wt/lang-1530/auto-lang`，分支 `plan-1530-dev`，基面 `0bdc9c67ec848a11f94d681a83409d5ed3782581`，冻结 `f762c28573884dc11e171d01340cc883c4fea9e6`。仅 `tests/m9/facts/` 五个新文件，差异格式检查通过，专树净。组内只读 `auto-down@ec81459e1b`、`auto-parser@58dfaa8437`。未改默认、产品代码、既有测试、规范、Windows 输入或收据。无固定组及自动批量回归，E 后按实际交付核整十批次。
+
+- 已核三案均由同一基面分出，三份独立复审文档提交 `67013b4bfb`、`457af4d379`、`a9a2198343` 对应实施提交 `6a81dfe50f38f04d8866aca1fd47181844d1812d`、`f7331789d7440cac9eb75185ac6d713293ad0e2e`、`89c6f29aa2c8848274262d8f4430a7bb2a3ba4b4`。1529 使用 F-01 修复后版本。三案共读取 4+4+3 份 Git 普通文件。共用宿主 6 份文件与各实施提交一致。`sources.json` SHA-256 `5a0b68cf237de87754908c823fbc6d4e4833a54a01f149eef8476feea5a60945`，`queries.json` 为 `27478266247211b09819b00d42c7a6e00e558794a594c03bcbfbc6456fc7ad0c`。每轮独立导出，复核脚本、语料、锁、应用工具和导入文件，未借用上游工作区或暂存件。
+- `P=$HOME/autostack/plan-artifacts/plan-1530`，`export AUTO_PLAN_ARTIFACTS="$P" TMPDIR="$P/tmp" CLI="$PWD/target/debug/examples/m8-aace-cli" SDK="$P/prep/sdk"`。设置 `ulimit -s 32768`，`export ACE_LINUX_ELF_LINKER="$(rustc --print sysroot)/lib/rustlib/aarch64-unknown-linux-gnu/bin/gcc-ld/ld.lld"`，PATH 需 strace。制备沿用 1510 定版输入，显式本案路径，组装 0.49 s、校验 0.11 s。dev `cargo --config 'profile.dev.package.sha2.opt-level=2' build --offline --locked -p auto-lang-ace-host --example m8-aace-cli` 用时 61.66 s，退出 0，保留原有依赖告警。CLI SHA-256 `02a04a1b9c63de6228f6b63e328a43a000efe52e701cd0074db9ae8b3cd64e1a`，SDK 摘要 `2d33ca91844c6757880b4a3da26598b2d65101c4aa275ea4fafca555bf127bf7`，前端 `4721173dc13c1efd2df0b1aea64bd333e00a701471c263273a5c24536a8c3129`，五份已生成源码、手写零。宿主与目标均为 aarch64-unknown-linux-gnu。
+
+**§6 专树实测。** 两命令均退出 0，复审改用新输出根。定向脚本无统一组排队。1520 同期仅低优先级探针，无正式计量。单元临时文件由用例回收，集成输出按案留存。无跳过，未执行后续产品验收。首轮 5 项单测与完整重放用时 0.036738801 / 5.264174328 s，补两项反控及编辑交接断言后结果如下。
+
+- 单元 7/7 含发现与进程 0.035585654 s，发现未单计。test_bijection、test_cache_and_denials、test_identity、test_missing_evidence、test_occurrence_authentication、test_provenance、test_read_sets 各 0.000308169、0.000236567、0.001580157、0.000020976、0.000037009、0.000045105、0.000113811 s。真实入口附加错交 1529 首轮提交、越界文件、错 CLI，各拒绝于建目录前，0.074502484、0.073648109、0.059260681 s。
+- 显式集成含子进程总计 5.163610633 s，脚本内部 5.136007993 s，预核 0.125776928 s。1527 锚点、1528 全版干净与重开、1529 模型 22+9 从 Git 导出及实跑各 1.891540521、2.805660564、0.063593073 s。`$P/replay/facts.json` SHA-256 `350ec61e040d88f133f82cc3c972371ba214a3208d540409bbba491e46fa80f4`。两份工作表逐字节一致，1364 三处位置与 §5 一致，首尾同键。ABC SHA-256 `055114c78a953b2c484f32180dc63bafca6a9fceef71d3fe2df1ff7d11e628ae`，原生 guard 得 42，SDK AAV 在第 19 步 `av.trap.unsupported`，不计成功。
+- base / shift / body / signature / missing / restore 每组 3 个位置，查询分别用时 0.000172677、0.000163205、0.000154100、0.000152597、0.000121475、0.000147924 s。原文及恢复后模型 42/43/42，移位后仅复用值，改体 43/44/43，改签名需要重新读取，撤销声明后仅第二处冲突，不产整体值。许可撤销后拒答，恢复与干净重算一致。真实 AAC 有工作表时可读本地签名，无工作表时报可见性未决。逐调用约束证据、效果与借用证明不足，18 个真实求值请求均阻止。人工模型没有外部调用接口。
+- 三项独立 SDK CTE 用时 0.028499812、0.039780835、0.063920747 s。按 §6 跑 `run_sdk_aac` 与 `run_sdk_aav_cte`，4 步退出 0 得 i32:42，11 步退出 3 得 cte.foreign-forbidden，燃料 2000 时第 2001 步退出 2 得 av.resource.instr-steps。外调和存活均零，只证明现行 AAV 行为。
+
+**E 后正式复验顺序。** 先重建已接管工具。可采用 1527～1529 已核语料、跨度、负控与独立判据。需改写模型读取器接实际编译器事实并逐轮对照干净重算。缺证和未支持项保留如下。
+
+1. M9 先重跑 1527 的混合实例、名义约束、嵌套及诊断跨度，补逐槽成功和拒绝依据。
+2. 再跑 1528 三处绑定、签名与体的版本和编辑恢复，检查真实缓存，复现并定位 AAV 与原生差异。
+3. 重跑 1529 调用失败的原子性、跨挂起和跨线程反例，补真实借用流、释放与终态观测。
+4. 1530 在同一基面核实例和效果来源，补纯度与权限事实，重验跨案失效。M10 再接真实反射与求值入口，复跑本案三项独立 CTE 并核新入口拒绝与清理，保留既有 AMP 边界。
+
+`stage: work` · PLAN-1530 r1 · `outcome: pass`（预研取证）· `execution_done` · 冻结 `f762c28573884dc11e171d01340cc883c4fea9e6`。已知产品差距不计语义通过。规范增量为空，`next: review`。
 
 ## 10. 待澄清事项
 
