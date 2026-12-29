@@ -430,7 +430,9 @@ pub(crate) fn project_program_with_caps_and_specs(
             attributed.is_none_or(|(wrapper, _)| attribute_targets_av(p, tree, snap, wrapper));
         let (attribute_params, test, single, _) = attributed
             .map_or_else(Default::default, |(wrapper, _)| {
-                eng.project_decl_attributes(wrapper, node, av_visible)
+                // Package projection shares the Auto profile, but defers templates.
+                let standalone = profile == SourceProfile::Auto && !defer_templates && !age_face;
+                eng.project_decl_attributes(wrapper, node, av_visible, standalone)
             });
         if !av_visible {
             continue;
@@ -10888,6 +10890,7 @@ impl<'a> Engine<'a> {
         wrapper: u32,
         owner: u32,
         av_visible: bool,
+        standalone: bool,
     ) -> (Vec<TypeParamDecl>, Option<Span>, bool, bool) {
         let kind = self.cx.tree.kind(owner);
         let function = kind == self.cx.k.fn_item;
@@ -10947,9 +10950,16 @@ impl<'a> Engine<'a> {
                     "source.attribute-position",
                     "`async` marks a function and takes no arguments".into(),
                 ))
+            } else if name == "ct_fields"
+                && (!standalone || !av_visible || !record || self.is_type_alias(owner))
+            {
+                Some((
+                    "source.attribute-position",
+                    "`ct_fields` requires a visible record in a standalone Auto source".into(),
+                ))
             } else if matches!(
                 name.as_str(),
-                "api" | "export" | "derive" | "serde" | "tokio" | "allow" | "cfg"
+                "ct_fields" | "api" | "export" | "derive" | "serde" | "tokio" | "allow" | "cfg"
             ) {
                 if let Err(diagnostic) =
                     self.project_host_attribute(owner, &name, span, args, av_visible)
@@ -11140,6 +11150,40 @@ impl<'a> Engine<'a> {
             ));
         };
         let kind = match name {
+            "ct_fields" => {
+                let values = self.annotation_values(args);
+                if values.len() > 16 {
+                    return Err(error(
+                        "source.cte.budget",
+                        "`ct_fields` permits at most eight rounds",
+                    ));
+                }
+                if values.is_empty() || values.len() % 2 != 0 {
+                    return Err(error(
+                        "source.attribute-argument",
+                        "`ct_fields` expects pairs of record and field templates",
+                    ));
+                }
+                let mut templates = Vec::with_capacity(values.len());
+                let bad_arg = || {
+                    error(
+                        "source.attribute-argument",
+                        "`ct_fields` expects positional string literals",
+                    )
+                };
+                for arg in values {
+                    if self.cx.field_child(arg, "key").is_some() {
+                        return Err(bad_arg());
+                    }
+                    let node = self.cx.field_child(arg, "value").expect("attribute value");
+                    let expr = self.project_expr_sync(node);
+                    let ExprKind::StrLit(value) = &expr.kind else {
+                        return Err(bad_arg());
+                    };
+                    templates.push(value.clone());
+                }
+                SourceAnnotationKind::CtFields { templates }
+            }
             "api" => {
                 let mut method = "GET".to_string();
                 let mut path = "/".to_string();
@@ -11261,7 +11305,7 @@ impl<'a> Engine<'a> {
         let mut params = Vec::new();
         if attributed.is_some() {
             let visible = attribute_targets_av(self.cx.p, self.cx.tree, self.cx.snap, wrapper);
-            (params, _, _, _) = self.project_decl_attributes(wrapper, node, visible);
+            (params, _, _, _) = self.project_decl_attributes(wrapper, node, visible, false);
             if !visible {
                 return None;
             }
@@ -13134,7 +13178,7 @@ impl<'a> Engine<'a> {
             {
                 let mut readonly = false;
                 if self.cx.field_child(c, "attribute").is_some() {
-                    (_, _, _, readonly) = self.project_decl_attributes(c, c, true);
+                    (_, _, _, readonly) = self.project_decl_attributes(c, c, true, false);
                 }
                 let fname_leaf = self.cx.field_child(c, "name").expect("field name");
                 let fname = ident_of(&mut self.cx, fname_leaf);

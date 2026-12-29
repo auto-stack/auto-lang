@@ -31,6 +31,10 @@ pub struct SourceAnnotation {
 
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub enum SourceAnnotationKind {
+    /// Alternating record-name and field-name templates in round order.
+    CtFields {
+        templates: Vec<String>,
+    },
     Api {
         method: String,
         path: String,
