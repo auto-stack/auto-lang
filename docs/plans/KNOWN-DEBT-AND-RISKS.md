@@ -8610,7 +8610,8 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 ## D-1520-01 · SDK 原生文本工程的能力请求与 ABC 不一致（OPEN，2026-12-29，Spark）
 
 - [1520 §9](1520-aace-native-baseline.md) 的 `text` 对照为 `fn main() int { return "abc".len() + 39 }`。1510 SDK 及独立重建的实验 SDK 均生成 profile 3 ABC，声明 `ac.runtime.text.v1`。CLI 发送的 AQ01 能力列表为空，Bridge 报 `bridge.capability`，未生成 ELF。历史 D-1400-07 涉及测试端的请求，此处是 `m8-aace-cli build` 实际入口。
-- **跟进与关闭**　由 CLI 与 Bridge 负责人复核接管版的能力约定。保留准入拒绝负控，验证合法文本工程按合同路由，独立执行得 42 后才纳入可计时集合。保留拒绝记录，不放宽权限。此项不改变 1526 当前验证清单。
+- **隔离复现**　[1520 §9](1520-aace-native-baseline.md) 追到两个位置。相同 ABC 在 CLI 的 run 下得 42。build 在 `invoke_sdk_bridge` 中构造空能力列表。仅在独立重放请求中声明该样本的纯文本能力后，Bridge 返回 5 个对象并指定 text。按该版 CLI 的链接参数只给 collections 分支附库，缺少 `ac_rt_text_scalars`。同序另加 SDK 的 `libac_text_runtime.a`，静态 ELF 得 42。以上仅为定位证据，原 CLI 仍失败。
+- **跟进与关闭**　由 CLI 与 Bridge 负责人复核接管版的能力约定和文本库选择。保留准入拒绝负控，验证合法文本工程按合同路由，独立执行得 42 后才纳入可计时集合。保留拒绝记录，不放宽权限。此项不改变 1526 当前验证清单。
 
 ## D-1527-01 · 泛型名义约束错误缺少调用位置（OPEN，2026-12-29，Spark 预研）
 

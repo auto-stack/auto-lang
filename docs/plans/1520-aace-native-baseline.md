@@ -226,6 +226,31 @@ cargo t ace-aac-gen1 ace-aac-bridge ace-aac-frontend ace-facade
 - replay 按原序各 1.146172264 / 1.165785068 / 1.150210765 / 1.252755287 / 0.856925615 / 0.504995365 / 1.152304661 / 1.154226294 / 0.734761764 / 0.432652944 / 0.478121472 s。
 - 驱动离线测试 17/17 通过，执行 0.027 s，总计 0.119 s。逐项 0.000151408 / 0.000978147 / 0.011663792 / 0.010538205 / 0.000863043 / 0.000054880 / 0.000070928 / 0.000704690 / 0.000092368 / 0.000450705 / 0.000102769 / 0.000518273 / 0.000130032 / 0.000087281 / 0.000074688 / 0.000169824 / 0.000149697 s。
 
+### 2026-12-29 · V-01 的 Bridge 复核与文本工程定位
+
+**集合请求。** 专树 `12932e5776` 新增 `scripts/aace_bridge_witness.py`。按专树重建指南 §6，以 intervals 与 bound 的独立控制摘要分别重放原始 AQ01。原 worker 3911346 / 3930757，GDB 自启子进程 3941206 / 3941778。调试、普通两路均与各自原 AR01 逐字节相同。两份控制来源不同，SDK、ABC、21 个符号的调用次数和四个对象相同。入口、支持、退出垫片、包装对象各 1880 / 1336 / 1288 / 1368 B。P/bridge-witness/check5 和 check6 的 witness.json 摘要前缀分别为 `f6c6b7a2fe51` 和 `76c03a92d1d1`，命令各 0.751 / 0.750 s。
+
+- 两轮各 78 个停点、39 次调用、3 个 builder 组合区间。布局准入在 admit 和 emit 里各一次。三个 compile 都进入 optimize。各区间从子进程 schedstat 读取 CPU 时间，减去直接子区间后合计 14.699632 / 8.571152 ms，与 execute 相等。普通 worker 墙时 8.589635 / 8.721139 ms，调试器全程 265.192606 / 264.430894 ms。断点开销显著，`timing_eligible=false`。仅对这一集合请求核实调用路径，不能换算未插桩性能或自举成本。
+- 对真实收据移除返回、交叉区间、换 PID、改变响应对象、改变对象后只更新帧校验，五次分别在 0.000019744 / 0.000021168 / 0.000009600 / 0.000001040 / 0.006182237 s 拒绝。错误外部控制摘要在 0.096 s 拒绝，无输出目录。
+
+**D-1520-01 仍开放。** 专树 `e8aa0b1cc01ca91ba6bcc52d3c491e249baf7525`。以 bound 的同源文本工程、SDK 和 CLI 执行 `--ace-impl=auto --sdk-root "$SDK" --cache-dir "$CACHE" run --project "$PROJ"`，再执行同工程 `build --project "$PROJ" --out "$OUT" --verify-run`。P/text-gap/cli 下独立缓存。run 0.503 s 返回 i32:42，5 步，live=0。build 0.489 s，退出 3，`bridge.capability`，无 ELF。两份 271 B ABC 逐字节相同，SHA-256 `ed7981ec2ce54008b9f5830267c57f470b12f04354ff0640518d1d77306d07f1`，均无 RACE 或 project.rs 调用。
+
+- P/text-gap/isolate.py 首轮用相对 Cargo.lock 被路径检查拒绝，0.110 s。改用专树绝对路径，整轮 0.265 s。直接 AAV 执行同 ABC 得 42，0.007634702 s。原样重放拒绝 0.001993859 s。仅按这个样本显式请求纯文本能力 `ac.runtime.text.v1`，0.007919006 s 得 text 的 5 个对象共 7904 B。照原 CLI 顺序链接缺少 `ac_rt_text_scalars`，0.021295782 s 退出 1。只加同 SDK 已登记的 `libac_text_runtime.a`，0.012250838 s 链接成功，独立执行 0.001379954 s 得 42。这个对照没有改写原 CLI 的结果或能力策略。
+- 按指南 §7 的 `--text-gap` 固化以上两个反控。首轮 0.381 s，终轮 0.390 s，诊断收据字节一致。静态 ARM64 ELF 671648 B，SHA-256 `c45edca1e23d6d316080bb5f9f8fcaa9d00b3bdd902df85b88641f75f1994377`，与独立试验相同。终版集合对照另跑 0.739 s，仍为 39 次调用、42 个区间、4 个原对象。原 SDK 文本构建仍不得计作成功。
+- `python3 -B scripts/test_aace_bridge_witness.py` 初版 6/6，0.097 s。终版 7/7，0.015 s 执行、整命令 0.114 s，逐项为 0.000267920 / 0.000175457 / 0.000089216 / 0.000113920 / 0.001449443 / 0.012633573 / 0.000149920 s。附加能力、已声明请求、其他 profile 与截断数据均拒绝。7 段 Bash 语法和 3 个相对链接通过，`git diff --check 741b545aaa..HEAD` 通过。
+- `python3 -B scripts/fixed-tests.py ace-aac-gen1 ace-aac-bridge ace-aac-frontend ace-facade --select-only` 0.073 s 仅选中 4 组，results 为空、gate_passed=false，未运行固定组。以上验证未单计发现和清理。证据、可删除缓存仍由本案持有。
+
+### 2026-12-29 · 无追踪 Boot-2 终态及待决条件
+
+`stage: work` · PLAN-1520 r1 · `outcome: needs_replan`（V-02 后代制备条件）· `status: executing`。仍在 T-02 / AC-01，当前完成 1/6。专树 `plan-1520-dev@e8aa0b1cc01ca91ba6bcc52d3c491e249baf7525`，基面及两个只读依赖同启动记录。等待确认期间未改预算，未签发后代或正式基线收据。
+
+- 用独立运行库那一轮的 Compiler-1，在 `81911fe093` 启动 `nice -n 19 taskset -c 15-19 python3 -B scripts/aace_native_cycle.py --suite generation --number 2 --kind boot --root "$P/dev-runtime/generations" --parent-sha256 69d94e31b7734b9c226f762ebae527f112b27180d57a03c0bb31b68001a3fd8b`。不带 strace，与 Compiler-2 使用相同父件。外部摘要与首代发布 stdout、experiment.json 一致。Gen-next 使用 linux-arm64、--no-cache，运行预算与步数不变。
+- 11:16:06～11:31:12。gen-next 报 `gen-next.compile: compiler exited Timeout { after: 900.15173533s }`，整命令 906.189 s，退出 1。与 P/verified/boot-1 的 92 份项目源码共 3842322 B 逐字节一致。PID 3926252 结束前最后观察 rchar=4003372、wchar=0，结束后无残留进程。仅有 s-project，无编译报告、ABC、ELF、新收据或 pin。无追踪不据此宣称观察到后端调用次数。期间另有仅针对 SDK 重放的脚本提交，终态据子进程原始错误、退出码和目录核实，不以 Python 回溯行号判定。
+- 两次 Compiler-2 与此次 Boot-2 均在原上限超时。样本的工具和追踪条件不全相同，不能相互换算，不能用一次失败否定固定点，也不能以历史固定点替代本案验收。对照 [1525 §9](archive/1525-ace-three-gen-preparation-recovery.md)，其 Gen3 两轮 Compiler / Boot 依次 1460.87 / 1515.70 s 和 1441.14 / 1495.85 s，制备窗口为 3600 s，见 `tests/aac-gen1/examples/prepare_m7_c1_three_gen.rs`。此处仅说明原 900 s 可能截断制备，未证明 1520 能在 3600 s 完成。
+- 尚未运行完整代际和 baseline 套件。T-03 的独立诊断不替代其整项验收。T-04 两组正式 A/A、D/B/M、影响组并集、T-05 独立复审、T-06 交付与批量回归均待办。保留在途专树及登记材料，不合并或推送。1526 和 Windows 验证独立，M9 四案维持各自分支，M8.5-E 签收后才复验。
+
 ## 10. 待澄清事项
+
+**待用户确认 V-02 后代制备条件。** 建议保留 r1 的 900 s 基线与三次失败。仅对后代实验制备单列 3600 s 窗口，在独立新根从已验种子重建，另报制备、编译和探针结果，不替代 900 s 基线，不变更产品、普通认证、工程预算或 Windows 验收。未确认前不启用，T-02 不勾选。
 
 T-01 已核历史起点、入口和 hosted 样本。T-02 由实验父代负责人核完整过渡链与独立 SDK，T-04 再核独占计时窗口。缺失时保持待验。
