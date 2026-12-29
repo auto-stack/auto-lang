@@ -1,8 +1,11 @@
 """Offline checks only. Explicit integration runs use prepared tools."""
 import copy
+import json
+import tempfile
 import time
 import unittest
 from pathlib import Path
+from unittest.mock import Mock, patch
 
 import aace_native_cycle as cycle
 
@@ -25,6 +28,22 @@ class Controls(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "generation"):
             cycle.cold_command(root, 0, "boot")
 
+    def test_invalid_generation_never_pins_parent(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            child = root / "compiler-1"
+            child.mkdir()
+            receipt = child / "experiment.json"
+            receipt.write_text("{}")
+            line = ("experiment compiler ok compile_ms=1 bridge_ms=2 link_ms=3 "
+                    "probe_ms=4 object_bytes=5 receipt_sha256=" + cycle.sha(receipt))
+            with patch.object(cycle, "check_generation", return_value={"probe": "ok"}):
+                for bad in [line.replace(" ok ", " wrong "), line.replace("bytes=5", "bytes=0"),
+                            line.replace("compile_ms=1", "compile_ms=-1"), line[:-1]]:
+                    with self.assertRaises(ValueError):
+                        cycle.accept_generation(root, 1, "compiler", bad)
+                    self.assertFalse((root / "compiler-1.pin").exists())
+
     def test_isolation(self):
         root = Path("/example")
         self.assertEqual(cycle.local(root / "one", root), root / "one")
@@ -39,36 +58,99 @@ class Controls(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "overlapping"):
                 cycle.disjoint(path, root / "sdk")
 
+    def test_complete_subject(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp).resolve()
+            (project / "std").mkdir()
+            modules = ["main", "helper", "std/core"]
+            for name in modules:
+                (project / (name + ".at")).write_text(name)
+            before = cycle.subject_digest(project, modules)
+            self.assertNotEqual(before, cycle.subject_digest(project, modules[::-1]))
+            for name in modules:
+                path = project / (name + ".at")
+                path.write_text("other")
+                self.assertNotEqual(before, cycle.subject_digest(project, modules))
+                path.write_text(name)
+            (project / "stray").touch()
+            with self.assertRaisesRegex(ValueError, "unexpected project file"):
+                cycle.subject_digest(project, modules)
+
+    def test_bad_sdk_rejected_before_launch(self):
+        rec = dict(schema="m8.aace-cli-receipt/1", ok=False, ace_impl="auto", origin="cli_flag",
+                   command="build", sdk_probed=True, project_rs_invocations=0, race_invocations=0,
+                   aace_invocations=0, error=dict(code="aace.sdk/digest-mismatch",
+                   message="bin/aac1053-compile.exe SHA-256 mismatch: expected `one`, found `two`"))
+        cycle.check_corrupt(rec, "two", "one")
+        for k, v in (("aace_invocations", 1), ("project_rs_invocations", 1), ("race_invocations", 1),
+                     ("elf_path", "stale"), ("sdk_probed", False), ("ok", True)):
+            with self.assertRaisesRegex(ValueError, "wrong SDK"):
+                cycle.check_corrupt({**rec, k: v}, "two", "one")
+        with self.assertRaisesRegex(ValueError, "wrong SDK"):
+            cycle.check_corrupt(rec, "one", "two")
+
     def test_interleaved(self):
-        trace = [r'30 execve("\x2f\x61", [] <unfinished ...>',
-                 "31 write(4, ... <unfinished ...>",
-                 "30 <... execve resumed>) = 0", "31 <... write resumed>) = 21"]
+        trace = [r'30 execve("\x2f\x61", ["\x2f\x61"], [] <unfinished ...>',
+                 r'31 write(4, "\x61", 1 <unfinished ...>',
+                 "30 <... execve resumed>) = 0", "31 <... write resumed>) = 1"]
         trace.insert(2, "32 ???( <unfinished ...>")
-        self.assertEqual(cycle.trace_events(trace), ([Path("/a")], []))
+        self.assertEqual(cycle.trace_events(trace), ([(30, Path("/a"), ["/a"], {})], {}, {}, [(31, 4, b"a")]))
         with self.assertRaisesRegex(ValueError, "incomplete"):
             cycle.trace_events(trace[:-1])
         with self.assertRaisesRegex(ValueError, "exec failed"):
             cycle.trace_events([trace[0], trace[3].replace("= 0", "= -1")])
+        with self.assertRaisesRegex(ValueError, "incomplete write"):
+            cycle.trace_events([r'31 write(4, "\x61"..., 10) = 10'])
+
+    def test_processes(self):
+        trace = [r'10 execve("\x2f\x61", ["\x2f\x61"], []) = 0',
+                 "10 clone3({flags=CLONE_VM|CLONE_VFORK}, 88) = -1 ENOSYS (unsupported)",
+                 "10 clone(flags=CLONE_VM|CLONE_VFORK|SIGCHLD <unfinished ...>",
+                 r'20 execve("\x2f\x62", ["\x2f\x62"], ["\x41\x3d\x31"]) = 0',
+                 "10 <... clone resumed>) = 20", "20 +++ exited with 0 +++", "10 +++ exited with 1 +++"]
+        commands = [Path("/a"), Path("/b")]
+        parsed = cycle.trace_events(trace)
+        self.assertEqual(parsed[0][1][3], {"A": "1"})
+        self.assertEqual(cycle.check_processes(parsed, commands, 1, None)[1]["pid"], 20)
+        for idx, value in [(2, "11 clone(flags=SIGCHLD <unfinished ...>"),
+                           (4, "10 <... clone resumed>) = 21"), (5, "20 +++ exited with 1 +++")]:
+            other = trace.copy()
+            other[idx] = value
+            with self.assertRaises(ValueError):
+                cycle.check_processes(cycle.trace_events(other), commands, 1, None)
 
     def test_first_error(self):
         case = next(c for c in cycle.CASES if c[0] == "arity")
         first = dict(code="source.argument", stage="resolve", location="module=0 span=66..82")
         report = "ERROR source.argument 0 66..82 resolve"
         cycle.rejection(case, {"diagnostics": [first]}, report)
+        with self.assertRaisesRegex(ValueError, "wrong first"):
+            cycle.rejection(case, {"diagnostics": [first]}, report.replace("resolve", "semantic"))
         for key in first:
             wrong = {**first, key: "wrong"}
             with self.assertRaisesRegex(ValueError, "wrong first"):
                 cycle.rejection(case, {"diagnostics": [wrong, first]}, report)
 
-    def test_hosted(self):
+    def hosted(self):
         abc = b"AVAD\x03\x00\x04\x00"
-        request = dict(mode="native_hosted_collections", owner="app.main",
+        blake3 = cycle.recovery.b4_verify.blake3_hash
+        source = blake3(abc)
+        inputs = dict(source=abc, grammar=b"g", passes=b"a", stdlib=b"s", dependencies=b"d")
+        manifest = dict(frontend_digest="g", tools={"aac": {"sha256": "a"}}, stdlib_digest="s", sdk_digest="d")
+        request = dict(id=list(source[:16]), mode="native_hosted_collections", owner="app.main",
+                       inputs={k: list(blake3(v)) for k, v in inputs.items()},
+                       capabilities=[], globals=[], initializers=[],
                        mir_schema="auto.mir.av-collections/1",
                        domains=dict(build=cycle.TARGET, host=cycle.TARGET, target=cycle.TARGET,
                                     abi="mn.collections.cell/3", execution="native-hosted-collections"),
-                       options=dict(remaining_ms=30000, lang_nonce=1))
+                       options=dict(remaining_ms=30000, lang_nonce=int.from_bytes(source[:8], "little") | 1))
+        return abc, manifest, request
+
+    def test_hosted(self):
+        abc, _, request = self.hosted()
         self.assertEqual(cycle.route([(request, abc)], abc, True)["profile"], 4)
         for key, field, wrong in [("domains", "abi", "unknown"), ("options", "lang_nonce", 0),
+                                  ("options", "lang_nonce", request["options"]["lang_nonce"] ^ 2),
                                   ("options", "remaining_ms", 180000)]:
             other = copy.deepcopy(request)
             other[key][field] = wrong
@@ -76,6 +158,49 @@ class Controls(unittest.TestCase):
                 cycle.route([(other, abc)], abc, True)
         with self.assertRaisesRegex(ValueError, "wrong ABC"):
             cycle.route([(request, abc)], abc + b"x", True)
+        with self.assertRaisesRegex(ValueError, "route"):
+            cycle.route([({**request, "id": []}, abc)], abc, True)
+
+    def test_exchange(self):
+        def frame(magic, meta, payload):
+            raw = json.dumps(meta).encode()
+            size = len(raw).to_bytes(4, "little") + len(payload).to_bytes(4, "little")
+            return magic + size + cycle.recovery.b4_verify.blake3_hash(size + raw + payload) + raw + payload
+
+        abc, manifest, request = self.hosted()
+        aq = frame(b"AQ01", request, abc)
+        reply = dict(id=request["id"], request_hash=list(aq[12:44]), outcome={"status": "objects"})
+        ar = frame(b"AR01", reply, b"objects")
+
+        def observed(aq, ar, sender=11, worker=13):
+            writes = [(sender, 4, aq), (worker, 1, ar[:22]), (worker, 1, ar[22:])]
+            return [(11,), (12,), (13,)], {}, {}, writes
+
+        trace = observed(aq, ar)
+        self.assertEqual(cycle.exchange(trace, abc, manifest, True)[2], b"objects")
+        with self.assertRaisesRegex(ValueError, "AQ01 inputs"):
+            cycle.exchange(trace, abc, {**manifest, "sdk_digest": "changed"}, True)
+        for key in ["id", "request_hash"]:
+            other = frame(b"AR01", {**reply, key: []}, b"objects")
+            with self.assertRaisesRegex(ValueError, "AR01 identity"):
+                cycle.exchange(observed(aq, other), abc, manifest, True)
+        for other in [observed(aq, ar, sender=12), observed(aq, ar, worker=12), observed(aq[:-1], ar),
+                      observed(aq, ar[:-1] + b"!"), observed(aq[:-1] + b"!", ar), observed(aq, ar + ar)]:
+            with self.assertRaises(ValueError):
+                cycle.exchange(other, abc, manifest, True)
+
+    def test_object_order(self):
+        directory = Mock()
+        # Real Path sorting is lexicographic, 00 wrapper then 01 unit.
+        directory.glob.return_value = [Path("00.o"), Path("01.o")]
+        blake3 = cycle.recovery.b4_verify.blake3_hash
+        outcome = dict(status="objects", runtime="collections", units=[dict(len=1, hash=list(blake3(b"u")))],
+                       wrapper=dict(len=1, hash=list(blake3(b"w"))))
+        with patch.object(Path, "read_bytes", side_effect=[b"u", b"w"] * 3):
+            cycle.check_objects(outcome, b"uw", directory, True)
+            for bad in [b"uw!", b"wu"]:
+                with self.assertRaises(ValueError):
+                    cycle.check_objects(outcome, bad, directory, True)
 
 
 if __name__ == "__main__":

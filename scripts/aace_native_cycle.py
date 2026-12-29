@@ -20,6 +20,12 @@ import m8_sdk_package as package
 REPO = Path(__file__).resolve().parents[1]
 SEED = "d0322cf68e806fb04f0b744d579da8e97b8b13cbf4900db6144b6c83c3478124"
 TARGET = "aarch64-unknown-linux-gnu"
+# Independently materialized from this Plan's reviewed subject (T-01). A new
+# subject needs a new preflight, never derive this baseline from a child ELF.
+SUBJECTS = {
+    "compiler": "36cadadde7432210c7c918db2dde4cb865063db8e1a395b538faa187540628d5",
+    "boot": "ad3328da86530fdb988268d61e2859008fe9bbdcceaf15db42d13da2601d1a18",
+}
 
 
 def require(ok, detail):
@@ -64,7 +70,7 @@ def freeze(source, dest):
     return expected
 
 
-def prepare(root, seed, linker):
+def prepare(root, seed, linker, runtime=None):
     """Pin an admitted historical seed. All other inputs are local dev builds."""
     recovery.admit_seed_binary(seed, expected_sha256=SEED)
     require(sha(seed) == SEED, "unverified seed")
@@ -78,7 +84,7 @@ def prepare(root, seed, linker):
         "seed_sha256": freeze(seed, start / "compiler.elf"),
         "bridge_sha256": freeze(debug / "ace-aac-bridge", start / "bridge"),
         "gen_next_sha256": freeze(debug / "gen-next", root / "gen-next"),
-        "runtime_sha256": freeze(REPO / "target/runtime-dev/libace_collections_runtime.a",
+        "runtime_sha256": freeze(runtime or REPO / "target/runtime-dev/libace_collections_runtime.a",
                                  start / "collections.a"),
         "lld_sha256": sha(linker),
         "rust_lld_sha256": sha(linker.parents[1] / "rust-lld"),
@@ -86,6 +92,7 @@ def prepare(root, seed, linker):
     }
     require(identity["seed_sha256"] == SEED, "seed changed during admission")
     write(start / "experiment.json", identity)
+    write(root / "seed.pin", sha(start / "experiment.json"))
     return identity
 
 
@@ -100,7 +107,43 @@ def cold_command(root, generation, kind, *, fresh=True):
             *(["--compiler-entry"] if kind == "compiler" else []), str(parent), str(child)]
 
 
-def check_generation(root, number, kind):
+def generation_env(root, number):
+    parent = "seed" if number == 1 else f"compiler-{number - 1}"
+    pin = json.loads((root / (parent + ".pin")).read_bytes())
+    require(sha(root / parent / "experiment.json") == pin, "changed parent receipt")
+    env = {key: os.environ[key] for key in ("AUTO_PLAN_ARTIFACTS", "TMPDIR", "ACE_LINUX_ELF_LINKER")}
+    return dict(env, ACE_AAC_COLLECTIONS_LIB=str(root / "seed/collections.a"),
+                ACE_EXPERIMENT_PARENT_SHA256=pin, PATH="/usr/bin:/bin", LC_ALL="C")
+
+
+def accept_generation(root, number, kind, line):
+    child = root / f"{kind}-{number}"
+    tag, name, probe, *pairs = line.strip().split()
+    values = dict(item.split("=", 1) for item in pairs)
+    require(tag == "experiment" and name == kind and len(pairs) == 6 and
+            set(values) == {"compile_ms", "bridge_ms", "link_ms", "probe_ms", "object_bytes",
+                            "receipt_sha256"}, "incomplete generation")
+    pin = values.pop("receipt_sha256")
+    require(pin == sha(child / "experiment.json"), "changed publication")
+    rec = check_generation(root, number, kind, published=pin)
+    require(probe == rec["probe"], "probe identity")
+    stages = {k: int(v) for k, v in values.items()}
+    require(min(stages.values()) >= 0 and stages["object_bytes"] > 0, "invalid measurement")
+    result = dict(stages, receipt=pin, abc_bytes=(child / "s.abc").stat().st_size,
+                  elf_bytes=(child / rec["image"]).stat().st_size, image=rec["image_sha256"],
+                  abc=rec["abc_sha256"], source=rec["source"])
+    # Only a verified publication may become the next invocation's parent.
+    write(root / (child.name + ".pin"), pin)
+    return result
+
+
+def subject_digest(project, modules):
+    names = {path.relative_to(project).as_posix() for path in project.rglob("*")}
+    require(names == {"std", *(m + ".at" for m in modules)}, "unexpected project file")
+    return digest("".join(f"{m} {sha(project / (m + '.at'))}\n" for m in modules).encode())
+
+
+def check_generation(root, number, kind, *, published=None):
     """Check the independent consumer view, including every transition and its probes."""
     cmd = cold_command(root, number, kind, fresh=False)
     parent, child = map(Path, cmd[-2:])
@@ -114,7 +157,15 @@ def check_generation(root, number, kind):
                 and seed["runtime_sha256"] == sha(parent / "collections.a")
                 and seed["gen_next_sha256"] == sha(root / "gen-next")
                 and seed["lock_sha256"] == sha(REPO / "Cargo.lock"), "seed identity")
-    receipt = json.loads((child / "experiment.json").read_bytes())
+    require(sha(parent / "experiment.json") ==
+            json.loads((root / (parent.name + ".pin")).read_bytes()), "unbound parent")
+    if published is None:
+        published = json.loads((root / (child.name + ".pin")).read_bytes())
+    path = child / "experiment.json"
+    require(sha(path) == published, "unbound receipt")
+    raw = path.read_bytes()
+    require(digest(raw) == published, "changed receipt")
+    receipt = json.loads(raw)
     name = kind + ".elf"
     require(receipt["schema"] == "aace-native-generation/2" and receipt["image"] == name
             and receipt["directory"] == str(child)
@@ -132,11 +183,15 @@ def check_generation(root, number, kind):
     actual = sorted(p.relative_to(project).with_suffix("").as_posix()
                     for p in project.rglob("*.at") if p != project / "main.at")
     require(modules == ["main", *actual], "unexpected module closure")
+    require(subject_digest(project, modules) == SUBJECTS[kind], "changed subject")
     locked = sorted((REPO / "tests/aac-syntax/fixtures/aace-frontend/aac").glob("*.at"))
     require(len(locked) == 5 and all(sha(f) == sha(project / f.name) for f in locked),
             "generated frontend")
     if kind == "compiler":
         probe = child / "compiler-smoke/s.abc"
+        require(sha(probe.with_name("main.at")) == digest(b"fn main() int { return 42 }\n")
+                and sha(probe.with_name("compile-report.txt")) ==
+                digest(f"MIR aac.base-mir/1 {probe.stat().st_size}\n".encode()), "probe inputs")
         check = subprocess.run([root / "gen-next", "--blake3", probe],
                                capture_output=True, text=True, check=True, timeout=3)
         require(receipt["probe"] == "compiler-smoke=" + check.stdout.strip(), "compiler probe")
@@ -184,51 +239,135 @@ CASES = (
 
 
 def joined(lines):
-    """A pipe write may start before a traced worker's execve has returned."""
+    """Keep syscall entry order even when a child runs before clone returns."""
     events, pending = [], {}
+    calls = ("execve", "clone", "clone3", "write")
     for line in lines:
         pid, op = line.split(maxsplit=1)
-        # strace --seccomp-bpf can show an unclassified thread exit as
-        # "???( <unfinished ...>". Only join the two requested syscalls.
-        if not op.startswith(("write(", "execve(", "<... write resumed>", "<... execve resumed>")):
-            continue
-        if op.endswith("<unfinished ...>"):
-            require(pid not in pending, "nested syscall")
-            pending[pid] = len(events)
-            events.append(op.removesuffix("<unfinished ...>").rstrip())
+        pid = int(pid)
+        if op.startswith("+++ exited with "):
+            events.append((pid, op))
         elif op.startswith("<... "):
+            name = op.split()[1]
+            if name not in calls:  # seccomp-bpf may also show unclassified thread exits
+                continue
+            require(pid in pending, "orphan syscall")
             idx = pending.pop(pid)
-            require(op.split()[1] == events[idx].split("(")[0], "mismatched syscall")
-            events[idx] += op.split("resumed>", 1)[1]
-        else:
-            events.append(op)
+            before = events[idx][1]
+            require(before.startswith(name + "("), "mismatched syscall")
+            events[idx] = (pid, before + op.split("resumed>", 1)[1])
+        elif op.partition("(")[0] in calls:
+            require(pid not in pending, "nested syscall")
+            if op.endswith("<unfinished ...>"):
+                pending[pid] = len(events)
+                op = op.removesuffix("<unfinished ...>").rstrip()
+            events.append((pid, op))
     require(not pending, "incomplete trace")
     return events
 
 
 def trace_events(lines):
-    """Decode strace -f -xx records for these small projects, fail on truncated frames."""
-    commands, requests = [], []
-    for line in joined(lines):
-        if "execve(" in line or r'"\x41\x51\x30\x31' in line:
-            raw = line.split('"')[1]
-            data = bytes.fromhex(raw.replace("\\x", ""))
-            if "execve(" in line:
-                require(line.endswith("= 0"), f"exec failed: {data!r}")
-                commands.append(Path(data.decode()))
-            else:
-                n = int.from_bytes(data[4:8], "little")
-                size = int.from_bytes(data[8:12], "little")
-                require(len(data) == 44 + n + size and size > 0 and line.endswith(f"= {len(data)}"), "incomplete AQ01")
-                meta = json.loads(data[44:44 + n])
-                requests.append((meta, data[44 + n:]))
-    return commands, requests
+    """Spark strace -f -v -xx. Only the isolated control environment is exposed."""
+    execs, parents, exits, writes = [], {}, {}, []
+
+    def unhex(raw):
+        return bytes.fromhex(raw.replace("\\x", ""))
+
+    for pid, op in joined(lines):
+        if op.startswith("execve("):
+            require(op.endswith("= 0"), f"exec failed: pid={pid}")
+            require("..." not in op, "truncated execve")
+            args, env = op.split("], [", 1)
+            path, *argv = [unhex(s).decode() for s in args.split('"')[1::2]]
+            environment = dict(unhex(s).decode().split("=", 1) for s in env.split('"')[1::2])
+            require(argv and argv[0] == path, "wrong argv[0]")
+            execs.append((pid, Path(path), argv, environment))
+        elif op.startswith("clone"):
+            result = int(op.rsplit("=", 1)[1].split()[0])
+            if result > 0 and "CLONE_THREAD" not in op:
+                require(result not in parents, "duplicate child")
+                parents[result] = pid
+        elif op.startswith("+++"):
+            require(pid not in exits, "duplicate exit")
+            exits[pid] = int(op.split()[3])
+        else:
+            fd = int(op[6:].split(",", 1)[0])
+            data = unhex(op.split('"')[1])
+            require("..." not in op and int(op.rsplit("=", 1)[1]) == len(data), "incomplete write")
+            writes.append((pid, fd, data))
+    return execs, parents, exits, writes
+
+
+def check_processes(trace, commands, rc, expected):
+    execs, parents, exits, _ = trace
+    require([e[1] for e in execs] == commands, "unexpected process chain")
+    pids = [e[0] for e in execs]
+    # Spark's ld.lld execs rust-lld in place. Other commands are direct CLI children.
+    linked = len(pids) == 6
+    if linked:
+        require(pids[3] == pids[4], "linker PID")
+    require(len(set(pids)) == len(pids) - int(linked)
+            and parents == {p: pids[0] for p in pids[1:]}, "wrong child PID")
+    codes = [rc] + [0] * (len(pids) - 1)
+    if linked:
+        codes[-1] = expected
+    require([exits.get(p) for p in pids] == codes, "wrong child exit")
+    return [dict(pid=p, path=str(path), exit=exits[p]) for p, path, _, _ in execs]
+
+
+def bridge_frame(raw, magic):
+    n = int.from_bytes(raw[4:8], "little")
+    size = int.from_bytes(raw[8:12], "little")
+    require(raw.startswith(magic) and n and 44 + n + size == len(raw), f"incomplete {magic!r}")
+    meta, payload = raw[44:44 + n], raw[44 + n:]
+    require(recovery.b4_verify._aq01_body_hash(meta, payload) == raw[12:44], "Bridge checksum")
+    return json.loads(meta), payload
+
+
+def exchange(trace, abc, manifest, hosted):
+    execs, _, _, writes = trace
+    cli, bridge = execs[0][0], execs[2][0]
+    requests = [(p, fd, data) for p, fd, data in writes if data.startswith(b"AQ01")]
+    require(len(requests) == 1 and requests[0][0] == cli and requests[0][1] > 2, "AQ01 writer")
+    request = requests[0][2]
+    # The Bridge writes header, metadata and objects in multiple stdout chunks.
+    response = b"".join(data for p, fd, data in writes if p == bridge and fd == 1)
+    require(all((p, fd) == (bridge, 1) for p, fd, data in writes if data.startswith(b"AR01")),
+            "AR01 writer")
+    meta, payload = bridge_frame(request, b"AQ01")
+    reply, objects = bridge_frame(response, b"AR01")
+    row = route([(meta, payload)], abc, hosted)
+    blake3 = recovery.b4_verify.blake3_hash
+    inputs = dict(source=abc, grammar=manifest["frontend_digest"].encode(),
+                  passes=manifest["tools"]["aac"]["sha256"].encode(),
+                  stdlib=manifest["stdlib_digest"].encode(), dependencies=manifest["sdk_digest"].encode())
+    require(meta["inputs"] == {k: list(blake3(v)) for k, v in inputs.items()}
+            and meta["globals"] == [] and meta["initializers"] == [], "AQ01 inputs")
+    require(reply["id"] == meta["id"] and reply["request_hash"] == list(request[12:44]), "AR01 identity")
+    row.update(requested=meta["capabilities"], bridge=dict(id=bytes(meta["id"]).hex(),
+               nonce=meta["options"]["lang_nonce"], aq01=digest(request), ar01=digest(response)))
+    return row, reply["outcome"], objects
+
+
+def check_objects(outcome, objects, directory, hosted):
+    require(outcome["status"] == "objects" and outcome["units"]
+            and outcome["runtime"] == ("collections" if hosted else "none"), "AR01 outcome")
+    files = sorted(directory.glob("*.o"))
+    require(len(files) == 1 + len(outcome["units"]), "object count")
+    # On the wire wrapper comes last, on disk it is 00-ac_start.o.
+    for part, path in zip([*outcome["units"], outcome["wrapper"]], files[1:] + files[:1]):
+        obj, objects = objects[:part["len"]], objects[part["len"]:]
+        require(len(obj) == part["len"] > 0 and obj == path.read_bytes()
+                and list(recovery.b4_verify.blake3_hash(obj)) == part["hash"], "AR01 object")
+    require(not objects, "extra AR01 bytes")
+    return files
 
 
 def route(requests, abc, hosted):
     require(len(requests) == 1 and requests[0][1] == abc, "wrong ABC in Bridge request")
     meta = requests[0][0]
-    require(len(abc) >= 8, "missing ABC profile")
+    require(len(abc) >= 8 and abc.startswith(b"AVAD"), "missing ABC profile")
+    source = recovery.b4_verify.blake3_hash(abc)
     profile = int.from_bytes(abc[6:8], "little")
     schema = {1: "probe", 2: "data", 3: "owned", 4: "collections", 6: "closures", 7: "entry-unit"}
     require(profile in schema and (not hosted or profile in (4, 6)), "profile")
@@ -240,8 +379,9 @@ def route(requests, abc, hosted):
             and meta["domains"] == dict(build=TARGET, host=TARGET, target=TARGET,
                                         abi=abi, execution=execution)
             and meta["mir_schema"] == f"auto.mir.av-{schema[profile]}/1"
-            and meta["options"]["remaining_ms"] == 30000
-            and meta["options"]["lang_nonce"] % 2 == 1, "Bridge route")
+            and meta["id"] == list(source[:16])
+            and meta["options"] == dict(remaining_ms=30000,
+                                        lang_nonce=int.from_bytes(source[:8], "little") | 1), "Bridge route")
     return {"profile": profile, "mode": mode, "abi": abi}
 
 
@@ -251,13 +391,27 @@ def rejection(case, rec, report):
     start = data.index(token.encode())
     span = f"{start}..{start + len(token.encode())}"
     first = rec["diagnostics"][0]
+    fields = report.splitlines()[0].split(maxsplit=5)
     require(first["code"] == code and first["stage"] == stage
             and first["location"] == f"module={mod} span={span}"
-            and report.splitlines()[0].split()[:4] == ["ERROR", code, str(mod), span],
+            and fields[:4] == ["ERROR", code, str(mod), span]
+            and (len(fields) == 4 and stage == "semantic" or len(fields) > 4 and fields[4] == stage),
             f"wrong first diagnostic: {first}")
 
 
-def consumer(root, sdk, pin, cli, linker):
+def check_corrupt(rec, bad, good):
+    require(rec["schema"] == "m8.aace-cli-receipt/1" and rec["ok"] is False
+            and rec["ace_impl"] == "auto" and rec["origin"] == "cli_flag"
+            and rec["command"] == "build" and rec["sdk_probed"] is True
+            and rec["project_rs_invocations"] == rec["race_invocations"] == rec["aace_invocations"] == 0
+            and not any(k in rec for k in ("elf_path", "abc_sha256", "sdk_digest", "cache_dir"))
+            and rec["error"]["code"] == "aace.sdk/digest-mismatch" and bad != good
+            and "bin/aac1053-compile.exe" in rec["error"]["message"]
+            and rec["error"]["message"].endswith(f"SHA-256 mismatch: expected `{good}`, found `{bad}`"),
+            "wrong SDK rejection")
+
+
+def consumer(root, sdk, pin, cli, linker, *, recover=False):
     """Run a traced control. This lane deliberately produces no timing samples."""
     rust_lld = linker.parents[1] / "rust-lld"
     manifest = json.loads((sdk / "sdk-manifest.json").read_bytes())
@@ -272,6 +426,10 @@ def consumer(root, sdk, pin, cli, linker):
 
     stamp = identities()
     root.mkdir()
+    if recover:
+        # Preserve the input SDK. Only the private copy may be damaged.
+        sdk = shutil.copytree(sdk, root / "private-sdk", symlinks=True)
+        require(stamp == identities(), "bad SDK copy")
     env = {"ACE_LINUX_ELF_LINKER": str(linker), "TMPDIR": os.environ["TMPDIR"],
            "PATH": "/usr/bin:/bin", "LC_ALL": "C"}
 
@@ -287,50 +445,77 @@ def consumer(root, sdk, pin, cli, linker):
             path = project / filename
             if not path.exists() or path.read_bytes() != text.encode():
                 path.write_bytes(text.encode())
+        source = {k: digest(v.encode()) for k, v in files.items()}
+        require(source == {p.name: sha(p) for p in project.iterdir()}, "wrong input project")
         before = set(cache.rglob("build-compile.txt"))
         elf = out / "app.elf"
         argv = [str(cli), "--ace-impl=auto", "--sdk-root", str(sdk), "--cache-dir", str(cache),
                 "build", "--project", str(project), "--out", str(elf), "--verify-run"]
         trace = out / "trace"
-        result = subprocess.run(["strace", "--seccomp-bpf", "-s", "16384", "-f", "-xx", "-e", "trace=execve,write",
+        result = subprocess.run(["strace", "--seccomp-bpf", "-s", "16384", "-f", "-v", "-xx",
+                                 "-e", "trace=execve,clone,clone3,write",
                                  "-o", str(trace), *argv], cwd=root, capture_output=True,
                                 timeout=8, env=env)
         (out / "receipt.json").write_bytes(result.stdout)
         (out / "stderr").write_bytes(result.stderr)
         rec = json.loads(result.stdout)
         require(rec["schema"] == "m8.aace-cli-receipt/1" and rec["ace_impl"] == "auto"
+                and rec["origin"] == "cli_flag" and rec["sdk_probed"] is True
                 and rec["command"] == "build" and rec["sdk_digest"] == pin
                 and rec["tool_sha256"] == tools and rec["project_rs_invocations"] == 0
                 and rec["race_invocations"] == 0, f"{name}: CLI identity")
         report_path, = set(cache.rglob("build-compile.txt")) - before
         require(report_path.parent.parent == Path(rec["cache_dir"]), "cache namespace")
-        report = report_path.read_text().rstrip()
+        report_bytes = report_path.read_bytes()
+        report = report_bytes.decode().rstrip()
         abc_file = report_path.with_name("s.abc")
-        commands, requests = trace_events(trace.read_text().splitlines())
+        observed = trace_events(trace.read_text().splitlines())
+        execs, _, _, writes = observed
         expected_chain = [cli, sdk / "bin/aac1053-compile.exe"]
-        source = {k: digest(v.encode()) for k, v in files.items()}
+        rejected = isinstance(expected, tuple)
+        text_gap = name == "text" and rec["ok"] is False
+        if not rejected:
+            expected_chain.append(sdk / "bin/ace-aac-bridge.exe")
+            if not text_gap:
+                expected_chain += [linker, rust_lld, elf]
+        processes = check_processes(observed, expected_chain, result.returncode, expected)
+        cli_pid, aac_pid = execs[0][0], execs[1][0]
+        require(execs[0][2:] == (argv, env) and report_path.parent.name == f"m8cli_build_{cli_pid}_0"
+                and b"".join(d for p, fd, d in writes if p == cli_pid and fd == 1) == result.stdout,
+                "CLI trace identity")
+        aac_env = dict(AAC1047_INVENTORY="\n".join(Path(k).stem for k in files),
+                       AAC1047_PROJECT=str(project), AAC1047_PACKAGE="app", AAC1047_SYS_TARGET="Linux",
+                       AAC1047_OUTPUT=str(report_path), AAC1055_ABC=str(abc_file), AAC1047_TYPED="1",
+                       AAC1047_HIR="mir", AAC1047_STEPS="200000000", A2X_RT_BUDGET="2199023255552")
+        require(execs[1][2:] == ([str(expected_chain[1])], aac_env), "AAC input or budget")
+        emitted = b"".join(d for p, fd, d in writes if p == aac_pid and fd > 2)
+        abc = b"" if rejected else abc_file.read_bytes()
+        require(emitted == abc + report_bytes, "AAC output trace")
         require(source == {p.name: sha(p) for p in project.iterdir()}, "changed project")
-        row = dict(case=name, source=source, argv=argv, report=report, rc=result.returncode)
-        if isinstance(expected, tuple):
+        row = dict(case=name, source=source, argv=argv, report=report, rc=result.returncode,
+                   processes=processes, trace_sha256=sha(trace))
+        if rejected:
             require(result.returncode == 1 and rec["ok"] is False and rec["verdict"] == "diagnostics"
-                    and rec["aace_invocations"] == 1 and not requests
+                    and rec["aace_invocations"] == 1
+                    and not any(d.startswith((b"AQ01", b"AR01")) for _, _, d in writes)
                     and not elf.exists() and not abc_file.exists(), f"{name}: false acceptance")
             rejection(case, rec, report)
         else:
             require(rec["aace_invocations"] == 2, f"{name}: did not reach Bridge")
-            abc = abc_file.read_bytes()
+            require(execs[2][2] == [str(expected_chain[2]), "--worker"], "wrong Bridge invocation")
             require(report == f"MIR aac.base-mir/1 {len(abc)}" and rec["abc_sha256"] == digest(abc)
                     and rec["abc_bytes"] == len(abc), "ABC identity")
-            row.update(route(requests, abc, name == "hosted"))
+            bridge, outcome, objects = exchange(observed, abc, manifest, name == "hosted")
+            row.update(bridge)
             capabilities = recovery.parse_abc_header_caps(abc)[3]
-            requested = requests[0][0]["capabilities"]
-            row.update(abc_capabilities=capabilities, requested=requested)
-            expected_chain.append(sdk / "bin/ace-aac-bridge.exe")
-            if name == "text" and rec["ok"] is False:
+            requested = row["requested"]
+            row.update(abc_capabilities=capabilities)
+            if text_gap:
                 # Additional probe, ineligible for timing when the SDK cannot link it.
                 error = rec["error"]
                 refusal = json.loads(error["message"].removeprefix("bridge failure: "))
                 require(result.returncode == 3 and error["code"] == "aace.bridge/rejected"
+                        and outcome == dict(status="failure", error=refusal) and not objects
                         and refusal["kind"] == "admission" and refusal["code"] == "bridge.capability"
                         and capabilities == ["ac.runtime.text.v1"] and requested == []
                         and not elf.exists(), "unexpected text failure")
@@ -339,17 +524,75 @@ def consumer(root, sdk, pin, cli, linker):
                 require(result.returncode == 0 and rec["ok"] is True and rec["verdict"] == "built",
                         f"{name}: build failed, {report}")
                 require(requested == capabilities, "capability mismatch")
-                expected_chain += [linker, rust_lld, elf]
+                hosted = row["profile"] in (4, 6)
+                paths = check_objects(outcome, objects, report_path.parent / "link-objs", hosted)
+                link_args = ["--entry=_start", "-static", "--build-id=none"]
+                if hosted:
+                    link_args.append("--gc-sections")
+                link_args.extend(["-o", str(elf), *map(str, paths)])
+                if hosted:
+                    link_args.append(str(sdk / "lib/runtime-dev/libace_collections_runtime.a"))
+                require(execs[3][2][1:] == link_args and execs[4][2][1:] == ["-flavor", "gnu", *link_args]
+                        and execs[5][2:] == ([str(elf)], {}), "link or verify-run input")
+                row.update(object_bytes=len(objects), elf_bytes=elf.stat().st_size)
                 info = package.inspect_elf64_bytes(elf.read_bytes())
                 require(rec["elf_path"] == str(elf) and sha(elf) == rec["elf_sha256"]
+                        and rec["elf_bytes"] == row["elf_bytes"] and rec["verify_run_result"] == expected
                         and rec["elf_static_aarch64"] and info["static_elf"]
                         and info["e_machine"] == package.ELF_MACHINE_AARCH64, "ELF identity")
                 actual = subprocess.run([str(elf)], cwd=out, env={}, capture_output=True, timeout=1)
-                require(actual.returncode == rec["verify_run_exit_code"] == expected, f"{name}: wrong exit")
+                require(actual.returncode == rec["verify_run_exit_code"] == expected
+                        and sha(elf) == rec["elf_sha256"], f"{name}: wrong exit or changed ELF")
                 row.update(value=actual.returncode, abc=digest(abc), elf=sha(elf))
-        require(commands == expected_chain, f"{name}: unexpected process chain {commands}")
         row["elapsed_ns"] = time.monotonic_ns() - start
+        require(row["elapsed_ns"] < 10_000_000_000, f"{name}: control exceeded 10s")
         return row
+
+    if recover:
+        project, cache = root / "project", root / "cache"
+        project.mkdir()
+        by_name = {c[0]: c for c in CASES}
+        clean = run_case(by_name["clean"], project, cache)
+        tool = sdk / "bin/aac1053-compile.exe"
+        original = tool.read_bytes()
+        good = tools["aac"]
+        require(digest(original) == good and not tool.is_symlink() and tool.stat().st_nlink == 1,
+                "private AAC identity")
+        # Poison the previous work product as well. A reopen must prove a new
+        # compilation without silently substituting prior data or rewriting it.
+        prior, = cache.rglob("s.abc")
+        require(sha(prior) == clean["abc"], "no matching ABC")
+        prior.write_bytes(b"broken")
+        before = {p: sha(p) for p in cache.rglob("*") if p.is_file()}
+        before_elf = root / "clean/app.elf"
+        trace = root / "rejection.trace"
+        try:
+            tool.chmod(0o700)
+            tool.write_bytes(original[:-1] + bytes([original[-1] ^ 1]))
+            bad = sha(tool)
+            result = subprocess.run(["strace", "-f", "-v", "-xx", "-s", "16384",
+                                     "-e", "trace=execve,clone,clone3", "-o", str(trace),
+                                     *clean["argv"]], cwd=root, env=env, capture_output=True, timeout=8)
+            (root / "rejection.json").write_bytes(result.stdout)
+            require(result.returncode == 2, "corrupt SDK not rejected")
+            check_corrupt(json.loads(result.stdout), bad, good)
+            observed = trace_events(trace.read_text().splitlines())
+            processes = check_processes(observed, [cli], 2, None)
+            require(observed[0][0][2:] == (clean["argv"], env)
+                    and sha(before_elf) == clean["elf"]
+                    and before == {p: sha(p) for p in cache.rglob("*") if p.is_file()},
+                    "rejection changed outputs")
+        finally:
+            tool.write_bytes(original)
+            tool.chmod(0o500)
+        require(stamp == identities(), "failed SDK repair")
+        reopened = run_case(by_name["reopen"], project, cache)
+        require(all(clean[k] == reopened[k] for k in ("source", "abc", "elf", "value"))
+                and sha(prior) == before[prior] and sha(before_elf) == clean["elf"]
+                and stamp == identities(), "recovery mismatch")
+        write(root / "recovery.json", dict(schema="aace-recovery/1", inputs=stamp, clean=clean,
+              rejected=dict(bad=bad, processes=processes, trace_sha256=sha(trace)), reopen=reopened))
+        return [clean["value"], "aace.sdk/digest-mismatch", reopened["value"]]
 
     def sequence(label, cases):
         project = root / (label + "-project")
@@ -371,10 +614,13 @@ def consumer(root, sdk, pin, cli, linker):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", required=True, type=Path)
-    parser.add_argument("--suite", required=True, choices=["prepare", "control", "generation", "inspect"])
+    parser.add_argument("--suite", required=True,
+                        choices=["prepare", "control", "recovery", "generation", "inspect"])
     parser.add_argument("--kind", choices=["compiler", "boot"], default="compiler")
     parser.add_argument("--number", type=int, default=1)
     parser.add_argument("--seed", type=Path)
+    parser.add_argument("--runtime", type=Path, help="isolated development archive for a separate diagnostic")
+    parser.add_argument("--runtime-sha256")
     parser.add_argument("--sdk", type=Path)
     parser.add_argument("--sdk-digest")
     args = parser.parse_args()
@@ -386,6 +632,14 @@ def main():
     require(scratch.is_dir(), "missing scratch")
     disjoint(root, scratch)
     linker = Path(os.environ["ACE_LINUX_ELF_LINKER"])
+    runtime = None
+    if args.runtime or args.runtime_sha256:
+        require(args.suite == "prepare" and args.runtime and args.runtime_sha256,
+                "runtime override requires prepare and a digest")
+        runtime = local(args.runtime, scope)
+        disjoint(root, scratch, runtime)
+        require(runtime.parts[-2:] == ("runtime-dev", "libace_collections_runtime.a")
+                and sha(runtime) == args.runtime_sha256, "runtime identity")
     if args.suite in ("generation", "inspect"):
         start = json.loads((root / "seed/experiment.json").read_text())
         require(sha(linker) == start["lld_sha256"] and
@@ -393,17 +647,20 @@ def main():
         require(sha(root / "gen-next") == start["gen_next_sha256"], "gen-next identity")
         if args.suite == "generation":
             cmd = cold_command(root, args.number, args.kind)
-            env = dict(os.environ, ACE_AAC_COLLECTIONS_LIB=str(root / "seed/collections.a"))
-            subprocess.run(cmd, cwd=root, env=env, check=True)
+            result = subprocess.run(cmd, cwd=root, env=generation_env(root, args.number),
+                                    stdout=subprocess.PIPE, text=True, check=True)
+            stages = accept_generation(root, args.number, args.kind, result.stdout)
+            write(root / f"{args.kind}-{args.number}.json", stages)
+            print(result.stdout.strip())
         print(json.dumps(check_generation(root, args.number, args.kind), indent=2))
-    if args.suite == "control":
+    if args.suite in ("control", "recovery"):
         require(args.sdk and args.sdk_digest, "provide --sdk and --sdk-digest")
         disjoint(root, scratch, args.sdk)
         print(consumer(root, local(args.sdk, scope), args.sdk_digest,
-                       REPO / "target/debug/examples/m8-aace-cli", linker))
+                       REPO / "target/debug/examples/m8-aace-cli", linker, recover=args.suite == "recovery"))
     if args.suite == "prepare":
         require(args.seed is not None, "provide the verified seed copy with --seed")
-        print(json.dumps(prepare(root, local(args.seed, scope), linker), indent=2))
+        print(json.dumps(prepare(root, local(args.seed, scope), linker, runtime), indent=2))
 
 
 if __name__ == "__main__":

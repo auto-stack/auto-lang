@@ -123,6 +123,7 @@ fn main() {
     let mut seed = None;
     let mut seed_hash = None;
     let mut receipt = None;
+    let mut explicit_target = false;
     let mut idx = 0usize;
     while idx < raw_args.len() {
         let arg = &raw_args[idx];
@@ -158,6 +159,7 @@ fn main() {
             let Some(val) = raw_args.get(idx + 1).and_then(|v| v.to_str()) else {
                 usage();
             };
+            explicit_target = true;
             target = TargetFormat::parse(val).unwrap_or_else(|e| {
                 eprintln!("gen-next: {e}");
                 std::process::exit(2);
@@ -221,6 +223,10 @@ fn main() {
                 std::process::exit(1);
             }
         }
+    }
+    if receipt.is_some() && (!explicit_target || positional.len() != 2) {
+        eprintln!("gen-next experiment requires --target linux-arm64 and the default budget");
+        std::process::exit(2);
     }
     if positional.len() < 2 || positional.len() > 3 {
         usage();
@@ -422,6 +428,17 @@ fn prepared_tools(
     Ok((bridge_exe, bridge_digest, compile, tools))
 }
 
+fn subject_std_modules(target: TargetFormat) -> Vec<(String, String)> {
+    let mut union_sources: Vec<String> = ace_aac_gen1_conformance::gen1_modules()
+        .into_iter()
+        .map(|(_, s)| s)
+        .collect();
+    union_sources.push(ace_aac_gen1_conformance::GEN1_MAIN_SOURCE.to_string());
+    union_sources.push(ace_aac_gen1_conformance::COMPILE_DRIVER_SOURCE.to_string());
+    let union_refs: Vec<&str> = union_sources.iter().map(String::as_str).collect();
+    collect_reachable_std_modules(&union_refs, target)
+}
+
 fn run_for_target(
     parent: &Path,
     child: &Path,
@@ -505,14 +522,7 @@ fn run_for_target(
     // required by `aac-cert`).
     let std_dir = project.join("std");
     std::fs::create_dir_all(&std_dir).map_err(|e| ("gen-next.io", e.to_string()))?;
-    let mut union_sources: Vec<String> = ace_aac_gen1_conformance::gen1_modules()
-        .into_iter()
-        .map(|(_, s)| s)
-        .collect();
-    union_sources.push(ace_aac_gen1_conformance::GEN1_MAIN_SOURCE.to_string());
-    union_sources.push(ace_aac_gen1_conformance::COMPILE_DRIVER_SOURCE.to_string());
-    let union_refs: Vec<&str> = union_sources.iter().map(String::as_str).collect();
-    for (module, source) in collect_reachable_std_modules(&union_refs, target) {
+    for (module, source) in subject_std_modules(target) {
         std::fs::write(std_dir.join(format!("{module}.at")), source.as_bytes())
             .map_err(|e| ("gen-next.io", e.to_string()))?;
         inventory.push(format!("std/{module}"));
@@ -620,6 +630,10 @@ fn run_for_target(
             "gen-next.identity",
             "project or admitted tools changed during compilation".into(),
         ));
+    }
+
+    if experiment.is_some() {
+        experiment::check_report(child, abc.len())?;
     }
 
     // 2. Bridge exchange — the 1051 machine-backend service.
@@ -823,6 +837,9 @@ fn run_for_target(
     let link_started = std::time::Instant::now();
     let libraries = ace_aac_gen1_conformance::native_runtime_libraries(runtime)
         .map_err(|detail| ("gen-next.link", detail))?;
+    if let Some(chain) = &experiment {
+        chain.check_runtime(&libraries)?;
+    }
     let runtime_identity = match libraries.first() {
         Some(library) => {
             let bytes = std::fs::read(library).map_err(|e| ("gen-next.link", e.to_string()))?;
@@ -868,15 +885,20 @@ fn run_for_target(
             ace_aac_gen1_conformance::elf::verify_declared_elf_runtime(&elf_bytes)
                 .map_err(|e| ("gen-next.elf-audit", e))?;
             if experiment.is_some() {
-                let receipt = std::fs::read(&elf_link.receipt_path)
-                    .map_err(|e| ("gen-next.experiment", e.to_string()))?;
-                experimental_link = Some((sha256_hex(&elf_bytes), sha256_hex(&receipt)));
+                experimental_link = Some(experiment::checked_link(
+                    &elf_link,
+                    &elf_bytes,
+                    &runtime_identity,
+                    &objects,
+                    remaining,
+                )?);
             }
             (elf_link.exe_path, elf_link.receipt_path)
         }
     };
     let link_ms = link_started.elapsed().as_millis();
     // Validate the entry before making its image and identity manifest visible.
+    let probe_started = std::time::Instant::now();
     let (target_exe, manifest_name, fingerprint, validation) = match entry {
         Entry::Boot => {
             let (target_exe, manifest_name) = if recovery.is_some() {
@@ -913,7 +935,9 @@ fn run_for_target(
         }
     };
     if let Some(chain) = experiment {
-        chain.publish(
+        let probe_ms = probe_started.elapsed().as_millis();
+        let object_bytes = bytes.len();
+        let receipt_sha256 = chain.publish(
             child,
             &staged_exe_path,
             &staged_receipt_path,
@@ -927,7 +951,7 @@ fn run_for_target(
             },
         )?;
         return Ok(format!(
-            "experiment {entry_tag} {validation} compile_ms={compile_ms} bridge_ms={bridge_ms} link_ms={link_ms}"
+            "experiment {entry_tag} {validation} compile_ms={compile_ms} bridge_ms={bridge_ms} link_ms={link_ms} probe_ms={probe_ms} object_bytes={object_bytes} receipt_sha256={receipt_sha256}"
         ));
     }
     let child_exe = child.join(target_exe);
@@ -1153,6 +1177,8 @@ fn check_boot_image(
     Ok(exit_code)
 }
 
+const COMPILER_SMOKE_SOURCE: &str = "fn main() int { return 42 }\n";
+
 fn check_compiler_image(
     image: &Path,
     smoke: &Path,
@@ -1163,7 +1189,7 @@ fn check_compiler_image(
     use ace_av_core::mir::OwnerScope;
 
     std::fs::create_dir(smoke).map_err(|e| ("gen-next.compiler-smoke", e.to_string()))?;
-    std::fs::write(smoke.join("main.at"), "fn main() int { return 42 }\n")
+    std::fs::write(smoke.join("main.at"), COMPILER_SMOKE_SOURCE)
         .map_err(|e| ("gen-next.compiler-smoke", e.to_string()))?;
     let bytes = compile_project(image, smoke, "main", smoke, budget, sys_target)?.0;
     let decoded = ace_av_core::decode_abc(&bytes)
