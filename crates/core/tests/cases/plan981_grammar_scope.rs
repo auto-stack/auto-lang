@@ -462,7 +462,9 @@ fn p981_age_package_grammar_id_is_frozen() {
         // every other frozen profile keeps its ID. 572ce679… → this value.
         // PLAN-1526 (ded52db0e2/34e632de78): named and package-root `pac.`
         // imports expand age-package; 93ad28e8… → this value.
-        "1f73fbde8c6ccb570080b1c70745de3c1c333a02289fbe30560a8780c6c86717"
+        // Desktop AC: calls may end in a comma on age-package. The other
+        // 27 profiles, including aac (already enabled via auto), keep their IDs.
+        "e728368073408a2e9e928c352f0df6bcfd756a5d11321b5353f76d6a61ac3b26"
     );
 
     let prior_names = include_str!("../../../../grammars/auto-source.at")
@@ -476,7 +478,8 @@ fn p981_age_package_grammar_id_is_frozen() {
         // import arm as well. 07ee56a6… → 812afaa3….
         // PLAN-1526 (ded52db0e2/34e632de78): same renamed-field replay now
         // carries the named and package-root `pac.` imports as well.
-        "490894ecd28b5946ceac46c25087c28d66998414ee509228913727fc0c02c046"
+        // The original-field replay also includes the package call-list change.
+        "f2c1be561fd8ffb975d54126bd9884089fef0c384a278982f424a90695f242e9"
     );
 
     use ace_core::source::cst::FrontBudget;
@@ -497,6 +500,62 @@ fn p981_age_package_grammar_id_is_frozen() {
     let malformed = source.replace("label: str,", "label: str,,");
     let diagnostics = parse(&malformed).expect_err("AGE package rejects the extra comma");
     assert!(diagnostics.iter().any(|d| d.code == "source.syntax"));
+}
+
+#[test]
+fn age_package_call_separator_requires_a_preceding_argument() {
+    use ace_core::source::age_component::ComponentStmt;
+    use ace_core::source::ast::ExprKind;
+    use ace_core::source::cst::FrontBudget;
+    use ace_core::source::packages::{project_age_package_unit, PACKAGES_CAPABILITY};
+
+    let parse = |args: &str| {
+        let source = format!(
+            r#"widget App {{
+    model {{ var n int = 0 }}
+    on {{
+        Life.Start -> {{
+            dispatch({args})
+        }}
+    }}
+    view {{ text "ok" {{}} }}
+}}
+"#
+        );
+        project_age_package_unit(
+            &source,
+            "app",
+            &[],
+            &[PACKAGES_CAPABILITY.to_owned()],
+            FrontBudget::WORK_OWNED_64MIB,
+        )
+    };
+    for (args, expected) in [
+        ("", 0),
+        ("1", 1),
+        ("1,", 1),
+        ("1, 2, 3", 3),
+        ("nested(1,), 2,", 2),
+        ("\n1,\n.n,\n3,\n4,\n5,\n6,\n7,\n8,\n9,\n10,\n11\n", 11),
+        ("\n1,\n.n,\n3,\n4,\n5,\n6,\n7,\n8,\n9,\n10,\n11,\n", 11),
+    ] {
+        let unit = parse(args).unwrap_or_else(|ds| panic!("dispatch({args}) failed: {ds:?}"));
+        let stmts = &unit.age_components[0].0.handlers[0].stmts;
+        let [ComponentStmt::Effect { value, .. }] = stmts.as_slice() else {
+            panic!("expected one dispatched effect: {stmts:?}");
+        };
+        let ExprKind::Call { args: actual, .. } = &value.kind else {
+            panic!("expected dispatched call: {value:?}");
+        };
+        assert_eq!(actual.len(), expected, "dispatch({args})");
+    }
+    for args in [",", ",1", "\n  ,1", "1,,", "1,,2", "1 2", "nested(,), 2"] {
+        let ds = parse(args).expect_err(args);
+        assert!(
+            ds.iter().any(|d| d.code == "source.syntax"),
+            "{args}: {ds:?}"
+        );
+    }
 }
 
 /// age-component 的冻结值单独受检：`p981_grammar_ids_match_the_recorded_frozen_values`

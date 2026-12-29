@@ -4561,7 +4561,9 @@ alt(profiles: [auto, auto-packages]) { dyn-arr-ty(field: "list") }
             alt { int-lit(field: "value") }
             alt(profiles: [numeric, aggregates, auto, scheduler, packages-aggregates-ct, auto-packages]) { affix-num(field: "value") }
         }
-        args { arg(repeat: "opt") many { arg-tail() {} } opt(profiles: [auto, auto-packages]) { comma() {} } }
+        // AGE package calls accept a single trailing comma after a nonempty list.
+        // The projector rejects leading separators in this shared optional-head rule.
+        args { arg(repeat: "opt") many { arg-tail() {} } opt(profiles: [age-package, auto, auto-packages]) { comma() {} } }
         arg-tail { comma() {} arg() {} }
         arg {
             alt { named-arg() {} }

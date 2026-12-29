@@ -16783,6 +16783,20 @@ impl<'a> Engine<'a> {
             .iter()
             .copied()
             .find(|&c| self.cx.expression_kind(c) == self.cx.k.args);
+        // The shared args rule has an optional head for f(). A separator
+        // without that head must never turn f(,) into f() or f(,x) into f(x).
+        if self.cx.profile == SourceProfile::AgePackage {
+            if let Some(first) = args_n.and_then(|an| self.cx.children(an).into_iter().next()) {
+                let kind = self.cx.tree.kind(first);
+                if kind == self.cx.k.tok_comma || kind == self.cx.k.arg_tail {
+                    let mut span = self.cx.span_of(first);
+                    span.end = span.start + 1;
+                    self.cx.reject(span, || {
+                        Diagnostic::new(Stage::Text, "source.syntax", "expected argument before comma", span)
+                    });
+                }
+            }
+        }
         let close_end = self.cx.span_of(node).end;
         let arg_nodes: Vec<u32> = args_n
             .map(|an| collect_seq(&self.cx, an, self.cx.k.arg, "arg-tail"))
