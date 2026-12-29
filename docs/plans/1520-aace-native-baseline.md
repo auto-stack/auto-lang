@@ -12,7 +12,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-ac/aac-service-boundary]
-current_step: 2
+current_step: 3
 total_steps: 6
 ---
 
@@ -97,7 +97,7 @@ V-02 r2 功能核验已完成。用 `python3 -B scripts/aace_native_cycle.py --p
 
 - [✅] T-01 work · 接 1483、1490。核 §4 入口、实交结论与源闭包，冻结 V-01～04 表、预算和工具，AC-01～03。
 - [✅] T-02 work · 接 T-01。在 gen-next 与驱动实现隔离父代、SDK 消费、两类工程和身份反控，按 r2 单独核三代制备与固定点，V-01/02，AC-01。
-- [ ] T-03 work · 接 T-02。对照 AAC 降级与 Bridge 真实生产记录，补计数、反例及候选处置，V-03，AC-02。
+- [✅] T-03 work · 接 T-02。对照 AAC 降级与 Bridge 真实生产记录，补计数、反例及候选处置，V-03，AC-02。
 - [ ] T-04 work · 接 T-03。跑 §6 并复核 V-04，形成 `docs/guides/aace-native-cycle.md`（拟新增），AC-01～03。
 - [ ] T-05 review · 接 T-04。独立核验，写 `docs/reviews/plan-1520.md`，AC-04。
 - [ ] T-06 merge · 接独立通过。执行 AC-05，合回、更新专项与报告、归档，核 `covered_commit` 和十倍数回归，按守卫清理。
@@ -306,8 +306,45 @@ V-02 r2 功能核验已完成。用 `python3 -B scripts/aace_native_cycle.py --p
 - **功能基线汇总。** `0e033eccce` 补 §6 的只读 baseline 入口。B 为 P/r2/baseline-inputs.json，独立 B_SHA 为 `599809a5ec4b33ada5263370b014394bee8806fc788490bf2712145eacbd6090`。绑定 P 下 sdk-rebuild/one/prepare-sdk.json、control-checks/bound/control.json、r2/r1-replay/replay.json、control-checks/bound-repair/recovery.json、r2/run1/fixed-point.json 和 r1 三份原始超时日志。按指南 §9 读回 2.072 / 2.011 / 2.062 s，三次功能报告字节相同，P/r2/functional-final.json SHA-256 `1ccf73d0f9ce35504ac9f5ef46061542411a06318222de510b5d918aff65c2d6`。首次置换固定点报告因缺相邻材料提前拒绝，补独立标记检查后，终版 7 项负控明确拒绝摘要不符、删行、重复、置换重放、错误计时资格、错误根、混用开关，总计 1.239 s，各 0.101671331 / 0.102468105 / 0.114221039 / 0.102822923 / 0.561240758 / 0.102821595 / 0.117011220 s。驱动测试 22/22，0.033 s 执行，0.135 s 整命令，新增 2 项 0.014176371 / 0.002157076 s。10 段 Bash 语法、清单示例 Python 语法及 3 个链接通过。
 - **判定。** `stage: work` · PLAN-1520 r2 · T-02 / AC-01 的功能核验完成 · `next: T-03`。本轮三代在独立条件下收敛。4 次后代父编译均超过 900 s。原 900 s 基线仍为三次超时，未改写，独立制备不得用作正式性能样本、发布件或认证。V-01 必验项及坏件恢复通过，额外文本诊断 D-1520-01 保持开放并排除计时。专树 `plan-1520-dev@0e033eccced30102be28ef447197b1abf091742d`，T-01 依赖与授权边界不变。T-03 继续对账候选与成本上界。未跑 T-04 正式 A/A、影响组并集或整十批次，未进入 T-05 独立复审和 T-06 合并。原有材料继续保留，未推送，未触碰 Windows 验证与 M9 分支。
 
+### 2026-12-29 · T-03 · V-03 与 AC-02 对账
+
+**范围。** 在 `plan-1520-dev@0e033eccce` 按专树指南 §5 重跑，以 P/verified/compiler-1 和 P/control-checks/bound/control.json（独立摘要 `776b6a20de6d5ae9050e84cce554bca77d4d981d671561ae050bf633ba469500`）为输入，T=P/r2/hotspots。保留原 SDK 资格边界。仅离线比较新的制备产物，不向原入口提交实验制备件。
+
+- micro-build / micro / census / f14 / no-template / clean / hosted / platform 全部退出 0。各命令 1.756 / 0.753 / 2.176 / 4.683 / 2.511 / 6.631 / 4.630 / 4.768 s，准备单列，发现与清理未单计。重跑 `python3 -B scripts/test_aace_cycle_hotspots.py`、`python3 -B scripts/test_aace_bridge_witness.py` 分别 7/7、7/7，无跳过，测试 0.001 / 0.015 s，整命令 0.116 / 0.095 s。含 PID、符号、值、计数顺序、同型错件、重复观测和探针扰动反控。
+- 6 份 census 与先行诊断的 `c897cb1ef32fdda1a20b4385ef341c84c3fd5163ae8be199cbfcfdcb8c87b219` 一致。专树内 `python3 -B "$P/r2/post/compare.py"` 0.213 s 退出 0，脚本 SHA-256 `8c3a9c1eaeec879108aa378edfa96368dc1321de231f891496a961b642778349`。按上一节摘要核固定点，分别以 P/verified 下同类首代为对照，逐代比较 s.abc 字节与 experiment-link.txt 中全部 input 行。Compiler 3828 项、Boot 163 项均相同。运行库配置有别，不要求两套 ELF 相同。三份制备 Compiler 镜像同摘要，在第三代独立读取 ELF 的 .text 和符号表，按 `arm_lengths` 解析跳至本镜像 mn_coll_str_len 的调用。3825 个函数尺寸、206 个函数中 656 处调用的函数内偏移与原对照逐项一致。
+- 七个微例各见两次真实求长。前四项校准得到 0、63、46、24，借用结束、写入和投影得到 22、21、22。后三者不能仅凭名称或类型相同跨失效点复用。F14 七处依次 17/17/17/17/17/9/9，17 次入口、103 次求长。无模板、clean、hosted 该函数均为 0/0。clean 与 hosted 的 lower_body 各 2 / 1 次，verify 各 1 次，可达扫描两点均无命中。platform 正控为 1 / 2 次。
+- clean / hosted 在各自四臂的报告、ABC 和分配结果一致。每臂分配与释放各 145500 / 97699，峰 341055 / 232161 B，live 与 invalid 为零。材料根与先行轮长度不同，不跨目录合并计数。两次首帧均为 416 B，from_lit、own_clone 首次均各 13 B。按中断 PC 互斥归因，clean 582 个样本中 Auto / 运行库 / 支持 / 未知为 6 / 475 / 101 / 0，hosted 306 个中为 6 / 258 / 42 / 0。运行库各占 81.6% / 84.3%，栈深截断 67 / 34。memcpy 自身 97 / 41，含子调用 373 / 195，两数不相加。两路均有求长首现场，采样均未捕获其自身 PC，单次成本未知。帧、复制、运行库分配可另查，不能换算为可省时间。
+
+**阶段成本。** 仅对本批记录给上界。SDK 对每行重算 CLI 等于各串行子区间加余项。按成功 8 行分别取子进程最大跨度并补 1 µs 显示精度。制备两类各取三代最大值补 1 ms，gen-next 用 elapsed().as_millis() 截断。不同列的极值不一定来自同一行。
+
+| 来源 | Bridge 整段 | 链接 | 验证运行或探针 |
+|---|---:|---:|---:|
+| SDK 成功命令，µs | 10721 | 14893 | 5095 |
+| 独立制备 Compiler，ms | 63689 | 1198 | 317 |
+| 独立制备 Boot，ms | 1773 | 301 | 555 |
+
+SDK 成功行 AAC 的相同口径上界 1035675 µs。arity 与 missing 止于 AAC，text 止于 Bridge，未到阶段不计零。每次请求中布局、编译、优化、发射各自受所在 Bridge 总区间约束。制备 Bridge 段还含解码、装配与拆分，探针段含指纹，保留各行原值，不当作纯发射或纯运行时间。
+
+另从 P/bridge-witness/check5 和 check6 的 witness.json 按 stage 分组，每轮先汇总同名区间的 total_cpu_ns，再取两轮较大值。以下仅为这两个带断点的集合请求内各阶段含子调用的 CPU 上界，单位 ns，禁止横向相加。builder 是组合区间。按 self_cpu_ns 互斥求和则分别为 14699632 / 8571152 ns，等于各自 execute。
+
+| 阶段 | ns | 阶段 | ns |
+|---|---:|---|---:|
+| execute | 14699632 | decode | 145472 |
+| verify | 241104 | hosted | 14221088 |
+| split | 43312 | admit | 171072 |
+| layout | 227008 | emit | 7854288 |
+| isa | 122144 | emit_admitted | 7596016 |
+| builder | 976496 | builder_new | 94272 |
+| builder_finalize | 203328 | define | 10734112 |
+| compile | 10535120 | optimize | 4581008 |
+| append | 437056 | finish | 200640 |
+| object_emit | 325424 | support | 178352 |
+| exit_shim | 3075344 | wrapper | 2205808 |
+
+**结论。** `stage: work` · r2 · T-03 完成 · `next: T-04`。同块内以视图槽追踪求长，重定义或 BorrowEnd 即清除，跨块、别名、投影不外推。全部生产 MIR 同块同视图重复 0，相邻重复 0。该规则即使免费实施，在此编译器也没有可消除的调用。1491 交零条规则，M 无入围项，不记性能通过。该结论不覆盖其他变换、文本缺口或未知的边际耗时。8 个不能解析到源码名的函数仍纳入 MIR 与机器码核对。未启动正式 A/A，所有制备、计数、断点和追踪结果继续排除在正式分母之外。
+
 ## 10. 待澄清事项
 
 **V-02 后代制备条件已确认。** 若独立制备仍失败，保留准确失败点，继续不依赖该结果的工作，不自动扩大上限。
 
-T-02 已核完整过渡链与独立 SDK。T-03 由热点与后端负责人复核候选处置和阶段上界。T-04 再核全机独占窗口。额外文本工程 D-1520-01 的产品修复归 CLI、Bridge 负责人，维持开放。
+T-02 已核完整过渡链与独立 SDK，T-03 判定无入围规则。T-04 正式计时须先核全机独占窗口，独立制备不可替代 900 s 通路。额外文本工程 D-1520-01 的产品修复归 CLI、Bridge 负责人，维持开放。
