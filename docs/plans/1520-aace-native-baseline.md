@@ -259,6 +259,25 @@ V-02 r2 待验。用 `python3 -B scripts/aace_native_cycle.py --preparation --su
 
 `stage: new` · PLAN-1520 r2 · `outcome: pass` · `next: work`。用户明确同意 `10eaee131f` §9～10 所提独立制备方案。取消上一节等待确认的状态。保留 r1 的三次失败原文、T-01 及独立 SDK/热点证据，既有生成件不得充当 r2 重建。仅在原 Spark 专树 `plan-1520-dev@e8aa0b1cc0` 继续。M8.5 验证不变，M9 四案保留原分支。
 
+### 2026-12-29 · r2 制备入口及验证
+
+`stage: work` · PLAN-1520 r2 · `361e091a9b` §5～8 · T-02 / V-02 / AC-01。专树和兄弟依赖同启动记录。P/r2 在本案在途 scope 内，r2/owner 另记可删除的专属 target。冻结 r1 失败材料，P/probeNext.log、dev-runtime/compile-2.log、dev-runtime/boot-2.log 的 SHA-256 前缀为 `8984b6567042`、`cd72797f4d9c`、`9c4aa08b3574`。保留 900.025372377 / 900.102276609 / 900.15173533 s 三项，均未生成 ABC。
+
+- `6923fc7eb2` 新增独立制备开关，仅在 Linux ARM64、显式目标、--no-cache、已验实验父件和专用目录同时满足时接力。种子和代际收据分别为 aace-preparation-seed/1 和 aace-preparation-generation/1。预算按真实深度重算。仅第二、三代 compile_project 父编译采用 3600 s。首代 900 s，Bridge 请求和运行探针沿用原预算。每代和汇总均注明 timing_eligible=false。
+- 按前轮两库的 runtime-dev 选项加 `--target-dir "$P/r2/target"` 重新构建 2.041 s。核实际 opt-level=3、panic=abort、debug-assertions=on。新库 SHA-256 `c7450289f026fa08619487381ef6feb18c42105675745a578b4046b8e25a49f0`，与上次二进制比较首次退出 1。P/r2/archive-compare/compare.py 0.380137 s，453/453 普通成员载荷和符号表逐字节相同，四条 rustc 命令仅 target 路径不同。236 个差异字节全在长文件名表，旧库的 20 个 1tmerex、16 个 00bbwwj 后缀分别换成 00wp0gm、0805v12 后整库字节一致，0.036497 s。仅在内存做对照，未改档，准入钉住新库原始摘要。
+- 同 r1 的 sha2 单包选项 `cargo --config 'profile.dev.package.sha2.opt-level=2' build --offline --locked -p ace-aac-gen1-conformance --bin gen-next` 4.261 s，SHA-256 `ff7bed482db187173becc61cb4ad7b1ab4946a8abc0ccf508a8155911eeaea91`。单目标 cargo check 0.713 s。单目标 cargo test --offline --locked，--test-threads=1，12 项，11 通过，仍忽略 1 项需普通认证件，制备 5.50 s、执行 3.52 s、总 9.067 s。新增预算分流用例单测含进程 0.014 s。原依赖告警仍在，无新增目标告警。模块 rustfmt 与 git diff --check 通过。
+- `1f985200d2` 加强新根检查，缺子目录但残留 pin 或阶段 JSON 也提前拒绝。此前首代已在全空根启动。终版 `python3 -B scripts/test_aace_native_cycle.py` 20/20，执行 0.017 s，总 0.098 s，新增隔离、预算和残件用例分别 0.000236177 / 0.000078960 / 0.000200849 s。`python3 -B scripts/test_aace_preparation_check.py` 4/4，执行 0.021 s，总 0.116 s，四例按序 0.011375186 / 0.000259713 / 0.002796377 / 0.006071170 s。这些为离线模型检查，不代表真实代际验收。既有两实验根均在读回入口被拒。另核既有 3 份链接清单，3828 / 163 / 3828 个输入，0.699 s。
+- P/r2/run1 下的独立制备和 P/r2/baseline 下普通实验的 prepare 分别 0.361 / 0.359 s。制备 seed.stdout 与种子收据逐字节相同，SHA-256 `52372112aa3e071a7c156469c42872d838377923210a766ec947be899d2e1ec7`。P/r2/preflight.py 0.120 s，20 次负控全部拒绝且无子目录，最长 0.005734255 s。包括两向模式错配、重复标记、生成器或摘要工具混用、仅传位置预算 3600 或 910、未禁缓存及有无 --no-cache 的普通准入。未计独立发现和清理。
+
+**r2 首代真件。** 16:19:39 同时启动。按重建指南独立根 P/r2/run1，`bash "$P/r2/pair.sh" 1`，脚本 SHA-256 `98d1eeea2742a5f6578c3c1966859c9735d11f1d87ce612230d4aa8a538901e8`。nice 15，Compiler 用 CPU 15～19，Boot 用 5～9，独立 TMPDIR、时间及输出。取 `strace --seccomp-bpf -f -qq -s 640 -e trace=execve` 追踪。Spark 在运行期间出现负载突增，16:30:24 的一分钟平均为 206.34。16:31:07 进程 334889 / 334904 累计等待调度 522.540 / 522.158 s。未改他人作业或时限。下表墙时包括争用，不作性能对照。
+
+| 首代 | 父编译 / Bridge / 链接 / 探针 ms | 整命令 s | 结果及发布摘要 |
+|---|---|---:|---|
+| Compiler | 845736 / 63287 / 1197 / 302 | 914.091 | 探针 42，`5b7da7a1e62c580e64d41982d1ae3901ed7e301447490b3d12b0826d172f9339` |
+| Boot | 860701 / 1772 / 300 / 554 | 866.621 | 宽退出 1123076701，`a094fbae36bf0fbb72bc5918f2ec9f3337af135f0c73caeb4437efbfd487d4e7` |
+
+首代父编译均在 900 s 内。两份 ABC 7128066 / 388928 B，分别与 P/verified 的既有首代逐字节相同。Compiler ELF 与前一轮独立运行库版相同。原 SDK 未换件。P/r2/negative.py 1 在二代启动前跑 12 个反例，用时 1.239 s，最长 0.809633052 s。普通入口带与不带 --no-cache、SDK 制备、错模式、缺或错父件摘要、误用 Boot、位置传入 3600 以及 Python 入口错 pin 均在输出前拒绝。两件通过后于 16:35:01 执行同脚本第 2 对，外部父件摘要取自 compiler-1.stdout。
+
 ## 10. 待澄清事项
 
 **V-02 后代制备条件已确认。** 若独立制备仍失败，保留准确失败点，继续不依赖该结果的工作，不自动扩大上限。
