@@ -136,7 +136,7 @@ fn source_budgets_are_inclusive_and_shared_by_annotations() {
                 "#[ct_fields(\"{{type}}Out\", \"v{{index}}\")]\ntype T{n} {{\n"
             ));
             for i in 0..width {
-                src.push_str(&format!("    f{i} int\n"));
+                src.push_str(&format!("    column{i} int\n"));
             }
             src.push_str("}\n");
         }
@@ -147,7 +147,7 @@ fn source_budgets_are_inclusive_and_shared_by_annotations() {
             assert_eq!(program.items.len(), count * 2);
             let last = &record(&program, "T63Out").fields[31];
             assert_eq!(last.name.name, "v31");
-            assert_eq!(&src[last.name.span.start..last.name.span.end], "f31");
+            assert_eq!(&src[last.name.span.start..last.name.span.end], "column31");
         } else {
             assert_eq!(result.unwrap_err().code, "source.cte.budget");
             assert_eq!(program.items.len(), count);
