@@ -46,6 +46,19 @@ class Controls(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "pinned runtime"):
             cycle.prepare(root, Path("seed"), Path("linker"), preparation=True)
 
+    def test_stale_publication_rejected_before_launch(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "preparation-3600"
+            root.mkdir()
+            for suffix in (".pin", ".json"):
+                stale = root / ("boot-2" + suffix)
+                stale.write_text("stale")
+                with self.assertRaisesRegex(ValueError, "existing output"):
+                    cycle.cold_command(root, 2, "boot", preparation=True)
+                self.assertFalse((root / "boot-2").exists())
+                stale.unlink()
+            self.assertIn("--experiment-preparation", cycle.cold_command(root, 2, "boot", preparation=True))
+
     def test_preparation_identity_and_parent_seconds(self):
         for n in range(4):
             key = "parent_compile_seconds" if n else "descendant_compile_seconds"

@@ -131,7 +131,8 @@ def cold_command(root, generation, kind, *, fresh=True, preparation=False):
     parent = root / ("seed" if generation == 1 else f"compiler-{generation - 1}")
     child = root / f"{kind}-{generation}"
     if fresh:
-        require(not child.exists() and not child.is_symlink(), "existing output")
+        for path in (child, child.with_suffix(".pin"), child.with_suffix(".json")):
+            require(not path.exists() and not path.is_symlink(), "existing output")
     return [str(root / "gen-next"), "--experiment-parent", str(parent / "experiment.json"),
             "--target", "linux-arm64", "--no-cache",
             *(["--experiment-preparation"] if preparation else []),
