@@ -288,25 +288,27 @@ pub fn dec_round(d List<int>, new_scale int, mode int) List<int> {
         var round_up = false
         if (mode == DEC_ROUND_UP()) {
             round_up = true
-        } else if (mode == DEC_ROUND_FLOOR()) {
-            if (b.get(0) < 0) { round_up = true }
-        } else if (mode == DEC_ROUND_CEILING()) {
-            if (b.get(0) > 0) { round_up = true }
         } else {
-            var abs_r = copy_list(r)
-            if (abs_r.get(0) < 0) { abs_r.set(0, 1) }
-            let twice_r = bi_mul(abs_r, bi_from_int(2))
-            let cmp = bi_cmp(twice_r, div)
-            if (cmp > 0) {
-                round_up = true
-            } else if (cmp == 0) {
-                if (mode == DEC_ROUND_HALF_UP()) {
-                    round_up = true
-                } else if (mode == DEC_ROUND_HALF_EVEN()) {
-                    var q2 = List<int>.new()
-                    var r2 = List<int>.new()
-                    bi_divmod(q, bi_from_int(2), q2, r2)
-                    if (!bi_is_zero(r2)) { round_up = true }
+            if (mode == DEC_ROUND_FLOOR()) {
+                round_up = b.get(0) < 0
+            } else {
+                if (mode == DEC_ROUND_CEILING()) {
+                    round_up = b.get(0) > 0
+                } else {
+                    var abs_r = copy_list(r)
+                    if (abs_r.get(0) < 0) { abs_r.set(0, 1) }
+                    let twice_r = bi_mul(abs_r, bi_from_int(2))
+                    let cmp = bi_cmp(twice_r, div)
+                    if (cmp > 0) { round_up = true }
+                    if (cmp == 0) {
+                        if (mode == DEC_ROUND_HALF_UP()) { round_up = true }
+                        if (mode == DEC_ROUND_HALF_EVEN()) {
+                            var q2 = List<int>.new()
+                            var r2 = List<int>.new()
+                            bi_divmod(q, bi_from_int(2), q2, r2)
+                            if (!bi_is_zero(r2)) { round_up = true }
+                        }
+                    }
                 }
             }
         }
@@ -354,10 +356,12 @@ pub fn dec_div(a List<int>, b List<int>, scale int, mode int, out List<int>) int
             let qsign = ba.get(0) * bb.get(0)
             if (bi_is_zero(q)) {
                 q = bi_from_int(qsign)
-            } else if (qsign < 0) {
-                q = bi_sub(q, bi_from_int(1))
             } else {
-                q = bi_add(q, bi_from_int(1))
+                if (qsign < 0) {
+                    q = bi_sub(q, bi_from_int(1))
+                } else {
+                    q = bi_add(q, bi_from_int(1))
+                }
             }
         }
     }
