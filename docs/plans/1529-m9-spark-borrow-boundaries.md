@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1529
-status: execution_done
+status: reviewed
 feature_name: m9-spark-borrow-boundaries
 author: [Codex]
 created_at: 2026-12-28
@@ -13,7 +13,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-ac/aac-mir-lowering, auto-av/language-parity]
-current_step: 4
+current_step: 5
 total_steps: 6
 ---
 
@@ -88,7 +88,7 @@ python3 -B tests/m9/borrows/replay.py --aac --cli "$CLI" --sdk "$SDK" --out "$P/
 - [✅] T-02 work · 接 T-01，建立 `model.py` 及 `replay.py --model`，跑 §6 首条和异常序列，V-01～05，AC-01、03。
 - [✅] T-03 work · 接 T-02，扩展 `replay.py --aac`，按 §6 制备并重放真实源例，V-01～04，AC-02。
 - [✅] T-04 work · 接 T-02、03，对照全部结果与反例，固化重放方法及 1530 交件，AC-01～03。
-- [ ] T-05 review · 接 T-04，独立按 AC-04 审核，在 §9 记录，E 前止于 `reviewed`。
+- [✅] T-05 review · 接 T-04，独立按 AC-04 审核，在 §9 记录，E 前止于 `reviewed`。
 - [ ] T-06 merge · 接 T-05 及 M8.5-E 签收，按 AC-05 处理，正式语言能力另立实施案。
 
 ## 9. 复审记录
@@ -157,6 +157,12 @@ AC-03/04 发现 F-01。模型 22+6 用时 0.059818155 s，9×2 CLI 及 5 次 AAV
 `R="$P/repair-1"`，同 §6 `python3 -B tests/m9/borrows/replay.py --model --out "$R/fixed"`。修复前新增反控真红（退出 1，0.07 s，`failed call retained its first argument`）。修复后专树 22/22 + 9/9，发现 0.021348 s、主体 0.001245 s、墙钟 0.068918 s。按新提交导出三件到 `$R/git` 重放，22 行与修复前合法样本除时间外逐项一致，9 反控全通过，发现 0.020937 s、主体 0.001268 s、墙钟 0.068616 s，含提取与核对 0.076383 s。新增 missing-second、mut-conflict-second、duplicate-handle-second 各 32.13、73.87、67.61 μs，导出分别 26.22、73.63、68.08 μs。两遍最长单例分别为 1364 的 312.94、325.36 μs，均低于 10 s。无排除、构建、额外资源等待或清理，仅模型与内置反控变更。原文、CLI、SDK 和 AAC 执行逻辑未变，复用首轮 18 条 CLI 及 5 份 ABC 复核，不计本轮新执行。专树 clean，差异格式检查通过。
 
 供再审的三件 SHA-256 分别为 `cases.json` `01f53f97bdc739e7be255ccaf359e0cdca1955b3771be4905296bc89d8ddeec5`、`model.py` `4bb127fcc3d3a600917e993fa16a8af5ac95c3441b7ed9389fc91b63c2533320`、`replay.py` `255264af09130980fe4c722f04e40ee70c5eb5eba81261e266ce2f24119a7a17`。无规范增量，T-05 独立再审通过后方可供 1530 使用。
+
+### 2026-12-29 · 独立复审 · a9a2198343
+
+`stage: review` · PLAN-1529 r1 · `review_scope: final` · `outcome: pass`。复审人 Codex 独立上下文 `review_1529`，基面 `0bdc9c67ec`，`reviewed_commit` 为 `89c6f29aa2c8848274262d8f4430a7bb2a3ba4b4`。正式记录见专树文档提交 `git show a9a2198343326a12e1584b033992064525c18f46:docs/reviews/plan-1529.md`。
+
+F-01 已关闭，AC-01～04 通过。22+9 模型 0.047011621 s，Git 导出 0.045270334 s，额外 6 组 0.000896059 s。源与采集逻辑不变，复用首轮 18 条 CLI 和 5 次 AAV。 规范无增量。保留分支与材料，T-06 等 M8.5-E 后的采用决定与复验。
 
 ## 10. 待澄清事项
 
