@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1527
-status: executing
+status: execution_done
 feature_name: m9-spark-constraint-prototype
 author: [Codex]
 created_at: 2026-12-28
@@ -13,7 +13,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-ac/aac-instantiation-and-cte]
-current_step: 0
+current_step: 4
 total_steps: 6
 ---
 
@@ -54,7 +54,7 @@ Spark Linux ARM64，Auto、预制 AACE SDK、Python 3 标准库。拟只写 `tes
 
 ## 6. 测试设计
 
-全部未执行。按 [M8 SDK 指南](../guides/m8-aace-cli-and-sdk.md)在专树独立制备 CLI、校验可重建的 SDK 与前端身份。明确 CLI、SDK、源码、目标、权限和工具摘要，缺件具名停止。各轮用 P 下独立输出。拟新增以下入口，单测只读夹具与已准备结果，SDK 集成单列。向 1530 提交本案 cases.json、solver.at、replay.py 的复审版路径、摘要与重放方式。
+执行记录见 §9。按 [M8 SDK 指南](../guides/m8-aace-cli-and-sdk.md)在专树独立制备 CLI、校验可重建的 SDK 与前端身份。明确 CLI、SDK、源码、目标、权限和工具摘要，缺件具名停止。各轮用 P 下独立输出。拟新增以下入口，单测只读夹具与已准备结果，SDK 集成单列。向 1530 提交本案 cases.json、solver.at、replay.py 的复审版路径、摘要与重放方式。
 
 ```bash
 python3 -B -m unittest discover -s tests/m9/constraints -p 'test_*.py'
@@ -82,10 +82,10 @@ python3 -B tests/m9/constraints/replay.py --cli "$CLI" --sdk "$SDK" --out "$P/re
 
 批准后从已核 `master` 建 `~/autostack/.wt/lang-1527/auto-lang`、`plan-1527-dev`。登记 `P="$HOME/autostack/plan-artifacts/plan-1527"` 的负责人、路径、用途和在途状态。主检出仅簿记。
 
-- [ ] T-01 work · 核 §4 基面与工具，准备 `cases.json`、七例和混合变体的独立预期，V-01/02，AC-01。
-- [ ] T-02 work · 接 T-01。实现 `solver.at` 的有界遍历与逐槽判据，V-02/03，AC-02。
-- [ ] T-03 work · 接 T-01/02。实现 `replay.py`，分开执行模型与真实样例，V-01/02，AC-01/02。
-- [ ] T-04 work · 接 T-03。完成 `test_constraints.py` 与 §6 验证，提交原型及静态语料，冻结重放方法，AC-01/02。
+- [✅] T-01 work · 核 §4 基面与工具，准备 `cases.json`、七例和混合变体的独立预期，V-01/02，AC-01。
+- [✅] T-02 work · 接 T-01。实现 `solver.at` 的有界遍历与逐槽判据，V-02/03，AC-02。
+- [✅] T-03 work · 接 T-01/02。实现 `replay.py`，分开执行模型与真实样例，V-01/02，AC-01/02。
+- [✅] T-04 work · 接 T-03。完成 `test_constraints.py` 与 §6 验证，提交原型及静态语料，冻结重放方法，AC-01/02。
 - [ ] T-05 review · 接 T-04。逐项独立复审，核定提交和 §9 记录，AC-03。E 前留在独立分支。
 - [ ] T-06 merge · 接 T-05 及 E 后采用决定。重验差异，执行 AC-04。
 
@@ -100,6 +100,24 @@ python3 -B tests/m9/constraints/replay.py --cli "$CLI" --sdk "$SDK" --out "$P/re
 `stage: work` · PLAN-1527 r1 · executing。Codex 已从共同基面 `0bdc9c67ec848a11f94d681a83409d5ed3782581` 分出 `plan-1527-dev`，独占 `~/autostack/.wt/lang-1527/auto-lang`。组内只读 `auto-down@ec81459e1b`、`auto-parser@58dfaa8437`。无链接，材料根 `P=~/autostack/plan-artifacts/plan-1527` 已登记。三案并行，各自准备 CLI 和 SDK，按 §8 追踪。
 
 1510 SDK v1 只读核验后，复制五个工具与两个运行库到本案 `$P/prep/inputs`，七项 SHA-256 复核一致。在专树用 [共同制备步骤](../design/strategy/v06-m9-m13-delivery-roadmap.md#first)显式指定七份输入，重装 `$P/prep/sdk` 并独立验证，均退出 0，摘要 `2d33ca91844c6757880b4a3da26598b2d65101c4aa275ea4fafca555bf127bf7`。未借用 1520 或 1526 的制备件。
+
+### 2026-12-29 · Spark 专树工作交接
+
+2026-12-29 · `stage: work` · r1 · `outcome: pass` T-01～04 / AC-01～02 · `next: review`。基面 `0bdc9c67ec848a11f94d681a83409d5ed3782581`，`~/autostack/.wt/lang-1527/auto-lang` 的 `plan-1527-dev@6a81dfe50f38f04d8866aca1fd47181844d1812d`（仅 `tests/m9/constraints/` 四文件），兄弟 auto-down `ec81459e1b`、auto-parser `58dfaa8437`。专树 clean，`git diff --cached --check` 通过。无生产路径、默认行为、语法、既有语料和固定组变动，未运行 Cargo 组。T-05 独立复审未做，T-06 等 E 后决定。
+
+- 制备见总案并发调度。dev CLI（初构 60.80 s；依赖 sha2 单包优化重编 17.46 s，均沿用现有依赖警告）SHA-256 `02a04a1b9c63de6228f6b63e328a43a000efe52e701cd0074db9ae8b3cd64e1a`，SDK 0.6.0-m8.1 组装/验证 0.50/0.10 s，`sdk_digest=2d33ca91844c6757880b4a3da26598b2d65101c4aa275ea4fafca555bf127bf7`。SDK 取 PLAN-1510 静态 Gen2 (PLAN-1508)；另将 PLAN-1509 独立核过的 `~/autostack/plan-artifacts/plan-1509/gen1-release/aac1053-compile.exe` 只读复制到 `$P/prep/gen1-1509`（SHA-256 `e535daf14b81834c011eea463b6b8960e6b68c60c89a3f3e6403d04d27f53a75`），仅额外对照嵌套两例，未注入 SDK。
+- 专树根执行 §6 两命令，`P=$HOME/autostack/plan-artifacts/plan-1527`、`CLI=$PWD/target/debug/examples/m8-aace-cli`、`SDK=$P/prep/sdk`、`TMPDIR=$P/tmp`、`AUTO_PLAN_ARTIFACTS=$P`、`ACE_LINUX_ELF_LINKER="$(rustc --print sysroot)/lib/rustlib/aarch64-unknown-linux-gnu/bin/gcc-ld/ld.lld"`，`ulimit -s 32768`，各轮换新 `--out`。需 strace。输出保留在 P 待复审，清理未执行，判据与计时在落盘和回收子进程后取。Python 单元 9/9，退出 0，单独发现 0.011069137 s，用例约 0.002 s，独立进程包装 0.052934474 s。另跑显式集成 12/12 程序、7/7 纯模型控制，退出 0，制备核验及发现 0.095867122 s，含进程启动和退出总 6.468051527 s，三路独立目录并发，定向检查无统一组排队。全部自动用例与包装均 ≤10 s，无跳过。按下表顺序列实测秒数。
+- `test_constraints.Constraints.test_` 前缀，anchor_and_recovery 0.000528951、missed_rejection 0.000260307、missing_call 0.000205922、moved_rejection 0.000182963、no_false_diagnostic 0.000224099、original_coverage 0.000174786、slot_codec 0.000207571、wrong_location 0.000185090、wrong_slot 0.000167330。
+- `cases.json` 原七例按顺序（compose、nested、alternating、first missing、second missing、lookalike、inherited）0.820578 / 1.273453 / 1.862989 / 1.136584 / 1.192505 / 1.196779 / 1.660278。mixed、swapped、legal-x、legal-z、restored 分别 1.948492 / 1.899243 / 0.917389 / 0.873383 / 1.791532。ample、exact、short、missing-edge、cycle、unknown、cycle-at-bound 分别 0.250458 / 0.232408 / 0.239055 / 0.247291 / 0.227903 / 0.250153 / 0.249601。
+- V-01～03 用 Auto 求解 21 处调用/类型引用共 40 个槽，另跑 7 组继承图（含目标在环中），四状态及遍历路径齐全，结论限定手填的单包事实，最多两槽、两项名义声明、单父，每槽三边。首版 List 复用探针在旧 SDK AAV 报 `av.trap.unsupported`，改为无损整型 ID/路径，保留遍历及断言。首轮完整重放 4.82 s 红，错误是手写 mixed 与 swapped 的第二槽 Alpha 路径漏列 Second，依据原文 `U has Second` 与 `Alpha as First, Second` 修正为 First → Second，加独立证据一致性断言，重放 7.22 s 后最终轮如上。
+- 1510 SDK `check` 全 12 例只达 `aac.pending-work/1`。真实 `run` 的组合、两条隔离合法调用均得 42。三个原反例及 mixed、swapped，`run` 和 `build` 均 rc=1、`resolve/source.instances-bound`，类型/约束分别 SecondOnly/First、Plain/Second、Lookalike/First、Beta/First ×2。每个诊断轮 strace 仅见 CLI → AAC，无 AAV/桥、无新 ABC/ELF；独立工作表拒绝轮无新表；AAC 位置均 `0..0`，模型只将混合与换序冲突定位于 [471,483)、[460,472) 的槽 1。位置不能用模型代填。
+- 交替原文与恢复版工作表 2 实例 3 调用，`run` rc=3、19 步 AAV `av.trap.unsupported`，同字节码 `build --verify-run` 实际退出 42，原文 guard 联合核 42、43、42。两条嵌套例 1510 MIR 分别 `hir.unsupported 0 423..433`、`type.unresolved 0 195..213`，继承例工作表仅 3 行 TYPE。额外 1509 Gen1 直编 + SDK AAV 各得 42。以上是具名产品差距，未计成 SDK 全绿。E 后换接管基面须重测。
+- 1530 取审定实现提交的 `tests/m9/constraints/{cases.json,solver.at,replay.py}`，保持同目录，在拥有原始 1364 语料的仓根用 §6 显式集成命令加 `--anchor-only`（不需 1509 对照）。`<out>/facts.json` 的 `cases[0]` 提供 `sha256,module,calls[{span,args,slice,value,slots,bounds,...}],check,run,build,worksheet,value_observation,gaps`；value 是原文 guard 的独立预期，模型只求解 slots。三文件 SHA-256 顺序如下。
+5c52cb101f23ee0be658630efe6d1e1fcebeb4c3378c8d28440a6a1a46194998  tests/m9/constraints/cases.json
+45a30c175a4a60fec2ee967f85f103a2c15a79645e3b221e79e63de018cfba6d  tests/m9/constraints/solver.at
+614605eccec66d63a4d0b59d62ae9a884f1f5ce1bc1699f7c7f0ff3b74593d7b  tests/m9/constraints/replay.py
+
+`stage: work` · PLAN-1527 r1 · `outcome: pass`（预研取证）· `execution_done` · 冻结 `6a81dfe50f38f04d8866aca1fd47181844d1812d`。已知产品差距不计语义通过。规范增量为空，`next: review`。
 
 ## 10. 待澄清事项
 
