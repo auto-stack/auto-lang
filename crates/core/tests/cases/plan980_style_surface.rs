@@ -2,8 +2,8 @@
 //!
 //! 语义=str const/fn 糖。判据按回签逐点：
 //! - 零参字面量 → const `Str`；`pub style` → 公共面；
-//! - 本地 ident 复制及导入的公共字面量 style 可折叠，带参调用仍报 `style-call`；
-//! - 参数化（无默认、无插值）→ fn 返回 `Str`；默认值 → `style-defaults`；插值 → `style-interp`；
+//! - 本地 ident 复制及导入的公共字面量 style 可折叠；本地布尔条件样式保留函数调用；
+//! - 布尔条件样式支持布尔字面量默认值；字符串默认值 → `style-defaults`；插值 → `style-interp`；
 //! - 重名 → `source.module-duplicate-declaration`；`style` 作普通标识符仍合法；
 //! - 用法 `style: NAME` 在投影期替换为字面量（981 (c)3：不引入 module-global 读）。
 use ace_core::source::age_h0::LegacyWidgetAlias;
@@ -182,12 +182,81 @@ node App {
     assert!(diagnostic[0].message.contains("module `stylekit::styles`"));
 }
 
-/// ⑦带参调用形 → `style-call` 具名拒（不折叠）。
+/// ⑦字符串参数调用形 → `style-call` 具名拒（不折叠）。
 #[test]
 fn p980_style_call_form_is_named() {
     let src = "style sized(p: str) = \"text-sm\"\n\nnode App {\n    view {\n        text \"x\" { style: sized(p: \"md\") }\n    }\n}\n";
     let err = compile(src).expect_err("parameterised style calls are not folded");
     assert_eq!(err[0].code, "source.age.style-call", "{err:?}");
+}
+
+fn compile_conditional_style(
+    arg: &str,
+    default: &str,
+) -> Result<String, Vec<ace_core::atom_text::Diagnostic>> {
+    let source = format!(
+        r#"style accent(enabled: bool = {default}) = if enabled {{ "bright" }} else {{ "muted" }}
+widget App {{
+    model {{ var active bool = false }}
+    msg {{ Toggle }}
+    on {{ .Toggle -> {{ .active = !.active }} }}
+    view {{
+        icon (name: "star", style: accent({arg})) {{}}
+    }}
+}}
+"#
+    );
+    ace_core::source::age_package::compile_age_package_widget_runtime(
+        &[unit("app", "main", &source)],
+        "app::main",
+        LegacyWidgetAlias::Accept,
+        &caps(),
+    )
+    .map(|pkg| pkg.atom_text)
+}
+
+fn style_argument_in_live_view(hir: &str) -> &str {
+    let (_, view) = hir
+        .split_once("body b_p3_appm4_main___age_p_hidden_runtime_view_0 {")
+        .expect("live view");
+    let (before_call, _) = view
+        .split_once("callee: d_p3_appm4_main_accent;")
+        .expect("style recipe call");
+    before_call.rsplit_once("list_push").expect("property key").1
+}
+
+#[test]
+fn conditional_style_reads_the_live_model_instead_of_the_default() {
+    for arg in [".active", "enabled: .active"] {
+        let hir = compile_conditional_style(arg, "false").expect("dynamic conditional style");
+        assert!(style_argument_in_live_view(&hir).contains("field_get { type: t_bool;"));
+        let (_, recipe) = hir
+            .split_once("body b_p3_appm4_main_accent {")
+            .unwrap();
+        assert!(recipe.contains("if(cond:"));
+        assert!(recipe.contains("text: \"bright\""));
+        assert!(recipe.contains("text: \"muted\""));
+    }
+}
+
+#[test]
+fn conditional_style_binds_defaults_and_rejects_invalid_arguments() {
+    for (default, opposite) in [("true", "false"), ("false", "true")] {
+        let get_arg = |arg| {
+            let hir = compile_conditional_style(arg, default).expect("boolean argument");
+            style_argument_in_live_view(&hir).to_owned()
+        };
+        assert_eq!(get_arg(""), get_arg(default));
+        assert_ne!(get_arg(""), get_arg(opposite));
+    }
+    for (arg, default, expected) in [
+        ("1", "false", "source.type-mismatch"),
+        ("true, false", "false", "source.argument"),
+        (".active", "1", "source.age.style-defaults"),
+    ] {
+        let ds = compile_conditional_style(arg, default).expect_err(arg);
+        assert_eq!(ds[0].code, expected, "{ds:?}");
+    }
 }
 
 /// ⑧重名 → 现有重复声明码（不新造码）。

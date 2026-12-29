@@ -1506,6 +1506,7 @@ pub(crate) fn project_packages_front_with_widget_lists_mode(
     let mut style_lits: std::collections::BTreeMap<String, String> =
         std::collections::BTreeMap::new();
     let mut style_copies: Vec<(String, String, Span, bool)> = Vec::new();
+    let mut blocked_style_calls = std::collections::BTreeSet::new();
     let mut age_deferred_styles = std::collections::BTreeMap::new();
     let mut requires = Vec::new();
     let mut ct_items = Vec::new();
@@ -1665,55 +1666,6 @@ pub(crate) fn project_packages_front_with_widget_lists_mode(
         // 绑定器会像对待普通函数一样给它 mangle 符号/平移 span/走唯一 verify，
         // 领域层不另建求值路径。
         if matches!(face, PackagesFace::Age { .. }) {
-            // PLAN-980 P3（981 (d)）：`style: <name>(…)` 调用形在投影**之前**具名拒——
-            // 组件投影会把文本属性脱糖成隐藏值函数，事后无法区分"用户调用"与普通调用。
-            if let Some(sk) = style_item {
-                let mut style_names: std::collections::BTreeSet<String> =
-                    std::collections::BTreeSet::new();
-                let mut stack = vec![tree.root];
-                while let Some(n) = stack.pop() {
-                    if tree.kind(n) == sk {
-                        if let Some(nm) = field(tree, n, "name") {
-                            style_names.insert(text(tree, nm));
-                        }
-                    }
-                    for c in tree.children(n) {
-                        stack.push(c);
-                    }
-                }
-                if !style_names.is_empty() {
-                    let entry_kind = rule("age-view-entry");
-                    let mut stack = vec![tree.root];
-                    while let Some(n) = stack.pop() {
-                        if Some(tree.kind(n)) == entry_kind {
-                            if let Some(k) = field(tree, n, "key") {
-                                if text(tree, k) == "style" {
-                                    if let Some(v) = field(tree, n, "value") {
-                                        let spelled = text(tree, v);
-                                        if let Some(open) = spelled.find('(') {
-                                            let callee = spelled[..open].trim().to_string();
-                                            if style_names.iter().any(|x| *x == callee) {
-                                                return Err(err(
-                                                    "source.age.style-call",
-                                                    format!(
-                                                        "style call `{callee}(…)` is a named \
-                                                         pending surface in this slice \
-                                                         (parameterised style calls are not folded)"
-                                                    ),
-                                                    node_span(tree, v),
-                                                ));
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                        for c in tree.children(n) {
-                            stack.push(c);
-                        }
-                    }
-                }
-            }
             let mut nodes = project::project_component_nodes(
                 &cached.program,
                 &cached.kinds,
@@ -2974,6 +2926,10 @@ pub(crate) fn project_packages_front_with_widget_lists_mode(
                     proj_profile,
                     value_node,
                 );
+                // A local conditional recipe remains a typed function. Its call in
+                // the view must keep the actual expression (including Store reads)
+                // so the selected branch changes whenever the model changes.
+                let conditional = matches!(&value.kind, crate::source::ast::ExprKind::If { .. });
                 let mut params: Vec<crate::source::ast::Param> = Vec::new();
                 let mut recipe_problem = None;
                 if let Some(pnode) = field(tree, st, "params") {
@@ -2996,21 +2952,6 @@ pub(crate) fn project_packages_front_with_widget_lists_mode(
                             .into_iter()
                             .find(|&c| Some(tree.kind(c)) == style_param_default)
                             .and_then(|d| field(tree, d, "default"));
-                        if let Some(def) = default_node {
-                            let dspan = node_span(tree, def);
-                            let diagnostic = Diagnostic::new(
-                                Stage::Text,
-                                "source.age.style-defaults",
-                                format!(
-                                    "style recipe `{name}` declares an unsupported default value for parameter `{pname}`"
-                                ),
-                                dspan,
-                            );
-                            if !is_pub || !matches!(face, PackagesFace::Age { defer_styles: true }) {
-                                return Err(vec![diagnostic]);
-                            }
-                            recipe_problem.get_or_insert(diagnostic);
-                        }
                         let ty_word = tree
                             .children(sp)
                             .into_iter()
@@ -3018,13 +2959,50 @@ pub(crate) fn project_packages_front_with_widget_lists_mode(
                             .and_then(|t| field(tree, t, "ty"))
                             .and_then(|t| field(tree, t, "word"))
                             .map(|w| text(tree, w));
+                        let boolean = conditional && ty_word.as_deref() == Some("bool");
+                        let mut default = None;
+                        if let Some(def) = default_node {
+                            if boolean {
+                                let expr = project::project_expr_node(
+                                    &cached.program,
+                                    &cached.kinds,
+                                    tree,
+                                    &snap,
+                                    proj_profile,
+                                    def,
+                                );
+                                if !matches!(expr.kind, crate::source::ast::ExprKind::BoolLit(_)) {
+                                    return Err(err(
+                                        "source.age.style-defaults",
+                                        format!("style parameter `{pname}` requires a boolean literal default"),
+                                        node_span(tree, def),
+                                    ));
+                                }
+                                default = Some(Box::new(expr));
+                            } else {
+                                let dspan = node_span(tree, def);
+                                let diagnostic = Diagnostic::new(
+                                    Stage::Text,
+                                    "source.age.style-defaults",
+                                    format!(
+                                        "style recipe `{name}` declares an unsupported default value for parameter `{pname}`"
+                                    ),
+                                    dspan,
+                                );
+                                if !is_pub || !matches!(face, PackagesFace::Age { defer_styles: true }) {
+                                    return Err(vec![diagnostic]);
+                                }
+                                recipe_problem.get_or_insert(diagnostic);
+                            }
+                        }
                         let ty = match ty_word.as_deref() {
+                            Some("bool") if boolean => crate::source::ast::TypeWord::Bool,
                             None | Some("str") => crate::source::ast::TypeWord::Str,
                             Some(other) => {
                                 return Err(err(
                                     "source.age.style-param",
                                     format!(
-                                        "style parameter `{pname}` has type `{other}`; style                                          parameters are `str` in this slice"
+                                        "style parameter `{pname}` has type `{other}`; expected `str` or a conditional `bool` parameter"
                                     ),
                                     pspan,
                                 ))
@@ -3040,10 +3018,15 @@ pub(crate) fn project_packages_front_with_widget_lists_mode(
                                 span: pspan,
                             },
                             mode: crate::source::ast::ParamMode::Default,
-                            default: None,
+                            default,
                             span: pspan,
                         });
                     }
+                }
+                if !conditional || params.is_empty() || !params.iter().all(|param| {
+                    matches!(param.ty.kind, crate::source::ast::TypeRef::Builtin(crate::source::ast::TypeWord::Bool))
+                }) {
+                    blocked_style_calls.insert(name.clone());
                 }
                 if !params.is_empty() && matches!(&value.kind,
                     crate::source::ast::ExprKind::StrLit(lit) if lit.contains('{'))
@@ -3558,8 +3541,11 @@ pub(crate) fn project_packages_front_with_widget_lists_mode(
     }
     // Resolve local style declarations now. Package imports are resolved after
     // the shared binder has checked their targets and visibility.
-    let import_names: std::collections::BTreeSet<String> =
+    // Reject unsupported recipes by their projected callee, without
+    // interpreting the spelling of a view expression as source code.
+    let mut import_names: std::collections::BTreeSet<String> =
         imports.iter().map(|i| i.bound_name().to_string()).collect();
+    import_names.extend(blocked_style_calls);
     for (node, _texts, _scene) in &mut age_components {
         if let Err(d) =
             replace_style_in_items(&mut node.view.tree, &style_lits, &import_names, StyleScope::PackageModule)
