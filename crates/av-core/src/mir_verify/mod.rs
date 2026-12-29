@@ -5929,6 +5929,7 @@ impl<'a, 'r> Verifier<'a, 'r> {
                 analysis_bytes,
                 &|flat| span_of_fn(f, flat),
                 self.step_limit,
+                self.static_age,
             );
             if res.is_ok() && Instant::now() > deadline {
                 res = Err(MirVerifyError::Resource {
@@ -6336,7 +6337,7 @@ mod tests {
             Err(MirVerifyError::Resource { kind: ResourceKind::VerifySteps, .. })
         ));
         crate::ownership::verify_owned_function_limited(
-            &m, &m.funcs[0], &mut steps, &mut bytes, &|_| None, STATIC_AGE_STEPS,
+            &m, &m.funcs[0], &mut steps, &mut bytes, &|_| None, STATIC_AGE_STEPS, true,
         ).expect("static compilation charges the combined work allowance");
         validate_static_age_source(&m).expect("valid AGE graph");
         verify_mir(&m).expect("unchanged normal admission");

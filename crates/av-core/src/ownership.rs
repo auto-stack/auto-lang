@@ -31,6 +31,17 @@ use std::collections::{BTreeSet, VecDeque};
 use std::ops::{Index, IndexMut};
 use std::sync::Arc;
 
+mod regions;
+use regions::{Regions, States};
+
+#[derive(Clone, Copy)]
+enum Schedule {
+    Whole,
+    Static,
+    #[cfg(test)]
+    Differential,
+}
+
 /// The sentinel root bit (one past the last slot): a token whose roots
 /// include it flows from a StrView PARAM (the caller's frame — the callee
 /// cannot and does not enumerate it).
@@ -467,7 +478,7 @@ pub fn verify_owned_function(
     span_of: &dyn Fn(u32) -> Option<SpanInfo>,
 ) -> Result<(), MirVerifyError> {
     verify_owned_function_limited(
-        m, f, steps, analysis_bytes, span_of, crate::contract::MAX_VERIFY_WORK_STEPS,
+        m, f, steps, analysis_bytes, span_of, crate::contract::MAX_VERIFY_WORK_STEPS, false,
     )
 }
 
@@ -478,8 +489,10 @@ pub(crate) fn verify_owned_function_limited(
     analysis_bytes: &mut u64,
     span_of: &dyn Fn(u32) -> Option<SpanInfo>,
     step_limit: u64,
+    static_age: bool,
 ) -> Result<(), MirVerifyError> {
-    verify_owned_function_impl(m, f, steps, analysis_bytes, span_of, true, step_limit)
+    let schedule = if static_age { Schedule::Static } else { Schedule::Whole };
+    verify_owned_function_impl(m, f, steps, analysis_bytes, span_of, true, step_limit, schedule)
 }
 fn verify_owned_function_impl(
     m: &MirModule,
@@ -489,6 +502,7 @@ fn verify_owned_function_impl(
     span_of: &dyn Fn(u32) -> Option<SpanInfo>,
     compact_side_tables: bool,
     step_limit: u64,
+    schedule: Schedule,
 ) -> Result<(), MirVerifyError> {
     let n = f.slots.len();
     let blocks = f.blocks.len();
@@ -558,24 +572,24 @@ fn verify_owned_function_impl(
     let indices = usize::from(!token_slots.is_empty()) + usize::from(!field_slots.is_empty());
     let shared_bytes =
         indices * (n * std::mem::size_of::<usize>() + 2 * std::mem::size_of::<usize>());
-    let compact_bound = |many: usize| {
-        block_bytes(
-            bitset_bytes
-                + field_slots.len() * field_bytes
-                + variant_root_count * std::mem::size_of::<Option<Bitsets>>()
-                + token_slots.len() * std::mem::size_of::<Option<TokenRoots>>()
-                + many * rw * 8,
-        )
-        .saturating_add(shared_bytes)
+    let compact_state = |many: usize| {
+        bitset_bytes
+            + field_slots.len() * field_bytes
+            + variant_root_count * std::mem::size_of::<Option<Bitsets>>()
+            + token_slots.len() * std::mem::size_of::<Option<TokenRoots>>()
+            + many * rw * 8
     };
     let limit = m.verify_analysis_budget();
-    let pessimistic = compact_bound(token_slots.len());
+    let mut state_bytes = compact_state(token_slots.len());
+    let pessimistic = block_bytes(state_bytes).saturating_add(shared_bytes);
+    let mut prepass_bytes = 0;
     let compact = if pessimistic > limit && !token_slots.is_empty() {
         // The provenance prepass finishes before state allocation. Account
         // for its source table and its longest possible alias traversal.
-        let prepass_bytes =
+        prepass_bytes =
             n * (std::mem::size_of::<RootSource>() + 2 * std::mem::size_of::<usize>());
-        compact_bound(count_multi_root_tokens(f, &is_token)).max(prepass_bytes)
+        state_bytes = compact_state(count_multi_root_tokens(f, &is_token));
+        block_bytes(state_bytes).saturating_add(shared_bytes).max(prepass_bytes)
     } else {
         pessimistic
     };
@@ -594,8 +608,16 @@ fn verify_owned_function_impl(
     } else {
         compact.max(legacy_bound)
     };
-    *analysis_bytes = (*analysis_bytes).max(bound as u64);
-    if bound > limit {
+    let regional = match schedule {
+        Schedule::Whole => false,
+        Schedule::Static => bound > limit && use_package_bound && compact_side_tables,
+        #[cfg(test)]
+        Schedule::Differential => true,
+    };
+    if !regional {
+        *analysis_bytes = (*analysis_bytes).max(bound as u64);
+    }
+    if !regional && bound > limit {
         return Err(MirVerifyError::Resource {
             kind: crate::contract::ResourceKind::VerifyMemory,
             message: format!(
@@ -723,21 +745,6 @@ fn verify_owned_function_impl(
         st
     };
 
-    // in/out states: entry starts exact; others optimistic (all-ones init
-    // for the must lattice, empty MAY sets) — mirrors check_init.
-    let mut in_state: Vec<OwnState> = (0..blocks)
-        .map(|b| {
-            if (b as u32) == f.entry {
-                entry_state()
-            } else {
-                let mut st = entry_state().clone_empty_like();
-                st.init.words = vec![u64::MAX; sw];
-                st
-            }
-        })
-        .collect();
-    let mut out_state: Vec<OwnState> = in_state.clone();
-
     // RPO seed.
     let mut rpo: Vec<u32> = Vec::with_capacity(blocks);
     {
@@ -759,14 +766,73 @@ fn verify_owned_function_impl(
         }
         rpo.reverse();
     }
-    let mut queue: VecDeque<u32> = rpo.iter().copied().collect();
+    // Acyclic successors only consume converged predecessor states. Inside
+    // each SCC all original back edges, exceptional edges and checks remain.
+    let mut regions = if regional {
+        let plan = Regions::new(&rpo, &preds, &succs);
+        let edges = succs.iter().map(Vec::len).sum();
+        let bytes = plan.bound(state_bytes, shared_bytes, n, edges).max(prepass_bytes);
+        *analysis_bytes = (*analysis_bytes).max(bytes as u64);
+        if bytes > limit {
+            return Err(MirVerifyError::Resource {
+                kind: crate::contract::ResourceKind::VerifyMemory,
+                message: format!(
+                    "live ownership regions for `{}` need ~{} bytes, above the frozen {} budget",
+                    f.name, bytes, limit
+                ),
+            });
+        }
+        Some(plan)
+    } else {
+        None
+    };
+    // Entry starts exact. Other blocks start optimistic (all-ones init,
+    // empty MAY sets). Cache the two prototypes only in the regional tier.
+    let make_initial = |b: u32| {
+        if b == f.entry {
+            entry_state()
+        } else {
+            let mut st = entry_state().clone_empty_like();
+            st.init.words.fill(u64::MAX);
+            st
+        }
+    };
+    let prototypes = regional.then(|| (entry_state(), make_initial(u32::MAX)));
+    let initial = |b: u32| match &prototypes {
+        Some((entry, _)) if b == f.entry => entry.clone(),
+        Some((_, top)) => top.clone(),
+        None => make_initial(b),
+    };
+    let mut in_state = if regional {
+        States::Live(vec![None; blocks])
+    } else {
+        States::Full((0..blocks).map(|b| initial(b as u32)).collect())
+    };
+    let mut out_state = in_state.clone();
+    let mut queue: VecDeque<u32> = VecDeque::new();
     let mut queued = vec![false; blocks];
-    for b in &queue {
-        queued[*b as usize] = true;
-    }
     let mut visits: u64 = 0;
 
-    while let Some(b) = queue.pop_front() {
+    loop {
+        if queue.is_empty() {
+            if visits != 0 {
+                let Some(plan) = &mut regions else { break };
+                if !plan.advance(&mut in_state, &mut out_state) {
+                    break;
+                }
+            }
+            let seed = regions.as_ref().map_or(rpo.as_slice(), Regions::current);
+            for &b in seed {
+                if regional {
+                    let value = initial(b);
+                    in_state.seed(b as usize, value.clone());
+                    out_state.seed(b as usize, value);
+                }
+                queued[b as usize] = true;
+                queue.push_back(b);
+            }
+        }
+        let Some(b) = queue.pop_front() else { break };
         queued[b as usize] = false;
         visits += 1;
         *steps += 1 + sw as u64;
@@ -783,13 +849,7 @@ fn verify_owned_function_impl(
         // but its MAY sets (moved/dropped/live tokens) MERGE back edges —
         // a loop re-entry may carry killed slots into later iterations
         // (Design44 I-05: any-path moved blocks subsequent reads).
-        let mut new_in = if b == f.entry {
-            entry_state()
-        } else {
-            let mut st = entry_state().clone_empty_like();
-            st.init.words = vec![u64::MAX; sw];
-            st
-        };
+        let mut new_in = initial(b);
         let mut first_pred = true;
         for p in preds[b as usize].iter().filter(|p| reachable[**p as usize]) {
             let predecessor = &f.blocks[*p as usize];
@@ -2315,6 +2375,9 @@ fn verify_owned_function_impl(
             in_state[b as usize] = new_in;
             out_state[b as usize] = new_out;
             for s in &succs[b as usize] {
+                if regions.as_ref().is_some_and(|plan| !plan.internal(*s)) {
+                    continue;
+                }
                 if !queued[*s as usize] {
                     queued[*s as usize] = true;
                     queue.push_back(*s);
@@ -2521,6 +2584,107 @@ mod scalar_side_tables_tests {
         m
     }
     #[test]
+    fn ownership_regions_match_whole_graph_on_branches_cycles_and_token_roots() {
+        for width in [4, 65, 271] {
+            for mask in 0..32 {
+                for extra in [None, Some(MirType::Str), Some(MirType::StrView)] {
+                    let m = fixture(width, mask, extra);
+                    for start in [0, crate::contract::MAX_VERIFY_WORK_STEPS] {
+                        let run = |schedule| {
+                            let mut steps = start;
+                            let mut bytes = 0;
+                            let r = verify_owned_function_impl(
+                                &m, &m.funcs[0], &mut steps, &mut bytes, &|_| None,
+                                true, crate::contract::MAX_VERIFY_WORK_STEPS, schedule,
+                            );
+                            format!("{r:?}")
+                        };
+                        assert_eq!(
+                            run(Schedule::Whole), run(Schedule::Differential),
+                            "width={width} mask={mask} steps={start}",
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn ownership_regions_retain_invoke_outputs_through_both_successors() {
+        let mut m = fixture(5, 0, None);
+        m.types.push(MirType::Str);
+        m.funcs[0].slots[4].ty = 3;
+        m.funcs[0].blocks = vec![
+            MirBlock {
+                instrs: vec![MirInstr::Call {
+                    callee: CalleeRef::Func(0), dst: 0, args: vec![],
+                }],
+                term: Terminator::Invoke { normal: 1, unwind: 2, message: 4 },
+            },
+            MirBlock { instrs: vec![], term: Terminator::Return { value: 0 } },
+            MirBlock {
+                instrs: vec![],
+                term: Terminator::LangFail { message: 4, source: None },
+            },
+        ];
+        for invalid in [false, true] {
+            if invalid {
+                // The result has not been defined on the exceptional edge.
+                m.funcs[0].blocks[2].term = Terminator::Return { value: 0 };
+            }
+            for schedule in [Schedule::Whole, Schedule::Differential] {
+                let mut steps = 0;
+                let mut bytes = 0;
+                let result = verify_owned_function_impl(
+                    &m, &m.funcs[0], &mut steps, &mut bytes, &|_| None, true,
+                    crate::contract::MAX_VERIFY_WORK_STEPS, schedule,
+                );
+                assert_eq!(result.is_err(), invalid, "{result:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn only_local_static_can_retire_snapshots_and_large_live_cycles_still_fail() {
+        let mut m = fixture(32768, 0, None);
+        m.capabilities.push(crate::contract::AGE_ELEM_VIEW_CAPABILITY.into());
+        let mut chain = Vec::new();
+        for i in 0..3000u32 {
+            chain.push(MirBlock {
+                instrs: if i == 0 { vec![MirInstr::Const { dst: 0, value: 0 }] } else { vec![] },
+                term: if i == 2999 {
+                    Terminator::Return { value: 0 }
+                } else {
+                    Terminator::Jump { target: i + 1 }
+                },
+            });
+        }
+        m.funcs[0].blocks = chain;
+        let run = |m: &MirModule, local: bool| {
+            let mut steps = 0;
+            let mut bytes = 0;
+            let result = verify_owned_function_limited(
+                m, &m.funcs[0], &mut steps, &mut bytes, &|_| None,
+                crate::contract::MAX_VERIFY_WORK_STEPS, local,
+            );
+            (result, steps, bytes)
+        };
+        assert!(matches!(run(&m, false).0, Err(MirVerifyError::Resource {
+            kind: crate::contract::ResourceKind::VerifyMemory, ..
+        })));
+        let (result, steps, bytes) = run(&m, true);
+        result.expect("a linear chain needs only the adjacent snapshot pairs");
+        assert_eq!(steps, 3000 * (1 + 32768 / 64));
+        assert!(bytes < m.verify_analysis_budget() as u64);
+        m.funcs[0].blocks[2999].term = Terminator::Return { value: 2 };
+        assert!(matches!(run(&m, true).0, Err(MirVerifyError::Invalid { .. })));
+        m.funcs[0].blocks[2999].term = Terminator::Jump { target: 0 };
+        assert!(matches!(run(&m, true).0, Err(MirVerifyError::Resource {
+            kind: crate::contract::ResourceKind::VerifyMemory, ..
+        })));
+    }
+
+    #[test]
     fn scalar_empty_tables_match_dense_results_diagnostics_and_frozen_budgets() {
         let mut success = 0;
         let mut refused = 0;
@@ -2540,6 +2704,7 @@ mod scalar_side_tables_tests {
                                 &|_| None,
                                 omit,
                                 crate::contract::MAX_VERIFY_WORK_STEPS,
+                                Schedule::Whole,
                             );
                             (format!("{r:?}"), steps, bytes)
                         };
