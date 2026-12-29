@@ -162,7 +162,20 @@ fn validate_mir_with_analysis_reservation_and_deadline(
     deadline: Instant,
     reserve: &mut dyn FnMut(usize) -> Result<(), MirVerifyError>,
 ) -> Result<VerifyStats, MirVerifyError> {
-    validate_graph(module, deadline, reserve, module.decoded_module_budget(), MAX_VERIFY_WORK_STEPS)
+    validate_graph(module, deadline, reserve, module.decoded_module_budget(), MAX_VERIFY_WORK_STEPS, false)
+}
+
+// A verified static source graph already owns its in-memory tables.
+// Each table stays within the wire limit. Only their combined accounting
+// differs, and only for this compiler path, never for a decoded module.
+const STATIC_FUNCTION_ENTRIES: usize = MAX_TABLE_ENTRIES * 2;
+
+fn function_tables_fit(static_age: bool, slots: usize, blocks: usize, instructions: usize) -> bool {
+    let limit = if static_age { STATIC_FUNCTION_ENTRIES } else { MAX_TABLE_ENTRIES };
+    slots <= MAX_TABLE_ENTRIES
+        && blocks <= MAX_TABLE_ENTRIES
+        && instructions <= MAX_TABLE_ENTRIES
+        && slots + blocks + instructions <= limit
 }
 
 const STATIC_AGE_GRAPH_BYTES: usize = 384 * 1024 * 1024;
@@ -188,6 +201,7 @@ pub fn validate_static_age_source(module: &MirModule) -> Result<VerifyStats, Mir
         &mut |_| Ok(()),
         STATIC_AGE_GRAPH_BYTES,
         STATIC_AGE_STEPS,
+        true,
     )
 }
 
@@ -197,11 +211,13 @@ fn validate_graph(
     reserve: &mut dyn FnMut(usize) -> Result<(), MirVerifyError>,
     graph_limit: usize,
     step_limit: u64,
+    static_age: bool,
 ) -> Result<VerifyStats, MirVerifyError> {
     let mut v = Verifier {
         module,
         graph_limit,
         step_limit,
+        static_age,
         reserve,
         steps: 0,
         deadline,
@@ -221,6 +237,7 @@ struct Verifier<'a, 'r> {
     module: &'a MirModule,
     graph_limit: usize,
     step_limit: u64,
+    static_age: bool,
     reserve: &'r mut dyn FnMut(usize) -> Result<(), MirVerifyError>,
     steps: u64,
     deadline: Instant,
@@ -526,15 +543,23 @@ impl<'a, 'r> Verifier<'a, 'r> {
             });
         }
         for f in &self.module.funcs {
-            let fn_entries = f.slots.len() + f.blocks.len() + f.flat_instr_count() as usize;
-            if fn_entries > MAX_TABLE_ENTRIES {
-                return Err(MirVerifyError::Resource {
-                    kind: ResourceKind::TableEntries,
-                    message: format!(
+            let slots = f.slots.len();
+            let blocks = f.blocks.len();
+            let instructions = f.flat_instr_count() as usize;
+            if !function_tables_fit(self.static_age, slots, blocks, instructions) {
+                let total = slots.saturating_add(blocks).saturating_add(instructions);
+                let message = if self.static_age {
+                    format!(
+                        "function `{}` table entries {} (slots={}, blocks={}, instructions={}) exceed the per-table {} or aggregate {} budget",
+                        f.name, total, slots, blocks, instructions, MAX_TABLE_ENTRIES, STATIC_FUNCTION_ENTRIES
+                    )
+                } else {
+                    format!(
                         "function `{}` table entries {} exceed the frozen budget {}",
-                        f.name, fn_entries, MAX_TABLE_ENTRIES
-                    ),
-                });
+                        f.name, total, MAX_TABLE_ENTRIES
+                    )
+                };
+                return Err(MirVerifyError::Resource { kind: ResourceKind::TableEntries, message });
             }
         }
         // Structural heap estimate BEFORE deep verification: wire length is
@@ -6259,6 +6284,39 @@ mod tests {
     }
 
     #[test]
+    fn only_static_age_may_combine_larger_bounded_function_tables() {
+        let n = MAX_TABLE_ENTRIES;
+        assert_eq!(STATIC_FUNCTION_ENTRIES, 131_072);
+        assert!(function_tables_fit(false, n - 2, 1, 1));
+        assert!(!function_tables_fit(false, n - 1, 1, 1));
+        assert!(function_tables_fit(true, n - 1, 1, n));
+        assert!(!function_tables_fit(true, n, 1, n));
+        for (slots, blocks, instructions) in [(n + 1, 0, 0), (0, n + 1, 0), (0, 0, n + 1)] {
+            assert!(!function_tables_fit(true, slots, blocks, instructions));
+        }
+    }
+
+    #[test]
+    fn same_age_function_retains_stricter_decoded_aggregate_limit() {
+        let mut m = minimal_entry();
+        m.capabilities.push(crate::contract::AGE_ELEM_VIEW_CAPABILITY.into());
+        let instructions = &mut m.funcs[0].blocks[0].instrs;
+        let assign = instructions[0].clone();
+        instructions.resize(MAX_TABLE_ENTRIES - 1, assign.clone());
+        // 65,535 assignments + one slot and one block cross the wire limit.
+        assert!(matches!(
+            validate_mir(&m),
+            Err(MirVerifyError::Resource { kind: ResourceKind::TableEntries, .. })
+        ));
+        validate_static_age_source(&m).expect("all three individual tables fit");
+        m.funcs[0].blocks[0].instrs.resize(MAX_TABLE_ENTRIES + 1, assign);
+        assert!(matches!(
+            validate_static_age_source(&m),
+            Err(MirVerifyError::Resource { kind: ResourceKind::TableEntries, .. })
+        ));
+    }
+
+    #[test]
     fn static_age_source_keeps_wire_limits_and_deep_checks() {
         let mut m = minimal_entry();
         assert!(validate_static_age_source(&m).is_err());
@@ -6290,6 +6348,7 @@ mod tests {
             &mut |_| Ok(()),
             too_small,
             MAX_VERIFY_WORK_STEPS,
+            false,
         );
         let steps = validate_graph(
             &m,
@@ -6297,6 +6356,7 @@ mod tests {
             &mut |_| Ok(()),
             STATIC_AGE_GRAPH_BYTES,
             0,
+            true,
         );
         assert!(matches!(
             steps,
