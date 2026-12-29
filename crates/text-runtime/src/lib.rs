@@ -724,6 +724,13 @@ fn ledger_find(ptr: *mut u8) -> Option<(usize, LedgerEntry)> {
 /// Remove the entry for ptr; returns (len, id) when found.
 fn ledger_take(ptr: *mut u8) -> Option<(u32, u32)> {
     let (idx, e) = ledger_find(ptr)?;
+    ledger_erase(idx);
+    Some((e.len, e.id))
+}
+
+/// The caller must still hold the ledger guard from ledger_find.
+#[inline]
+fn ledger_erase(idx: usize) {
     unsafe {
         let (base, cap, len_n) = led_state();
         let mask = cap - 1;
@@ -752,7 +759,6 @@ fn ledger_take(ptr: *mut u8) -> Option<(u32, u32)> {
             },
         );
         core::ptr::addr_of_mut!(LED_LEN).write(len_n - 1);
-        Some((e.len, e.id))
     }
 }
 
@@ -825,8 +831,13 @@ fn owned_free(ptr: *mut u8) {
         if crate::epoch::active() {
             let base = crate::epoch::active_root();
             let mut ledger = LedgerGuard::lock();
-            if crate::epoch::is_epoch_local(ptr) {
-                release_locked(ptr, ledger.counters());
+            if let Some((idx, e)) = crate::epoch::local_entry(ptr) {
+                // Lookup and removal are one transaction. A second probe
+                // for the same short-lived buffer is unnecessary.
+                let c = ledger.counters();
+                c.free_attempts += 1;
+                ledger_erase(idx);
+                finish_release(ptr, e.len, e.id, c);
             } else {
                 crate::epoch::defer_free(base, ptr);
             }
@@ -852,6 +863,10 @@ fn release_locked(ptr: *mut u8, c: &mut Counters) {
         });
         return;
     };
+    finish_release(ptr, len, id, c);
+}
+
+fn finish_release(ptr: *mut u8, len: u32, id: u32, c: &mut Counters) {
     let ok = unsafe { memory_free(ptr as *mut core::ffi::c_void) };
     if ok == 0 {
         // OS refused the release: the entry was already removed; the
@@ -2153,9 +2168,15 @@ fn find_bytes(haystack: &[u8], needle: &[u8]) -> Option<usize> {
     if needle.len() > haystack.len() {
         return None;
     }
+    // Single-byte matches are common in escaping and delimiter loops.
+    // Avoid a runtime-sized equality call per candidate byte.
+    let first = needle[0];
+    if needle.len() == 1 {
+        return haystack.iter().position(|&byte| byte == first);
+    }
     let mut at = 0usize;
     while at + needle.len() <= haystack.len() {
-        if &haystack[at..at + needle.len()] == needle {
+        if haystack[at] == first && haystack[at + 1..at + needle.len()] == needle[1..] {
             return Some(at);
         }
         at += 1;
@@ -2217,9 +2238,8 @@ pub extern "system" fn ac_rt_str_find(
         rt_fail(ERR_LEN_NEGATIVE);
         return ERR_LEN_NEGATIVE;
     }
-    if utf8_check(text, text_len as u32).is_err()
-        || utf8_check(pattern, pattern_len as u32).is_err()
-    {
+    let scalars = utf8_check(text, text_len as u32);
+    if scalars.is_err() || utf8_check(pattern, pattern_len as u32).is_err() {
         rt_fail(ERR_INVALID_UTF8);
         return ERR_INVALID_UTF8;
     }
@@ -2233,7 +2253,15 @@ pub extern "system" fn ac_rt_str_find(
     } else {
         unsafe { core::slice::from_raw_parts(pattern, pattern_len as usize) }
     };
-    let found = str_find_pure(text_bytes, pattern_bytes, start);
+    // The validation above proves whether byte and scalar offsets
+    // coincide. Repeated searches may start far into the same string.
+    let found = if scalars == Ok(text_len as u32) {
+        text_bytes.get(start as usize..)
+            .and_then(|tail| find_bytes(tail, pattern_bytes))
+            .map_or(-1, |at| start + at as i32)
+    } else {
+        str_find_pure(text_bytes, pattern_bytes, start)
+    };
     trace_line(|l| {
         l.s("STR-FIND at=");
         l.i(found);
@@ -2293,5 +2321,46 @@ fn panic(_: &core::panic::PanicInfo) -> ! {
     // without unwinding across the ABI.
     loop {
         core::hint::spin_loop();
+    }
+}
+
+#[cfg(all(test, feature = "static-host"))]
+mod find_tests {
+    use super::*;
+
+    #[test]
+    fn native_find_matches_scalar_indices_and_validates_before_search() {
+        for text in ["", "a", "abcaba", "A中B🍀中", "氵🍀🌱", " /a/b/c/ "] {
+            for pat in ["", "a", "aba", "/", "A", "中", "🍀中", "🌱", "x", "氵🍀🌱"] {
+                let count = text.chars().count() as i32;
+                for start in -1..=count + 1 {
+                    let expected = if start < 0 || start > count {
+                        -1
+                    } else {
+                        let byte = text.char_indices().nth(start as usize)
+                            .map_or(text.len(), |(i, _)| i);
+                        let tail = &text[byte..];
+                        tail.find(pat).map_or(-1, |at| start + tail[..at].chars().count() as i32)
+                    };
+                    let found = ac_rt_str_find(
+                        text.as_ptr(), text.len() as i32,
+                        pat.as_ptr(), pat.len() as i32, start,
+                    );
+                    assert_eq!(found, expected, "{text:?}.find({pat:?}, {start})");
+                }
+            }
+        }
+        assert_eq!(
+            ac_rt_str_find([b'a', 0xff].as_ptr(), 2, b"a".as_ptr(), 1, 0),
+            ERR_INVALID_UTF8
+        );
+        assert_eq!(
+            ac_rt_str_find(b"ab".as_ptr(), 2, [0xff].as_ptr(), 1, -1),
+            ERR_INVALID_UTF8
+        );
+        assert_eq!(
+            ac_rt_str_find(core::ptr::null(), 0, core::ptr::null(), 0, 0),
+            0
+        );
     }
 }

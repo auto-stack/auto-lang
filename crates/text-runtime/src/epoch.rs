@@ -125,12 +125,12 @@ pub(crate) unsafe fn active_root() -> *mut u8 {
     root()
 }
 
-/// True iff `ptr` is in the ledger with an allocation id strictly above
+/// Return the validated entry iff `ptr` is in the ledger with an allocation id strictly above
 /// `EPOCH_START_ID` (allocated inside the current open epoch, so it cannot be
 /// referenced by the pre-epoch snapshot). Caller must hold `LedgerGuard::lock()`.
-pub(crate) unsafe fn is_epoch_local(ptr: *mut u8) -> bool {
+pub(crate) unsafe fn local_entry(ptr: *mut u8) -> Option<(usize, crate::LedgerEntry)> {
     let start = addr_of!(EPOCH_START_ID).read();
-    crate::ledger_find(ptr).is_some_and(|(_, e)| e.id > start)
+    crate::ledger_find(ptr).filter(|(_, e)| e.id > start)
 }
 
 /// A free while an epoch is open only enqueues.
@@ -341,6 +341,13 @@ mod ledger_tests {
             crate::owned_free(p);
         }
         assert_eq!(state[H_QLEN / 8], 0);
+        {
+            let mut guard = LedgerGuard::lock();
+            let c = guard.counters();
+            assert_eq!((c.live, c.live_bytes, c.free_attempts, c.frees), (2, 16, 96, 96));
+            assert!(temps.iter().all(|p| ledger_find(*p).is_none()));
+            assert!(ledger_find(old).is_some());
+        }
         state[8] = crate::try_alloc(9).unwrap().0 as u64;
         crate::owned_free(old);
         crate::owned_free(prior);
