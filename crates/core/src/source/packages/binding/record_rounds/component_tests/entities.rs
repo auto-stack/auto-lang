@@ -22,7 +22,7 @@ pub type State {
 }
 #[ct_component("normal", "amount")]
 pub type Left {
-    shared State
+    link State
     amount int
     mut fn tick() void { self.amount = self.amount + 2 }
 }
@@ -155,10 +155,7 @@ fn ownership_fails_before_emitting_accessors_or_partial_methods() {
         "source.cte.duplicate",
     );
     reject(
-        &PARTS.replace(
-            "shared State\n    amount int",
-            "shared State\n    amount bool",
-        ),
+        &PARTS.replace("link State\n    amount int", "link State\n    amount bool"),
         "source.cte.ownership",
     );
     reject(
@@ -228,4 +225,34 @@ pub type CopyRule {{}}"#
             );
         }
     }
+}
+
+/// A second package may register a base with exactly the same field name.
+/// Its declaration is bound, but it cannot become an owner in this entity.
+#[test]
+fn implicit_bases_cannot_cross_package_boundaries() {
+    let mut foreign = module(
+        "parts",
+        r#"#[ct_component("base", "")]
+pub type External { serial int }"#,
+    );
+    foreign.package = "other".into();
+    let b = bind(&[
+        module("main", MAIN),
+        module("parts", PARTS),
+        module("make", MAKE),
+        foreign,
+    ])
+    .unwrap();
+    assert!(b
+        .type_origins
+        .contains_key(&type_symbol("other", "parts", "External")));
+    let device = record(&b, "make");
+    assert_eq!(device.fields.len(), 3);
+    let serial = device
+        .fields
+        .iter()
+        .find(|f| f.name.name == "serial")
+        .unwrap();
+    assert!(serial.readonly);
 }
