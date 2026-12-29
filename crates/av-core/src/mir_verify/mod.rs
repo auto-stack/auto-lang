@@ -162,8 +162,38 @@ fn validate_mir_with_analysis_reservation_and_deadline(
     deadline: Instant,
     reserve: &mut dyn FnMut(usize) -> Result<(), MirVerifyError>,
 ) -> Result<VerifyStats, MirVerifyError> {
+    validate_graph(module, deadline, reserve, module.decoded_module_budget())
+}
+
+const STATIC_AGE_GRAPH_BYTES: usize = 384 * 1024 * 1024;
+
+/// Inspect the full graph directly lowered from checked AGE source by
+/// static AC. This has no decoder, configurable limit or executable return
+/// credential. All table, function, analysis and wall budgets still apply.
+pub fn validate_static_age_source(module: &MirModule) -> Result<VerifyStats, MirVerifyError> {
+    if module.is_unit || !module.is_age_face() {
+        return Err(MirVerifyError::inv(
+            "mir.static-age-source",
+            "expected a whole AGE source module".into(),
+        ));
+    }
+    validate_graph(
+        module,
+        Instant::now() + MAX_VERIFY_WALL,
+        &mut |_| Ok(()),
+        STATIC_AGE_GRAPH_BYTES,
+    )
+}
+
+fn validate_graph(
+    module: &MirModule,
+    deadline: Instant,
+    reserve: &mut dyn FnMut(usize) -> Result<(), MirVerifyError>,
+    graph_limit: usize,
+) -> Result<VerifyStats, MirVerifyError> {
     let mut v = Verifier {
         module,
+        graph_limit,
         reserve,
         steps: 0,
         deadline,
@@ -181,6 +211,7 @@ fn validate_mir_with_analysis_reservation_and_deadline(
 
 struct Verifier<'a, 'r> {
     module: &'a MirModule,
+    graph_limit: usize,
     reserve: &'r mut dyn FnMut(usize) -> Result<(), MirVerifyError>,
     steps: u64,
     deadline: Instant,
@@ -500,7 +531,7 @@ impl<'a, 'r> Verifier<'a, 'r> {
         // Structural heap estimate BEFORE deep verification: wire length is
         // not a working-set proxy (F798-R3-08).
         let heap_est = self.module.heap_estimate();
-        let decode_budget = self.module.decoded_module_budget();
+        let decode_budget = self.graph_limit;
         if heap_est > decode_budget {
             return Err(MirVerifyError::Resource {
                 kind: ResourceKind::DecodeMemory,
@@ -6192,8 +6223,7 @@ mod tests {
         (m.funcs.len() - 1) as u32
     }
 
-    #[test]
-    fn mir_admission_minimal_entry_passes() {
+    fn minimal_entry() -> MirModule {
         let mut m = MirModule::new(owner());
         let fi = entry_fn(&mut m, "main");
         // one slot holding the return value
@@ -6206,8 +6236,43 @@ mod tests {
         let c = m.intern_const(MirConst::I32(7));
         m.funcs[fi as usize].blocks[0].instrs = vec![MirInstr::Const { dst: 0, value: c }];
         m.entry = fi;
+        m
+    }
+
+    #[test]
+    fn mir_admission_minimal_entry_passes() {
+        let m = minimal_entry();
         let checked = verify_mir(&m).expect("verified");
         assert_eq!(checked.module().funcs.len(), 1);
+    }
+
+    #[test]
+    fn static_age_source_keeps_wire_limits_and_deep_checks() {
+        let mut m = minimal_entry();
+        assert!(validate_static_age_source(&m).is_err());
+        assert_eq!(m.decoded_module_budget(), 32 * 1024 * 1024);
+        m.capabilities.push(crate::contract::AGE_ELEM_VIEW_CAPABILITY.into());
+        assert_eq!(m.decoded_module_budget(), 128 * 1024 * 1024);
+        assert_eq!(STATIC_AGE_GRAPH_BYTES, 384 * 1024 * 1024);
+        validate_static_age_source(&m).expect("valid AGE graph");
+        verify_mir(&m).expect("unchanged normal admission");
+        // Avoid constructing a giant graph just to exercise the boundary.
+        let too_small = m.heap_estimate() - 1;
+        let verdict = validate_graph(
+            &m,
+            Instant::now() + MAX_VERIFY_WALL,
+            &mut |_| Ok(()),
+            too_small,
+        );
+        assert!(matches!(
+            verdict,
+            Err(MirVerifyError::Resource { kind: ResourceKind::DecodeMemory, .. })
+        ));
+        m.is_unit = true;
+        assert!(validate_static_age_source(&m).is_err());
+        m.is_unit = false;
+        m.funcs[0].blocks[0].instrs.clear();
+        assert!(matches!(validate_static_age_source(&m), Err(MirVerifyError::Invalid { .. })));
     }
 
     #[test]

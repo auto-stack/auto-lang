@@ -635,8 +635,15 @@ fn build_root_from_program(
         }
         module.init.splice(..0, package_init);
     }
-    ace_av_core::mir_verify::verify_mir(&module)
-        .map_err(|e| MnError::Unsupported("component-mir", format!("{e:?}")))?;
+    // The static package path lowers checked source above and retains the
+    // immutable graph. It accepts no bytecode or cached MIR.
+    let static_link = release.is_some_and(|info| info.static_link);
+    if static_link && package.is_some() {
+        ace_av_core::mir_verify::validate_static_age_source(&module)
+    } else {
+        ace_av_core::mir_verify::validate_mir(&module)
+    }
+    .map_err(|e| MnError::Unsupported("component-mir", format!("{e:?}")))?;
     // The state-root admission (scalar carriers in this step, MIR zero-arg
     // initializers, no closure surface).
     emit::admit_stateful_module(&module)?;
@@ -819,7 +826,6 @@ fn build_root_from_program(
     }
     // One transaction wrapper per non-text entry (a text leaf is already
     // wrapped by its thunk).
-    let static_link = release.is_some_and(|info| info.static_link);
     for entry in entries
         .iter()
         .filter(|entry| entry.kind != AcmodEntryKind::Text)
