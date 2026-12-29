@@ -1308,3 +1308,50 @@ fn a_bound_catch_is_outside_the_component_statement_surface() {
         "{error}"
     );
 }
+
+#[test]
+fn scalar_returns_share_cleanup_without_losing_the_result_or_the_state() {
+    let src = r#"
+fn choose(s str) int {
+    var owned str = s + "!"
+    if owned == "a!" { return 7 }
+    if owned == "b!" { return 31 }
+    return 49
+}
+
+widget App {
+    msg Msg { Pick(str) }
+    model {
+        var result int = 0
+        var label str = ""
+    }
+    view { col { text "probe" } }
+    on {
+        .Pick(s) -> {
+            .label = s
+            .result = choose(s)
+        }
+    }
+}
+"#;
+    let units = [ace_core::source::packages::PackageModuleInput {
+        package: "app".into(),
+        version: "1.0.0".into(),
+        id: "app".into(),
+        source: src.into(),
+        provider: None,
+    }];
+    let lane = Lane::build_package(&units, "app::app", "scalar-exits");
+    let mut root = lane.root();
+    assert_eq!(lane.call(&lane.entry("init", None), &mut root), 0);
+    let pick = lane.entry("handler", Some("Pick"));
+    for (text, expected) in [("a", 7), ("b", 31), ("文本", 49), ("a", 7)] {
+        assert_eq!(lane.call_str(&pick, &mut root, text), 0);
+        assert_eq!(lane.read_int(lane.ordinal("result"), &mut root), expected);
+        assert_eq!(
+            lane.read(lane.ordinal("label"), &mut root, 64).unwrap(),
+            text.as_bytes()
+        );
+    }
+    assert_eq!(lane.release(&mut root), 0);
+}

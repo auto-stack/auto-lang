@@ -807,6 +807,18 @@ pub fn emit_function_with(
         "the delivered adapter emits entry-first functions"
     );
     let mut on_entry = true;
+    // Inlined state handlers can have hundreds of early returns. Scalar
+    // results never participate in the ownership sweep, so all these paths
+    // have exactly the same cleanup. Keep transferring results (e.g. Str)
+    // on their existing paths, which must exclude the returned slot.
+    let mut scalar_exit = None;
+    let share_scalar_exit = mode == LowerMode::Stateful
+        && fx.sweep_live
+        && f.blocks
+            .iter()
+            .filter(|b| matches!(b.term, Terminator::Return { .. }))
+            .nth(1)
+            .is_some();
     let report_spans = fx.sched_ctx.is_some_and(|ctx| ctx.report_spans);
     let mut spans = f.spans.iter().peekable();
     let mut flat = 0;
@@ -923,6 +935,22 @@ pub fn emit_function_with(
                 }
             }
         }
+        if share_scalar_exit {
+            if let Terminator::Return { value } = b.term {
+                let ty = fx.mir_type(fx.slot_ty(value))?;
+                if matches!(ty, MirType::I32 | MirType::Bool | MirType::Char) {
+                    let exit = *scalar_exit.get_or_insert_with(|| {
+                        let block = fx.fb.create_block();
+                        fx.fb.append_block_param(block, types::I32);
+                        block
+                    });
+                    let result = fx.fb.use_var(fx.v_scalar(value)?);
+                    fx.fb.ins().jump(exit, &[result.into()]);
+                    // Return has no MIR successor to seal.
+                    continue;
+                }
+            }
+        }
         fx.emit_term(&b.term)
             .map_err(|e| format!("`{}`: {e}", f.name))?;
         // The emitted terminator declared predecessors on its targets.
@@ -971,6 +999,14 @@ pub fn emit_function_with(
         }
     }
 
+    if let Some(exit) = scalar_exit {
+        fx.fb.switch_to_block(exit);
+        fx.fb.seal_block(exit);
+        let result = fx.fb.block_params(exit)[0];
+        fx.emit_exit_sweep(None)
+            .map_err(|e| format!("{}: scalar return sweep: {e}", f.name))?;
+        fx.ret(&[result]);
+    }
     // Trap block (only when some guard referenced it): the all-exit sweep
     // already ran at each trap BRANCH site (freeze §2); the block itself
     // is ExitProcess(70) followed by an unreachable trap.
