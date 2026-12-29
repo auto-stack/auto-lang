@@ -2,7 +2,7 @@
 //! Collections families, with deterministic resource cleanup, explicit i32/C-truncation
 //! arithmetic semantics, source-order evaluation, and nesting budget guards.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use ace_a2x_core::{A2xReject, FnFacts, FnKind, ParamFacts, SemanticView, Ty};
 use ace_core::hir;
@@ -372,7 +372,7 @@ fn lower_single_fn(
         temp_counter: 0,
         loop_stack: Vec::new(),
         depth: 0,
-        moved_locals: std::collections::HashSet::new(),
+        moves: MovePath::default(),
         cell_locals,
     };
 
@@ -479,7 +479,7 @@ fn lower_single_fn(
 fn is_owned_ty(ty: Ty) -> bool {
     matches!(
         ty,
-        Ty::StrOwned | Ty::Record(_) | Ty::Variant(_) | Ty::List(_) | Ty::Array(_) | Ty::Array(_)
+        Ty::StrOwned | Ty::Record(_) | Ty::Variant(_) | Ty::List(_) | Ty::Array(_)
     )
 }
 
@@ -521,7 +521,8 @@ fn validate_family_param_ty(
             | Ty::StrOwned
             | Ty::Record(_)
             | Ty::Variant(_)
-            | Ty::List(_) | Ty::Array(_) | Ty::Array(_),
+            | Ty::List(_)
+            | Ty::Array(_),
         ) => Ok(()),
         _ => Err(A2xReject::unsupported_type(format!(
             "parameter type `{ty:?}` is outside Python {family:?} domain (view records: {})",
@@ -568,7 +569,8 @@ fn validate_family_ret_ty(
             | Ty::StrOwned
             | Ty::Record(_)
             | Ty::Variant(_)
-            | Ty::List(_) | Ty::Array(_) | Ty::Array(_),
+            | Ty::List(_)
+            | Ty::Array(_),
         ) => Ok(()),
         _ => Err(A2xReject::unsupported_type(format!(
             "return type `{ty:?}` is outside Python {family:?} domain"
@@ -664,6 +666,46 @@ fn console_print_helper(symbol: &str) -> Option<&'static str> {
     Some(name)
 }
 
+/// A root is dead at a join if ANY reaching arm moved it. Only a write
+/// on EVERY reaching arm shields a loop read from the previous iteration.
+#[derive(Clone, Default)]
+struct MovePath {
+    moved: BTreeSet<u32>,
+    written: BTreeSet<u32>,
+    terminated: bool,
+}
+
+impl MovePath {
+    fn unreachable() -> Self {
+        Self {
+            terminated: true,
+            ..Self::default()
+        }
+    }
+
+    fn finish(&mut self) -> Self {
+        std::mem::replace(self, Self::unreachable())
+    }
+
+    fn join(&mut self, other: Self) {
+        if self.terminated {
+            *self = other;
+        } else if !other.terminated {
+            self.moved.extend(other.moved);
+            self.written.retain(|id| other.written.contains(id));
+        }
+    }
+}
+
+struct MoveLoop {
+    id: u32,
+    outer_writes: BTreeSet<u32>,
+    reads_before_write: BTreeMap<u32, (u32, u32)>,
+    back: MovePath,
+    exits: MovePath,
+    protected: bool,
+}
+
 struct PyLowerCtx<'v, 'a> {
     view: &'v SemanticView<'a>,
     facts: &'v FnFacts<'a>,
@@ -679,11 +721,9 @@ struct PyLowerCtx<'v, 'a> {
     out: Vec<String>,
     indent: usize,
     temp_counter: usize,
-    loop_stack: Vec<u32>,
+    loop_stack: Vec<MoveLoop>,
     depth: usize,
-    /// PLAN-1169: the roots a whole-`move` killed (a later read is the
-    /// lane's use-after-move); a write revives the root.
-    moved_locals: std::collections::HashSet<u32>,
+    moves: MovePath,
     /// PLAN-1169: locals a closure captures by shared write-through — each
     /// is a one-element cell, `name[0]` is the value.
     cell_locals: std::collections::HashSet<u32>,
@@ -705,11 +745,58 @@ impl<'v, 'a> PyLowerCtx<'v, 'a> {
         t
     }
 
+    fn revive(&mut self, id: u32) {
+        self.moves.moved.remove(&id);
+        if !self.loop_stack.is_empty() {
+            self.moves.written.insert(id);
+        }
+    }
+
+    fn note_read(&mut self, id: u32, span: (u32, u32)) {
+        if self.moves.terminated || self.moves.written.contains(&id) {
+            return;
+        }
+        for frame in self.loop_stack.iter_mut().rev() {
+            frame.reads_before_write.entry(id).or_insert(span);
+            if frame.outer_writes.contains(&id) {
+                break;
+            }
+        }
+    }
+
+    fn finish_loop(&mut self) -> Result<(), A2xReject> {
+        let mut frame = self
+            .loop_stack
+            .pop()
+            .ok_or_else(|| A2xReject::new("a2x.internal", "missing loop ownership state"))?;
+        frame.back.join(self.moves.finish());
+        // For each root a path can only preserve the entry bit, set it
+        // (move) or clear it (whole write). One back-edge union therefore
+        // closes the loop without lowering or emitting the body twice.
+        if !frame.back.terminated {
+            for id in frame.back.moved {
+                if let Some(&(start, end)) = frame.reads_before_write.get(&id) {
+                    return Err(A2xReject::unsupported_expr(format!(
+                        "use-after-move: the root `{}` moved on a loop back edge (read at {start}..{end})",
+                        self.local_name(id)?
+                    )));
+                }
+                if !frame.exits.written.contains(&id) {
+                    frame.exits.moved.insert(id);
+                }
+            }
+        }
+        frame.exits.written.extend(frame.outer_writes);
+        self.moves = frame.exits;
+        Ok(())
+    }
+
     /// A READ of a local on the language channel: a moved-from root is
     /// dead here (mir.use-after-move's lane form), and a shared-capture
     /// cell is read through its slot.
     fn read_local(&mut self, id: u32, span: (u32, u32)) -> Result<String, A2xReject> {
-        if self.moved_locals.contains(&id) {
+        self.note_read(id, span);
+        if !self.moves.terminated && self.moves.moved.contains(&id) {
             return Err(A2xReject::unsupported_expr(format!(
                 "use-after-move: the root `{}` moved at its `.move` site and is dead here (read at {}..{})",
                 self.local_name(id)?,
@@ -721,7 +808,8 @@ impl<'v, 'a> PyLowerCtx<'v, 'a> {
         // it (AV: mir.mut-conflict — a view and a move of one root cannot
         // both stand; the A2R lane names the later read here)
         if let Some(root) = self.let_view_root(hir::LocalId(id)) {
-            if self.moved_locals.contains(&root.0) {
+            self.note_read(root.0, span);
+            if !self.moves.terminated && self.moves.moved.contains(&root.0) {
                 return Err(A2xReject::unsupported_expr(format!(
                     "use-after-move: the view `{}` of root `{}` is dead here (the root moved at its `.move` site; mut-conflict read at {}..{})",
                     self.local_name(id)?,
@@ -1517,6 +1605,17 @@ impl<'v, 'a> PyLowerCtx<'v, 'a> {
         unary.or_else(|| best.map(|(_, id)| id))
     }
 
+    fn replace_owned(&mut self, name: &str, rhs: &str, ty: Ty) {
+        let old = self.fresh_temp();
+        let free = self.free_expr(&old, ty);
+        self.emit_line(&format!("{old} = {name}"));
+        self.emit_line(&format!("{name} = {rhs}"));
+        self.emit_line(&format!("if {old} is not None and {old} is not {name}:"));
+        self.indent += 1;
+        self.emit_line(&free);
+        self.indent -= 1;
+    }
+
     fn lower_stmt_inner(&mut self, stmt: &hir::Stmt) -> Result<(), A2xReject> {
         match stmt {
             hir::Stmt::Let { local, value } => {
@@ -1531,10 +1630,20 @@ impl<'v, 'a> PyLowerCtx<'v, 'a> {
                 let lname = self.local_name(local.0)?.to_string();
                 if self.cell_locals.contains(&local.0) {
                     self.emit_line(&format!("{lname} = [{v}]"));
+                } else if !self.loop_stack.is_empty()
+                    && self.owned_locals.contains_key(&local.0)
+                    && matches!(
+                        self.facts.body.exprs[value.0 as usize].kind,
+                        hir::ExprKind::RecordCtor { .. }
+                    )
+                {
+                    // A loop reuses the same Python binding on each iteration.
+                    // The final sweep can release only its last record.
+                    self.replace_owned(&lname, &v, lty);
                 } else {
                     self.emit_line(&format!("{lname} = {v}"));
                 }
-                self.moved_locals.remove(&local.0);
+                self.revive(local.0);
                 // A binding that merely aliases a live local or parameter
                 // holds a VIEW: the owner keeps the release duty (otherwise
                 // the sweep at this frame's exit would free the caller's
@@ -1573,20 +1682,11 @@ impl<'v, 'a> PyLowerCtx<'v, 'a> {
                 match &place.kind {
                     hir::PlaceKind::Local => {
                         // a write revives a moved-from root
-                        self.moved_locals.remove(&place.local.0);
+                        self.revive(place.local.0);
                         if self.cell_locals.contains(&place.local.0) {
                             self.emit_line(&format!("{base_name}[0] = {rhs}"));
                         } else if let Some(&lty) = self.owned_locals.get(&place.local.0) {
-                            let old = self.fresh_temp();
-                            let free_stmt = self.free_expr(&old, lty);
-                            self.emit_line(&format!("{old} = {base_name}"));
-                            self.emit_line(&format!("{base_name} = {rhs}"));
-                            self.emit_line(&format!(
-                                "if {old} is not None and {old} is not {base_name}:"
-                            ));
-                            self.indent += 1;
-                            self.emit_line(&free_stmt);
-                            self.indent -= 1;
+                            self.replace_owned(&base_name, &rhs, lty);
                         } else {
                             self.emit_line(&format!("{base_name} = {rhs}"));
                         }
@@ -1655,10 +1755,12 @@ impl<'v, 'a> PyLowerCtx<'v, 'a> {
                     ));
                 }
                 self.emit_line(&format!("return {rt}"));
+                self.moves.terminated = true;
                 Ok(())
             }
             hir::Stmt::If { cond, then, els } => {
                 let c = self.lower_expr(*cond)?;
+                let entry = self.moves.clone();
                 let ct = self.fresh_temp();
                 self.emit_line(&format!("{ct} = bool({c})"));
                 self.emit_line(&format!("if {ct}:"));
@@ -1668,6 +1770,9 @@ impl<'v, 'a> PyLowerCtx<'v, 'a> {
                     self.emit_line("pass");
                 }
                 self.indent -= 1;
+                // An absent else reaches the join with the condition's
+                // output state. A returning arm has no successor here.
+                let then_end = std::mem::replace(&mut self.moves, entry);
                 if let Some(eb) = els {
                     self.emit_line("else:");
                     self.indent += 1;
@@ -1677,6 +1782,7 @@ impl<'v, 'a> PyLowerCtx<'v, 'a> {
                     }
                     self.indent -= 1;
                 }
+                self.moves.join(then_end);
                 Ok(())
             }
             hir::Stmt::Loop { id, body, unwind } => {
@@ -1685,7 +1791,19 @@ impl<'v, 'a> PyLowerCtx<'v, 'a> {
                     self.emit_line("try:");
                     self.indent += 1;
                 }
-                self.loop_stack.push(id.0);
+                let outer_writes = std::mem::take(&mut self.moves.written);
+                self.loop_stack.push(MoveLoop {
+                    id: id.0,
+                    outer_writes,
+                    reads_before_write: BTreeMap::new(),
+                    back: MovePath::unreachable(),
+                    exits: if unwind.is_some() {
+                        self.moves.clone()
+                    } else {
+                        MovePath::unreachable()
+                    },
+                    protected: unwind.is_some(),
+                });
                 self.emit_line("while True:");
                 self.indent += 1;
                 self.lower_block(*body)?;
@@ -1698,7 +1816,7 @@ impl<'v, 'a> PyLowerCtx<'v, 'a> {
                     self.emit_line("pass");
                 }
                 self.indent -= 1;
-                self.loop_stack.pop();
+                self.finish_loop()?;
                 if let Some(unwind) = unwind {
                     self.indent -= 1;
                     let error = self.fresh_temp();
@@ -1735,12 +1853,14 @@ impl<'v, 'a> PyLowerCtx<'v, 'a> {
                 Ok(())
             }
             hir::Stmt::Break { target } => {
-                self.assert_nearest(target.0, "break")?;
+                let edge = self.moves.finish();
+                self.nearest_loop(target.0, "break")?.exits.join(edge);
                 self.emit_line("break");
                 Ok(())
             }
             hir::Stmt::Continue { target } => {
-                self.assert_nearest(target.0, "continue")?;
+                let edge = self.moves.finish();
+                self.nearest_loop(target.0, "continue")?.back.join(edge);
                 self.emit_line("continue");
                 Ok(())
             }
@@ -1756,6 +1876,10 @@ impl<'v, 'a> PyLowerCtx<'v, 'a> {
                     self.emit_line(&format!("a2x_py_fail({msg})"));
                 } else {
                     self.emit_line(&format!("raise RuntimeError({msg})"));
+                }
+                let edge = self.moves.finish();
+                if let Some(frame) = self.loop_stack.iter_mut().rev().find(|f| f.protected) {
+                    frame.exits.join(edge);
                 }
                 Ok(())
             }
@@ -1777,9 +1901,9 @@ impl<'v, 'a> PyLowerCtx<'v, 'a> {
         }
     }
 
-    fn assert_nearest(&self, target: u32, what: &str) -> Result<(), A2xReject> {
-        match self.loop_stack.last() {
-            Some(&top) if top == target => Ok(()),
+    fn nearest_loop(&mut self, target: u32, what: &str) -> Result<&mut MoveLoop, A2xReject> {
+        match self.loop_stack.last_mut() {
+            Some(top) if top.id == target => Ok(top),
             _ => Err(A2xReject::new(
                 "a2x.internal",
                 format!("{what} target is not the nearest enclosing loop"),
@@ -2056,7 +2180,7 @@ impl<'v, 'a> PyLowerCtx<'v, 'a> {
                         .record(record)
                         .map(|rec| format!("a2x_py_rec_clone_{}", sanitize(&rec.name)))
                         .unwrap_or_else(|| "a2x_deep_clone".to_string()),
-                    other if is_owned_ty(other) && !matches!(other, Ty::List(_) | Ty::Array(_) | Ty::Array(_)) => {
+                    other if is_owned_ty(other) && !matches!(other, Ty::List(_) | Ty::Array(_)) => {
                         return Err(A2xReject::unsupported_type(format!(
                             "Python record clone does not serve {other:?}"
                         )));
@@ -2304,7 +2428,7 @@ impl<'v, 'a> PyLowerCtx<'v, 'a> {
                 for lid in disarmed_locals {
                     let lname = self.local_name(lid)?.to_string();
                     self.emit_line(&format!("{lname} = None"));
-                    self.moved_locals.insert(lid);
+                    self.moves.moved.insert(lid);
                 }
                 Ok(t)
             }
@@ -2350,7 +2474,7 @@ impl<'v, 'a> PyLowerCtx<'v, 'a> {
                         let lname = self.local_name(local.0)?.to_string();
                         let t = self.fresh_temp();
                         let src_ty = self.owned_locals.get(&local.0).copied();
-                        let src_is_list = matches!(src_ty, Some(Ty::List(_) | Ty::Array(_) | Ty::Array(_)));
+                        let src_is_list = matches!(src_ty, Some(Ty::List(_) | Ty::Array(_)));
                         if self.lang_channel
                             && !src_is_list
                             && self.local_read_again(local.0, e.span.end as u32)
@@ -2375,7 +2499,7 @@ impl<'v, 'a> PyLowerCtx<'v, 'a> {
                         }
                         self.emit_line(&format!("{t} = {inner_e}"));
                         self.emit_line(&format!("{lname} = None"));
-                        self.moved_locals.insert(local.0);
+                        self.moves.moved.insert(local.0);
                         return Ok(t);
                     }
                 }
