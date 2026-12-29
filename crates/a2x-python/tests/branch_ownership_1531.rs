@@ -271,3 +271,43 @@ fn main() int {
         true,
     );
 }
+
+#[test]
+fn loop_releases_each_record_returned_by_a_call() {
+    runs_cleanly(
+        r#"
+fn make() UrlQuery {
+    var out Str = "again"
+    return UrlQuery { raw: out }
+}
+fn main() int {
+    var i = 0
+    for (i < 3) {
+        let saved = make()
+        if (saved.raw.len() != 5) { return 1 }
+        i = i + 1
+    }
+    return 0
+}
+"#,
+        false,
+    );
+}
+
+#[test]
+fn field_write_after_move() {
+    rejects_moved_root(
+        r#"
+type A { n int }
+type B { q A }
+fn use_path(take bool) int {
+    var out = A { n: 1 }
+    if (take) { let saved = B { q: out } }
+    out.n = 2
+    return 0
+}
+fn main() int { return use_path(true) }
+"#,
+        false,
+    );
+}
