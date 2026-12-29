@@ -12,7 +12,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-ac/aac-service-boundary]
-current_step: 1
+current_step: 2
 total_steps: 6
 ---
 
@@ -53,7 +53,7 @@ total_steps: 6
 
 ### r2 · V-02 独立制备
 
-沿用 [Design 85 §4](../design/85-aace-native-optimization.md#generations)，参考 [1525](archive/1525-ace-three-gen-preparation-recovery.md) 的 Gen3 制备窗口。在本案新根从 1515 已验种子重新制备。沿用 r1 诊断中单独优化两包的 runtime-dev 库和摘要，重建并核实。仅显式 `--preparation` → gen-next `--experiment-preparation`、独立目录 `preparation-3600` 和对应收据同时成立时允许接力。首代父编译仍为 900 s，后代父编译 3600 s。原普通入口、Bridge、探针、WU、步数、工程与 RACE 默认不变。保持实验冷建，禁止使用 1525 或上轮后代。每代可同时制备 Compiler 和 Boot，均通过才继续下一代，外部保留各次 stdout。仅三代制备查验，不能当作 900 s 成功、A/A 样本或正式认证。两个实验分支的产物互不代签。
+沿用 [Design 85 §4](../design/85-aace-native-optimization.md#generations)，参考 [1525](archive/1525-ace-three-gen-preparation-recovery.md) 的 Gen3 制备窗口。在本案新根从 1515 已验种子重新制备。沿用 r1 诊断中单独优化两包的 runtime-dev 配置，保留旧摘要作对照。核实同源成员后用本次新归档的原始摘要准入，差异见 §9。仅显式 `--preparation` → gen-next `--experiment-preparation`、独立目录 `preparation-3600` 和对应收据同时成立时允许接力。首代父编译仍为 900 s，后代父编译 3600 s。原普通入口、Bridge、探针、WU、步数、工程与 RACE 默认不变。保持实验冷建，禁止使用 1525 或上轮后代。每代可同时制备 Compiler 和 Boot，均通过才继续下一代，外部保留各次 stdout。仅三代制备查验，不能当作 900 s 成功、A/A 样本或正式认证。两个实验分支的产物互不代签。
 
 ### 规范增量
 
@@ -61,13 +61,15 @@ total_steps: 6
 
 ## 6. 测试设计
 
-以下完整验证待执行，T-01 的输入核验见 §9。参照 [SDK 制备](../guides/m8-aace-cli-and-sdk.md)与 [M8 恢复](../guides/m8-candidate-signoff-checklist.md)重建全套工具，显式传 `--aac --bridge --aav --aa2r --auto-parser-auto --runtime-dir` 的本案绝对路径。T-02 提供 baseline 套件和目录检查，T-03 补采样与统计，保留完整命令。
+T-01 和 T-02 的输入与功能核验见 §9。以下固定组并集及 T-04 正式计量待执行。参照 [SDK 制备](../guides/m8-aace-cli-and-sdk.md)与 [M8 恢复](../guides/m8-candidate-signoff-checklist.md)重建全套工具，显式传 `--aac --bridge --aav --aa2r --auto-parser-auto --runtime-dir` 的本案绝对路径。T-02 提供 baseline 套件和目录检查，T-03 补采样与统计，保留完整命令。
 
 ```bash
 cargo build --offline --locked -p auto-lang-ace-host --example m8-aace-cli
 cargo build --offline --locked -p ace-aac-gen1-conformance --bin gen-next
 python3 -B scripts/test_aace_native_cycle.py
-python3 -B scripts/aace_native_cycle.py --suite baseline --root "$P"
+python3 -B scripts/test_aace_preparation_check.py
+# B 和 B_SHA 见专树 docs/guides/aace-native-cycle.md §9。只读汇总。
+python3 -B scripts/aace_native_cycle.py --suite baseline --root "$P" --control "$B" --control-sha256 "$B_SHA"
 python3 -B scripts/aace-module-dependencies.py --check --check-m8-isolation
 cargo t ace-aac-gen1 ace-aac-bridge ace-aac-frontend ace-facade
 ```
@@ -79,7 +81,7 @@ cargo t ace-aac-gen1 ace-aac-bridge ace-aac-frontend ace-facade
 | V-03 | 复跑 1490 的命中、无模板、借用结束、写入、投影与已知次数样本，关联真实负载；若表示已变，记录失配并重找真实调用。错 PID、缺符号、同型错值与插桩扰动不得产生有效排名 | AC-02 |
 | V-04 | 核每臂 D 各类≥10 次、B 6 次独立重建、候选 M 预登记与完整 A/A。删慢行、重复轮次、置换 SDK、混入并发作业、伪造命中均触发失败或整对重放。复算 P90 和噪声 | AC-03 |
 
-V-02 r2 待验。用 `python3 -B scripts/aace_native_cycle.py --preparation --suite prepare --root "$G" --seed "$SEED" --runtime "$ARCHIVE" --runtime-sha256 "$HASH"`，依次 `--preparation --suite generation --root "$G" --kind compiler|boot --number 1|2|3`，后代另附前一代 Compiler 的外部 `--parent-sha256`。专树指南补重建与 `scripts/aace_preparation_check.py` 核验命令。交叉模式、缺参、普通准入、任意改秒数和错代须拒绝。核 42 与宽退出值及 Gen2/3 同类 ABC、对象、ELF 字节，分别登记父编译、后端、链接、探针与总时长。
+V-02 r2 功能核验已完成。用 `python3 -B scripts/aace_native_cycle.py --preparation --suite prepare --root "$G" --seed "$SEED" --runtime "$ARCHIVE" --runtime-sha256 "$HASH"`，依次 `--preparation --suite generation --root "$G" --kind compiler|boot --number 1|2|3`，后代另附前一代 Compiler 的外部 `--parent-sha256`。专树指南补重建与 `scripts/aace_preparation_check.py` 核验命令。交叉模式、缺参、普通准入、任意改秒数和错代须拒绝。核 42 与宽退出值，直接比较 Gen2/3 同类 ABC 和 ELF 字节，另核对象原字节对应的有序名称、摘要与对象总长，分别登记父编译、后端、链接、探针与总时长。
 
 ## 7. 验收标准
 
@@ -94,7 +96,7 @@ V-02 r2 待验。用 `python3 -B scripts/aace_native_cycle.py --preparation --su
 在 Spark 从已验 `master` 建 `$HOME/autostack/.wt/lang-1520/auto-lang`、`plan-1520-dev`。登记唯一材料根 `P="$HOME/autostack/plan-artifacts/plan-1520"` 的 owner、用途、路径和在途状态，核实际依赖与任务跟踪。同树实施与独立复审，主检出仅记进度。
 
 - [✅] T-01 work · 接 1483、1490。核 §4 入口、实交结论与源闭包，冻结 V-01～04 表、预算和工具，AC-01～03。
-- [ ] T-02 work · 接 T-01。在 gen-next 与驱动实现隔离父代、SDK 消费、两类工程和身份反控，按 r2 单独核三代制备与固定点，V-01/02，AC-01。
+- [✅] T-02 work · 接 T-01。在 gen-next 与驱动实现隔离父代、SDK 消费、两类工程和身份反控，按 r2 单独核三代制备与固定点，V-01/02，AC-01。
 - [ ] T-03 work · 接 T-02。对照 AAC 降级与 Bridge 真实生产记录，补计数、反例及候选处置，V-03，AC-02。
 - [ ] T-04 work · 接 T-03。跑 §6 并复核 V-04，形成 `docs/guides/aace-native-cycle.md`（拟新增），AC-01～03。
 - [ ] T-05 review · 接 T-04。独立核验，写 `docs/reviews/plan-1520.md`，AC-04。
@@ -290,8 +292,22 @@ V-02 r2 待验。用 `python3 -B scripts/aace_native_cycle.py --preparation --su
 - **旧路径复核。** `python3 -B scripts/test_aace_cycle_sdk.py` 3/3，总 0.167 s，逐项 0.088314868 / 0.001654664 / 0.000179206 s。调用 snapshot 及 check_generation 读回 P/verified 首代两件，0.753 s，普通实验身份保持。§6 模块依赖及 M8 隔离命令指定 P/r2 下 summary、graph，7.795 s 退出 0。宿主 67、AAV 7、AA2R 5、生成前端 41，违规 0。
 - 用指南 §3 的 `--suite replay`、P/sdk-rebuild/one/sdk 和 bound 的原独立摘要执行 8.804 s，11 个场景完整，8 成功、2 准确拒绝、D-1520-01 仍只列缺口。各项 1.148542895 / 1.162646359 / 1.141621585 / 1.250723802 / 0.851774669 / 0.500556855 / 1.147220141 / 1.147337956 / 0.742024119 / 0.431490371 / 0.464940288 s。P/r2/r1-replay/replay.json SHA-256 `307bf0797d9fa9cd774bf9c22b446a0e6f04cb3fc847bef57120c495d8f314a7`。制备与 SDK 不交换输入。这些数据只作正确性核对。
 
+### 2026-12-29 · r2 三代独立制备结果与 T-02 交接
+
+| 三代 | 父编译 / Bridge / 链接 / 探针 ms | 整命令 s | 结果及发布摘要 |
+|---|---|---:|---|
+| Compiler | 1507613 / 63671 / 1189 / 299 | 1577.817 | 探针 42，`01193a51b4cb35bd32354ab549b6694846897127d833b37f144d9104d78176d5` |
+| Boot | 1568026 / 1723 / 279 / 553 | 1575.561 | 宽退出 1123076701，`c99bd20773c013c5a7f58f647e30a8b7feb2a0611c53f27dbffca658610b7584` |
+
+- 第三代完成于 17:27:57。父进程 371292 / 371294 均为 Compiler-2，新件的探针进程、退出码和各交接摘要均核实。P/r2/raw_controls.py 3 对原始轨迹 15 项变异全部拒绝，0.081 s，最长 0.001308077 s。negative.py 3 对普通准入、SDK 误用和越界第四代 7 次全部拒绝，0.299 s，最长 0.110516831 s。三代的实迹变异共 43 次，入口反例另有 20 + 12 + 12 + 7 次，均未误接纳。
+- `--preparation --suite inspect` 单独读回 Compiler-3 / Boot-3 用时 0.311 / 0.291 s。按专树指南 §8 的 `python3 -B scripts/aace_preparation_check.py --root "$G"` 1.625 s，退出 0。G 为 P/r2/run1/preparation-3600。P/r2/run1/fixed-point.json SHA-256 `475304bb240281217506d0c6aa5a4c5d902c31864390932d7dbd6b384439f443`。PID 和目录随代变化。每类三代源码、语法、标准库、清单一致。两两 `cmp` 已核一二及二三代的 ABC、静态 ELF 字节一致。Compiler 的 ABC 7128066 B / ELF 13728752 B，SHA-256 前缀 `1c73d6d13d08` / `e5fffc5d4373`。Boot 的 ABC 388928 B / ELF 1031896 B，摘要前缀 `07013a775c36` / `af930c79e3e0`。
+- 每代在产生时以 Bridge 返回的对象字节逐个核链接收据。Gen2 与 Gen3 重核完整有序输入名及 BLAKE3 清单字节相同，Compiler 3828 项 / 22142760 B，Boot 163 项 / 545808 B，清单 SHA-256 分别为 `caa70de516a836ecb47102c5faf1559af44aa0495fc0a7039a539ed6d8b063ef` / `f579c50eb3b29ba37af0b336f917f12edc15252bed163f0c3d63c8d2d9863d16`。原始临时 .o 已由链接器正常回收，未声称在代际间直接 cmp .o。
+- **发布后再执行。** P/r2/post/direct/replay.py 的 SHA-256 为 `2ff800505ccdb3397c8cb6c27e6511ae9d0a1fac06a8275861bc35cd9e1c1082`。按 `timeout -k 0.2s 9.75s python3 -B "$P/r2/post/direct/replay.py" "$kind" "$n"` 各跑一次。三份 Compiler 以 compile_auto_project 独立在空工程编译 42，分别 0.016332599 / 0.033884539 / 0.034725939 s。三份 140 B ABC 与对应 smoke 逐字节相同（SHA-256 `fa0cd8d0ccde06d7b81373c16375fc4165e3b56134c1bfdc7797224917f79cca`）。用 aace-mir-census --project 独立执行均为 42，0.005481107 / 0.002091843 / 0.002273349 s，整命令 0.137 / 0.157 / 0.153 s。三份 Boot 直接执行分别 0.035154119 / 0.023705420 / 0.037413611 s，整命令 0.117 / 0.089 / 0.103 s。均为单条 `MN-LANG-EXIT eeaf5c761b0e0761 42f0ca5d`、进程退出 93、分配释放 6031/6031、live 和 invalid 为 0。只读核验，镜像摘要未变。
+- **功能基线汇总。** `0e033eccce` 补 §6 的只读 baseline 入口。B 为 P/r2/baseline-inputs.json，独立 B_SHA 为 `599809a5ec4b33ada5263370b014394bee8806fc788490bf2712145eacbd6090`。绑定 P 下 sdk-rebuild/one/prepare-sdk.json、control-checks/bound/control.json、r2/r1-replay/replay.json、control-checks/bound-repair/recovery.json、r2/run1/fixed-point.json 和 r1 三份原始超时日志。按指南 §9 读回 2.072 / 2.011 / 2.062 s，三次功能报告字节相同，P/r2/functional-final.json SHA-256 `1ccf73d0f9ce35504ac9f5ef46061542411a06318222de510b5d918aff65c2d6`。首次置换固定点报告因缺相邻材料提前拒绝，补独立标记检查后，终版 7 项负控明确拒绝摘要不符、删行、重复、置换重放、错误计时资格、错误根、混用开关，总计 1.239 s，各 0.101671331 / 0.102468105 / 0.114221039 / 0.102822923 / 0.561240758 / 0.102821595 / 0.117011220 s。驱动测试 22/22，0.033 s 执行，0.135 s 整命令，新增 2 项 0.014176371 / 0.002157076 s。10 段 Bash 语法、清单示例 Python 语法及 3 个链接通过。
+- **判定。** `stage: work` · PLAN-1520 r2 · T-02 / AC-01 的功能核验完成 · `next: T-03`。本轮三代在独立条件下收敛。4 次后代父编译均超过 900 s。原 900 s 基线仍为三次超时，未改写，独立制备不得用作正式性能样本、发布件或认证。V-01 必验项及坏件恢复通过，额外文本诊断 D-1520-01 保持开放并排除计时。专树 `plan-1520-dev@0e033eccced30102be28ef447197b1abf091742d`，T-01 依赖与授权边界不变。T-03 继续对账候选与成本上界。未跑 T-04 正式 A/A、影响组并集或整十批次，未进入 T-05 独立复审和 T-06 合并。原有材料继续保留，未推送，未触碰 Windows 验证与 M9 分支。
+
 ## 10. 待澄清事项
 
 **V-02 后代制备条件已确认。** 若独立制备仍失败，保留准确失败点，继续不依赖该结果的工作，不自动扩大上限。
 
-T-01 已核历史起点、入口和 hosted 样本。T-02 由实验父代负责人核完整过渡链与独立 SDK，T-04 再核独占计时窗口。缺失时保持待验。
+T-02 已核完整过渡链与独立 SDK。T-03 由热点与后端负责人复核候选处置和阶段上界。T-04 再核全机独占窗口。额外文本工程 D-1520-01 的产品修复归 CLI、Bridge 负责人，维持开放。
