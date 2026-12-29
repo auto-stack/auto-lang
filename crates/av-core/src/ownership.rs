@@ -466,7 +466,20 @@ pub fn verify_owned_function(
     analysis_bytes: &mut u64,
     span_of: &dyn Fn(u32) -> Option<SpanInfo>,
 ) -> Result<(), MirVerifyError> {
-    verify_owned_function_impl(m, f, steps, analysis_bytes, span_of, true)
+    verify_owned_function_limited(
+        m, f, steps, analysis_bytes, span_of, crate::contract::MAX_VERIFY_WORK_STEPS,
+    )
+}
+
+pub(crate) fn verify_owned_function_limited(
+    m: &MirModule,
+    f: &crate::mir::MirFunction,
+    steps: &mut u64,
+    analysis_bytes: &mut u64,
+    span_of: &dyn Fn(u32) -> Option<SpanInfo>,
+    step_limit: u64,
+) -> Result<(), MirVerifyError> {
+    verify_owned_function_impl(m, f, steps, analysis_bytes, span_of, true, step_limit)
 }
 fn verify_owned_function_impl(
     m: &MirModule,
@@ -475,6 +488,7 @@ fn verify_owned_function_impl(
     analysis_bytes: &mut u64,
     span_of: &dyn Fn(u32) -> Option<SpanInfo>,
     compact_side_tables: bool,
+    step_limit: u64,
 ) -> Result<(), MirVerifyError> {
     let n = f.slots.len();
     let blocks = f.blocks.len();
@@ -756,7 +770,7 @@ fn verify_owned_function_impl(
         queued[b as usize] = false;
         visits += 1;
         *steps += 1 + sw as u64;
-        if *steps > crate::contract::MAX_VERIFY_WORK_STEPS {
+        if *steps > step_limit {
             return Err(MirVerifyError::Resource {
                 kind: crate::contract::ResourceKind::VerifySteps,
                 message: "ownership analysis exceeded the shared work-step budget".to_string(),
@@ -2525,6 +2539,7 @@ mod scalar_side_tables_tests {
                                 &mut bytes,
                                 &|_| None,
                                 omit,
+                                crate::contract::MAX_VERIFY_WORK_STEPS,
                             );
                             (format!("{r:?}"), steps, bytes)
                         };

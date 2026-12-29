@@ -628,12 +628,19 @@ fn build_root_from_program(
     // The static package path lowers checked source above and retains the
     // immutable graph. It accepts no bytecode or cached MIR.
     let static_link = release.is_some_and(|info| info.static_link);
-    if static_link && package.is_some() {
+    let stats = if static_link && package.is_some() {
         ace_av_core::mir_verify::validate_static_age_source(&module)
     } else {
         ace_av_core::mir_verify::validate_mir(&module)
     }
     .map_err(|e| MnError::Unsupported("component-mir", format!("{e:?}")))?;
+    if static_link && std::env::var_os("ACE_STATIC_VERIFY_STATS").is_some() {
+        eprintln!(
+            "static AGE MIR: {} functions, {} blocks, {} graph bytes, {} work steps, {} analysis bytes",
+            module.funcs.len(), stats.total_blocks, module.heap_estimate(), stats.work_steps,
+            stats.analysis_bytes,
+        );
+    }
     // The state-root admission (scalar carriers in this step, MIR zero-arg
     // initializers, no closure surface).
     emit::admit_stateful_module(&module)?;

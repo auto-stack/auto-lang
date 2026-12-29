@@ -162,10 +162,15 @@ fn validate_mir_with_analysis_reservation_and_deadline(
     deadline: Instant,
     reserve: &mut dyn FnMut(usize) -> Result<(), MirVerifyError>,
 ) -> Result<VerifyStats, MirVerifyError> {
-    validate_graph(module, deadline, reserve, module.decoded_module_budget())
+    validate_graph(module, deadline, reserve, module.decoded_module_budget(), MAX_VERIFY_WORK_STEPS)
 }
 
 const STATIC_AGE_GRAPH_BYTES: usize = 384 * 1024 * 1024;
+// One unit per inspected instruction, plus words in the slot bitsets at
+// each dataflow visit. Static roots inline many handlers over the same
+// fields. Preserve the core per-byte work allowance at the graph cap.
+const STATIC_AGE_STEPS: u64 = MAX_VERIFY_WORK_STEPS
+    * (STATIC_AGE_GRAPH_BYTES / crate::contract::MAX_DECODED_MODULE_BYTES) as u64;
 
 /// Inspect the full graph directly lowered from checked AGE source by
 /// static AC. This has no decoder, configurable limit or executable return
@@ -182,6 +187,7 @@ pub fn validate_static_age_source(module: &MirModule) -> Result<VerifyStats, Mir
         Instant::now() + MAX_VERIFY_WALL,
         &mut |_| Ok(()),
         STATIC_AGE_GRAPH_BYTES,
+        STATIC_AGE_STEPS,
     )
 }
 
@@ -190,10 +196,12 @@ fn validate_graph(
     deadline: Instant,
     reserve: &mut dyn FnMut(usize) -> Result<(), MirVerifyError>,
     graph_limit: usize,
+    step_limit: u64,
 ) -> Result<VerifyStats, MirVerifyError> {
     let mut v = Verifier {
         module,
         graph_limit,
+        step_limit,
         reserve,
         steps: 0,
         deadline,
@@ -212,6 +220,7 @@ fn validate_graph(
 struct Verifier<'a, 'r> {
     module: &'a MirModule,
     graph_limit: usize,
+    step_limit: u64,
     reserve: &'r mut dyn FnMut(usize) -> Result<(), MirVerifyError>,
     steps: u64,
     deadline: Instant,
@@ -321,10 +330,10 @@ impl<'a, 'r> Verifier<'a, 'r> {
     }
     fn tick(&mut self, n: u64) -> Result<(), MirVerifyError> {
         self.steps += n;
-        if self.steps > MAX_VERIFY_WORK_STEPS {
+        if self.steps > self.step_limit {
             return Err(MirVerifyError::Resource {
                 kind: ResourceKind::VerifySteps,
-                message: format!("verify exceeded {} work steps", MAX_VERIFY_WORK_STEPS),
+                message: format!("verify exceeded {} work steps", self.step_limit),
             });
         }
         if self.steps & 0x3ff == 0 && Instant::now() > self.deadline {
@@ -5887,14 +5896,14 @@ impl<'a, 'r> Verifier<'a, 'r> {
             let module = self.module;
             let steps = &mut self.steps;
             let analysis_bytes = &mut self.analysis_bytes;
-            let fclone = f.clone();
             let deadline = self.deadline;
-            let mut res = crate::ownership::verify_owned_function(
+            let mut res = crate::ownership::verify_owned_function_limited(
                 module,
                 f,
                 steps,
                 analysis_bytes,
-                &|flat| span_of_fn(&fclone, flat),
+                &|flat| span_of_fn(f, flat),
+                self.step_limit,
             );
             if res.is_ok() && Instant::now() > deadline {
                 res = Err(MirVerifyError::Resource {
@@ -6257,6 +6266,20 @@ mod tests {
         m.capabilities.push(crate::contract::AGE_ELEM_VIEW_CAPABILITY.into());
         assert_eq!(m.decoded_module_budget(), 128 * 1024 * 1024);
         assert_eq!(STATIC_AGE_GRAPH_BYTES, 384 * 1024 * 1024);
+        assert_eq!(MAX_VERIFY_WORK_STEPS, 2_000_000);
+        assert_eq!(STATIC_AGE_STEPS, 24_000_000);
+        // Ownership charges the same counter as structural verification.
+        let mut steps = MAX_VERIFY_WORK_STEPS;
+        let mut bytes = 0;
+        assert!(matches!(
+            crate::ownership::verify_owned_function(
+                &m, &m.funcs[0], &mut steps, &mut bytes, &|_| None,
+            ),
+            Err(MirVerifyError::Resource { kind: ResourceKind::VerifySteps, .. })
+        ));
+        crate::ownership::verify_owned_function_limited(
+            &m, &m.funcs[0], &mut steps, &mut bytes, &|_| None, STATIC_AGE_STEPS,
+        ).expect("static compilation charges the combined work allowance");
         validate_static_age_source(&m).expect("valid AGE graph");
         verify_mir(&m).expect("unchanged normal admission");
         // Avoid constructing a giant graph just to exercise the boundary.
@@ -6266,7 +6289,19 @@ mod tests {
             Instant::now() + MAX_VERIFY_WALL,
             &mut |_| Ok(()),
             too_small,
+            MAX_VERIFY_WORK_STEPS,
         );
+        let steps = validate_graph(
+            &m,
+            Instant::now() + MAX_VERIFY_WALL,
+            &mut |_| Ok(()),
+            STATIC_AGE_GRAPH_BYTES,
+            0,
+        );
+        assert!(matches!(
+            steps,
+            Err(MirVerifyError::Resource { kind: ResourceKind::VerifySteps, .. })
+        ));
         assert!(matches!(
             verdict,
             Err(MirVerifyError::Resource { kind: ResourceKind::DecodeMemory, .. })
