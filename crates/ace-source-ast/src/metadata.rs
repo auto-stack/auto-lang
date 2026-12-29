@@ -18,7 +18,7 @@ pub enum SourceMode {
 pub struct SourceMetadata {
     pub pragmas: SourcePragmas,
     pub annotations: Vec<SourceAnnotation>,
-    /// Names erased by projection, reserved when expanding ct_fields.
+    /// Names erased by projection, reserved when generating records.
     pub projected_type_names: Vec<String>,
 }
 
@@ -36,6 +36,16 @@ pub enum SourceAnnotationKind {
     /// Alternating record-name and field-name templates in round order.
     CtFields {
         templates: Vec<String>,
+    },
+    /// Instance method name template applied to each generated field.
+    CtGetters {
+        template: String,
+    },
+    /// Local spelling of an imported record, then output name templates.
+    CtFrom {
+        input: String,
+        record: String,
+        field: String,
     },
     Api {
         method: String,

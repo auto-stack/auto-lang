@@ -1569,6 +1569,9 @@ pub(crate) fn project_packages_front_with_widget_lists_mode(
             .merge(metadata.pragmas)
             .map_err(|diagnostic| vec![diagnostic])?;
         source_metadata.annotations.extend(metadata.annotations);
+        source_metadata
+            .projected_type_names
+            .extend(metadata.projected_type_names);
         let payload_records: Vec<_> = if matches!(face, PackagesFace::Age { .. }) {
             program.items.iter().filter_map(|item| match item {
                 crate::source::ast::Item::Type(record) if record.type_params.is_empty() => {
@@ -5189,12 +5192,12 @@ pub fn parse_program_via_cst(src: &str, profile: SourceProfile) -> Result<Progra
         .source_metadata
         .annotations
         .iter()
-        .find(|a| matches!(a.kind, super::SourceAnnotationKind::CtFields { .. }))
+        .find(|a| project::is_record_transform(&a.kind))
     {
         return Err(Diagnostic::new(
             crate::atom_text::Stage::Bind,
             "source.attribute-position",
-            "ct_fields requires the standalone Auto compiler",
+            "record generation requires a metadata-aware Auto compiler",
             attr.span,
         ));
     }

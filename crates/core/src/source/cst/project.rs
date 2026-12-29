@@ -431,8 +431,7 @@ pub(crate) fn project_program_with_caps_and_specs(
         let (attribute_params, test, single, _) = attributed
             .map_or_else(Default::default, |(wrapper, _)| {
                 // Package projection shares the Auto profile, but defers templates.
-                let standalone = profile == SourceProfile::Auto && !defer_templates && !age_face;
-                eng.project_decl_attributes(wrapper, node, av_visible, standalone)
+                eng.project_decl_attributes(wrapper, node, av_visible, defer_templates)
             });
         if !av_visible {
             continue;
@@ -994,15 +993,14 @@ pub(crate) fn project_program_with_caps_and_specs(
                 if !record.type_params.is_empty() {
                     let owner = eng.cx.span_of(node);
                     if let Some(attr) = eng.cx.annotations.iter().find(|a| {
-                        a.owner_span == owner
-                            && matches!(a.kind, SourceAnnotationKind::CtFields { .. })
+                        a.owner_span == owner && is_record_transform(&a.kind)
                     }) {
                         let span = attr.span;
                         eng.cx.reject(span, || {
                             Diagnostic::new(
                                 Stage::Bind,
                                 "source.cte.record",
-                                "ct_fields requires a concrete source record",
+                                "record generation requires a concrete source record",
                                 span,
                             )
                         });
@@ -1034,13 +1032,13 @@ pub(crate) fn project_program_with_caps_and_specs(
     if let Some(first) = eng.cx.first_diag() {
         return Err(vec![first]);
     }
-    // Reserve source names that may disappear before ct_fields expansion.
+    // Reserve source names that may disappear before record generation.
     let mut projected_type_names = Vec::new();
     if eng
         .cx
         .annotations
         .iter()
-        .any(|a| matches!(a.kind, SourceAnnotationKind::CtFields { .. }))
+        .any(|a| is_record_transform(&a.kind))
     {
         projected_type_names.extend(aliases.iter().map(|a| a.name.name.clone()));
         projected_type_names.extend(specs.iter().map(|s| s.name.name.clone()));
@@ -1125,6 +1123,15 @@ pub(crate) fn project_program_with_caps_and_specs(
         },
         specs,
     ))
+}
+
+pub(super) fn is_record_transform(kind: &SourceAnnotationKind) -> bool {
+    matches!(
+        kind,
+        SourceAnnotationKind::CtFields { .. }
+            | SourceAnnotationKind::CtGetters { .. }
+            | SourceAnnotationKind::CtFrom { .. }
+    )
 }
 
 pub(crate) fn attributed_owner(p: &GrammarProgram, tree: &CstTree, node: u32) -> Option<u32> {
@@ -10926,7 +10933,7 @@ impl<'a> Engine<'a> {
         wrapper: u32,
         owner: u32,
         av_visible: bool,
-        standalone: bool,
+        package: bool,
     ) -> (Vec<TypeParamDecl>, Option<Span>, bool, bool) {
         let kind = self.cx.tree.kind(owner);
         let function = kind == self.cx.k.fn_item;
@@ -10986,16 +10993,26 @@ impl<'a> Engine<'a> {
                     "source.attribute-position",
                     "`async` marks a function and takes no arguments".into(),
                 ))
-            } else if name == "ct_fields"
-                && (!standalone || !av_visible || !record || self.is_type_alias(owner))
+            } else if name == "ct_from" && !package {
+                Some((
+                    "source.attribute-position",
+                    "`ct_from` requires an Auto package module".into(),
+                ))
+            } else if matches!(name.as_str(), "ct_fields" | "ct_getters" | "ct_from")
+                && (self.cx.profile != SourceProfile::Auto
+                    || self.cx.age_face
+                    || !av_visible
+                    || !record
+                    || self.is_type_alias(owner))
             {
                 Some((
                     "source.attribute-position",
-                    "`ct_fields` requires a visible record in a standalone Auto source".into(),
+                    format!("`{name}` requires a visible Auto record"),
                 ))
             } else if matches!(
                 name.as_str(),
-                "ct_fields" | "api" | "export" | "derive" | "serde" | "tokio" | "allow" | "cfg"
+                "ct_fields" | "ct_getters" | "ct_from" | "api" | "export" | "derive" | "serde"
+                    | "tokio" | "allow" | "cfg"
             ) {
                 if let Err(diagnostic) =
                     self.project_host_attribute(owner, &name, span, args, av_visible)
@@ -11186,27 +11203,36 @@ impl<'a> Engine<'a> {
             ));
         };
         let kind = match name {
-            "ct_fields" => {
+            "ct_fields" | "ct_getters" | "ct_from" => {
                 let values = self.annotation_values(args);
-                if values.len() > 16 {
+                if name == "ct_fields" && values.len() > 16 {
                     return Err(error(
                         "source.cte.budget",
                         "`ct_fields` permits at most eight rounds",
                     ));
                 }
-                if values.is_empty() || values.len() % 2 != 0 {
+                if name == "ct_fields" && (values.is_empty() || values.len() % 2 != 0) {
                     return Err(error(
                         "source.attribute-argument",
                         "`ct_fields` expects pairs of record and field templates",
                     ));
                 }
-                let mut templates = Vec::with_capacity(values.len());
                 let bad_arg = || {
                     error(
                         "source.attribute-argument",
-                        "`ct_fields` expects positional string literals",
+                        match name {
+                            "ct_getters" => "`ct_getters` expects one positional string literal",
+                            "ct_from" => "`ct_from` expects three positional string literals",
+                            _ => "`ct_fields` expects positional string literals",
+                        },
                     )
                 };
+                if (name == "ct_getters" && values.len() != 1)
+                    || (name == "ct_from" && values.len() != 3)
+                {
+                    return Err(bad_arg());
+                }
+                let mut templates = Vec::with_capacity(values.len());
                 for arg in values {
                     if self.cx.field_child(arg, "key").is_some() {
                         return Err(bad_arg());
@@ -11218,7 +11244,23 @@ impl<'a> Engine<'a> {
                     };
                     templates.push(value.clone());
                 }
-                SourceAnnotationKind::CtFields { templates }
+                match name {
+                    "ct_getters" => {
+                        let [template]: [String; 1] =
+                            templates.try_into().map_err(|_| bad_arg())?;
+                        SourceAnnotationKind::CtGetters { template }
+                    }
+                    "ct_from" => {
+                        let [input, record, field]: [String; 3] =
+                            templates.try_into().map_err(|_| bad_arg())?;
+                        SourceAnnotationKind::CtFrom {
+                            input,
+                            record,
+                            field,
+                        }
+                    }
+                    _ => SourceAnnotationKind::CtFields { templates },
+                }
             }
             "api" => {
                 let mut method = "GET".to_string();
