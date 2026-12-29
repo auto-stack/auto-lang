@@ -1402,6 +1402,15 @@ mod tests {
         );
     }
 
+    #[test]
+    fn grammar_pin_rejects_pre_project_imports_tamper_and_missing_row() {
+        assert_pin_negative_control(
+            "profile.identity.grammar",
+            "grammars/auto-source.at",
+            &["F5D5B424D6FB9820", "1713148D62405A2A"],
+        );
+    }
+
     /// PLAN-1456 V-02 (merged on M by PLAN-1455): on the merged mainline the
     /// live Design 59 digest is E4FF16CA7A1D0DDE (from 4b723c63c4), so both
     /// the pre-1456 mainline/aace-dev digest 1345DE82F8F2A4FF (from 5b9fd50dde)
