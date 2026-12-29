@@ -3063,6 +3063,9 @@ pub(crate) fn inline_store_decl_with_helpers(
                 rewrite_helper_calls_expr(&mut a.rhs, &helper_fns, None);
             }
         }
+        for body in node.members.iter_mut().filter_map(|m| m.watch_body.as_mut()) {
+            rewrite_helper_calls_stmts(body, &helper_fns, None);
+        }
         for store in &mut node.stores {
             let sname = store.name.name.clone();
             for h in &mut store.handlers {
@@ -3154,6 +3157,9 @@ pub(crate) fn inline_store_decl_with_helpers(
         let store_name = store.name.name.clone();
         for h in node.handlers.iter_mut() {
             tag_qualified_store_calls(&mut h.stmts, &store_name, multi.then_some(&store_name));
+        }
+        for body in node.members.iter_mut().filter_map(|m| m.watch_body.as_mut()) {
+            tag_qualified_store_calls(body, &store_name, multi.then_some(&store_name));
         }
         let helper_names = &helper_names_by_store[index].1;
         let mut messages = store.messages.clone();
@@ -3582,6 +3588,12 @@ pub(crate) fn inline_store_decl_with_helpers(
             rewrite_store_expr(value, &widget_fields)?;
         }
         if let Some(body) = &mut member.watch_body {
+            // Static watch entries are derived from these rows after binding.
+            // Resolve Store messages while the declarations are still available,
+            // with the same arity checks and call-vs-inline choice as authored on.
+            *body = expand_store_calls(
+                std::mem::take(body), &store_bodies, &owners, 0, use_store_calls,
+            )?;
             rewrite_store_stmts(body, &widget_fields)?;
         }
     }
@@ -3862,6 +3874,10 @@ pub(crate) fn inline_self_handler_calls(node: &mut ComponentNode) -> Result<(), 
             flat_assigns(&h.stmts, &mut assigns);
             h.assigns = assigns;
         }
+    }
+    for body in node.members.iter_mut().filter_map(|m| m.watch_body.as_mut()) {
+        let mut expanded = false;
+        *body = expand_self_calls(std::mem::take(body), &bodies, &known_msgs, 0, &mut expanded)?;
     }
     Ok(())
 }

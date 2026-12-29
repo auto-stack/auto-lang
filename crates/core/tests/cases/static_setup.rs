@@ -7,10 +7,14 @@ use ace_core::source::{
 };
 
 fn compile(source: &str) -> Result<PackageEventChecked, String> {
-    let inputs = [PackageModuleInput {
-        package: "app".into(), version: "1.0.0".into(), id: "app".into(),
+    compile_units(&[("app", source)])
+}
+
+fn compile_units(units: &[(&str, &str)]) -> Result<PackageEventChecked, String> {
+    let inputs = units.iter().map(|&(id, source)| PackageModuleInput {
+        package: "app".into(), version: "1.0.0".into(), id: id.into(),
         source: source.into(), provider: None,
-    }];
+    }).collect::<Vec<_>>();
     compile_static_age_package_events(
         &inputs, "app::app", LegacyWidgetAlias::Accept,
         &[PACKAGES_CAPABILITY.to_string()], Some("App"),
@@ -71,4 +75,26 @@ fn static_setup_rejects_duplicate_and_ill_typed_bodies() {
 fn static_watch_cannot_shadow_an_authored_message() {
     let collision = APP.replace("msg Msg { Increment }", "msg Msg {\n Increment\n AcWatch0\n }");
     assert!(compile(&collision).err().unwrap().contains("AcWatch0"));
+}
+
+#[test]
+fn static_watch_checks_qualified_store_calls_before_binding_finishes() {
+    let store = r#"store Notes {
+        msg { Set(int) }
+        model { var value int = 0 }
+        on { .Set(v int) -> { .value = v } }
+    }
+    "#;
+    let app = format!("use notes: Notes\n{APP}")
+        .replace(".count = seed + 1", ".count = seed + 1\n        Notes.Set(15)")
+        .replace(".copied = .count + 1", "Notes.Set(.count)");
+    let check = |source: &str| compile_units(&[("app", source), ("notes", store)]);
+    let package = check(&app).expect("Store call from setup and watch");
+    assert!(package.handlers.iter().any(|h| h.msg == "AcWatch0"));
+    let indirect = app.replace("Notes.Set(.count)", ".Mirror()")
+        .replace("msg Msg { Increment }", "msg Msg {\n Increment\n Mirror\n }")
+        .replace("    on {", "    on {\n        .Mirror -> { Notes.Set(.count) }");
+    check(&indirect).expect("a watch can call a same-widget handler using a Store");
+    let bad = app.replace("Notes.Set(.count)", "Notes.Set()");
+    assert!(check(&bad).err().unwrap().contains("passes 0 arg(s)"));
 }
