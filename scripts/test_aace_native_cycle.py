@@ -119,6 +119,23 @@ class Controls(unittest.TestCase):
             with self.assertRaises(ValueError):
                 cycle.check_processes(cycle.trace_events(other), commands, 1, None)
 
+    def test_phase_bounds(self):
+        lines = [rf'{pid} 1.{tick:06d} execve("\x2f", ["\x2f"], []) = 0'
+                 for pid, tick in [(1, 0), (2, 1), (3, 5), (4, 7), (4, 9), (5, 11)]]
+        lines += [f"{pid} 1.{tick:06d} +++ exited with 0 +++"
+                  for pid, tick in [(2, 4), (3, 6), (4, 10), (5, 13), (1, 14)]]
+        parsed, starts, ends = cycle.timestamped_trace(lines)
+        rows = [dict(pid=p) for p, *_ in parsed[0]]
+        spans = cycle.phase_bounds(rows, starts, ends, 15000)
+        self.assertEqual(spans, dict(cli_us=14, residual_us=5, children_us=dict(
+            aac=3, bridge=1, link=3, verify_run=2)))
+        for wrong, limit in [(ends | {2: starts[3] + 1}, 15000),
+                             (ends | {5: ends[1] + 1}, 15000), (ends, 13000), ({}, 15000)]:
+            with self.assertRaises(ValueError):
+                cycle.phase_bounds(rows, starts, wrong, limit)
+        with self.assertRaisesRegex(ValueError, "trace clock"):
+            cycle.timestamped_trace([lines[0].replace("1.000000", "1.0")])
+
     def test_first_error(self):
         case = next(c for c in cycle.CASES if c[0] == "arity")
         first = dict(code="source.argument", stage="resolve", location="module=0 span=66..82")

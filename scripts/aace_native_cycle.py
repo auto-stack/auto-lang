@@ -315,6 +315,42 @@ def check_processes(trace, commands, rc, expected):
     return [dict(pid=p, path=str(path), exit=exits[p]) for p, path, _, _ in execs]
 
 
+def timestamped_trace(lines):
+    """Preserve original argv / frame checks. Only exec and exit bound a stage."""
+    plain, starts, ends = [], {}, {}
+    for line in lines:
+        pid, stamp, op = line.split(maxsplit=2)
+        plain.append(f"{pid} {op}")
+        pid = int(pid)
+        sec, dot, us = stamp.partition(".")
+        require(dot and sec.isdecimal() and us.isdecimal() and len(us) == 6, "bad trace clock")
+        at = int(sec) * 1_000_000 + int(us)
+        if op.startswith("execve("):
+            # ld.lld execs rust-lld in the same process. Its one interval
+            # starts at the wrapper and ends when the real linker exits.
+            starts.setdefault(pid, at)
+        elif op.startswith("+++ exited with "):
+            ends[pid] = at
+    return trace_events(plain), starts, ends
+
+
+def phase_bounds(processes, starts, ends, outer_ns):
+    """Diagnostic elapsed microseconds, not A/A samples. Stages never overlap."""
+    ids = list(dict.fromkeys(row["pid"] for row in processes))
+    require(len(ids) in (2, 3, 5) and set(ids) == starts.keys() and set(ids) <= ends.keys(),
+            "missing trace boundary")
+    cli = ids[0]
+    total = ends[cli] - starts[cli]
+    require(0 < total * 1000 <= outer_ns, "trace clock outside command")
+    cursor = starts[cli]
+    spans = {}
+    for name, pid in zip(("aac", "bridge", "link", "verify_run"), ids[1:]):
+        require(cursor <= starts[pid] < ends[pid] <= ends[cli], "overlap or invalid child clock")
+        spans[name] = ends[pid] - starts[pid]
+        cursor = ends[pid]
+    return dict(cli_us=total, children_us=spans, residual_us=total - sum(spans.values()))
+
+
 def bridge_frame(raw, magic):
     n = int.from_bytes(raw[4:8], "little")
     size = int.from_bytes(raw[8:12], "little")
@@ -452,10 +488,12 @@ def consumer(root, sdk, pin, cli, linker, *, recover=False):
         argv = [str(cli), "--ace-impl=auto", "--sdk-root", str(sdk), "--cache-dir", str(cache),
                 "build", "--project", str(project), "--out", str(elf), "--verify-run"]
         trace = out / "trace"
-        result = subprocess.run(["strace", "--seccomp-bpf", "-s", "16384", "-f", "-v", "-xx",
+        trace_start = time.monotonic_ns()
+        result = subprocess.run(["strace", "--seccomp-bpf", "-s", "16384", "-f", "-v", "-xx", "-ttt",
                                  "-e", "trace=execve,clone,clone3,write",
                                  "-o", str(trace), *argv], cwd=root, capture_output=True,
                                 timeout=8, env=env)
+        outer_ns = time.monotonic_ns() - trace_start
         (out / "receipt.json").write_bytes(result.stdout)
         (out / "stderr").write_bytes(result.stderr)
         rec = json.loads(result.stdout)
@@ -469,7 +507,7 @@ def consumer(root, sdk, pin, cli, linker, *, recover=False):
         report_bytes = report_path.read_bytes()
         report = report_bytes.decode().rstrip()
         abc_file = report_path.with_name("s.abc")
-        observed = trace_events(trace.read_text().splitlines())
+        observed, starts, ends = timestamped_trace(trace.read_text().splitlines())
         execs, _, _, writes = observed
         expected_chain = [cli, sdk / "bin/aac1053-compile.exe"]
         rejected = isinstance(expected, tuple)
@@ -493,7 +531,8 @@ def consumer(root, sdk, pin, cli, linker, *, recover=False):
         require(emitted == abc + report_bytes, "AAC output trace")
         require(source == {p.name: sha(p) for p in project.iterdir()}, "changed project")
         row = dict(case=name, source=source, argv=argv, report=report, rc=result.returncode,
-                   processes=processes, trace_sha256=sha(trace))
+                   processes=processes, trace_sha256=sha(trace), traced_ns=outer_ns,
+                   phase_bounds=phase_bounds(processes, starts, ends, outer_ns))
         if rejected:
             require(result.returncode == 1 and rec["ok"] is False and rec["verdict"] == "diagnostics"
                     and rec["aace_invocations"] == 1
