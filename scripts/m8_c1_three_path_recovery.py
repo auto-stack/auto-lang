@@ -5,7 +5,7 @@ Executes three physically isolated, cache-cleared, independent recovery paths:
   1. `previous_ace` (`seed_kind = "previous_ace_binary"`):
        Starts from previous verified Gen(N-1) native ACE binary (`PLAN-1508` Gen1),
        compiles target M8 subject `S` (`s.abc` + static ELF64 `aac1053-compile.exe`),
-       verifies `Gen2 == Gen3` 0-byte fixed point, compiles & runs Boot (`1123076701`),
+       verifies `Gen2 == Gen3` 0-byte fixed point, compiles & runs Boot against the locked AAC profile,
        direct-AAC compiles `auto-parser-auto.elf` (`build_path="aac-direct-native-elf64"`,
        zero `rustc`/`a2r`/`ace-core`) & emits 5/5 `aac` frontend modules byte-exact,
        builds isolated `aav` & `aa2r`, assembles `sdk-path1`, passes `m8_isolation_audit`,
@@ -80,8 +80,6 @@ DEFAULT_PRODUCT_IMPL = "RACE"
 FROZEN_V06_M7_TAG = "v0.6-M7"
 FROZEN_V06_M7_COMMIT = "ec0e41fe152cca8fbc3209c75c796025e41bdeee"
 TARGET_M8_SDK_COMMIT = "10de5fcf47a0e3a56b673ee3e4fe5a02e2e9cb6d"
-
-EXPECTED_BOOT_EXIT = 1123076701  # 0x42f0ca5d (expected_boot_reduction())
 
 CORE_ARTIFACT_KEYS = (
     "aac1053_compile_exe",
@@ -1305,7 +1303,9 @@ def run_path1_previous_ace(
     ]))
     print(f"[path1] Gen2 aac1053-compile.exe ready ({gen2_link['elf_sha256'][:16]}) in {gen2_compile_ms}ms!", flush=True)
 
-    # 4. Compile & execute Boot (`expected_boot_reduction == 1123076701`)
+    # 4. Compile & execute Boot against the same independent oracle as Windows.
+    from m7_bootstrap_verify import expected_boot_exit
+    expected_boot = expected_boot_exit(repo_root)
     t0 = time.monotonic()
     boot_proj = path_dir / "boot/s-project"
     boot_inv = materialize_boot_subject(boot_proj, template_boot_project, Path(fe_res["frontend_dir"]))
@@ -1332,10 +1332,10 @@ def run_path1_previous_ace(
             bits = int(line[len(nonce_prefix) :].strip(), 16)
             if (bits & 0xFF) == (boot_run.returncode & 0xFF):
                 observed_boot = bits if bits < 0x80000000 else bits - 0x100000000
-    if observed_boot != EXPECTED_BOOT_EXIT:
+    if observed_boot != expected_boot:
         raise RecoveryError(
             "m8.recovery/boot-exit-mismatch",
-            f"Boot exit {observed_boot} != expected {EXPECTED_BOOT_EXIT} (rc={boot_run.returncode}, stderr={boot_run.stderr!r})",
+            f"Boot exit {observed_boot} != expected {expected_boot} (rc={boot_run.returncode}, stderr={boot_run.stderr!r})",
         )
     stages.append(OrderedDict([
         ("name", "compile-and-verify-boot"),

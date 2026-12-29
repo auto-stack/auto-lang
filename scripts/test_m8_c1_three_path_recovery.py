@@ -399,6 +399,34 @@ class TestFailClosedAdmissionGates(unittest.TestCase):
 
 
 class TestWindowsReplay(unittest.TestCase):
+    def test_boot_reduction_rejects_old_exit_and_changed_grammar(self):
+        import m7_bootstrap_verify as pe
+
+        expected = "boot-exit=1272708636"
+        pe.check_boot_validation(expected, REPO_ROOT)
+        for wrong in ("boot-exit=1123076701", "boot-exit=1272708637", expected + "0"):
+            with self.subTest(wrong=wrong), self.assertRaisesRegex(ValueError, "wrong Windows Boot"):
+                pe.check_boot_validation(wrong, REPO_ROOT)
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            grammar = Path("grammars/auto-source.at")
+            lock = Path("tests/aac-syntax/fixtures/aace-frontend/profiles.locked.json")
+            for rel in (grammar, lock):
+                (root / rel).parent.mkdir(parents=True, exist_ok=True)
+                (root / rel).write_bytes((REPO_ROOT / rel).read_bytes())
+            pe.check_boot_validation(expected, root)
+            (root / grammar).write_bytes((REPO_ROOT / grammar).read_bytes() + b" ")
+            with self.assertRaisesRegex(ValueError, "grammar source"):
+                pe.check_boot_validation(expected, root)
+            (root / grammar).write_bytes((REPO_ROOT / grammar).read_bytes())
+            data = json.loads((root / lock).read_bytes())
+            profile = next(r for r in data["profiles"] if r["config"] == "aac")
+            profile["n_rules"] -= 1
+            (root / lock).write_text(json.dumps(data), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "grammar profile"):
+                pe.check_boot_validation(expected, root)
+
     def test_generation_rehashes_actual_services_smokes_and_both_manifests(self):
         import m7_bootstrap_verify as pe
         with tempfile.TemporaryDirectory() as td:

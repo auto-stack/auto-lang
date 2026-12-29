@@ -46,6 +46,27 @@ def blake3(gen_next, path):
     return digest
 
 
+# The independent Rust boot_oracle folds grammar_id and the three counts into
+# the exit. Pin its result to the inputs, never to an exit from a child receipt.
+def expected_boot_exit(repo_root):
+    grammar = physical_file(repo_root / "grammars/auto-source.at")
+    lock = physical_file(repo_root / "tests/aac-syntax/fixtures/aace-frontend/profiles.locked.json")
+    profiles = [p for p in json.loads(lock.read_bytes())["profiles"] if p["config"] == "aac"]
+    require(len(profiles) == 1, "expected a single locked AAC profile")
+    profile = profiles[0]
+    require(sha(grammar) == profile["grammar_source_sha256"] ==
+            "1c79dc913383b1ca0564892f26d2f9bb6a727d4c0aeb4b724102550ccc50aa03",
+            "unexpected Boot grammar source")
+    require(profile["grammar_id"] == "f0c1870a242d079ba57b880a9854f69bd4bbc6192d293d86b4f1156ad3138549"
+            and (profile["n_tokens"], profile["n_rules"], profile["n_fields"]) == (125, 487, 182),
+            "unexpected Boot grammar profile")
+    return 1272708636
+
+
+def check_boot_validation(validation, repo_root):
+    require(validation == f"boot-exit={expected_boot_exit(repo_root)}", "wrong Windows Boot reduction")
+
+
 def smoke_digest(gen_next, folder):
     require(physical_file(folder / "main.at").read_bytes() == b"fn main() int { return 42 }\n",
             f"unexpected smoke input in {folder}")
@@ -89,7 +110,7 @@ def audit_child(directory, entry, generation, *, gen_next, parent, seed=None, se
         observed = smoke_digest(gen_next, directory / "compiler-smoke")
         require(validation == f"compiler-smoke={observed}", "changed compiler smoke")
     else:
-        require(validation == "boot-exit=1123076701", "wrong Windows Boot reduction")
+        check_boot_validation(validation, Path(__file__).resolve().parent.parent)
     if seed_sha is None:
         require("recovery_seed" not in record, "unexpected recovery path")
     else:
