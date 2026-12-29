@@ -21262,6 +21262,20 @@ impl<'a, 's> FnResolver<'a, 's> {
                         if matches!(want, VT::List(_)) {
                             let coerced_span = value.span;
                             value = self.coerce_assigned_list(value, want, coerced_span);
+                            // Publishing a local list to an AGE model is a
+                            // value snapshot, just like taking a list from
+                            // the model. The handler can still read or change
+                            // its own value. Explicit moves and ordinary local
+                            // assignments retain their ownership discipline.
+                            if self.is_checked_age_execution()
+                                && target.path.is_empty()
+                                && value.vt == want
+                                && matches!(value.kind, RExprKind::ReadLocal(_))
+                                && self.lookup(&target.base.name)
+                                    .is_some_and(|id| self.is_age_state_slot(id))
+                            {
+                                value = self.clone_collection_value(value);
+                            }
                         }
                     }
                     if self.profile.is_auto_language() {

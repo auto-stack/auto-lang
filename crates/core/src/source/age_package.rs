@@ -8866,6 +8866,49 @@ widget App {
 "#;
 
     #[test]
+    fn publishing_a_list_to_the_model_snapshots_the_local() {
+        let copies = |target: &str| {
+            let source = r#"
+widget App {
+    model {
+        var history []int = []
+        var count int = 0
+    }
+    msg Msg { Init }
+    on {
+        .Init -> {
+            var next []int = []
+            var other []int = []
+            next.push(7)
+            TARGET = next
+            next.push(9)
+            .count = next.len()
+        }
+    }
+    view { text "ok" }
+}
+"#;
+            let input = PackageModuleInput {
+                package: "app".into(),
+                id: "app".into(),
+                version: "0.1.0".into(),
+                source: source.replace("TARGET", target),
+                provider: None,
+            };
+            let program = compile_age_package_event_program(
+                &[input], "app::app", LegacyWidgetAlias::Accept, &caps(), None, true,
+            ).unwrap_or_else(|ds| panic!("list publication: {ds:?}"));
+            program.checked.bundle().modules.iter()
+                .flat_map(|m| &m.bodies)
+                .flat_map(|b| &b.exprs)
+                .filter(|e| matches!(e.kind, crate::hir::ExprKind::OwnedClone { .. }))
+                .count()
+        };
+        // Local-to-local assignment remains a move, still checked by MIR.
+        assert_eq!(copies(".history"), copies("other") + 1);
+    }
+
+    #[test]
     fn wide_static_root_pages_external_writes_only() {
         let fields = (0..256)
             .map(|i| format!("var x{i} int = {i}\n"))
