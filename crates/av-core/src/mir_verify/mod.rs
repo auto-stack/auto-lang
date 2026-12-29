@@ -554,9 +554,12 @@ impl<'a, 'r> Verifier<'a, 'r> {
                     }
                 }
                 if sig.params.len() > u8::MAX as usize {
+                    let owner = self.module.funcs.iter()
+                        .find(|f| f.sig as usize == ti)
+                        .map_or("<unused>", |f| f.name.as_str());
                     return Err(MirVerifyError::inv(
                         "mir.sig-arity",
-                        format!("type #{ti} has more than {} params", u8::MAX),
+                        format!("type #{ti} ({owner}) has {} params, maximum {}", sig.params.len(), u8::MAX),
                     ));
                 }
             }

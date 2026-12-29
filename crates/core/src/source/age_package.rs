@@ -1851,7 +1851,70 @@ pub fn compile_age_package_event_program_with_node(
     emit_texts: bool,
     entry_node: Option<&str>,
 ) -> Result<PackageEventChecked, Vec<Diagnostic>> {
-    compile_age_package_event_lane(inputs, entry, alias, capabilities, node_index, emit_texts, entry_node, false)
+    compile_age_package_event_lane(inputs, entry, alias, capabilities, node_index, emit_texts, entry_node, false, None)
+}
+
+/// A statically linked desktop root can export more than one external props
+/// writer. Each additional def id follows the original seed in field order.
+/// Declaration initialization and authored functions always stay intact.
+pub fn compile_static_age_package_events(
+    inputs: &[PackageModuleInput],
+    entry: &str,
+    alias: LegacyWidgetAlias,
+    capabilities: &[String],
+    entry_node: Option<&str>,
+) -> Result<(PackageEventChecked, Vec<String>), Vec<Diagnostic>> {
+    let mut pages = Vec::new();
+    let checked = compile_age_package_event_lane(
+        inputs, entry, alias, capabilities, None, true, entry_node, false, Some(&mut pages),
+    )?;
+    Ok((checked, pages))
+}
+
+// Work on compiler-synthesized items before the package merge. The seed is
+// exactly one write per scalar parameter, followed by return 0. Keep each
+// borrowed string together with its owned clone. Lists and records have no
+// seed parameter. Ordinary seed signatures remain ABI-compatible.
+fn page_static_seed(items: &mut Vec<Item>, pages: &mut Vec<String>) -> Result<(), Vec<Diagnostic>> {
+    let Some(seed) = items.iter_mut().find_map(|item| match item {
+        Item::Fn(function) if function.name.name == "__age_ev_seed" => Some(function),
+        _ => None,
+    }) else {
+        return Ok(());
+    };
+    if seed.params.len() <= u8::MAX as usize {
+        return Ok(());
+    }
+    if seed.body.stmts.len() != seed.params.len() + 1
+        || !matches!(seed.body.stmts.last(), Some(Stmt::Return { .. }))
+    {
+        return Err(vec![text_diag(
+            "source.age.component-unsupported",
+            "cannot page non-scalar seed writes",
+            seed.span,
+        )]);
+    }
+    // Two native carriers per string plus one leading state word.
+    const PAGE: usize = u8::MAX as usize / 2;
+    let ret = seed.body.stmts.pop().unwrap();
+    let params = std::mem::take(&mut seed.params);
+    let writes = std::mem::take(&mut seed.body.stmts);
+    let mut parts = params.chunks(PAGE).zip(writes.chunks(PAGE)).enumerate().map(
+        |(i, (args, body))| {
+            let mut part = seed.clone();
+            if i > 0 {
+                part.name.name.push_str(&format!("_{i}"));
+                pages.push(super::adapter::free_fn_def_id(&part.name.name));
+            }
+            part.params.extend_from_slice(args);
+            part.body.stmts.extend_from_slice(body);
+            part.body.stmts.push(ret.clone());
+            part
+        },
+    ).collect::<Vec<_>>();
+    *seed = parts.remove(0);
+    items.extend(parts.into_iter().map(Item::Fn));
+    Ok(())
 }
 
 /// The renderer binds file-backed Model3D resources using the checked scene description.
@@ -1863,7 +1926,7 @@ pub fn compile_age_resident_scene_events(
     capabilities: &[String],
     entry_node: &str,
 ) -> Result<PackageEventChecked, Vec<Diagnostic>> {
-    compile_age_package_event_lane(inputs, entry, alias, capabilities, None, false, Some(entry_node), true)
+    compile_age_package_event_lane(inputs, entry, alias, capabilities, None, false, Some(entry_node), true, None)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1876,6 +1939,7 @@ fn compile_age_package_event_lane(
     emit_texts: bool,
     entry_node: Option<&str>,
     scene_resources_in_host: bool,
+    static_seed_pages: Option<&mut Vec<String>>,
 ) -> Result<PackageEventChecked, Vec<Diagnostic>> {
     // The package entry serves the state-root lane, so it runs the derivation
     // under that lane's (wider) model-field surface.
@@ -1891,6 +1955,9 @@ fn compile_age_package_event_lane(
         )
     })?;
     let mut derived = derived;
+    if let Some(pages) = static_seed_pages {
+        page_static_seed(&mut derived.items, pages)?;
+    }
     let mut product = derived.product;
     if scene_resources_in_host {
         prune_resident_model_globals(&mut product.bound);
@@ -8797,6 +8864,49 @@ widget App {
     }
 }
 "#;
+
+    #[test]
+    fn wide_static_root_pages_external_writes_only() {
+        let fields = (0..256)
+            .map(|i| format!("var x{i} int = {i}\n"))
+            .collect::<String>();
+        let input = [PackageModuleInput {
+            package: "app".into(),
+            id: "app".into(),
+            version: "0.1.0".into(),
+            source: format!(
+                r#"widget App {{
+                    model {{ var title str = "hello"
+                        var ids []int = []
+                        {fields} }}
+                    msg Msg {{ Set(int) }}
+                    on {{ .Set(v) -> {{ .x255 = v }} }}
+                    view {{ text "ok" }}
+                }}"#
+            ),
+            provider: None,
+        }];
+        let (program, pages) = compile_static_age_package_events(
+            &input, "app::app", LegacyWidgetAlias::Accept, &caps(), None,
+        ).unwrap_or_else(|ds| panic!("wide root: {ds:?}"));
+        assert_eq!(program.fields.len(), 258);
+        assert_eq!(pages, ["d___age_ev_seed_1", "d___age_ev_seed_2"]);
+        let arity = |name: &str| {
+            program.checked.bundle().modules.iter().find_map(|m| {
+                let def = m.defs.iter().find(|d| d.id_text == name)?;
+                let id = def.kind.fn_type()?;
+                let crate::hir::TypeKind::Function(sig) = &m.types[id.0 as usize].kind else {
+                    return None;
+                };
+                Some(sig.params.len())
+            }).unwrap()
+        };
+        assert_eq!(arity("d___age_ev_init"), 0);
+        assert_eq!(arity("d___age_ev_seed"), 127);
+        assert_eq!(arity(&pages[0]), 127);
+        assert_eq!(arity(&pages[1]), 3);
+        assert_eq!(arity(&program.handlers.iter().find(|h| h.msg == "Set").unwrap().def_id), 1);
+    }
 
     #[test]
     fn imported_store_object_list_is_dynamic_but_explicit_text_still_rejects_it() {

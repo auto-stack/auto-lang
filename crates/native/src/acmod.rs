@@ -495,6 +495,7 @@ pub fn build_root(
         None,
         ace_core::source::age_package::w2::supports_wave2(capabilities),
         None,
+        &[],
     )
 }
 
@@ -539,6 +540,7 @@ fn build_root_from_program(
     root_component: Option<&ace_core::source::age_component::RootComponentLocation>,
     wave2: bool,
     release: Option<&release::BuildInfo>,
+    seed_pages: &[String],
 ) -> Result<AcmodProduct, MnError> {
     if std::env::var("ACE_DUMP_MIR").is_ok() {
         eprintln!("BUILD_ROOT_ENTER funcs_hint={}", program.cell_names.len());
@@ -657,7 +659,13 @@ fn build_root_from_program(
     };
 
     // Entries: the same defs, with the state word leading every frame.
-    let entry_defs = entry_defs(&program);
+    let mut entry_defs = entry_defs(&program);
+    // Static callers may seed an oversized root by visiting the complete
+    // sequence of scalar writers in receipt order, immediately after init.
+    entry_defs.splice(
+        2..2,
+        seed_pages.iter().map(|id| (AcmodEntryKind::Seed, id.clone(), None, Vec::new())),
+    );
     // An assets-only host lends read-only input. The validation wrapper
     // need not coordinate irreversible effects from unrelated services.
     let age_services = host.services.iter().all(|&id| {
@@ -1262,15 +1270,16 @@ fn build_package_inner(
             units.len()
         );
     }
-    let checked = ace_core::source::age_package::compile_age_package_event_program_with_node(
-        units,
-        entry,
-        alias,
-        capabilities,
-        None,
-        true,
-        entry_node,
-    )
+    let (checked, seed_pages) = if release.is_some_and(|info| info.static_link) {
+        ace_core::source::age_package::compile_static_age_package_events(
+            units, entry, alias, capabilities, entry_node,
+        )
+    } else {
+        ace_core::source::age_package::compile_age_package_event_program_with_node(
+            units, entry, alias, capabilities, None, true, entry_node,
+        )
+        .map(|checked| (checked, Vec::new()))
+    }
     .map_err(|ds| front_door_error(&ds))?;
     // Authored hashes and component location are the loader's binding.
     // The receipt also binds the adapted source and any generated overlay.
@@ -1327,6 +1336,7 @@ fn build_package_inner(
         Some(&root_component),
         ace_core::source::age_package::w2::supports_wave2(capabilities),
         release,
+        &seed_pages,
     )
 }
 
