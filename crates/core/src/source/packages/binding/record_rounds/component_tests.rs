@@ -1,4 +1,5 @@
 mod entities;
+mod registry;
 
 use super::*;
 use crate::source::{META_CAPABILITY, METHOD_CAPABILITY};
