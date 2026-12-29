@@ -1875,6 +1875,7 @@ mod win_thread_atomic {
         (*slot).active.store(true, Ordering::Release);
         spin_unlock();
 
+        crate::mark_multi_threaded();
         let mut tid: u32 = 0;
         let h = CreateThread(
             core::ptr::null_mut(),

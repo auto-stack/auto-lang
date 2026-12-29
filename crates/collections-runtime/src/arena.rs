@@ -410,6 +410,7 @@ pub fn invalid() -> u64 {
 }
 /// Registered real frame/stack-cell storage shares the production managed
 /// ceiling with actual arena pages. Probe arena-only limits remain independent.
+#[inline(always)]
 pub fn hold_external(bytes: usize) -> bool {
     let Some(next) = arena().external.checked_add(bytes).filter(|n| {
         n.checked_add(arena().committed)
@@ -421,6 +422,7 @@ pub fn hold_external(bytes: usize) -> bool {
     arena().domain_peak = arena().domain_peak.max(next + arena().committed);
     true
 }
+#[inline(always)]
 pub fn release_external(bytes: usize) {
     if bytes > arena().external {
         arena().invalid += 1;
