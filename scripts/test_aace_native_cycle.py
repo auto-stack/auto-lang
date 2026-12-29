@@ -44,6 +44,37 @@ class Controls(unittest.TestCase):
                         cycle.accept_generation(root, 1, "compiler", bad)
                     self.assertFalse((root / "compiler-1.pin").exists())
 
+    def test_external_parent_pin(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            parent = root / "compiler-1"
+            parent.mkdir()
+            receipt = parent / "experiment.json"
+            receipt.write_text("{}")
+            original = cycle.sha(receipt)
+            pin = root / "compiler-1.pin"
+            cycle.write(pin, original)
+            with patch.dict(cycle.os.environ, AUTO_PLAN_ARTIFACTS=tmp, TMPDIR=tmp,
+                            ACE_LINUX_ELF_LINKER="/example"):
+                env = cycle.generation_env(root, 2, original)
+                self.assertEqual(env["ACE_EXPERIMENT_PARENT_SHA256"], original)
+            receipt.write_text('{"changed":true}')
+            pin.write_text(json.dumps(cycle.sha(receipt)))
+            for value in [None, original]:
+                with self.assertRaisesRegex(ValueError, "independent"):
+                    cycle.generation_env(root, 2, value)
+
+    def test_changed_runtime_not_published(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "cold"
+            with (patch.object(cycle.recovery, "admit_seed_binary"),
+                  patch.object(cycle, "sha", return_value=cycle.SEED),
+                  patch.object(cycle, "freeze", side_effect=[cycle.SEED, "bridge", "driver", "other"])):
+                with self.assertRaisesRegex(ValueError, "runtime changed"):
+                    cycle.prepare(root, Path("seed"), Path("/bin/lld"), Path("runtime"), "expected")
+            self.assertFalse((root / "seed/experiment.json").exists())
+            self.assertFalse((root / "seed.pin").exists())
+
     def test_isolation(self):
         root = Path("/example")
         self.assertEqual(cycle.local(root / "one", root), root / "one")

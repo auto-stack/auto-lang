@@ -36,7 +36,7 @@ cycle=(python3 -B scripts/aace_native_cycle.py)
 "${cycle[@]}" --suite prepare --root "$G" --seed "$SEED"
 for kind in compiler boot; do
     strace -f -qq -s 512 -e trace=execve -o "$R/$kind.trace" \
-        "${cycle[@]}" --suite generation --kind "$kind" --number 1 --root "$G"
+        "${cycle[@]}" --suite generation --kind "$kind" --number 1 --root "$G" | tee "$R/$kind-1.stdout"
     "${cycle[@]}" --suite inspect --kind "$kind" --number 1 --root "$G"
 done
 ```
@@ -63,14 +63,16 @@ done
 
 ```bash
 for n in 2 3; do
+    parent=$(sed -n 's/^experiment compiler .* receipt_sha256=//p' "$R/compiler-$((n-1)).stdout")
     for kind in compiler boot; do
         strace -f -qq -s 512 -e trace=execve -o "$R/$kind-$n.trace" \
-            "${cycle[@]}" --suite generation --root "$G" --number "$n" --kind "$kind"
+            "${cycle[@]}" --suite generation --root "$G" --number "$n" --kind "$kind" \
+            --parent-sha256 "$parent" | tee "$R/$kind-$n.stdout"
     done
 done
 ```
 
-每个编号取前一代 Compiler 作父件。900 秒只约束单次父编译进程，Bridge、链接及执行另有独立限制。失败时保留原始材料，停止依赖该结果的步骤。冷建一代成功不能证明二代与三代已收敛。实验目录中保存的 pin 只作本次交接核验。
+每个编号取前一代 Compiler 作父件。后代要核对上次成功发布时另存的标准输出，不能只信任代际目录里的 pin。900 秒只约束单次父编译进程，Bridge、链接及执行另有独立限制。失败时保留原始材料，停止依赖该结果的步骤。冷建一代成功不能证明二代与三代已收敛。gen-next 的 bridge_ms 包含 ABC 解码、请求装配及对象拆分，probe_ms 也包含指纹计算。两项均为该区间内部工作的上界。
 
 ## 5. 复核 1490 候选
 

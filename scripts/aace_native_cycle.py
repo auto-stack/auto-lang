@@ -70,7 +70,7 @@ def freeze(source, dest):
     return expected
 
 
-def prepare(root, seed, linker, runtime=None):
+def prepare(root, seed, linker, runtime=None, runtime_sha256=None):
     """Pin an admitted historical seed. All other inputs are local dev builds."""
     recovery.admit_seed_binary(seed, expected_sha256=SEED)
     require(sha(seed) == SEED, "unverified seed")
@@ -91,6 +91,9 @@ def prepare(root, seed, linker, runtime=None):
         "lock_sha256": sha(REPO / "Cargo.lock"),
     }
     require(identity["seed_sha256"] == SEED, "seed changed during admission")
+    if runtime is not None or runtime_sha256 is not None:
+        require(runtime is not None and identity["runtime_sha256"] == runtime_sha256,
+                "runtime changed during admission")
     write(start / "experiment.json", identity)
     write(root / "seed.pin", sha(start / "experiment.json"))
     return identity
@@ -107,9 +110,11 @@ def cold_command(root, generation, kind, *, fresh=True):
             *(["--compiler-entry"] if kind == "compiler" else []), str(parent), str(child)]
 
 
-def generation_env(root, number):
+def generation_env(root, number, published=None):
     parent = "seed" if number == 1 else f"compiler-{number - 1}"
     pin = json.loads((root / (parent + ".pin")).read_bytes())
+    if number > 1 or published is not None:
+        require(published and published == pin, "supply the independent --parent-sha256 from publication")
     require(sha(root / parent / "experiment.json") == pin, "changed parent receipt")
     env = {key: os.environ[key] for key in ("AUTO_PLAN_ARTIFACTS", "TMPDIR", "ACE_LINUX_ELF_LINKER")}
     return dict(env, ACE_AAC_COLLECTIONS_LIB=str(root / "seed/collections.a"),
@@ -657,6 +662,7 @@ def main():
                         choices=["prepare", "control", "recovery", "generation", "inspect"])
     parser.add_argument("--kind", choices=["compiler", "boot"], default="compiler")
     parser.add_argument("--number", type=int, default=1)
+    parser.add_argument("--parent-sha256", help="previous publication digest, required after the seed")
     parser.add_argument("--seed", type=Path)
     parser.add_argument("--runtime", type=Path, help="isolated development archive for a separate diagnostic")
     parser.add_argument("--runtime-sha256")
@@ -671,6 +677,8 @@ def main():
     require(scratch.is_dir(), "missing scratch")
     disjoint(root, scratch)
     linker = Path(os.environ["ACE_LINUX_ELF_LINKER"])
+    require(args.parent_sha256 is None or args.suite == "generation",
+            "--parent-sha256 only applies to generation")
     runtime = None
     if args.runtime or args.runtime_sha256:
         require(args.suite == "prepare" and args.runtime and args.runtime_sha256,
@@ -686,7 +694,8 @@ def main():
         require(sha(root / "gen-next") == start["gen_next_sha256"], "gen-next identity")
         if args.suite == "generation":
             cmd = cold_command(root, args.number, args.kind)
-            result = subprocess.run(cmd, cwd=root, env=generation_env(root, args.number),
+            env = generation_env(root, args.number, args.parent_sha256)
+            result = subprocess.run(cmd, cwd=root, env=env,
                                     stdout=subprocess.PIPE, text=True, check=True)
             stages = accept_generation(root, args.number, args.kind, result.stdout)
             write(root / f"{args.kind}-{args.number}.json", stages)
@@ -699,7 +708,8 @@ def main():
                        REPO / "target/debug/examples/m8-aace-cli", linker, recover=args.suite == "recovery"))
     if args.suite == "prepare":
         require(args.seed is not None, "provide the verified seed copy with --seed")
-        print(json.dumps(prepare(root, local(args.seed, scope), linker, runtime), indent=2))
+        print(json.dumps(prepare(root, local(args.seed, scope), linker, runtime,
+                                 args.runtime_sha256), indent=2))
 
 
 if __name__ == "__main__":
