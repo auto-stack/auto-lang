@@ -13,6 +13,8 @@ pub(in crate::source) mod entities;
 mod entity_rules;
 mod getters;
 mod merge_bodies;
+mod registry;
+mod registry_emit;
 mod selection;
 
 pub(super) use components::merge;
@@ -107,6 +109,7 @@ pub(super) struct ImportRule {
 pub(super) enum RecordSource {
     From { input: String, field: String },
     Entity { roots: Vec<String> },
+    Registry(registry::Registry),
 }
 
 #[derive(Default)]
@@ -249,7 +252,7 @@ pub(super) fn declare(
     package: bool,
 ) -> Result<Vec<Output>, Diagnostic> {
     use SourceAnnotationKind::{
-        CtEntity, CtFields, CtFrom, CtGetters, CtMerge, CtMethods, CtSetters,
+        CtEntity, CtFields, CtFrom, CtGetters, CtMerge, CtMethods, CtRegistry, CtSetters,
     };
     let mut requests = Vec::new();
     let mut methods = std::collections::BTreeMap::<&String, MethodRules>::new();
@@ -279,7 +282,7 @@ pub(super) fn declare(
                 methods.entry(&a.declaration).or_default().merge =
                     Some(components::parse(output, method, components, a.span)?);
             }
-            CtFields { .. } | CtFrom { .. } | CtEntity { .. } => {
+            CtFields { .. } | CtFrom { .. } | CtEntity { .. } | CtRegistry { .. } => {
                 if !owners.insert(&a.declaration) {
                     return Err(error(
                         "source.cte.duplicate",
@@ -339,6 +342,22 @@ pub(super) fn declare(
                 )
             })?;
         let mut rules = methods.remove(&attr.declaration).unwrap_or_default();
+        if matches!(&attr.kind, CtRegistry { .. }) {
+            if rules.span().is_some() {
+                return Err(error(
+                    "source.cte.record",
+                    "ct_registry generates its own lookup and lifecycle methods",
+                    span,
+                ));
+            }
+            if !capabilities.iter().any(|c| c == super::METHOD_CAPABILITY) {
+                return Err(error(
+                    "source.cte.method-capability",
+                    "ct_registry requires cte.meta.methods/v1",
+                    span,
+                ));
+            }
+        }
         if matches!(&attr.kind, CtEntity { .. }) {
             if rules.body.is_some() || rules.merge.is_some() {
                 return Err(error(
@@ -425,7 +444,7 @@ pub(super) fn declare(
                     generated.push(next);
                 }
             }
-            CtFrom { .. } | CtEntity { .. } => {
+            CtFrom { .. } | CtEntity { .. } | CtRegistry { .. } => {
                 if !package
                     || !seed.fields.is_empty()
                     || !seed.methods.is_empty()
@@ -434,7 +453,7 @@ pub(super) fn declare(
                 {
                     return Err(error(
                         "source.cte.record",
-                        "ct_from and ct_entity require an empty package rule record",
+                        "ct_from, ct_entity and ct_registry require an empty package rule record",
                         span,
                     ));
                 }
@@ -450,6 +469,16 @@ pub(super) fn declare(
                             field: field.clone(),
                         };
                         (render(record, input, None, span)?, source)
+                    }
+                    CtRegistry {
+                        record,
+                        ledger,
+                        entries,
+                    } => {
+                        let name = components::identifier(record, span)?;
+                        let source =
+                            RecordSource::Registry(registry::parse(ledger, entries, span)?);
+                        (name, source)
                     }
                     CtEntity { record, roots } => {
                         if !(1..=8).contains(&roots.len()) {

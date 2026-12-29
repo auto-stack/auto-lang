@@ -177,6 +177,11 @@ impl Rounds {
                 "source.cte.record",
                 "ct_from expects an explicitly imported record",
             ),
+            RecordSource::Registry(registry) => (
+                registry.imports.as_slice(),
+                "source.cte.registry",
+                "ct_registry expects explicitly imported ct_entity types",
+            ),
             RecordSource::Entity { roots } => (
                 roots.as_slice(),
                 "source.cte.component",
@@ -240,6 +245,15 @@ impl Rounds {
             .filter_map(|(i, item)| match item {
                 Item::Type(t) => Some((t.name.name.clone(), i)),
                 _ => None,
+            })
+            .collect();
+        // Only the nominal outputs of entity rules are eligible. A hand-written
+        // record or subsequent projection with the same fields has no such identity.
+        let entity_types: BTreeSet<String> = self
+            .pending
+            .iter()
+            .filter_map(|(symbol, job)| {
+                matches!(job.request.source, RecordSource::Entity { .. }).then(|| symbol.clone())
             })
             .collect();
         while !self.pending.is_empty() {
@@ -324,6 +338,18 @@ impl Rounds {
                             &job.request.methods,
                         )
                     }
+                    RecordSource::Registry(registry) => registry.populate(
+                        &mut target,
+                        &job.inputs,
+                        |id| {
+                            if entity_types.contains(id) {
+                                concrete(id)
+                            } else {
+                                None
+                            }
+                        },
+                        job.span,
+                    ),
                     RecordSource::Entity { .. } => {
                         let empty = BTreeMap::new();
                         entities::generate(
