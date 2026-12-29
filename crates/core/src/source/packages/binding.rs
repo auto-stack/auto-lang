@@ -1,8 +1,9 @@
 //! PLAN-960 完整模块包绑定：包闭包身份、use/dep、别名/重导出、公共类型/
 //! 方法/常量与模块 store。先建声明图（use/重导出边需无环），值初始化
 //! 循环具名诊断；函数互递归合法。绑定只重写名字与全局读写为
-//! `module.global.get/set:<sym>` 内在调用形态，不做类型合成或 Checked
-//! 构造。与 950 `modules::binding` 完全分立，旧面行为不变。
+//! `module.global.get/set:<sym>` 内在调用形态。普通 Auto 包在导入绑定前登记
+//! 生成类型，绑定后按依赖填充字段和方法。不构造 Checked。
+mod record_rounds;
 use super::*;
 use crate::source::ast::*;
 use std::collections::{BTreeMap, BTreeSet};
@@ -2174,6 +2175,13 @@ fn bind_package_syntax_inner(
         units = merged_units;
     }
 
+    let mut record_rounds = record_rounds::Rounds::default();
+    if face == Faces::Auto {
+        for (key, unit) in &mut units {
+            record_rounds.declare(key, unit, caps)?;
+        }
+    }
+
     // ---- 声明清单与重名拒绝（fn/type/const/store 共享模块命名空间）----
     let mut decls: BTreeMap<String, UnitDecls> = BTreeMap::new();
     for (key, unit) in &units {
@@ -3246,6 +3254,7 @@ fn bind_package_syntax_inner(
                 }
                 Item::Type(original) => {
                     let owner = type_symbol(pkg, module, &original.name.name);
+                    record_rounds.bind(&owner, &walker, offset)?;
                     let mut t = original.clone();
                     // PLAN-963（V-G06）：记录模板（`pub type Point<T>`）保留到扁平
                     // 程序级单态化；成员里的 `T` 只在本模板范围内是合法类型变量。
@@ -3437,6 +3446,14 @@ fn bind_package_syntax_inner(
             offset += layer.source.len() + 1;
         }
     }
+
+    record_rounds.finish(
+        &mut program_items,
+        &segments,
+        &type_origins,
+        &mut origins,
+        &mut binding_walks,
+    )?;
 
     // ---- PLAN-963（V-G06）：扁平程序级记录模板单态化 ----
     // 记录模板（`pub type Point<T>`）跨模块共用：各模块绑定期已把使用点的
