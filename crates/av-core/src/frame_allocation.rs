@@ -15,6 +15,7 @@ pub struct AllocationStats {
 #[derive(Default)]
 struct State {
     fail_at: Option<u64>,
+    cancel_on_call: Option<u64>,
     stats: AllocationStats,
 }
 
@@ -31,6 +32,17 @@ impl FrameAllocationProbe {
         assert!(fail_at != Some(0), "allocation indices start at one");
         Self(Arc::new(Mutex::new(State {
             fail_at,
+            ..State::default()
+        })))
+    }
+
+    /// Arm a one-shot cancellation at a direct call's committed frame. The
+    /// ordinal belongs to the current AV execution, starting at one. Only
+    /// frames with a real slot lease from this probe can trigger it.
+    pub fn cancelling_on_call(ordinal: u64) -> Self {
+        assert!(ordinal > 0, "call indices start at one");
+        Self(Arc::new(Mutex::new(State {
+            cancel_on_call: Some(ordinal),
             ..State::default()
         })))
     }
@@ -54,6 +66,16 @@ impl FrameAllocationProbe {
 pub(crate) struct AllocationLease {
     state: Arc<Mutex<State>>,
     bytes: usize,
+}
+
+impl AllocationLease {
+    pub(crate) fn on_call_commit(&self, ordinal: u64, cancel: &crate::av::CancelFlag) {
+        let mut state = self.state.lock().unwrap();
+        if state.cancel_on_call == Some(ordinal) {
+            state.cancel_on_call = None;
+            cancel.store(true, std::sync::atomic::Ordering::Relaxed);
+        }
+    }
 }
 
 impl Drop for AllocationLease {

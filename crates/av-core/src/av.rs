@@ -7539,6 +7539,11 @@ fn dispatch_with_host<V: ModuleView>(
                     st.trace.peak_slot_bytes = st.trace.peak_slot_bytes.max(st.slot_bytes as u64);
                     st.frames.push(nf);
                     st.trace.call_frame_commits += 1;
+                    // An active test probe can signal cancellation here. The
+                    // normal interpreter poll still decides when to stop.
+                    if let Some(probe) = st.frames.last().and_then(|f| f._allocation.as_ref()) {
+                        probe.on_call_commit(st.trace.call_frame_commits, cancel);
+                    }
                 }
                 // -- PLAN-823 closure surface (av.closures/1) ----------------
                 MirInstr::CreateClosure {
