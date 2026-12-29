@@ -18,6 +18,7 @@ use ace_core::source::resolve::VT;
 const KIND_TEXT: u64 = 1;
 const KIND_I64: u64 = 2;
 const KIND_F64: u64 = 3;
+const KIND_BOOL: u64 = 4;
 
 /// Offsets inside a `HostFrame` (`repr(C)`).
 const F_ARGC: i32 = 0;
@@ -137,6 +138,7 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
     ) -> Result<(), String> {
         let spec = &host::SERVICES[service as usize];
         let shape = spec.shape;
+        let editor = service >= host::EDITOR_SERVICE_START;
         let state = self
             .state
             .ok_or_else(|| "host service call without a state root".to_string())?;
@@ -145,6 +147,7 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
         let (max_args, frame_bytes) = match shape {
             Shape::Graphics => (host::GRAPHICS_MAX_ARGS, host::GRAPHICS_FRAME_BYTES),
             Shape::Image2DIdentity => (4, host::IMAGE2D_FRAME_BYTES),
+            Shape::EditorAnchor => (host::EDITOR_MAX_ARGS, host::EDITOR_FRAME_BYTES),
             _ => (4, host::FRAME_BYTES),
         };
         if args.len() > max_args {
@@ -210,7 +213,7 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
         // The catalog's shape and the call's MIR signature must agree.
         let wants_text = matches!(
             shape,
-            Shape::TextText | Shape::Text2Text | Shape::TextIntText | Shape::TextJson
+            Shape::TextText | Shape::Text2Text | Shape::TextIntText | Shape::TextJson | Shape::EditorText
         );
         let is_text = matches!(
             self.mir_type(sig.result)?,
@@ -232,17 +235,43 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                 args.len()
             ));
         }
+        if editor {
+            let op = ace_core::source::widget_host_ops::by_symbol(spec.symbol)
+                .ok_or_else(|| format!("ac.host.shape: missing editor signature for {}", spec.symbol))?;
+            let fits = |vt: VT, ty: &MirType| matches!(
+                (vt, ty),
+                (VT::Str, MirType::Str | MirType::StrView)
+                    | (VT::StrOwned, MirType::Str)
+                    | (VT::Dyn, MirType::Dyn)
+                    | (VT::I32, MirType::I32)
+                    | (VT::Bool, MirType::Bool)
+            );
+            if op.params.len() != sig.params.len() || !fits(op.result, self.mir_type(result_type)?) {
+                return Err(format!("ac.host.shape: invalid editor signature for {}", spec.symbol));
+            }
+            for (&vt, &ty) in op.params.iter().zip(&sig.params) {
+                if !fits(vt, self.mir_type(ty)?) {
+                    return Err(format!("ac.host.shape: invalid editor argument for {}", spec.symbol));
+                }
+            }
+        }
         let argc = self.fb.ins().iconst(types::I32, args.len() as i64);
         self.fb.ins().store(flags, argc, frame, F_ARGC);
         for (index, (arg, pty)) in args.iter().zip(sig.params.iter()).enumerate() {
-            let at = self.fb.ins().iadd_imm(
-                frame,
-                i64::from(F_ARGS + index as i32 * host::ARG_BYTES as i32),
-            );
+            let offset = if shape == Shape::EditorAnchor && index >= 4 {
+                host::FRAME_BYTES + (index as u32 - 4) * host::ARG_BYTES
+            } else {
+                F_ARGS as u32 + index as u32 * host::ARG_BYTES
+            };
+            let at = self.fb.ins().iadd_imm(frame, i64::from(offset));
             let mir = self.mir_type(*pty)?.clone();
             let (kind, a, b): (u64, Value, Option<Value>) = match mir {
                 MirType::Str | MirType::StrView => {
                     (KIND_TEXT, self.use_ptr(*arg)?, Some(self.use_len(*arg)?))
+                }
+                MirType::Bool if editor => {
+                    let v = self.fb.use_var(self.v_scalar(*arg)?);
+                    (KIND_BOOL, self.fb.ins().uextend(types::I64, v), None)
                 }
                 MirType::I32 | MirType::Bool | MirType::Char => {
                     let v = self.fb.use_var(self.v_scalar(*arg)?);
@@ -332,8 +361,36 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
         }
         let out = self.fb.ins().iadd_imm(frame, i64::from(F_OUT));
         let a = self.fb.ins().load(types::I64, flags, out, A_A);
+        if editor {
+            // Editor services are synchronous. Check the tag and full-width
+            // words before adopting text or narrowing a boolean result.
+            let kind = self.fb.ins().load(types::I32, flags, out, A_KIND);
+            let b = self.fb.ins().load(types::I64, flags, out, A_B);
+            let tag = if wants_text { KIND_TEXT } else { KIND_BOOL };
+            let bad_kind = self.fb.ins().icmp_imm(IntCC::NotEqual, kind, tag as i64);
+            let bad_status = self.fb.ins().icmp_imm(IntCC::NotEqual, status, 0);
+            let bad_word = if wants_text {
+                let big = self.fb.ins().icmp_imm(IntCC::UnsignedGreaterThan, b, i64::from(i32::MAX));
+                let null = self.fb.ins().icmp_imm(IntCC::Equal, a, 0);
+                let nonempty = self.fb.ins().icmp_imm(IntCC::NotEqual, b, 0);
+                let missing = self.fb.ins().band(null, nonempty);
+                self.fb.ins().bor(big, missing)
+            } else {
+                let range = self.fb.ins().icmp_imm(IntCC::UnsignedGreaterThan, a, 1);
+                let extra = self.fb.ins().icmp_imm(IntCC::NotEqual, b, 0);
+                self.fb.ins().bor(range, extra)
+            };
+            let bad = self.fb.ins().bor(bad_kind, bad_status);
+            let invalid = self.fb.ins().bor(bad, bad_word);
+            let fail = self.ensure_status_fail_block();
+            let valid = self.fb.create_block();
+            let reason = self.fb.ins().iconst(types::I32, i64::from(host::ST_FRAME));
+            self.fb.ins().brif(invalid, fail, &[reason.into()], valid, &[]);
+            self.fb.seal_block(valid);
+            self.fb.switch_to_block(valid);
+        }
         match shape {
-            Shape::TextText | Shape::Text2Text | Shape::TextIntText => {
+            Shape::TextText | Shape::Text2Text | Shape::TextIntText | Shape::EditorText => {
                 let len = self.fb.ins().load(types::I32, flags, out, A_B);
                 let (ptr, len) =
                     self.abic_call("ac_rt_own_from_lit", &[types::I64, types::I32], &[a, len])?;
@@ -355,7 +412,8 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                 let v = self.fb.ins().ireduce(types::I32, a);
                 self.def_scalar(dst, v)?;
             }
-            Shape::TextBool | Shape::Text2Bool | Shape::TextIntBool => {
+            Shape::TextBool | Shape::Text2Bool | Shape::TextIntBool
+            | Shape::EditorBool | Shape::EditorAnchor => {
                 let bit = self.fb.ins().band_imm(a, 1);
                 let v = self.fb.ins().ireduce(types::I32, bit);
                 self.def_scalar(dst, v)?;

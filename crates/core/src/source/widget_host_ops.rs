@@ -26,6 +26,7 @@ pub struct WidgetHostOp {
 const P_EMPTY: &[VT] = &[];
 const P_STR: &[VT] = &[VT::Str];
 const P_2STR: &[VT] = &[VT::Str, VT::Str];
+const P_2STR_I32: &[VT] = &[VT::Str, VT::Str, VT::I32];
 const P_STR_I32: &[VT] = &[VT::Str, VT::I32];
 const P_STR_2I32: &[VT] = &[VT::Str, VT::I32, VT::I32];
 const P_STR_2I32_STR: &[VT] = &[VT::Str, VT::I32, VT::I32, VT::Str];
@@ -545,6 +546,132 @@ pub const WIDGET_HOST_OPS: &[WidgetHostOp] = &[
         params: P_2STR,
         result: VT::StrOwned,
         capability: WIDGET_EDITOR_CAPABILITY,
+    },
+    // Desktop editor services. Keep the two-argument reveal API above:
+    // the scalar-range variant has a different signature and host symbol.
+    WidgetHostOp {
+        callee: "code_editor_view_snapshot",
+        symbol: "auto.widget.editor.view-snapshot.v1",
+        params: P_STR,
+        result: VT::StrOwned,
+        capability: WIDGET_EDITOR_CAPABILITY,
+    },
+    WidgetHostOp {
+        callee: "code_editor_view_restore",
+        symbol: "auto.widget.editor.view-restore.v1",
+        params: P_2STR_I32,
+        result: VT::StrOwned,
+        capability: WIDGET_EDITOR_CAPABILITY,
+    },
+    WidgetHostOp {
+        callee: "code_editor_focus",
+        symbol: "auto.widget.editor.focus.v1",
+        params: P_STR,
+        result: VT::Bool,
+        capability: WIDGET_EDITOR_CAPABILITY,
+    },
+    WidgetHostOp {
+        callee: "code_editor_read_mode_copy",
+        symbol: "auto.widget.editor.read-mode-copy.v1",
+        params: P_EMPTY,
+        result: VT::Bool,
+        capability: WIDGET_EDITOR_CAPABILITY,
+    },
+    WidgetHostOp {
+        callee: "code_editor_read_mode_select_all",
+        symbol: "auto.widget.editor.read-mode-select-all.v1",
+        params: P_EMPTY,
+        result: VT::Bool,
+        capability: WIDGET_EDITOR_CAPABILITY,
+    },
+    WidgetHostOp {
+        callee: "code_editor_get_selection",
+        symbol: "auto.widget.editor.get-selection.v1",
+        params: P_STR,
+        result: VT::StrOwned,
+        capability: WIDGET_EDITOR_CAPABILITY,
+    },
+    WidgetHostOp {
+        callee: "code_editor_set_find_highlights",
+        symbol: "auto.widget.editor.set-find-highlights.v1",
+        params: P_2STR_I32,
+        result: VT::Bool,
+        capability: WIDGET_EDITOR_CAPABILITY,
+    },
+    WidgetHostOp {
+        callee: "code_editor_replace_range",
+        symbol: "auto.widget.editor.replace-range.v1",
+        params: P_STR_2I32_STR,
+        result: VT::Bool,
+        capability: WIDGET_EDITOR_CAPABILITY,
+    },
+    WidgetHostOp {
+        callee: "code_editor_replace_batch",
+        symbol: "auto.widget.editor.replace-batch.v1",
+        params: P_2STR,
+        result: VT::Bool,
+        capability: WIDGET_EDITOR_CAPABILITY,
+    },
+    WidgetHostOp {
+        callee: "code_editor_extract_outline",
+        symbol: "auto.widget.editor.extract-outline.v1",
+        params: P_2STR_I32,
+        result: VT::StrOwned,
+        capability: WIDGET_EDITOR_CAPABILITY,
+    },
+    WidgetHostOp {
+        callee: "code_editor_resolve_anchor",
+        symbol: "auto.widget.editor.resolve-anchor.v1",
+        params: &[VT::Str, VT::Str, VT::I32, VT::Str],
+        result: VT::StrOwned,
+        capability: WIDGET_EDITOR_CAPABILITY,
+    },
+    WidgetHostOp {
+        callee: "code_editor_schedule_anchor_reveal",
+        symbol: "auto.widget.editor.schedule-anchor-reveal.v1",
+        params: &[
+            VT::I32, VT::Str, VT::Str, VT::I32, VT::Str, VT::Str,
+            VT::I32, VT::I32, VT::I32, VT::I32, VT::Str,
+        ],
+        result: VT::Bool,
+        capability: WIDGET_EDITOR_CAPABILITY,
+    },
+    WidgetHostOp {
+        callee: "code_editor_cancel_anchor_reveal",
+        symbol: "auto.widget.editor.cancel-anchor-reveal.v1",
+        params: P_EMPTY,
+        result: VT::Bool,
+        capability: WIDGET_EDITOR_CAPABILITY,
+    },
+    WidgetHostOp {
+        callee: "code_editor_reveal_range",
+        symbol: "auto.widget.editor.reveal-range.v2",
+        params: &[VT::Str, VT::I32, VT::I32, VT::Bool],
+        result: VT::Bool,
+        capability: WIDGET_EDITOR_CAPABILITY,
+    },
+    WidgetHostOp {
+        callee: "code_editor_parse_json",
+        symbol: "auto.widget.editor.parse-json.v1",
+        params: P_STR,
+        result: VT::Dyn,
+        capability: WIDGET_EDITOR_CAPABILITY,
+    },
+    // File selection is an explicit host capability. These requests only
+    // return the selected path, never file contents or write permission.
+    WidgetHostOp {
+        callee: "dialog_open",
+        symbol: "auto.widget.dialog.open.v1",
+        params: P_STR,
+        result: VT::StrOwned,
+        capability: WIDGET_HOST_CAPABILITY,
+    },
+    WidgetHostOp {
+        callee: "dialog_save",
+        symbol: "auto.widget.dialog.save.v1",
+        params: P_STR,
+        result: VT::StrOwned,
+        capability: WIDGET_HOST_CAPABILITY,
     },
 ];
 

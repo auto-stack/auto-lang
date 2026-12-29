@@ -29,6 +29,16 @@ pub const IMAGE_TABLE_ABI: u32 = 5;
 pub const INSTANCE_DISPATCH_TABLE_ABI: u32 = 6;
 /// PLAN-1190: adds widget process-exit and env-get host services (v7 tier).
 pub const WIDGET_PROCESS_TABLE_ABI: u32 = 7;
+/// Desktop editor operations, including the extended anchor request.
+pub const EDITOR_TABLE_ABI: u32 = 8;
+/// The v7 host table remains frozen even as newer services append to it.
+pub const EDITOR_SERVICE_START: u32 = 49;
+pub const EDITOR_SERVICE_COUNT: u32 = 64;
+pub const EDITOR_TABLE_ABI_NAME: &str = "ac.host.table/8";
+/// Only explicit open/save dialogs extend the catalog beyond ABI 8.
+pub const DIALOG_TABLE_ABI: u32 = 9;
+pub const DIALOG_SERVICE_COUNT: u32 = 66;
+pub const DIALOG_TABLE_ABI_NAME: &str = "ac.host.table/9";
 /// The frozen v1 prefix. Extending the catalog cannot change this count.
 pub const LEGACY_SERVICE_COUNT: u32 = 27;
 pub const ASSET_SERVICE_COUNT: u32 = 29;
@@ -94,6 +104,11 @@ pub enum Shape {
     Text2Text,
     /// `(Str) -> Dyn` (the module parses the host's text)
     TextJson,
+    /// Checked editor requests with borrowed text and/or scalar arguments.
+    EditorText,
+    EditorBool,
+    /// The schedule request carries seven more arguments after HostFrame.
+    EditorAnchor,
     /// `(Str) -> I32`
     TextInt,
     /// `(Str) -> Bool`
@@ -480,7 +495,145 @@ pub const SERVICES: &[ServiceSpec] = &[
         false,
         Shape::TextText,
     ),
+    // ABI 8 keeps every existing service id and the common HostFrame prefix.
+    s(
+        "auto.widget.editor.view-snapshot.v1",
+        "(str)->str",
+        "widget.editor/1",
+        false,
+        false,
+        Shape::EditorText,
+    ),
+    s(
+        "auto.widget.editor.view-restore.v1",
+        "(str,str,i32)->str",
+        "widget.editor/1",
+        false,
+        true,
+        Shape::EditorText,
+    ),
+    s(
+        "auto.widget.editor.focus.v1",
+        "(str)->bool",
+        "widget.editor/1",
+        false,
+        true,
+        Shape::EditorBool,
+    ),
+    s(
+        "auto.widget.editor.read-mode-copy.v1",
+        "()->bool",
+        "widget.editor/1",
+        false,
+        true,
+        Shape::EditorBool,
+    ),
+    s(
+        "auto.widget.editor.read-mode-select-all.v1",
+        "()->bool",
+        "widget.editor/1",
+        false,
+        true,
+        Shape::EditorBool,
+    ),
+    s(
+        "auto.widget.editor.get-selection.v1",
+        "(str)->str",
+        "widget.editor/1",
+        false,
+        false,
+        Shape::EditorText,
+    ),
+    s(
+        "auto.widget.editor.set-find-highlights.v1",
+        "(str,str,i32)->bool",
+        "widget.editor/1",
+        false,
+        true,
+        Shape::EditorBool,
+    ),
+    s(
+        "auto.widget.editor.replace-range.v1",
+        "(str,i32,i32,str)->bool",
+        "widget.editor/1",
+        false,
+        true,
+        Shape::EditorBool,
+    ),
+    s(
+        "auto.widget.editor.replace-batch.v1",
+        "(str,str)->bool",
+        "widget.editor/1",
+        false,
+        true,
+        Shape::EditorBool,
+    ),
+    s(
+        "auto.widget.editor.extract-outline.v1",
+        "(str,str,i32)->str",
+        "widget.editor/1",
+        false,
+        false,
+        Shape::EditorText,
+    ),
+    s(
+        "auto.widget.editor.resolve-anchor.v1",
+        "(str,str,i32,str)->str",
+        "widget.editor/1",
+        false,
+        false,
+        Shape::EditorText,
+    ),
+    s(
+        "auto.widget.editor.schedule-anchor-reveal.v1",
+        "(i32,str,str,i32,str,str,i32,i32,i32,i32,str)->bool",
+        "widget.editor/1",
+        false,
+        true,
+        Shape::EditorAnchor,
+    ),
+    s(
+        "auto.widget.editor.cancel-anchor-reveal.v1",
+        "()->bool",
+        "widget.editor/1",
+        false,
+        true,
+        Shape::EditorBool,
+    ),
+    s(
+        "auto.widget.editor.reveal-range.v2",
+        "(str,i32,i32,bool)->bool",
+        "widget.editor/1",
+        false,
+        true,
+        Shape::EditorBool,
+    ),
+    s(
+        "auto.widget.editor.parse-json.v1",
+        "(str)->json",
+        "widget.editor/1",
+        false,
+        false,
+        Shape::TextJson,
+    ),
+    s(
+        "auto.widget.dialog.open.v1",
+        "(str)->str",
+        "widget.host/1",
+        false,
+        true,
+        Shape::TextText,
+    ),
+    s(
+        "auto.widget.dialog.save.v1",
+        "(str)->str",
+        "widget.host/1",
+        false,
+        true,
+        Shape::TextText,
+    ),
 ];
+const _: () = assert!(SERVICES.len() == DIALOG_SERVICE_COUNT as usize);
 
 const fn graphics(
     symbol: &'static str,
@@ -552,6 +705,21 @@ const _: () = {
 pub const FRAME_BYTES: u32 = 8 + 5 * 24;
 /// `HostArg`'s size in bytes.
 pub const ARG_BYTES: u32 = 24;
+/// Only the anchor service may access the extended suffix. The output word
+/// stays at its v1 offset, including when the host returns an error.
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct EditorFrame {
+    pub base: HostFrame,
+    pub extra: [HostArg; 7],
+}
+pub const EDITOR_MAX_ARGS: usize = 11;
+pub const EDITOR_FRAME_BYTES: u32 = FRAME_BYTES + 7 * ARG_BYTES;
+const _: () = {
+    assert!(std::mem::offset_of!(EditorFrame, base) == 0);
+    assert!(std::mem::offset_of!(EditorFrame, extra) == FRAME_BYTES as usize);
+    assert!(std::mem::size_of::<EditorFrame>() == EDITOR_FRAME_BYTES as usize);
+};
 
 /// Extended asset identity frame for `age.image2d.png.v1`: keeps the exact
 /// [`HostFrame`] prefix and appends the positive PNG IHDR extents (`width`,
@@ -681,7 +849,27 @@ impl HostTable {
     ) -> Self {
         Self {
             abi: WIDGET_PROCESS_TABLE_ABI,
-            ..Self::new(SERVICES.len() as u32, ctx, call)
+            ..Self::new(EDITOR_SERVICE_START, ctx, call)
+        }
+    }
+
+    pub fn with_editor(
+        ctx: i64,
+        call: unsafe extern "system" fn(i64, u32, u32, *mut HostFrame) -> i32,
+    ) -> Self {
+        Self {
+            abi: EDITOR_TABLE_ABI,
+            ..Self::new(EDITOR_SERVICE_COUNT, ctx, call)
+        }
+    }
+
+    pub fn with_dialogs(
+        ctx: i64,
+        call: unsafe extern "system" fn(i64, u32, u32, *mut HostFrame) -> i32,
+    ) -> Self {
+        Self {
+            abi: DIALOG_TABLE_ABI,
+            ..Self::new(DIALOG_SERVICE_COUNT, ctx, call)
         }
     }
 }
@@ -716,10 +904,14 @@ impl Profile {
     }
 
     pub fn table_contract(&self) -> (u32, u32, &'static str) {
-        if self.services.iter().any(|&id| id >= WIDGET_PROCESS_SERVICE_COUNT) {
+        if self.services.iter().any(|&id| id >= EDITOR_SERVICE_COUNT) {
+            (DIALOG_TABLE_ABI, DIALOG_SERVICE_COUNT, DIALOG_TABLE_ABI_NAME)
+        } else if self.services.iter().any(|&id| id >= EDITOR_SERVICE_START) {
+            (EDITOR_TABLE_ABI, EDITOR_SERVICE_COUNT, EDITOR_TABLE_ABI_NAME)
+        } else if self.services.iter().any(|&id| id >= WIDGET_PROCESS_SERVICE_COUNT) {
             (
                 WIDGET_PROCESS_TABLE_ABI,
-                SERVICES.len() as u32,
+                EDITOR_SERVICE_START,
                 WIDGET_PROCESS_TABLE_ABI_NAME,
             )
         } else if self.services.iter().any(|&id| id >= IMAGE_SERVICE_COUNT) {
@@ -975,7 +1167,7 @@ mod tests {
             proc_profile.table_contract(),
             (
                 WIDGET_PROCESS_TABLE_ABI,
-                SERVICES.len() as u32,
+                EDITOR_SERVICE_START,
                 WIDGET_PROCESS_TABLE_ABI_NAME
             )
         );
@@ -1015,5 +1207,81 @@ mod tests {
                 INSTANCE_DISPATCH_TABLE_ABI_NAME
             )
         );
+    }
+
+    #[test]
+    fn desktop_services_have_stable_ids_and_matching_source_signatures() {
+        use ace_core::source::{resolve::VT, widget_host_ops};
+
+        let types = |vt: VT| match vt {
+            VT::Str | VT::StrOwned => "str",
+            VT::I32 => "i32",
+            VT::Bool => "bool",
+            VT::Dyn => "json",
+            _ => panic!("unrepresentable desktop service type"),
+        };
+        let expected = [
+            "editor.view-snapshot.v1",
+            "editor.view-restore.v1",
+            "editor.focus.v1",
+            "editor.read-mode-copy.v1",
+            "editor.read-mode-select-all.v1",
+            "editor.get-selection.v1",
+            "editor.set-find-highlights.v1",
+            "editor.replace-range.v1",
+            "editor.replace-batch.v1",
+            "editor.extract-outline.v1",
+            "editor.resolve-anchor.v1",
+            "editor.schedule-anchor-reveal.v1",
+            "editor.cancel-anchor-reveal.v1",
+            "editor.reveal-range.v2",
+            "editor.parse-json.v1",
+            "dialog.open.v1",
+            "dialog.save.v1",
+        ];
+        for (index, suffix) in expected.iter().enumerate() {
+            let id = 49 + index as u32;
+            let symbol = format!("auto.widget.{suffix}");
+            assert_eq!(service_id(&symbol), Some(id));
+            assert_eq!(age_service_id(&symbol), None);
+            let spec = &SERVICES[id as usize];
+            let op = widget_host_ops::by_symbol(&symbol).unwrap();
+            let args = op.params.iter().copied().map(types).collect::<Vec<_>>();
+            assert_eq!(spec.sig, format!("({})->{}", args.join(","), types(op.result)));
+            assert_eq!(spec.capability, op.capability);
+            assert!(!spec.suspend);
+            let profile = Profile { services: vec![id], ..Default::default() };
+            let tier = if id < 64 {
+                (8, 64, "ac.host.table/8")
+            } else {
+                assert!(spec.effect);
+                (9, 66, "ac.host.table/9")
+            };
+            assert_eq!(profile.table_contract(), tier);
+            let max_args = if id == 60 {
+                assert_eq!(spec.shape, Shape::EditorAnchor);
+                EDITOR_MAX_ARGS
+            } else {
+                4
+            };
+            assert!(op.params.len() <= max_args);
+        }
+        assert_eq!(EDITOR_FRAME_BYTES, 296);
+        assert!(service_id("auto.widget.dialog.delete.v1").is_none());
+    }
+
+    #[test]
+    fn editor_range_signatures_are_disjoint() {
+        use ace_core::source::{resolve::VT, widget_host_ops::lookup_callee};
+
+        let get = |args| lookup_callee("code_editor_reveal_range", args).map(|op| op.symbol);
+        assert_eq!(get(&[VT::Str, VT::Str]), Some("auto.widget.editor.reveal-range.v1"));
+        assert_eq!(
+            get(&[VT::StrOwned, VT::I32, VT::I32, VT::Bool]),
+            Some("auto.widget.editor.reveal-range.v2")
+        );
+        assert_eq!(get(&[VT::Str, VT::I32, VT::I32, VT::I32]), None);
+        assert!(lookup_callee("dialog_open", &[]).is_none());
+        assert!(lookup_callee("dialog_save", &[VT::I32]).is_none());
     }
 }

@@ -28,6 +28,7 @@ enum ParamKind {
 #[derive(Clone, Copy, Debug)]
 enum ResultKind {
     Str,
+    Dyn,
     Bool,
     I32,
     I64,
@@ -47,6 +48,7 @@ struct WidgetHostSpec {
 const P_EMPTY: &[ParamKind] = &[];
 const P_TEXT: &[ParamKind] = &[ParamKind::Text];
 const P_2TEXT: &[ParamKind] = &[ParamKind::Text, ParamKind::Text];
+const P_2TEXT_I32: &[ParamKind] = &[ParamKind::Text, ParamKind::Text, ParamKind::I32];
 const P_TEXT_I32: &[ParamKind] = &[ParamKind::Text, ParamKind::I32];
 const P_TEXT_2I32: &[ParamKind] = &[ParamKind::Text, ParamKind::I32, ParamKind::I32];
 const P_TEXT_2I32_TEXT: &[ParamKind] = &[ParamKind::Text, ParamKind::I32, ParamKind::I32, ParamKind::Text];
@@ -136,6 +138,114 @@ const SPECS: &[WidgetHostSpec] = &[
     WidgetHostSpec { symbol: "auto.widget.editor.search.v1", category: CATEGORY_EDITOR, params: P_2TEXT, result: ResultKind::Str },
     // PLAN-058 read-only range reveal + viewport visibility readback
     WidgetHostSpec { symbol: "auto.widget.editor.reveal-range.v1", category: CATEGORY_EDITOR, params: P_2TEXT, result: ResultKind::Str },
+    // Typed MIR imports for the desktop host tables 8 and 9. The native
+    // state-root host handles them. Other providers still reject unknown calls.
+    WidgetHostSpec {
+        symbol: "auto.widget.editor.view-snapshot.v1",
+        category: CATEGORY_EDITOR,
+        params: P_TEXT,
+        result: ResultKind::Str,
+    },
+    WidgetHostSpec {
+        symbol: "auto.widget.editor.view-restore.v1",
+        category: CATEGORY_EDITOR,
+        params: P_2TEXT_I32,
+        result: ResultKind::Str,
+    },
+    WidgetHostSpec {
+        symbol: "auto.widget.editor.focus.v1",
+        category: CATEGORY_EDITOR,
+        params: P_TEXT,
+        result: ResultKind::Bool,
+    },
+    WidgetHostSpec {
+        symbol: "auto.widget.editor.read-mode-copy.v1",
+        category: CATEGORY_EDITOR,
+        params: P_EMPTY,
+        result: ResultKind::Bool,
+    },
+    WidgetHostSpec {
+        symbol: "auto.widget.editor.read-mode-select-all.v1",
+        category: CATEGORY_EDITOR,
+        params: P_EMPTY,
+        result: ResultKind::Bool,
+    },
+    WidgetHostSpec {
+        symbol: "auto.widget.editor.get-selection.v1",
+        category: CATEGORY_EDITOR,
+        params: P_TEXT,
+        result: ResultKind::Str,
+    },
+    WidgetHostSpec {
+        symbol: "auto.widget.editor.set-find-highlights.v1",
+        category: CATEGORY_EDITOR,
+        params: P_2TEXT_I32,
+        result: ResultKind::Bool,
+    },
+    WidgetHostSpec {
+        symbol: "auto.widget.editor.replace-range.v1",
+        category: CATEGORY_EDITOR,
+        params: P_TEXT_2I32_TEXT,
+        result: ResultKind::Bool,
+    },
+    WidgetHostSpec {
+        symbol: "auto.widget.editor.replace-batch.v1",
+        category: CATEGORY_EDITOR,
+        params: P_2TEXT,
+        result: ResultKind::Bool,
+    },
+    WidgetHostSpec {
+        symbol: "auto.widget.editor.extract-outline.v1",
+        category: CATEGORY_EDITOR,
+        params: P_2TEXT_I32,
+        result: ResultKind::Str,
+    },
+    WidgetHostSpec {
+        symbol: "auto.widget.editor.resolve-anchor.v1",
+        category: CATEGORY_EDITOR,
+        params: &[ParamKind::Text, ParamKind::Text, ParamKind::I32, ParamKind::Text],
+        result: ResultKind::Str,
+    },
+    WidgetHostSpec {
+        symbol: "auto.widget.editor.schedule-anchor-reveal.v1",
+        category: CATEGORY_EDITOR,
+        params: &[
+            ParamKind::I32, ParamKind::Text, ParamKind::Text, ParamKind::I32,
+            ParamKind::Text, ParamKind::Text, ParamKind::I32, ParamKind::I32,
+            ParamKind::I32, ParamKind::I32, ParamKind::Text,
+        ],
+        result: ResultKind::Bool,
+    },
+    WidgetHostSpec {
+        symbol: "auto.widget.editor.cancel-anchor-reveal.v1",
+        category: CATEGORY_EDITOR,
+        params: P_EMPTY,
+        result: ResultKind::Bool,
+    },
+    WidgetHostSpec {
+        symbol: "auto.widget.editor.reveal-range.v2",
+        category: CATEGORY_EDITOR,
+        params: &[ParamKind::Text, ParamKind::I32, ParamKind::I32, ParamKind::Bool],
+        result: ResultKind::Bool,
+    },
+    WidgetHostSpec {
+        symbol: "auto.widget.editor.parse-json.v1",
+        category: CATEGORY_EDITOR,
+        params: P_TEXT,
+        result: ResultKind::Dyn,
+    },
+    WidgetHostSpec {
+        symbol: "auto.widget.dialog.open.v1",
+        category: CATEGORY_HOST,
+        params: P_TEXT,
+        result: ResultKind::Str,
+    },
+    WidgetHostSpec {
+        symbol: "auto.widget.dialog.save.v1",
+        category: CATEGORY_HOST,
+        params: P_TEXT,
+        result: ResultKind::Str,
+    },
 ];
 
 fn lookup_spec(symbol: &str) -> Option<&'static WidgetHostSpec> {
@@ -187,6 +297,7 @@ pub fn validate_import(module: &MirModule, h: &MirHostImport) -> Result<(), Admi
         let result_ty = module.types.get(sig.result as usize);
         let result_ok = match spec.result {
             ResultKind::Str => result_ty == Some(&MirType::Str),
+            ResultKind::Dyn => result_ty == Some(&MirType::Dyn),
             ResultKind::Bool => result_ty == Some(&MirType::Bool),
             ResultKind::I32 | ResultKind::UnitAsI32 => result_ty == Some(&MirType::I32),
             ResultKind::I64 => result_ty == Some(&MirType::I64),
