@@ -208,3 +208,65 @@ pub type PacketRule {}
 每个合成方法最多 256 个语句与表达式节点，含新建的单次循环和必要的退出。简单字段读取计一个叶子，赋值目标不另计。表达式和块深度各限 32 层，根为 1。超限报 source.cte.budget。组件与图错误分别使用 source.cte.component、source.cte.cycle，方法不兼容使用 source.cte.method。生成错误定位到本模块的规则，用户自行声明的语句仍由普通入口检查。普通 Auto 的 void 函数与脚本仅在仍有落空路径时补末尾返回，手写不可达语句继续由验证器拒绝。
 
 前端与 HIR 验证根据每个 break 的目标保留相应循环的继续路径。continue 不产生循环出口。无异常展开且位于块末的循环，在中间代码中由第一个跳出该循环的 break 创建出口块。此行为同样用于普通手写循环。ct_merge 只在内部生成单次循环，不接受源组件自带的循环。
+
+## 按组件类型自动生成实体（Autustry PLAN-016）
+
+普通 Auto 包中的 ct_entity 规则生成一个普通具体记录。ct_merge 原有的显式布局与分组方式保持可用。自动规则不要求手写最终布局、可达组件的完整清单或生成方法的名单。它在包绑定阶段执行，需要 cte.meta.fields/v1 和 cte.meta.methods/v1。
+
+在 parts.at 中声明组件。
+
+```auto
+#[ct_component("base", "")]
+pub type Log { visits int }
+
+#[ct_component("normal", "")]
+pub type Reading { amount int }
+
+#[ct_component("normal", "amount visits", "add", "1", "normal")]
+pub type Adjust {
+    source Reading
+    amount int
+    visits int
+    mut fn add(delta int) void {
+        self.amount = self.amount + delta
+        self.visits = self.visits + 1
+    }
+}
+```
+
+在 model.at 中只选择根。
+
+```auto
+use parts.Adjust as Root
+#[ct_entity("{type}Row", "Root")]
+#[ct_getters("read_{field}")]
+#[ct_setters("write_{field}")]
+pub type Rule {}
+```
+
+在 main.at 中导入并使用生成的记录。
+
+```auto
+use model.RootRow
+fn main() int {
+    var row = RootRow { amount: 2, visits: 0 }
+    row.add(5)
+    return row.read_amount() * 10 + row.visits
+}
+```
+
+结果是 71。source 字段指向 Reading，表示对该组件的依赖。visits 来自自动加入的 Log。实体中只存 amount 和 visits，没有 source、Reading 或 Log 子对象。
+
+### 声明与身份
+
+- ct_component 只标在包内公开具体记录上。第一个字符串是 normal 或 base。第二个字符串是以 ASCII 空白分隔的借用字段名，空串表示没有借用。其后可有 0 至 32 组三个位置字符串，分别是原方法名、有限 f32 优先级和 normal 或 replace。默认优先级为 0、模式为 normal。策略不改变方法名。每个字段和方法至多指定一次。方法策略和借用名必须指向可达组件自身相应的声明。
+- ct_entity 只能用于空的具体规则记录。第一个位置字符串是输出名模板，后续 1 至 8 个字符串是显式导入的组件名。{type} 取第一个根在本模块的拼写。输出可见性随规则记录。可同时指定 ct_getters 和 ct_setters。不可在同一规则上再指定 ct_fields、ct_from、ct_merge 或 ct_methods。
+- 根按真实导入身份绑定，重复选择相同符号（包括不同别名）报 source.cte.duplicate。组件中的记录类型字段经普通字段类型绑定后指向同一包的已标注组件。别名按普通类型注解规则解析，应避免 Iter 等保留的内建类型名。未标注或包外目标报 source.cte.component。每个 normal 组件还依赖本包所有 base 组件。递归展开依赖时多条路径只保留一个顶点和一份存储。显式或隐式环报 source.cte.cycle。
+
+### 布局、方法与预算
+
+1. 按绑定后的组件符号升序排列，组件内保持字段声明顺序。记录类型字段只连边。int、i32 和 bool 字段默认拥有存储。列为借用的标量字段不新增存储，按原名引用唯一拥有者。比较类型时 int 与 i32 等价，保留所有者的类型和只读标志。多个所有者报 source.cte.duplicate，借用缺少同类型所有者报 source.cte.ownership。
+2. 先生成指定的访问器，只为可写字段生成 setter。然后按原名收集所有方法组。用 ct_merge 的兼容签名、排序与唯一胜者规则，包括没有当前方法的依赖顶点。只重建入选方法体，沿用局部作用域、提前退出、整数字段和语句限制。任何一次写入均须组件和实际字段同时允许。成员碰撞时报错。实体合成失败不发布部分类型。
+3. 每个实体最多 8 个可达组件（含基础组件）和 32 个行为方法组，访问器单独按字段生成。方法优先级字符串至多 64 字节，借用列表至多 2048 个名字和 264192 字节。沿用 015 的方法体预算与名称限制。包内生成总量沿用 64 个记录、2048 个字段和最长 8 轮。实体生成占一轮，其输出可以继续用于 ct_from。达到上限可用，超限报 source.cte.budget。
+
+实体记录的实例化遵循普通记录构造和实例方法调用规则。本规则没有额外分配运行时类型编号、注册工厂或定义网络与存储格式。
