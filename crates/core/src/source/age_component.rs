@@ -9980,16 +9980,29 @@ fn rewrite_view_data_reads_in(
     rewrite_stmts(stmts, vd, pending_surfaces);
 }
 
+#[derive(Default)]
+struct EventLocalRefs {
+    used: std::collections::HashSet<String>,
+    assigned: std::collections::HashSet<String>,
+}
+
+impl EventLocalRefs {
+    fn insert(&mut self, name: String) {
+        self.assigned.insert(name.clone());
+        self.used.insert(name);
+    }
+}
+
 /// Exhaustively collects identifier names referenced by `stmts` (conservative:
 /// includes shadowed names and call callees so event handlers never miss a
 /// touched model-field local).
-fn collect_stmts_local_refs(stmts: &[Stmt], out: &mut std::collections::HashSet<String>) {
+fn collect_stmts_local_refs(stmts: &[Stmt], out: &mut EventLocalRefs) {
     for stmt in stmts {
         collect_stmt_local_refs(stmt, out);
     }
 }
 
-fn collect_arg_local_refs(arg: &crate::source::ast::Arg, out: &mut std::collections::HashSet<String>) {
+fn collect_arg_local_refs(arg: &crate::source::ast::Arg, out: &mut EventLocalRefs) {
     match arg {
         crate::source::ast::Arg::Pos(e)
         | crate::source::ast::Arg::MovePos(e)
@@ -9997,7 +10010,7 @@ fn collect_arg_local_refs(arg: &crate::source::ast::Arg, out: &mut std::collecti
     }
 }
 
-fn collect_stmt_local_refs(stmt: &Stmt, out: &mut std::collections::HashSet<String>) {
+fn collect_stmt_local_refs(stmt: &Stmt, out: &mut EventLocalRefs) {
     match stmt {
         Stmt::ExprStmt { value, .. } => collect_expr_local_refs(value, out),
         Stmt::Let { value, .. } => collect_expr_local_refs(value, out),
@@ -10101,7 +10114,7 @@ fn collect_stmt_local_refs(stmt: &Stmt, out: &mut std::collections::HashSet<Stri
     }
 }
 
-fn collect_expr_local_refs(expr: &Expr, out: &mut std::collections::HashSet<String>) {
+fn collect_expr_local_refs(expr: &Expr, out: &mut EventLocalRefs) {
     match &expr.kind {
         ExprKind::IntLit(_)
         | ExprKind::TypedLit { .. }
@@ -10112,7 +10125,7 @@ fn collect_expr_local_refs(expr: &Expr, out: &mut std::collections::HashSet<Stri
         | ExprKind::TypeWordArg(_)
         | ExprKind::GenericType { .. } => {}
         ExprKind::Var(id) => {
-            out.insert(id.name.clone());
+            out.used.insert(id.name.clone());
         }
         ExprKind::ViewArg { name } | ExprKind::MutArg { name } => {
             out.insert(name.name.clone());
@@ -10175,6 +10188,11 @@ fn collect_expr_local_refs(expr: &Expr, out: &mut std::collections::HashSet<Stri
             }
         }
         ExprKind::Method { recv, args, .. } | ExprKind::MethodCall { recv, args, .. } => {
+            // Treat every method receiver as a potential write. Scalar
+            // arguments to free functions can only be modified via MutArg.
+            if let ExprKind::Var(id) = &recv.kind {
+                out.assigned.insert(id.name.clone());
+            }
             collect_expr_local_refs(recv, out);
             for arg in args {
                 collect_arg_local_refs(arg, out);
@@ -12429,6 +12447,7 @@ fn derive_event_items(
         params: Vec<crate::source::ast::Param>,
         stmts: Vec<Stmt>,
         queues: Vec<String>,
+        requests: bool,
         touched_fields: Vec<ComponentField>,
         span: Span,
     }
@@ -12653,7 +12672,7 @@ fn derive_event_items(
         if nav_requests {
             queues.push(outbound::NAVIGATION_FIELD);
         }
-        for queue in &queues {
+        for queue in queues.iter().filter(|_| !static_root) {
             body_stmts.push(outbound::empty_queue(queue, h.span));
         }
         let mut hook_locals = HandlerLocals::default();
@@ -12676,7 +12695,7 @@ fn derive_event_items(
             &mut body_stmts,
             &mut hook_locals,
         )?;
-        for queue in &queues {
+        for queue in queues.iter().filter(|_| !static_root) {
             // Copy the per-dispatch queue into the hidden model local; the
             // commit loop below writes it to the queue cell.
             body_stmts.push(Stmt::Assign {
@@ -12697,13 +12716,17 @@ fn derive_event_items(
                 span: h.span,
             });
         }
-        let mut used_locals = std::collections::HashSet::new();
-        collect_stmts_local_refs(&body_stmts, &mut used_locals);
+        // Static root queues are write-only dispatch results. Analyze the
+        // lowered body before creating their prologue and epilogue, so an
+        // inlined send in a try block participates just like a direct one.
+        let mut refs = EventLocalRefs::default();
+        collect_stmts_local_refs(&body_stmts, &mut refs);
+        let requests = !static_root || queues.iter().any(|q| refs.used.contains(*q));
         let touched_fields: Vec<(usize, ComponentField)> = node
             .fields
             .iter()
             .enumerate()
-            .filter(|(_, f)| used_locals.contains(&event_field_local(&f.name)))
+            .filter(|(_, f)| refs.used.contains(&event_field_local(&f.name)))
             .map(|(i, f)| (i, f.clone()))
             .collect();
         let mut stmts = prefix_stmts;
@@ -12725,6 +12748,16 @@ fn derive_event_items(
         stmts.extend(body_stmts);
         // 提交：仅本 handler 触及的字段写回 cell（业务中途 trap ⇒ 不达此处 ⇒ 旧态保留）。
         for (i, f) in &touched_fields {
+            // A read-only scalar/text local is already current. A nested
+            // handler commits its own writes and the caller reloads them.
+            // Retain writeback for all aggregates and aliasable references.
+            if static_root && !refs.assigned.contains(&event_field_local(&f.name))
+                && matches!(event_cell_type(f, &record_names).unwrap().kind,
+                    TypeRef::Builtin(TypeWord::I32 | TypeWord::I64 | TypeWord::Bool
+                        | TypeWord::Float | TypeWord::StrOwned))
+            {
+                continue;
+            }
             stmts.push(cell_set_stmt(
                 &format!("__age_ev_ow_{i}"),
                 &f.name,
@@ -12757,6 +12790,7 @@ fn derive_event_items(
             params,
             stmts,
             queues: queues.iter().map(|q| (*q).to_string()).collect(),
+            requests,
             touched_fields: touched_fields.into_iter().map(|(_, f)| f).collect(),
             span: h.span,
         });
@@ -12835,6 +12869,7 @@ fn derive_event_items(
         name: String,
         params: Vec<TypeAnn>,
         sync: Option<SyncFields>,
+        requests: bool,
     }
     type Targets = std::collections::BTreeMap<String, DispatchTarget>;
     let mut store_targets: Targets = pending_handlers.iter().map(|h| {
@@ -12843,6 +12878,7 @@ fn derive_event_items(
             name: h.fn_name.clone(),
             params: h.params.iter().map(|p| p.ty.clone()).collect(),
             sync,
+            requests: h.requests,
         })
     }).collect();
     if static_root {
@@ -12857,11 +12893,15 @@ fn derive_event_items(
         let mut todo: SyncFields = callers.keys().cloned().collect();
         while let Some(msg) = todo.pop_first() {
             let fields = store_targets[&msg].sync.clone().unwrap();
+            let requests = store_targets[&msg].requests;
             for caller in callers.get(&msg).into_iter().flatten() {
-                let used = store_targets.get_mut(caller).unwrap().sync.as_mut().unwrap();
+                let target = store_targets.get_mut(caller).unwrap();
+                let changed = requests && !target.requests;
+                target.requests |= requests;
+                let used = target.sync.as_mut().unwrap();
                 let old = used.len();
                 used.extend(fields.iter().cloned());
-                if used.len() != old {
+                if changed || used.len() != old {
                     todo.insert(caller.clone());
                 }
             }
@@ -12945,7 +12985,10 @@ fn derive_event_items(
                     kind: ExprKind::Var(local_ident),
                 }));
             }
-            for queue in queues {
+            // Static callees allocate fresh locals for the requests they
+            // can produce. No caller seed or merge of an empty result.
+            let queues = if target.requests { queues } else { &[] };
+            for queue in queues.iter().filter(|_| target.sync.is_none()) {
                 // Seed callee with an empty queue so the caller's accumulated queue
                 // is preserved and callee emissions are appended after return.
                 out.push(Stmt::Assign {
@@ -13069,6 +13112,7 @@ fn derive_event_items(
         }
         *stmts = out;
     }
+    let mut has_reset = false;
     for mut handler in pending_handlers {
         let mut seq = 0usize;
         expand_event_store_call_markers(
@@ -13078,6 +13122,60 @@ fn derive_event_items(
             &store_targets,
             &mut seq,
         );
+        if static_root && !handler.queues.is_empty() {
+            // Every successful external dispatch publishes fresh queues,
+            // including an empty result for a quiet handler. Keep that
+            // publication inside the transaction and share its code across
+            // quiet handlers. A trap or suspension never reaches this call.
+            const RESET: &str = "__age_ev_reset_requests";
+            let span = handler.span;
+            let empty = || handler.queues.iter().map(|q| outbound::empty_queue(q, span));
+            let publish = || handler.queues.iter().enumerate().map(|(i, q)| {
+                cell_set_stmt(
+                    &format!("__age_ev_publish_{i}"),
+                    q,
+                    Expr {
+                        kind: ExprKind::Var(Ident { name: q.clone(), span }),
+                        span,
+                    },
+                    span,
+                )
+            });
+            let ret = handler.stmts.pop().expect("generated handler return");
+            if store_targets[&handler.msg].requests {
+                handler.stmts.splice(..0, empty());
+                handler.stmts.extend(publish());
+                handler.stmts.push(ret);
+            } else {
+                if !has_reset {
+                    let stmts = empty().chain(publish()).chain([ret]).collect();
+                    out_items.push(Item::Fn(FnItem {
+                        name: Ident { name: RESET.into(), span },
+                        type_params: Vec::new(),
+                        params: Vec::new(),
+                        ret: TypeAnn { kind: TypeRef::Builtin(TypeWord::I32), span },
+                        body: Block { stmts, span },
+                        span,
+                        receiver: crate::source::ast::Receiver::Free,
+                        owner: None,
+                        script: false,
+                        proto: false,
+                        test_attribute: None,
+                    }));
+                    has_reset = true;
+                }
+                handler.stmts.push(Stmt::Return {
+                    value: Expr {
+                        kind: ExprKind::Call {
+                            callee: Ident { name: RESET.into(), span },
+                            args: Vec::new(),
+                        },
+                        span,
+                    },
+                    span,
+                });
+            }
+        }
         out_items.push(Item::Fn(FnItem {
             name: Ident {
                 name: handler.fn_name.clone(),

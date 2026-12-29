@@ -9060,6 +9060,77 @@ widget App {
     }
 
     #[test]
+    fn static_dispatch_shares_only_quiet_request_resets() {
+        let source = r#"
+widget App {
+    model {
+        var n int = 3
+        var label str = "inner"
+        var info str = ""
+    }
+    msg Msg { Run, Via, Focus, Quiet, Read, Echo(str) }
+    on {
+        .Run() -> {
+            .Via()
+            .Quiet()
+        }
+        .Via() -> { .Focus() }
+        .Focus() -> {
+            ui.focus(.label)
+            .Echo("inner")
+        }
+        .Quiet() -> { .info = .label + "!" }
+        .Read() -> {
+            .n = .n + 1
+            .Quiet()
+            .info = .info + "?"
+        }
+    }
+    view { text .label {} }
+}
+"#;
+        let input = [PackageModuleInput {
+            package: "app".into(),
+            id: "app".into(),
+            version: "0.1.0".into(),
+            source: source.into(),
+            provider: None,
+        }];
+        let (program, _) = compile_static_age_package_events(
+            &input, "app::app", LegacyWidgetAlias::Accept, &caps(), None,
+        ).unwrap_or_else(|ds| panic!("{ds:?}"));
+        assert!(program.absent_handlers.is_empty());
+        assert_eq!(program.handlers.len(), 5);
+        assert_eq!(program.fields.len(), 5);
+        let calls = |owner: &str| {
+            program.checked.bundle().modules.iter().flat_map(|m| {
+                m.bodies.iter()
+                    .filter(|body| m.defs[body.owner.0 as usize].id_text == owner)
+                    .flat_map(|body| body.exprs.iter())
+                    .filter_map(|expr| match expr.kind {
+                        crate::hir::ExprKind::Call { callee, .. } =>
+                            Some(m.defs[callee.0 as usize].id_text.clone()),
+                        _ => None,
+                    })
+            }).collect::<Vec<_>>()
+        };
+        let reset = "d___age_ev_reset_requests";
+        for msg in ["Run", "Via", "Focus", "Quiet", "Read"] {
+            let row = calls(&format!("d___age_ev_on_{msg}"));
+            let quiet = matches!(msg, "Quiet" | "Read");
+            let queues = row.iter().filter(|c| c.contains("_set___age_ev_g___age_p_hidden_")).count();
+            assert_eq!(queues, if quiet { 0 } else { 2 });
+            let merges = row.iter().filter(|c| c.contains("_get___age_ev_g___age_p_hidden_")).count();
+            assert_eq!(merges, if matches!(msg, "Run" | "Via") { 2 } else { 0 });
+            assert_eq!(row.iter().any(|c| c == reset), quiet);
+        }
+        assert_eq!(calls(reset).len(), 2);
+        let writes = calls("d___age_ev_on_Quiet");
+        assert!(writes.iter().any(|c| c == "d_module_global_set___age_ev_g_info"));
+        assert!(!writes.iter().any(|c| c == "d_module_global_set___age_ev_g_label"));
+    }
+
+    #[test]
     fn wide_static_root_pages_external_writes_only() {
         let fields = (0..256)
             .map(|i| format!("var x{i} int = {i}\n"))
