@@ -1133,6 +1133,8 @@ pub(crate) fn is_record_transform(kind: &SourceAnnotationKind) -> bool {
             | SourceAnnotationKind::CtSetters { .. }
             | SourceAnnotationKind::CtMethods { .. }
             | SourceAnnotationKind::CtMerge { .. }
+            | SourceAnnotationKind::CtComponent { .. }
+            | SourceAnnotationKind::CtEntity { .. }
             | SourceAnnotationKind::CtFrom { .. }
     )
 }
@@ -10996,14 +10998,25 @@ impl<'a> Engine<'a> {
                     "source.attribute-position",
                     "`async` marks a function and takes no arguments".into(),
                 ))
-            } else if matches!(name.as_str(), "ct_from" | "ct_merge") && !package {
+            } else if matches!(
+                name.as_str(),
+                "ct_from" | "ct_merge" | "ct_component" | "ct_entity"
+            ) && !package
+            {
                 Some((
                     "source.attribute-position",
                     format!("`{name}` requires an Auto package module"),
                 ))
             } else if matches!(
                 name.as_str(),
-                "ct_fields" | "ct_getters" | "ct_setters" | "ct_methods" | "ct_merge" | "ct_from"
+                "ct_fields"
+                    | "ct_getters"
+                    | "ct_setters"
+                    | "ct_methods"
+                    | "ct_merge"
+                    | "ct_component"
+                    | "ct_entity"
+                    | "ct_from"
             ) && (self.cx.profile != SourceProfile::Auto
                 || self.cx.age_face
                 || !av_visible
@@ -11021,6 +11034,8 @@ impl<'a> Engine<'a> {
                     | "ct_setters"
                     | "ct_methods"
                     | "ct_merge"
+                    | "ct_component"
+                    | "ct_entity"
                     | "ct_from"
                     | "api"
                     | "export"
@@ -11219,8 +11234,21 @@ impl<'a> Engine<'a> {
             ));
         };
         let kind = match name {
-            "ct_fields" | "ct_getters" | "ct_setters" | "ct_methods" | "ct_merge" | "ct_from" => {
+            "ct_fields" | "ct_getters" | "ct_setters" | "ct_methods" | "ct_merge"
+            | "ct_component" | "ct_entity" | "ct_from" => {
                 let values = self.annotation_values(args);
+                if name == "ct_component" && values.len() > 2 + 3 * 32 {
+                    return Err(error(
+                        "source.cte.budget",
+                        "`ct_component` permits at most 32 method policies",
+                    ));
+                }
+                if name == "ct_entity" && values.len() > 9 {
+                    return Err(error(
+                        "source.cte.budget",
+                        "`ct_entity` permits at most eight roots",
+                    ));
+                }
                 if name == "ct_merge" && values.len() > 2 + 4 * 8 {
                     return Err(error(
                         "source.cte.budget",
@@ -11257,6 +11285,12 @@ impl<'a> Engine<'a> {
                             "ct_merge" => {
                                 "`ct_merge` expects two names and groups of four component strings"
                             }
+                            "ct_component" => {
+                                "`ct_component` expects mode, borrowed fields and policy triples as strings"
+                            }
+                            "ct_entity" => {
+                                "`ct_entity` expects a template and one or more root names as strings"
+                            }
                             "ct_from" => "`ct_from` expects three positional string literals",
                             _ => "`ct_fields` expects positional string literals",
                         },
@@ -11265,6 +11299,8 @@ impl<'a> Engine<'a> {
                 if (matches!(name, "ct_getters" | "ct_setters") && values.len() != 1)
                     || (name == "ct_methods" && values.len() < 2)
                     || (name == "ct_merge" && (values.len() < 6 || (values.len() - 2) % 4 != 0))
+                    || (name == "ct_component" && (values.len() < 2 || (values.len() - 2) % 3 != 0))
+                    || (name == "ct_entity" && values.len() < 2)
                     || (name == "ct_from" && values.len() != 3)
                 {
                     return Err(bad_arg());
@@ -11316,6 +11352,31 @@ impl<'a> Engine<'a> {
                             output,
                             method,
                             components,
+                        }
+                    }
+                    "ct_component" => {
+                        let mut names = templates.into_iter();
+                        let mode = names.next().ok_or_else(bad_arg)?;
+                        let borrowed = names.next().ok_or_else(bad_arg)?;
+                        let mut policies = Vec::new();
+                        while let Some(method) = names.next() {
+                            policies.push([
+                                method,
+                                names.next().ok_or_else(bad_arg)?,
+                                names.next().ok_or_else(bad_arg)?,
+                            ]);
+                        }
+                        SourceAnnotationKind::CtComponent {
+                            mode,
+                            borrowed,
+                            policies,
+                        }
+                    }
+                    "ct_entity" => {
+                        let mut names = templates.into_iter();
+                        SourceAnnotationKind::CtEntity {
+                            record: names.next().ok_or_else(bad_arg)?,
+                            roots: names.collect(),
                         }
                     }
                     "ct_from" => {

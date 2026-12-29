@@ -57,6 +57,18 @@ pub enum SourceAnnotationKind {
         /// Import, priority, mode and direct dependencies, in source order.
         components: Vec<[String; 4]>,
     },
+    /// A component record. Its typed links are resolved by the package binder.
+    CtComponent {
+        mode: String,
+        borrowed: String,
+        /// Method name, priority and selection mode.
+        policies: Vec<[String; 3]>,
+    },
+    /// An output record template and the explicitly imported root components.
+    CtEntity {
+        record: String,
+        roots: Vec<String>,
+    },
     /// Local spelling of an imported record, then output name templates.
     CtFrom {
         input: String,
