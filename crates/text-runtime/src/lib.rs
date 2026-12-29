@@ -699,50 +699,60 @@ fn ledger_insert(ptr: *mut u8, len: u32, id: u32, counters: &mut Counters) -> bo
     }
 }
 
-/// Remove the entry for `ptr`; returns (len, id) when found.
-fn ledger_take(ptr: *mut u8) -> Option<(u32, u32)> {
-    unsafe {
-        let (base, cap, len_n) = led_state();
-        if base.is_null() || cap == 0 || len_n == 0 {
+/// Backshift deletion makes the first empty slot a terminator even
+/// for clusters that wrap around. Callers hold LedgerGuard throughout.
+#[inline]
+fn ledger_find(ptr: *mut u8) -> Option<(usize, LedgerEntry)> {
+    let (base, cap, count) = led_state();
+    if base.is_null() || cap == 0 || count == 0 || ptr.is_null() {
+        return None;
+    }
+    let mask = cap - 1;
+    let mut idx = ledger_slot_hash(ptr as usize) & mask;
+    loop {
+        let e = unsafe { core::ptr::read(base.add(idx)) };
+        if e.ptr.is_null() {
             return None;
         }
-        let mask = cap - 1;
-        let mut idx = ledger_slot_hash(ptr as usize) & mask;
-        loop {
-            let e = core::ptr::read(base.add(idx));
-            if e.ptr.is_null() {
-                return None;
-            }
-            if e.ptr == ptr {
-                let mut empty = idx;
-                let mut cur = (idx + 1) & mask;
-                loop {
-                    let item = core::ptr::read(base.add(cur));
-                    if item.ptr.is_null() {
-                        break;
-                    }
-                    let home = ledger_slot_hash(item.ptr as usize) & mask;
-                    let dist_empty = cur.wrapping_sub(empty) & mask;
-                    let dist_home = cur.wrapping_sub(home) & mask;
-                    if dist_home >= dist_empty {
-                        core::ptr::write(base.add(empty), item);
-                        empty = cur;
-                    }
-                    cur = (cur + 1) & mask;
-                }
-                core::ptr::write(
-                    base.add(empty),
-                    LedgerEntry {
-                        ptr: core::ptr::null_mut(),
-                        len: 0,
-                        id: 0,
-                    },
-                );
-                core::ptr::addr_of_mut!(LED_LEN).write(len_n - 1);
-                return Some((e.len, e.id));
-            }
-            idx = (idx + 1) & mask;
+        if e.ptr == ptr {
+            return Some((idx, e));
         }
+        idx = (idx + 1) & mask;
+    }
+}
+
+/// Remove the entry for ptr; returns (len, id) when found.
+fn ledger_take(ptr: *mut u8) -> Option<(u32, u32)> {
+    let (idx, e) = ledger_find(ptr)?;
+    unsafe {
+        let (base, cap, len_n) = led_state();
+        let mask = cap - 1;
+        let mut empty = idx;
+        let mut cur = (idx + 1) & mask;
+        loop {
+            let item = core::ptr::read(base.add(cur));
+            if item.ptr.is_null() {
+                break;
+            }
+            let home = ledger_slot_hash(item.ptr as usize) & mask;
+            let dist_empty = cur.wrapping_sub(empty) & mask;
+            let dist_home = cur.wrapping_sub(home) & mask;
+            if dist_home >= dist_empty {
+                core::ptr::write(base.add(empty), item);
+                empty = cur;
+            }
+            cur = (cur + 1) & mask;
+        }
+        core::ptr::write(
+            base.add(empty),
+            LedgerEntry {
+                ptr: core::ptr::null_mut(),
+                len: 0,
+                id: 0,
+            },
+        );
+        core::ptr::addr_of_mut!(LED_LEN).write(len_n - 1);
+        Some((e.len, e.id))
     }
 }
 

@@ -227,6 +227,27 @@ trait Sink {
     fn put(&mut self, bytes: &[u8]) -> Result<(), i32>;
 }
 
+// Capture small desktop projection frames while counting them. On
+// overflow, finish counting without writing. Larger rows still use the
+// original bounded second pass and the same owned UTF-8 result ABI.
+#[cfg(feature = "static-host")]
+struct InlineFrame {
+    bytes: [u8; 1024],
+    len: usize,
+}
+
+#[cfg(feature = "static-host")]
+impl Sink for InlineFrame {
+    fn put(&mut self, bytes: &[u8]) -> Result<(), i32> {
+        let end = self.len.checked_add(bytes.len()).ok_or(RESOURCE)?;
+        if let Some(dst) = self.bytes.get_mut(self.len..end) {
+            dst.copy_from_slice(bytes);
+        }
+        self.len = end;
+        Ok(())
+    }
+}
+
 struct Counter(usize);
 
 impl Sink for Counter {
@@ -941,8 +962,19 @@ pub unsafe extern "system" fn mn_json_stringify_cell(
         let table = core::slice::from_raw_parts(table, table_len as usize);
         let w = &*words;
         let value = value_of(read(cell), None, w)?;
-        let mut count = Counter(0);
-        serialize(&value, w, table, 1, &mut count)?;
+        #[cfg(feature = "static-host")]
+        let mut frame = InlineFrame { bytes: [0; 1024], len: 0 };
+        #[cfg(feature = "static-host")]
+        let count = {
+            serialize(&value, w, table, 1, &mut frame)?;
+            Counter(frame.len)
+        };
+        #[cfg(not(feature = "static-host"))]
+        let count = {
+            let mut count = Counter(0);
+            serialize(&value, w, table, 1, &mut count)?;
+            count
+        };
         if count.0 > i32::MAX as usize {
             return Err(RESOURCE);
         }
@@ -952,22 +984,31 @@ pub unsafe extern "system" fn mn_json_stringify_cell(
             write(out_len, 0i32);
             return Ok(());
         }
-        let buffer = allocate(count.0, SEAM_DATA)?;
-        charge(count.0, count.0);
-        let second = {
-            let out = core::slice::from_raw_parts_mut(buffer, count.0);
-            let mut writer = Writer { out, at: 0 };
-            serialize(&value, w, table, 1, &mut writer)
-        };
-        if let Err(code) = second {
+        #[cfg(feature = "static-host")]
+        let captured = frame.bytes.get(..count.0);
+        #[cfg(not(feature = "static-host"))]
+        let captured: Option<&[u8]> = None;
+        let mut actual = 0;
+        let data = if let Some(bytes) = captured {
+            ac_rt_own_from_lit(bytes.as_ptr(), count.0 as i32, &mut actual)
+        } else {
+            let buffer = allocate(count.0, SEAM_DATA)?;
+            charge(count.0, count.0);
+            let second = {
+                let out = core::slice::from_raw_parts_mut(buffer, count.0);
+                let mut writer = Writer { out, at: 0 };
+                serialize(&value, w, table, 1, &mut writer)
+            };
+            if let Err(code) = second {
+                free(buffer);
+                uncharge(count.0, count.0);
+                return Err(code);
+            }
+            let data = ac_rt_own_from_lit(buffer, count.0 as i32, &mut actual);
             free(buffer);
             uncharge(count.0, count.0);
-            return Err(code);
-        }
-        let mut actual = 0;
-        let data = ac_rt_own_from_lit(buffer, count.0 as i32, &mut actual);
-        free(buffer);
-        uncharge(count.0, count.0);
+            data
+        };
         if actual < 0 {
             return Err(if actual == ac_text_runtime::ERR_CANCELLED {
                 CANCELLED
@@ -1323,4 +1364,34 @@ pub unsafe extern "system" fn mn_json_number_f32(
         write(out, v);
         Ok(())
     })())
+}
+
+#[cfg(all(test, feature = "static-host"))]
+mod frame_tests {
+    use super::*;
+
+    #[test]
+    fn captures_exact_fit_and_counts_whole_overflow() {
+        let mut frame = InlineFrame { bytes: [0; 1024], len: 0 };
+        frame.put(&[42; 1023]).unwrap();
+        frame.put(b"!").unwrap();
+        assert_eq!(frame.len, 1024);
+        assert_eq!(frame.bytes[1023], b'!');
+        frame.put(b"overflow").unwrap();
+        frame.put(b"tail").unwrap();
+        assert_eq!(frame.len, 1036);
+        assert_eq!(frame.bytes[1023], b'!');
+        assert!(frame.bytes.get(..frame.len).is_none());
+    }
+
+    #[test]
+    fn inline_escaping_matches_bounded_writer() {
+        let mut frame = InlineFrame { bytes: [0; 1024], len: 0 };
+        let mut data = [0; 128];
+        let mut writer = Writer { out: &mut data, at: 0 };
+        let text = "a中文🧭\n\r\t\0\\\"";
+        escaped(text.as_bytes(), &mut frame).unwrap();
+        escaped(text.as_bytes(), &mut writer).unwrap();
+        assert_eq!(&frame.bytes[..frame.len], &writer.out[..writer.at]);
+    }
 }

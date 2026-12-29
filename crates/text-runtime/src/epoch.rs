@@ -17,8 +17,8 @@
 //!
 //! * every allocation made while an epoch is open carries a ledger id above
 //!   the id recorded at `begin`;
-//! * `ac_rt_own_free` does not release under an epoch: it enqueues the
-//!   pointer, so a superseded value is still valid until the call ends;
+//! * pre-existing buffers are deferred so a superseded value survives a
+//!   rollback. Buffers created within this call can be reclaimed at once;
 //! * `commit` releases exactly the queued pointers;
 //! * `rollback` restores the snapshot and releases every epoch allocation
 //!   that the restored cells do not reference — the cells' own values
@@ -130,19 +130,7 @@ pub(crate) unsafe fn active_root() -> *mut u8 {
 /// referenced by the pre-epoch snapshot). Caller must hold `LedgerGuard::lock()`.
 pub(crate) unsafe fn is_epoch_local(ptr: *mut u8) -> bool {
     let start = addr_of!(EPOCH_START_ID).read();
-    let (ledger, cap, _) = crate::led_state();
-    if ledger.is_null() || cap == 0 {
-        return false;
-    }
-    let mut i = 0;
-    while i < cap {
-        let e = read_volatile(ledger.add(i));
-        if !e.ptr.is_null() && e.ptr == ptr {
-            return e.id > start;
-        }
-        i += 1;
-    }
-    false
+    crate::ledger_find(ptr).is_some_and(|(_, e)| e.id > start)
 }
 
 /// A free while an epoch is open only enqueues.
@@ -251,17 +239,8 @@ pub extern "system" fn ac_rt_epoch_rollback() -> i32 {
             while i < qlen {
                 let ptr = read_volatile(base.add(qoff + i * QUEUE_ENTRY) as *const u64) as *mut u8;
                 if !ptr.is_null() && !cell_still_owns(base, ptr) {
-                    let (ledger, cap, _) = crate::led_state();
-                    let mut slot = 0;
-                    while slot < cap {
-                        let e = read_volatile(ledger.add(slot));
-                        if !e.ptr.is_null() && e.ptr == ptr {
-                            if e.id <= start {
-                                crate::release_locked(ptr, c);
-                            }
-                            break;
-                        }
-                        slot += 1;
+                    if crate::ledger_find(ptr).is_some_and(|(_, e)| e.id <= start) {
+                        crate::release_locked(ptr, c);
                     }
                 }
                 i += 1;
@@ -305,4 +284,76 @@ pub extern "system" fn ac_rt_epoch_rollback() -> i32 {
 #[no_mangle]
 pub extern "system" fn ac_rt_epoch_active() -> i32 {
     unsafe { i32::from(!root().is_null()) }
+}
+
+#[cfg(all(test, windows, feature = "static-host"))]
+mod ledger_tests {
+    use super::*;
+    use crate::{context, ledger_find, ledger_insert, ledger_slot_hash, ledger_take, LedgerGuard};
+
+    #[test]
+    fn wrapped_cluster_and_epoch_ownership_survive_removal_and_resize() {
+        let mut state = [0u64; 20];
+        let ptr = state.as_mut_ptr().cast::<u8>();
+        let key = ptr as usize;
+        assert_eq!(context::enter(key, None), 0);
+        let mut cluster = (1..).map(|n| (n * 8) as *mut u8)
+            .filter(|p| ledger_slot_hash(*p as usize) & 31 == 31);
+        let first = cluster.next().unwrap();
+        let mid = cluster.next().unwrap();
+        let last = cluster.next().unwrap();
+        {
+            let mut guard = LedgerGuard::lock();
+            for (id, p) in [(1, first), (2, mid), (3, last)] {
+                assert!(ledger_insert(p, 9, id, guard.counters()));
+            }
+            assert!(ledger_find(null_mut()).is_none());
+            assert_eq!(ledger_find(last).unwrap().0, 1);
+            assert_eq!(ledger_take(mid), Some((9, 2)));
+            assert!(ledger_find(mid).is_none());
+            assert_eq!(ledger_find(last).unwrap().0, 0);
+            assert_eq!(ledger_take(first), Some((9, 1)));
+            assert_eq!(ledger_find(last).unwrap().0, 31);
+            assert_eq!(ledger_take(last), Some((9, 3)));
+        }
+        state[H_MAGIC / 8] = MAGIC;
+        state[H_QCAP / 8] = 2;
+        state[H_QOFF / 8] = 96;
+        state[H_CELLS_SIZE / 8] = 16;
+        state[H_CELLS_OFF / 8] = 64;
+        state[H_DESC_OFF / 8] = 128;
+        state[H_DESC_LEN / 8] = 1;
+        state[16] = 64;
+        let old = crate::try_alloc(8).unwrap().0;
+        let prior = crate::try_alloc(8).unwrap().0;
+        state[8] = old as u64;
+        assert_eq!(ac_rt_epoch_begin(ptr), 0);
+        let mut temps = [null_mut(); 96];
+        for item in &mut temps {
+            *item = crate::try_alloc(8).unwrap().0;
+        }
+        for p in temps {
+            crate::owned_free(p);
+        }
+        assert_eq!(state[H_QLEN / 8], 0);
+        state[8] = crate::try_alloc(9).unwrap().0 as u64;
+        crate::owned_free(old);
+        crate::owned_free(prior);
+        assert_eq!(state[H_QLEN / 8], 2);
+        assert_eq!(ac_rt_epoch_rollback(), 0);
+        assert_eq!(state[8], old as u64);
+        {
+            let mut guard = LedgerGuard::lock();
+            assert!(ledger_find(old).is_some());
+            assert!(ledger_find(prior).is_none());
+            assert_eq!(guard.counters().live, 1);
+            assert_eq!(guard.counters().invalid_frees, 0);
+        }
+        assert_eq!(ac_rt_epoch_begin(ptr), 0);
+        crate::owned_free(old);
+        state[8] = 0;
+        assert_eq!(ac_rt_epoch_commit(), 0);
+        assert_eq!(state[8], 0);
+        assert_eq!(context::finish(key, true), 0);
+    }
 }
