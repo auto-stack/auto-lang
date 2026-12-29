@@ -58,9 +58,9 @@ fn mode_contract(mode: &str) -> Option<(&'static str, &'static str, &'static str
 
 /// Admit one prepared Gen1 directory for an out-of-process consumer
 /// (PLAN-1454 F-01): the same v3-format, public-mode, path/backend/purpose,
-/// target/ABI and executable-digest checks as `compile_entry`, addressed by an
-/// absolute path instead of `AAC1053_GEN1_DIR`. `baseline-a2r` and old
-/// two-line manifests are refused here too.
+/// target/ABI, frontend identity and executable digest checks as `compile_entry`,
+/// using an absolute path instead of `AAC1053_GEN1_DIR`. Reject `baseline-a2r`
+/// and old two-line manifests here too.
 pub fn admit_producer_entry(root: &Path) -> Result<PathBuf, String> {
     if !root.is_absolute() {
         return Err("preparation directory must be absolute".into());
@@ -240,6 +240,21 @@ fn admit_bound(
     {
         return Err("the Gen1 compile manifest target/ABI does not match the host contract".into());
     }
+    // Match Gen1's generated frontend contract even for release preparations
+    // without a native proof. A package and an executable digest alone do
+    // not identify the frontend that produced the checked events.
+    for (field, required) in [
+        ("frontend", "semantic-driver/1"),
+        ("frontend_mode", "generated-auto-av"),
+        ("handwritten_syntax_files", "0"),
+        ("implementation", "independent-m5-ace-impl"),
+    ] {
+        if fields.get(field).copied() != Some(required) {
+            return Err(format!(
+                "the Gen1 compile manifest requires {field}={required}"
+            ));
+        }
+    }
     let exe = root.join(COMPILE_EXE);
     let bytes = std::fs::read(&exe).map_err(|err| format!("read the Gen1 compile entry: {err}"))?;
     if blake3::hash(&bytes).to_hex().as_str() != digest {
@@ -289,7 +304,7 @@ mod admission_tests {
             _ => ("direct-ac", "cranelift", "aapcs64/priv-i32-bool-v1"),
         };
         format!(
-            "{fp}\n{digest}\nruntime\ntool\nrustc_args=\nkey=key123\npurpose=gen1-compile-entry\nbackend={path}\nmode={mode}\ncompile_path={path}\ncodegen_backend={backend}\ntarget={target}\nabi={abi}\nfrontend=semantic-driver/1\nimplementation=independent-m5-ace-impl\nexecution_target={target}\nformat=gen1-compile-manifest/3\n",
+            "{fp}\n{digest}\nruntime\ntool\nrustc_args=\nkey=key123\npurpose=gen1-compile-entry\nbackend={path}\nmode={mode}\ncompile_path={path}\ncodegen_backend={backend}\ntarget={target}\nabi={abi}\nfrontend=semantic-driver/1\nfrontend_mode=generated-auto-av\nhandwritten_syntax_files=0\nimplementation=independent-m5-ace-impl\nexecution_target={target}\nformat=gen1-compile-manifest/3\n",
             fp = "a".repeat(64)
         )
     }

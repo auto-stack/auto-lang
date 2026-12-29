@@ -314,7 +314,7 @@ B3 核冷装、升级、UTF-8 用户数据 SHA-256、坏包激活前拒控和显
 
 ### C-10　真实 Windows 桌面、组件与 IDE
 
-**真实窗口内切换 AACE 仍有 auto-ui 侧缺口，此项未完成。** 分别留存默认、显式和拒控证据。先在未设置 UI 启用变量的环境覆盖默认分支，再接入已制备的 M4CE 和 M5PS。`ui290_v01` 等若仍有断言差异，列出归属和原始输出，不擅自更改外仓。
+UI-298 已提供显式 AACE 相机入口。本轮 UI 基准为 `96fa0d27b24f7e8576779241d3edcab74831af14`。先在未设置 UI 启用变量的环境覆盖默认分支，再接入同版 M4CE 和 M5PS。分别记录默认、显式和拒控结果。只检查 UI 计划的归档状态不能替代本轮双轨验收。
 
 ~~~powershell
 git -C ../auto-ui rev-parse HEAD
@@ -335,30 +335,39 @@ $env:M4_EVENTS_HARNESS = "$P/sdkwork"
 & $env:M5PS_TOOL prepare --out $env:M5PS_PACKAGE_FRONTEND --config rules-age-package-v1
 rustc --edition 2021 --crate-name auto_ui_runtime --crate-type rlib "$UIRoot/crates/auto-ui-tools/tests/m4_aace_component_event_arguments/harness/lib.rs" -o "$P/sdkwork/libauto_ui_runtime.rlib"
 $env:AUTO_UI_M4_AACE = $env:M4_AACE_EVENTS = $env:M6_AACE_UI = '1'
-# UI-290 用 cp -al 在 P 下复制目录并硬链接普通文件。只在本进程补充 Git for Windows 的 cp.exe。
-if (-not (Get-Command cp.exe -ErrorAction SilentlyContinue)) {
-    $gitUsr = Join-Path $env:ProgramFiles 'Git/usr/bin'
-    if (-not (Test-Path -LiteralPath "$gitUsr/cp.exe")) { throw 'UI-290 需要 cp.exe' }
-    $env:PATH += ";$gitUsr"
-}
+# UI-298 起由 Rust 在临时目录内优先硬链接、失败时复制。保留系统原有 PATH。
 cargo test --offline --locked --manifest-path ../auto-ui/Cargo.toml -p age-ace-session --test m4_aace_checked_events --test m6_aace_age_session -- --test-threads=1 --nocapture
 cargo test --offline --locked --manifest-path ../auto-ui/Cargo.toml -p auto-ui-tools --test m4_aace_component_event_arguments --test m6_aace_component_session -- --test-threads=1 --nocapture
 cargo test --offline --locked --manifest-path ../auto-ui/Cargo.toml -p auto-ui-runtime --features age-renderqueue --test plan169_age_renderqueue -- --test-threads=1
 cargo test --offline --locked -p auto-ape --lib --tests
 ~~~
 
-对已登录的 Windows 图形会话，用 `$EX/age_renderqueue.exe` 核实首帧、有效输入、相机移动、断连、重连与关窗回收。在 UI 专树下分别运行 direct 和 host/client。后两条需在两个终端分别运行，使用相同的管道名和本轮目录，避免占用旧实例。通过对照检查丢输入与相机不动时确实能检测到失败。
+在已解锁的 Windows 图形会话分别运行默认 RACE 和显式 AACE。每轨使用新目录和新管道名，依次核实首帧、有效输入、相机移动、断连、重连和关窗回收。切换轨道时在两个终端同步改动 `$track` 和 `$runId`。两端均须先设置本节变量并切到 UI 专树。direct 独立运行，随后在两个终端分别执行 host 和 client。AACE 参数只传给 direct 和 client。
 
 ~~~powershell
 $scene = "$UIRoot/crates/autographics-auto-driver/tests/fixtures/plan169/camera.at"
-Push-Location $UIRoot
-try {
-    & "$EX/age_renderqueue.exe" direct $scene "$P/sdkwork/direct"
-} finally { Pop-Location }
-# 在两个已设置上述变量、当前目录为 $UIRoot 的终端中分别运行
-& "$EX/age_renderqueue.exe" host p1526-rq "$P/sdkwork/rq"
-& "$EX/age_renderqueue.exe" client $scene "$P/sdkwork/rq" p1526-rq
+$track = 'race' # 第二轮改为 'auto'
+$runId = '01'
+$pipe = "p1526-$track-$runId"
+$out = "$P/sdkwork/$pipe"
+$directArgs = @()
+$clientArgs = @()
+if ($track -eq 'auto') {
+    $common = @('--ace-impl=auto', '--aace-tool', $env:M4CE_TOOL, '--aace-gen1', $G, '--aace-identity', $env:M4CE_IDENTITY)
+    $directArgs = $common + @('--aace-state-root', "$out/direct/m4ce")
+    $clientArgs = $common + @('--aace-state-root', "$out/rq/m4ce")
+}
+Push-Location -LiteralPath $UIRoot
+& "$EX/age_renderqueue.exe" direct $scene "$out/direct" @directArgs
+# 终端一
+& "$EX/age_renderqueue.exe" host $pipe "$out/rq"
+# 终端二
+& "$EX/age_renderqueue.exe" client $scene "$out/rq" $pipe @clientArgs
+# 关窗退出后在两个终端各执行一次
+Pop-Location
 ~~~
+
+核对 `application-*.json` 的进程与输入身份。AACE 须有 `event_backend="aace-checked/ace-av"` 和 `m4ce_witness=true`，点击后事件数从 0 变为 1，核实相机和画面变化。逐像素比对 direct 与 rq、两轨同场景输出，另测丢输入和保持相机的对照。向本轮窗口直接投递 WM 消息可定位故障，单独记录原生输入结果。分别在独立的 Gen1 副本更改包指纹、前端模式和制备收据，均须在生成首帧前拒绝，保留原件。
 
 IDE 用真实 `auto-lsp` 标准输入输出协议核默认诊断、hover、跳转、改动与断连。再用 `m5-project-session.exe prepare --out "$P/m5ps" --config rules-v1` 预制前端，向第二个 LSP 进程设置前缀 `AUTO_LSP_M5_PROJECT_SESSION_` 的 `TOOL`、`FRONTEND`、`IDENTITY`、`CONFIG`、`SNAP_ROOT`，依次取 `$env:M5PS_TOOL`、`$P/m5ps`、其 `IDENTITY` 文件内的 64 位摘要、`rules-v1` 和独立快照目录。核显式请求命中 AACE、诊断范围、会话连续性和退出资源归零。呈现帧、无界面组件测试或 LSP 证据均不能单独证明真实窗口走了 AACE。
 

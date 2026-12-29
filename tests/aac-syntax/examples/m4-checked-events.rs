@@ -2233,7 +2233,9 @@ EVENT-DIAG\tsource.type-mismatch\ttypecheck\tapp.main\t3\t4\targument 0 disagree
         format!(
             "{package}\n{compiler}\npurpose=gen1-compile-entry\nmode={mode}\ncompile_path={path}\n\
              codegen_backend={backend}\nbackend={purpose_backend}\ntarget={target}\n\
-             abi={abi}\nexecution_target={target}\nformat=gen1-compile-manifest/3\n"
+             abi={abi}\nfrontend=semantic-driver/1\nfrontend_mode=generated-auto-av\n\
+             handwritten_syntax_files=0\nimplementation=independent-m5-ace-impl\n\
+             execution_target={target}\nformat=gen1-compile-manifest/3\n"
         )
     }
 
@@ -2262,6 +2264,72 @@ EVENT-DIAG\tsource.type-mismatch\ttypecheck\tapp.main\t3\t4\targument 0 disagree
         assert!(err.starts_with("producer-manifest-missing"), "{err}");
     }
 
+    fn preparation_receipt(package: &str, compiler: &str) -> Value {
+        json!({
+            "fingerprint": package, "compiler_digest": compiler,
+            "frontend": "semantic-driver/1", "frontend_mode": "generated-auto-av",
+            "handwritten_syntax_files": 0, "implementation": "independent-m5-ace-impl",
+        })
+    }
+
+    #[test]
+    fn producer_refuses_inconsistent_frontend_before_publishing_identity() {
+        let digest = blake3::hash(b"prepared compiler").to_hex().to_string();
+        for mode in ["debug", "release"] {
+            let good = public_manifest(&digest, &digest, mode);
+            let dir = producer_dir("frontend", &good);
+            let manifest = dir.join("compile.manifest");
+            let receipt = dir.join("preparation.receipt.json");
+            let original = preparation_receipt(&digest, &digest);
+            let out = dir.join("identity.json");
+            std::fs::write(&receipt, original.to_string()).unwrap();
+            load_producer(&dir).expect("matching frontend");
+            let refused = |field: &str| {
+                let error = load_producer(&dir).err().expect("inconsistent frontend");
+                assert!(
+                    error.starts_with("producer-manifest-refused") && error.contains(field),
+                    "{error}"
+                );
+                assert_eq!(prepare_command(&dir, Some(&out)), EXIT_FAILED);
+                assert!(!out.exists());
+            };
+            for (field, value, invalid) in [
+                ("frontend", "semantic-driver/1", "unknown"),
+                ("frontend_mode", "generated-auto-av", "invalid"),
+                ("handwritten_syntax_files", "0", "1"),
+                ("implementation", "independent-m5-ace-impl", "unknown"),
+            ] {
+                let line = format!("{field}={value}\n");
+                for replacement in [
+                    String::new(),
+                    format!("{field}={invalid}\n"),
+                    line.repeat(2),
+                ] {
+                    std::fs::write(&manifest, good.replace(&line, &replacement)).unwrap();
+                    refused(field);
+                }
+                std::fs::write(&manifest, &good).unwrap();
+                let mut changed = original.clone();
+                changed[field] = if field == "handwritten_syntax_files" {
+                    json!(1)
+                } else {
+                    json!(invalid)
+                };
+                std::fs::write(&receipt, changed.to_string()).unwrap();
+                refused(field);
+                let mut cached = original.clone();
+                cached["cache_hit"] = json!(true);
+                cached["produced_by"] = changed;
+                std::fs::write(&receipt, cached.to_string()).unwrap();
+                refused(field);
+                std::fs::write(&receipt, original.to_string()).unwrap();
+            }
+            assert_eq!(prepare_command(&dir, Some(&out)), EXIT_OK);
+            assert!(out.is_file());
+            std::fs::remove_dir_all(dir).unwrap();
+        }
+    }
+
     #[test]
     fn wrong_request_package_is_rejected_but_conflicting_preparation_fails_first() {
         let digest = blake3::hash(b"prepared compiler").to_hex().to_string();
@@ -2270,7 +2338,7 @@ EVENT-DIAG\tsource.type-mismatch\ttypecheck\tapp.main\t3\t4\targument 0 disagree
         let dir = producer_dir("package", &public_manifest(&package, &digest, "release"));
         std::fs::write(
             dir.join("preparation.receipt.json"),
-            json!({"fingerprint": package, "compiler_digest": digest}).to_string(),
+            preparation_receipt(&package, &digest).to_string(),
         )
         .unwrap();
         let state = dir.join("state");

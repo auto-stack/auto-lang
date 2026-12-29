@@ -179,6 +179,25 @@ pub(crate) fn admit_record(
         other => other.map_err(|e| format!("event receipt: {e}"))?,
     };
     let r: Value = serde_json::from_str(&raw).map_err(|e| format!("event receipt: {e}"))?;
+    // Check both paths before the non-native early return. A cache hit also
+    // carries the original preparation, which must agree with this manifest.
+    let check_frontend = |record: &Value| -> Result<(), String> {
+        for field in ["frontend", "frontend_mode", "implementation"] {
+            if record[field].as_str() != fields.get(field).copied() {
+                return Err(format!(
+                    "event receipt {field} differs from compile.manifest"
+                ));
+            }
+        }
+        if record["handwritten_syntax_files"].as_u64() != Some(0) {
+            return Err("event receipt requires handwritten_syntax_files=0".into());
+        }
+        Ok(())
+    };
+    check_frontend(&r)?;
+    if r.get("produced_by").is_some() || r["cache_hit"] == true {
+        check_frontend(&r["produced_by"])?;
+    }
     if !native {
         if has_native_record(&r)
             || r.get("key").is_some_and(|value| value != key)
