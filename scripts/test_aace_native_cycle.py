@@ -8,6 +8,7 @@ from pathlib import Path
 from unittest.mock import Mock, patch
 
 import aace_native_cycle as cycle
+import aace_cycle_baseline as baseline
 
 
 class Controls(unittest.TestCase):
@@ -171,6 +172,69 @@ class Controls(unittest.TestCase):
                 cycle.check_corrupt({**rec, k: v}, "two", "one")
         with self.assertRaisesRegex(ValueError, "wrong SDK"):
             cycle.check_corrupt(rec, "one", "two")
+
+    def test_baseline_files_and_timeout_history(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            path = root / "index.json"
+
+            def bind(name, data):
+                src = root / name
+                src.write_bytes(data)
+                return dict(path=str(src), sha256=cycle.sha(src))
+
+            files = {k: bind(k, b"{}") for k in baseline.REQUIRED}
+            logs = [dict(bind(f"fail{i}", f"gen-next.compile: compiler exited Timeout {{ after: 900.{i}s }}".encode()),
+                         kind=kind) for i, kind in enumerate(("compiler", "compiler", "boot"))]
+
+            def read(records):
+                index = dict(schema="aace-baseline-inputs/1", files=files, timeouts=records)
+                path.write_text(json.dumps(index))
+                return baseline.inputs(root, path, cycle.sha(path))
+
+            self.assertEqual(len(read(logs)[1]), 3)
+            self.assertEqual(read([])[1], [])
+            for bad in (logs[:2], logs[::-1], [logs[0], logs[0], logs[2]],
+                        [dict(logs[0], sha256="0"*64), *logs[1:]],
+                        [dict(bind("late", b"gen-next.compile: compiler exited Timeout { after: 3600.2s }"),
+                              kind="compiler"), *logs[1:]]):
+                with self.assertRaises(ValueError):
+                    read(bad)
+            with self.assertRaisesRegex(ValueError, "changed baseline input list"):
+                baseline.inputs(root, path, "f"*64)
+            files.pop("recovery")
+            with self.assertRaisesRegex(ValueError, "incomplete"):
+                read(logs)
+
+    def test_baseline_project_cannot_hide_an_error(self):
+        case = next(c for c in cycle.CASES if c[0] == "text")
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            folder = root / "text"
+            folder.mkdir()
+            rec = dict(ace_impl="auto", command="build", origin="cli_flag", sdk_digest="sdk",
+                       tool_sha256={}, race_invocations=0, project_rs_invocations=0, abc_sha256="abc",
+                       ok=False, error=dict(code="aace.bridge/rejected",
+                                            message='bridge failure: {"code":"bridge.capability"}'))
+            row = dict(case="text", source={"main.at": cycle.digest(case[1].encode())}, rc=3,
+                       abc="abc", gap="bridge.capability")
+            stamp = dict(sdk="sdk", tools={})
+
+            def check(receipt, observed):
+                (folder / "receipt.json").write_text(json.dumps(receipt))
+                return baseline.project(case, root, observed, False, stamp, row)
+
+            self.assertEqual(check(rec, row), "gap")
+            for wrong in (dict(row, rc=0), dict(row, value=42), dict(row, gap="other")):
+                with self.assertRaises(ValueError):
+                    check(rec, wrong)
+            for wrong in (dict(rec, ok=True), dict(rec, project_rs_invocations=1),
+                          dict(rec, race_invocations=1), dict(rec, abc_sha256="other")):
+                with self.assertRaises(ValueError):
+                    check(wrong, row)
+            (folder / "app.elf").write_bytes(b"old")
+            with self.assertRaisesRegex(ValueError, "wrong text gap"):
+                check(rec, row)
 
     def test_replay_denominator(self):
         stamp = {"sdk": "pinned"}

@@ -754,7 +754,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", required=True, type=Path)
     parser.add_argument("--suite", required=True,
-                        choices=["prepare", "control", "recovery", "replay", "generation", "inspect"])
+                        choices=["prepare", "control", "recovery", "replay", "generation", "inspect", "baseline"])
     parser.add_argument("--kind", choices=["compiler", "boot"], default="compiler")
     parser.add_argument("--number", type=int, default=1)
     parser.add_argument("--parent-sha256", help="previous publication digest, required after the seed")
@@ -771,6 +771,14 @@ def main():
     scope = Path(os.environ["AUTO_PLAN_ARTIFACTS"])
     require(scope.is_absolute() and scope.resolve(strict=True) == scope
             and scope.name == "plan-1520", "set AUTO_PLAN_ARTIFACTS to the plan-1520 directory")
+    if args.suite == "baseline":
+        # Read only. No stage may create a generation or write into the scope root here.
+        from aace_cycle_baseline import summarize
+        require(args.root == scope and args.control and args.control_sha256
+                and not any((args.preparation, args.seed, args.parent_sha256, args.runtime,
+                             args.runtime_sha256, args.sdk, args.sdk_digest)), "expected pinned baseline inputs")
+        print(json.dumps(summarize(scope, args.control, args.control_sha256), indent=2))
+        return
     root = local(args.root, scope)
     scratch = local(Path(os.environ["TMPDIR"]), scope)
     require(scratch.is_dir(), "missing scratch")

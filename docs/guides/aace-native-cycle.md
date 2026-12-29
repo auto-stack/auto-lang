@@ -53,6 +53,7 @@ pin=409d7720dc7a5d9c3f3af848db49648dc18fb95022b440137e18c6c86b5de5b1
 for suite in control recovery; do
     "${cycle[@]}" --suite "$suite" --root "$R/$suite" --sdk "$R/tools/sdk" --sdk-digest "$pin"
 done
+SDK_RUN="$R"
 C="$R/control/control.json"
 CONTROL_SHA256=$(sha256sum "$C" | cut -d ' ' -f 1)
 "${cycle[@]}" --suite replay --root "$R/replay" --sdk "$R/tools/sdk" --sdk-digest "$pin" \
@@ -203,3 +204,36 @@ python3 -B scripts/aace_preparation_check.py --root "$G" > "$R/fixed-point.json"
 ```
 
 核验先读独立保存的 seed.stdout、各代 stdout 与进程轨迹。每次父编译、Bridge worker、LLD 驱动和实际链接器、子镜像及探针摘要检查都应出现。对照链接收据核实完整输入顺序，追踪记录截断的长参数只能证明可见前缀。核对 Boot 的进程退出低字节 93 时，还必须验证完整结果 1123076701。Compiler 的冒烟样本须实际编译并验证 42。每类分别比较第 2、3 代 ABC 和 ELF 的完整字节、链接对象有序名称与 BLAKE3 摘要。临时对象由链接器正常清理，因此对照对象使用产出时已逐个核过的清单。不要比较含路径和父摘要的整份代际收据来判定收敛。
+
+## 9. 汇总功能基线
+
+第 3 节保留的 `SDK_RUN` 和第 8 节的 `R` 是两个独立目录。先核原始来源和摘要，再将只读输入清单的摘要保存到清单外。该入口以 `P` 为只读范围，只在标准输出返回结果。它核对 SDK 制备来源、11 项有追踪和无追踪的工程记录、坏件恢复、基线首代和另行重建的三代产物。
+
+本次 900 秒历史记录按顺序传入原始 Compiler-2、独立库 Compiler-2、独立库 Boot-2 三份日志。仅当重放环境没有该轮材料时，才用空数组并将 900 秒后代标记为未验证。归档后仍以计划里的历史记录为准。不要将 3600 秒结果填入 900 秒分母。
+
+```bash
+B="$R/baseline-inputs.json"
+history=("$P/probeNext.log" "$P/dev-runtime/compile-2.log" "$P/dev-runtime/boot-2.log")
+python3 -B - "$SDK_RUN" "$R" "$B" "${history[@]}" <<'PY'
+import hashlib, json, sys
+from pathlib import Path
+standard, prepared, output, *logs = map(Path, sys.argv[1:])
+def bind(path):
+    return dict(path=str(path), sha256=hashlib.sha256(path.read_bytes()).hexdigest())
+files = dict(sdk=bind(standard / "tools/prepare-sdk.json"),
+             control=bind(standard / "control/control.json"),
+             replay=bind(standard / "replay/replay.json"),
+             recovery=bind(standard / "recovery/recovery.json"),
+             fixed_point=bind(prepared / "fixed-point.json"))
+timeouts = [dict(bind(path), kind=kind) for path, kind in
+            zip(logs, ("compiler", "compiler", "boot") if logs else (), strict=True)]
+with output.open("x") as dest:
+    json.dump(dict(schema="aace-baseline-inputs/1", files=files, timeouts=timeouts), dest, indent=2)
+    dest.write("\n")
+PY
+B_SHA=$(sha256sum "$B" | cut -d ' ' -f 1)
+python3 -B scripts/aace_native_cycle.py --suite baseline --root "$P" \
+    --control "$B" --control-sha256 "$B_SHA" > "$R/functional.json"
+```
+
+退出 0 表示记录相互一致。逐项查看 `projects`、`recovery`、`baseline_900.failures` 和 `preparation_3600`。本轮文本工程仍是 gap，900 秒后代仍为 timed_out，独立制备固定点不具备计时资格。正式 A/A 与发布验收另行执行。
