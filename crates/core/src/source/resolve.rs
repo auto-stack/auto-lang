@@ -7534,6 +7534,26 @@ fn resolve_fn_reuse<'a, 's>(
         param_modes.push(p.mode == ast::ParamMode::Mut);
     }
     let mut body = r.resolve_body(&f.body, true);
+    // A generated AGE state getter returns its observation by value. The
+    // binder uses the field declaration span for both the generated getter
+    // name and its trailing local read. An authored return cannot share its
+    // function's name span. Decide after type resolution so nested resources
+    // are covered and plain records keep their existing copy semantics.
+    if r.coll.age_package
+        && matches!(fn_result, VT::Rec(_))
+        && r.vt_is_coll_owned(fn_result)
+        && super::packages::is_age_state_getter_symbol(&f.name.name)
+    {
+        if let Some(RStmt::Return { value, span }) = body.stmts.last_mut() {
+            if *span == f.name.span && value.span == *span && value.vt == fn_result
+                && matches!(value.kind, RExprKind::ReadLocal(_))
+            {
+                let base = std::mem::replace(value, instances::pending_expression(*span));
+                value.vt = base.vt;
+                value.kind = RExprKind::RecordClone { base: Box::new(base) };
+            }
+        }
+    }
     // PLAN-1347: the slice-param markers open the body.
     {
         let mut opening = std::mem::take(&mut r.slice_param_inits);

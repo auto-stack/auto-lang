@@ -98,3 +98,69 @@ fn static_watch_checks_qualified_store_calls_before_binding_finishes() {
     let bad = app.replace("Notes.Set(.count)", "Notes.Set()");
     assert!(check(&bad).err().unwrap().contains("passes 0 arg(s)"));
 }
+
+const OBSERVATION: &str = r#"
+type Profile {
+    name Str
+    years int
+}
+widget App {
+    msg { Rename, Change(Profile) }
+    model {
+        var user Profile = Profile { name: "Auto", years: 0 }
+        var count int = 0
+    }
+    view { text "profile" }
+    on {
+        .Rename -> { .user = Profile { name: "Solarized", years: 3 } }
+        .Change(p) -> { .user = p }
+    }
+}
+"#;
+
+fn observation_copies(source: &str) -> usize {
+    let checked = compile(source).expect("valid record initialization and replacement");
+    assert!(checked.handlers.iter().any(|handler| handler.msg == "Change"));
+    checked.checked.bundle().modules.iter().map(|module| {
+        module.bodies.iter()
+            .filter(|body| module.defs[body.owner.0 as usize].id_text.ends_with("__age_state_0_user"))
+            .flat_map(|body| &body.exprs)
+            .filter(|expr| matches!(expr.kind, ace_core::hir::ExprKind::RecordClone { .. }))
+            .count()
+    }).sum()
+}
+
+#[test]
+fn static_observation_materializes_only_resource_records() {
+    assert_eq!(observation_copies(OBSERVATION), 1);
+    let nested = OBSERVATION
+        .replace("type Profile", "type Inner { text Str }\ntype Profile")
+        .replace("name Str", "name Inner")
+        .replace("name: \"Auto\"", "name: Inner { text: \"Auto\" }")
+        .replace("name: \"Solarized\"", "name: Inner { text: \"Solarized\" }");
+    // Only the observation is synthesized here. An authored assignment of
+    // a nested resource record still needs the normal explicit transfer.
+    let error = compile(&nested).err().expect("implicit nested assignment");
+    assert!(error.contains("verify.resource-assign"), "{error}");
+    assert_eq!(observation_copies(&nested.replace(".user = p }", ".user = p.clone() }")), 1);
+    let plain = OBSERVATION
+        .replace("name Str", "name int")
+        .replace("\"Auto\"", "1")
+        .replace("\"Solarized\"", "2");
+    assert_eq!(observation_copies(&plain), 0);
+    let reordered = OBSERVATION
+        .replace("        var count int = 0\n", "")
+        .replace("var user", "var count int = 0\n        var user");
+    compile(&reordered).expect("a preceding scalar cannot affect record initialization");
+}
+
+#[test]
+fn authored_returns_cannot_claim_synthetic_observation_ownership() {
+    for name in ["user_return", "__age_state_0_fake"] {
+        let source = format!("{OBSERVATION}\nfn {name}(value Profile) Profile {{ return value }}\n");
+        let error = compile(&source).err().expect("implicit transfer must be rejected");
+        assert!(error.contains("verify.ownership-required"), "{error}");
+    }
+    let error = compile(&OBSERVATION.replace("name Str", "name str")).err().unwrap();
+    assert!(error.contains("verify.field-borrow"), "{error}");
+}
