@@ -1,0 +1,92 @@
+---
+plan_id: LOCAL-LANG-DESKTOP-ROOTS
+status: executing
+feature_name: desktop-ac-roots
+author: [Codex]
+created_at: 2026-12-28
+updated_at: 2026-12-29
+plan_revision: 1
+current_step: 1
+total_steps: 3
+depends_on: []
+supersedes_spec_components: []
+new_spec_components: []
+touched_goals: []
+---
+# auto-lang · 多根原生桌面程序和 AutoUI 语法
+
+## 0. 变更摘要
+用户授权在两仓本地实现和验证，禁止上传。沿用 Spark 集中取号规则，先登记本地标识。工作树与正式安装隔离。
+
+## 1. 目标
+AC 独立支持完整 AutoUI 界面语法及多个活动根。保持三个应用源码不变，Windows x64 编译完整独立 release EXE，和同源码的修正版 A2R 作对照。
+
+## 2. 架构方案
+官方语法和组件 IR 作为唯一声明来源。构建时生成原生界面与 AC 机器代码，静态链接宿主，声明与事件执行分开验收。拒绝未实现操作，禁止静默丢弃界面、服务和事件。按根隔离运行时资源与存储，显式定义生命周期及并发语义。
+
+## 3. 技术栈
+Rust、Cranelift、Windows x64 MSVC、AutoUI/Iced、Python 3。本地离线 SDK。
+
+## 4. 需求分析与背景调查
+auto-lang@855248e121，参见 docs/plans/local-calc-ac-static.md 第 9 节、docs/specs/auto-ac/component-loadable-module.md 及 AutoLang Design 63。旧路径只有 Calc 标量、文本、单根。Calendar da2bd5e、Edit 47e6758（specs/auto-edit）、Jade 9530a1b，均有 store、后端与组件包。前端语法基准见 AutoUI crates/auto-ui-compiler/src/aura/types.rs 与 auto-ui-dialect。既有发布脚本含 AV 的应用须重新核验实际调用，不能充当原生对照。
+
+## 5. 详细设计
+扩展 crates/native、collections-runtime 和 text-runtime 静态目标的根上下文隔离，支持多活动根。
+通过 build-package --static 探测并处理真实组件包、共享状态、值类型与后台接口。
+复核存储、销毁重建、交错及并发访问，联调三应用的完整发布版。
+### 规范增量
+SD-01 在 docs/specs/auto-ac/component-loadable-module.md 记录经测试的多活动根约定（AC-01）。SD-02 记录验收通过的实际语法和应用边界（AC-02、AC-03），不得超出实测范围。路线图及上线策略维持不动。
+
+## 6. 测试设计
+V-01 多根交错、相同键、销毁、复用、跨线程与错误恢复；V-02 官方语法、真实源码和旧子集负控，验证发射与调用；V-03 每应用核对输入哈希、静态清单、Release 构建、实际业务功能及新进程执行，条件齐全后同机交替对比。工作阶段新增短例小于等于 10 秒，分离编译准备和多轮性能实验。正式复审与合入阶段固定组后置。
+
+## 7. 验收标准
+AC-01 根可共存、存储及资源无串扰。AC-02 完整 AutoUI 声明到可用桌面控件与业务消息闭环，拒绝错误绑定。AC-03 三个应用双端同源码静态原生 release 可交付、可比较。不得用 AV、Web、替代应用或简化样例抵充。
+
+## 8. 执行步骤
+D:/autostack/.wt/desktop-ac-roots/auto-lang，local/desktop-ac-roots。证据 D:/autostack/plan-artifacts/desktop-ac-roots。
+- [x] T-01 work · 扩展 crates/native、collections-runtime 和 text-runtime 静态目标的根上下文隔离，支持多活动根。 V-01 / AC-01
+- [ ] T-02 work · 通过 build-package --static 探测并处理真实组件包、共享状态、值类型与后台接口。 V-02 / AC-02
+- [ ] T-03 work · 复核存储、销毁重建、交错及并发访问，联调三应用的完整发布版。 V-03 / AC-03
+
+## 9. 复审记录
+stage: new · LOCAL-LANG-DESKTOP-ROOTS r1 · outcome: pass · next: work。用户本轮已授权。
+
+### 2026-12-29 本地执行
+工作树 local/desktop-ac-roots。AC-01 已通过，AC-02、AC-03 仍在进行。未合并、未上传。
+活动根用租约串行访问，资源、版本与集合独立。静态包接入组件依赖、私有 Store 函数、后端契约和类型化列表。另提供 ac.store/1 明示互操作。Windows 版本化保存支持原文件备份、提交冲突恢复和失败保留。
+
+- V-01 原生 ABI 两根交错、同名键、销毁、地址复用和跨线程 4×20 轮。桌面缓存与持久化、真实 Calendar 双根场景另测。见 lang/probe-roots-1/multi.log、host/matrix/test.log、cal-ac/host/count-7/test.log。
+- V-02 官方前端读取三个应用及 Calc，主业务输入按 SHA-256 核验。Calc 181 个差分场景、1138 次事件未发现偏差。新生成器 133 项通过，2 项原有忽略，桌面工具测试 42 项通过，样式和排序另测 4 项通过，桌面入口相关 7 项通过。见 host/surface-test.log、compiler-final.log、host/unit-8.log。
+- V-03 Calendar 编译出 AC 静态根和 Store，采用原生宿主投射与进程内后端。Edit 和 Jade 同样已完成 AC 静态根与 Store 的生成、实窗及工作流测试。Windows 盘符路径下 Jade 自动草稿保护判定有缺口。不得将这些结果当作三款独立 AC 应用验收通过。
+
+静态根接受集合或纯文本上下文。编辑器表 8、对话框表 9 已有真实静态程序验证。测试 guest 向原生编辑器发出快照、替换、11 实参定位、JSON 和显示范围操作，另一个根的状态隔离。见 edit-host/roundtrip-quit18/run.log 和 edit-jade/ac-grammar/host-regressions.md。仅源码静态构建使用较大的内存验证额度，解码器不变。分段写入辅助函数覆盖 400 个字段，三轮逐项核对，用户声明的 256 参数函数仍拒绝。见 lang/seed-check/15/probe.log、lang/seed-negative/15/compiler.log。
+
+六个实测 EXE 在 local-release，按应用输入逐项核对。每侧预热一次再交替采样六次。结果仅适用于当前原生方案。独立 AC 仍需补齐应用模型、宿主及服务整合，且 Jade 同名处理器存在重复弹窗风险。阶段仍为执行中。
+
+### 静态编译后续验证
+
+binding6/edit-strict.json、binding6/jade-strict.json 分别生成 218、334 条根消息分发，未把无处理器声明计入。模型快照支持单精度坐标、64 位时间、字符串列表、整数列表和动态对象列表。共享 Store 的子组件按所属根转发事件。局部列表赋值到模型后的读取已修复，Calendar 复测见 cal-ac/host/count-18/test.log。
+
+表 10 新增 38 个桌面接口，帧测试见 lang/v10/19/probe.log，原生测试见 edit-host/ac-ops/isolated-2oe6r9kh/test.log。8 个实链操作和实际 Edit 文件后端小程序分别见 edit-host/frames19b/run.log、edit-host/api-live1/run.log。APE 仅用隔离空目录。
+
+组件定时器添加独立计数与布尔条件，6 项定向测试和 90 次原生脉冲通过。子组件转发实测使用 Calendar 的四个事件。记录见 binding6/timer-run.log、binding6/run.log、cal-ac/host/child19/run.log。完整应用若有未编译的处理器必须拒绝。见 static/reject19.log。
+
+### 发布试验更新
+
+完整 Edit 使用 AC 21 编译 474 个消息入口、431 个状态字段，未缺席处理器。窗口及业务测试采用原版 47e6758，生成时使用 AutoUI binding6，仍需 A2R 子控件和后端。初始化重复、缺失条件打印和循环对象所有权错误已修复。多层目录树释放后零残留。记录见 lang/contract-21/auto-edit、lang/verify-print.log、edit-host/roundtrip21/run.log、static/pair21/summary.json。当前开发版 AC 后续改动单独验证，不能以此宣称独立发布通过。
+
+Calendar 和 Edit 完整构建分别为 A2R 111.03 秒、160.64 秒，AC 静态根与原生宿主 136.30 秒、196.91 秒。记录见 calendar/full-recheck/timings.json、static/full-build/timings.json。无显式 Init 的根已允许只调用构造器，三个原始应用的生成结果与上一轮逐字节一致，见 binding7/comparison.json。
+
+Jade 原始应用在活动状态按控制流区域回收后，通过 1,029 个函数的 MIR 校验。第 23 轮在 LcImpactGo 的机器码发射阶段收到 Cranelift CodeTooLarge。保留所有校验与资源上限。见 edit-jade/ac-grammar/verify-regions-final.log 和 edit-jade/ac-grammar/guarded-jade23/result.log。
+
+Jade 的 LcImpactGo 在 MIR 中有 289 个标量返回点。编译器现在共享正常标量返回时的释放代码，含所有权的返回值仍按槽分别转移。9 项状态测试通过。多返回值程序在变更前后分别执行 1,536 次事件，4,608 项值检查一致。见 edit-jade/ac-grammar/mir23-jade/counts.tsv、state-lane24-group.log、multi-owned/release24/abi-run.log。Calendar 重建版以 2028-02-29 为基准，两侧月视图无差异像素，各 432 个操作检查通过，见 calendar/full-recheck-verify/gui-1-verified.json。
+
+第 24 轮 Jade 已生成 AC 静态包和可运行的 Windows x64 Release EXE。450 个字段、598 个处理器、26 个宿主接口。App 完整镜像和焦点队列通过结构校验和单元测试，焦点交互未做全覆盖，正文编辑通知通过当前文档的键回读文本。初次镜像和键读取问题的修复验证见 binding8/init-run.log、binding8/comparison.json、static/jade24c/check-0/results.log。两份静态桌面编辑器仍保留原生子组件和进程内服务。Jade A2R 构建用时 232.81 秒，AC 编包 278.46 秒，宿主构建 144.22 秒，合计 422.68 秒。完整构建与测试版生成源码逐字节相同。见 local-release/results.json、local-release/windows-inventory.json 和 edit-jade/static24-pair/raw.json。
+
+已验证 App 与 Store 的静态编译和多活动根。尚未满足完整 AutoUI 语法独立生成，setup、watch、路由及全部宿主组合仍有限制。Jade 在 Windows 盘符路径上自动草稿保护失败，另存为等同名处理器的行为差异仍需处理。保留未通过的验收项，禁止将本轮数据用作纯 AC 与 A2R 的性能结论。
+
+本地证据位于 D:/autostack/plan-artifacts/desktop-ac-roots。详细条件、局限和对照数据见 [验证报告](D:/autostack/plan-artifacts/desktop-ac-roots/验证报告.md)。
+
+## 10. 待澄清事项
+正式编号待 Spark 分配。未授权上传或主线合入。
