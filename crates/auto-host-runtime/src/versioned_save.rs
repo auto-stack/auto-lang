@@ -13,13 +13,14 @@
 //!   atomic no-replace link.  An existing target is never overwritten.
 //! - Replacements stage a same-directory temp file, verify it, re-check the
 //!   expected version, then atomically swap temp and target (renameat2
-//!   RENAME_EXCHANGE on Linux).  The swapped-out file is the exact version
+//!   RENAME_EXCHANGE on Linux, ReplaceFileW with a backup on Windows).
+//!   The swapped-out file is the exact version
 //!   that was replaced; it is checked after the swap.  If an external writer
 //!   raced us, the swap is rolled back so the external bytes remain the
 //!   target, or both files are preserved and the result is marked unknown.
 //! - The old target backup is kept when post-swap read-back or directory sync
 //!   is unclear, so the caller can retain the draft and a recovery clue.
-//! - Platforms without RENAME_EXCHANGE return `unsupported` for replacement;
+//! - Platforms without a supported exchange primitive return `unsupported` for replacement;
 //!   the app must offer Save As (exclusive create) and must never truncate.
 //!
 //! Test-only fault injection is read from `AUTO_JADE_SAVE_FAULT` and
@@ -126,7 +127,7 @@ fn sync_parent(path: &Path) -> io::Result<()> {
     #[cfg(not(unix))]
     {
         // Directory handles cannot be opened/synced with std on Windows.
-        // Replacement is unsupported there; create still verifies read-back.
+        // Staged bytes are flushed before installation and verified after it.
         let _ = path;
         Ok(())
     }
@@ -394,8 +395,11 @@ fn stage_temp(
 
 #[derive(Debug)]
 enum ExchangeError {
+    #[cfg_attr(windows, allow(dead_code))]
     Unsupported,
     Failed(io::Error),
+    #[cfg(windows)]
+    Recovery(PathBuf),
 }
 
 #[cfg(target_os = "linux")]
@@ -422,7 +426,52 @@ fn exchange(a: &Path, b: &Path) -> Result<(), ExchangeError> {
     }
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(windows)]
+fn exchange(staged: &Path, target: &Path) -> Result<(), ExchangeError> {
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::Storage::FileSystem::{MoveFileW, ReplaceFileW};
+
+    // Reserve a private name for the displaced version. ReplaceFileW can
+    // overwrite its backup, so merely testing that a sibling does not exist
+    // would risk clobbering a concurrently created file.
+    let workspace = temp_path_for(target);
+    fs::create_dir(&workspace).map_err(ExchangeError::Failed)?;
+    let backup = workspace.join("previous");
+    let wide = |p: &Path| p.as_os_str().encode_wide().chain([0]).collect::<Vec<u16>>();
+    let (to, from, prior) = (wide(target), wide(staged), wide(&backup));
+    // SAFETY: all three NUL-terminated, borrowed paths outlive the call.
+    let replaced = unsafe {
+        ReplaceFileW(
+            to.as_ptr(),
+            from.as_ptr(),
+            prior.as_ptr(),
+            0,
+            std::ptr::null(),
+            std::ptr::null(),
+        )
+    };
+    if replaced == 0 {
+        let error = io::Error::last_os_error();
+        // Partial failure can leave the original at the backup path. Never
+        // clean either participant when the outcome cannot be established.
+        if !matches!(backup.try_exists(), Ok(false)) || !matches!(target.try_exists(), Ok(true)) {
+            return Err(ExchangeError::Recovery(workspace));
+        }
+        let _ = fs::remove_dir(&workspace);
+        return Err(ExchangeError::Failed(error));
+    }
+
+    // Restore the common exchange contract: the old bytes now occupy
+    // "staged". MoveFileW never overwrites a new entrant at that path.
+    // SAFETY: both path buffers remain valid for the duration of the call.
+    if unsafe { MoveFileW(prior.as_ptr(), from.as_ptr()) } == 0 {
+        return Err(ExchangeError::Recovery(workspace));
+    }
+    let _ = fs::remove_dir(&workspace);
+    Ok(())
+}
+
+#[cfg(not(any(target_os = "linux", windows)))]
 fn exchange(_a: &Path, _b: &Path) -> Result<(), ExchangeError> {
     Err(ExchangeError::Unsupported)
 }
@@ -647,6 +696,19 @@ fn write_replace(
                 "",
             );
         }
+        #[cfg(windows)]
+        Err(ExchangeError::Recovery(dir)) => {
+            return envelope(
+                "conflict-unknown",
+                "",
+                &format!(
+                    "exchange-uncertain; recovery: {}; staged: {}",
+                    dir.display(),
+                    tmp.display()
+                ),
+                "",
+            );
+        }
         Err(ExchangeError::Failed(e)) => {
             cleanup_temp(&tmp);
             return envelope("failed", "", &format!("replace: {e}"), "");
@@ -667,10 +729,34 @@ fn write_replace(
         if installed.status == "ok" && installed.version == new_version {
             match exchange(&tmp, path) {
                 Ok(()) => {
+                    // A second writer could have arrived during rollback. Only
+                    // discard our own staged version, never the writer's bytes.
+                    let displaced = read_snapshot(&tmp);
+                    if displaced.status != "ok" || displaced.version != new_version {
+                        return envelope(
+                            "conflict-unknown",
+                            "",
+                            &format!("rollback-race; recovery: {}", tmp.display()),
+                            "",
+                        );
+                    }
                     cleanup_temp(&tmp);
                     let _ = sync_parent(path);
                     let restored = read_snapshot(path);
                     return conflict_envelope(&restored, "external write raced commit; restored");
+                }
+                #[cfg(windows)]
+                Err(ExchangeError::Recovery(dir)) => {
+                    return envelope(
+                        "conflict-unknown",
+                        "",
+                        &format!(
+                            "rollback-uncertain; recovery: {}; staged: {}",
+                            dir.display(),
+                            tmp.display()
+                        ),
+                        "",
+                    );
                 }
                 Err(_) => {
                     let observed = read_snapshot(path);
@@ -778,5 +864,61 @@ pub fn write_envelope(
         "create" => write_create(Path::new(path), content, &fault_name),
         "replace" => write_replace(Path::new(path), expected_version, content, &fault_name),
         _ => envelope("failed", "", "invalid mode", ""),
+    }
+}
+
+#[cfg(all(test, windows))]
+mod windows_tests {
+    use super::*;
+
+    #[test]
+    fn replace_detects_stale_versions_and_keeps_utf8_bytes() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("中文.ad");
+        let name = path.to_str().unwrap();
+        assert!(write_envelope(name, "", "原文", "create").starts_with("saved\n"));
+        let expected = read_snapshot(&path).version;
+        let next = "编辑 📗\r\n";
+        assert!(write_envelope(name, &expected, next, "replace").starts_with("saved\n"));
+        assert_eq!(fs::read(&path).unwrap(), next.as_bytes());
+        assert!(write_envelope(name, &expected, "stale", "replace").starts_with("conflict\n"));
+        assert_eq!(fs::read(&path).unwrap(), next.as_bytes());
+        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn uncertain_readback_keeps_the_previous_version() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("example.ad");
+        fs::write(&path, "first").unwrap();
+        let expected = read_snapshot(&path).version;
+        let result = write_replace(&path, &expected, "second", "readback");
+        assert!(result.starts_with("unknown\n"));
+        let backup = result
+            .lines()
+            .nth(2)
+            .unwrap()
+            .strip_prefix("readback-failed; backup: ")
+            .unwrap();
+        assert_eq!(fs::read(backup).unwrap(), b"first");
+        assert_eq!(fs::read(path).unwrap(), b"second");
+    }
+
+    #[test]
+    fn rollback_restores_the_exact_displaced_bytes() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("example.ad");
+        let staged = dir.path().join("staged");
+        fs::write(&path, "external").unwrap();
+        fs::write(&staged, "ours").unwrap();
+        let original = read_snapshot(&path);
+        let new = read_snapshot(&staged);
+        exchange(&staged, &path).unwrap();
+        assert_eq!(read_snapshot(&staged).version, original.version);
+        assert_eq!(read_snapshot(&path).version, new.version);
+        exchange(&staged, &path).unwrap();
+        assert_eq!(read_snapshot(&path).version, original.version);
+        assert_eq!(read_snapshot(&staged).version, new.version);
+        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 2);
     }
 }
