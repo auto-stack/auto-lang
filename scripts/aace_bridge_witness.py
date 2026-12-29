@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""PLAN-1520. Replay the single hosted SDK frame on its own Spark Bridge worker.
+"""PLAN-1520. Replay one SDK request on its own Spark Bridge worker.
 
 Debug-only CPU intervals include breakpoint costs and omit descheduled time.
 The project timing harness must never use these intervals as A/A samples.
+The separate --text-gap diagnostic never replaces the failed CLI result.
 """
 import argparse
 import json
@@ -191,24 +192,27 @@ def match_response(actual, original):
     return {p["symbol"]: p["len"] for p in parts}
 
 
-def extract(control, pin, sdk):
+def extract(control, pin, sdk, case):
     raw = control.read_bytes()
     require(digest(raw) == pin, "wrong control pin")
     record = json.loads(raw)
     inp = record["inputs"]
-    row, = [r for r in record["rows"] if r["case"] == "hosted"]
-    require(record["schema"] == "aace-traced-control/1" and row["value"] == 42 and row["rc"] == 0
-            and row["source"] == {"main.at": digest(cycle.COLLECTION.encode())}, "wrong SDK witness")
+    row, = [r for r in record["rows"] if r["case"] == case]
+    _, source, _, oracle = next(c for c in cycle.CASES if c[0] == case)
+    hosted = case == "hosted"
+    require(record["schema"] == "aace-traced-control/1" and oracle == 42
+            and row["value" if hosted else "expected"] == oracle and row["rc"] == (0 if hosted else 3)
+            and row["source"] == {"main.at": digest(source.encode())}, "wrong SDK witness")
     exe = sdk / "bin/ace-aac-bridge.exe"
     manifest = json.loads((sdk / "sdk-manifest.json").read_bytes())
     valid = cycle.package.validate_sdk_dir(sdk)
     require(valid["valid"] and valid["sdk_digest"] == inp["sdk"]
             and sha(exe) == inp["tools"]["ace_aac_bridge"]
             and sha(cycle.REPO / "Cargo.lock") == inp["lock"], "wrong SDK or lock")
-    raw_trace = (control.parent / "hosted/trace").read_bytes()
-    require(digest(raw_trace) == row["trace_sha256"], "changed hosted trace")
+    raw_trace = (control.parent / case / "trace").read_bytes()
+    require(digest(raw_trace) == row["trace_sha256"], "changed SDK trace")
     observed, starts, ends = cycle.timestamped_trace(raw_trace.decode().splitlines())
-    processes = cycle.check_processes(observed, [Path(r["path"]) for r in row["processes"]], 0, 42)
+    processes = cycle.check_processes(observed, [Path(r["path"]) for r in row["processes"]], row["rc"], oracle)
     require(processes == row["processes"] and observed[0][2][2] == [str(exe), "--worker"]
             and cycle.phase_bounds(processes, starts, ends, row["traced_ns"]) == row["phase_bounds"],
             "wrong Bridge invocation")
@@ -216,10 +220,85 @@ def extract(control, pin, sdk):
     request, = [d for p, fd, d in observed[3] if p == cli and fd > 2 and d.startswith(b"AQ01")]
     response = b"".join(d for p, fd, d in observed[3] if p == worker and fd == 1)
     _, abc = cycle.bridge_frame(request, b"AQ01")
-    summary, _, objects = cycle.exchange(observed, abc, manifest, True)
+    summary, outcome, objects = cycle.exchange(observed, abc, manifest, hosted)
     require(summary["bridge"] == row["bridge"] and digest(abc) == row["abc"]
-            and len(objects) == row["object_bytes"], "wrong Bridge binding")
+            and len(objects) == (row["object_bytes"] if hosted else 0), "wrong Bridge binding")
+    if not hosted:
+        require(len(processes) == 3 and row["gap"] == "bridge.capability"
+                and outcome["status"] == "failure" and outcome["error"]["kind"] == "admission"
+                and outcome["error"]["code"] == row["gap"], "not the original text rejection")
     return exe, inp, row, request, response
+
+
+def text_request(request):
+    """Only the frozen pure text sample. Do not forward arbitrary input capabilities."""
+    meta, abc = cycle.bridge_frame(request, b"AQ01")
+    require(meta["capabilities"] == [] and abc.startswith(b"AVAD") and int.from_bytes(abc[6:8], "little") == 3
+            and cycle.recovery.parse_abc_header_caps(abc)[3] == ["ac.runtime.text.v1"],
+            "not the text capability gap")
+    data = json.dumps(dict(meta, capabilities=["ac.runtime.text.v1"]), separators=(",", ":")).encode()
+    lengths = len(data).to_bytes(4, "little") + len(abc).to_bytes(4, "little")
+    return b"AQ01" + lengths + cycle.recovery.b4_verify._aq01_body_hash(data, abc) + data + abc
+
+
+def text_gap(root, sdk, inputs, row, request, expected, original, pin):
+    linker = Path(os.environ["ACE_LINUX_ELF_LINKER"])
+    runtime = sdk / "lib/runtime-dev/libac_text_runtime.a"
+    manifest = json.loads((sdk / "sdk-manifest.json").read_bytes())
+    archive, = [r for r in manifest["runtime_archives"] if sdk / r["rel_path"] == runtime]
+    exe = sdk / "bin/ace-aac-bridge.exe"
+
+    def identities():
+        require(sha(runtime) == archive["sha256"] and sha(exe) == inputs["tools"]["ace_aac_bridge"]
+                and sha(linker) == inputs["linker"] and sha(linker.parents[1] / "rust-lld") == inputs["rust_lld"],
+                "wrong linker, Bridge or text archive")
+
+    def run(command, data=b""):
+        return subprocess.run(command, input=data, capture_output=True, cwd=root, env={}, timeout=2)
+
+    identities()
+    require(original == expected, "changed text rejection")
+    changed = text_request(request)
+    worker = run([exe, "--worker"], changed)
+    require(worker.returncode == 0 and not worker.stderr, "text worker failed")
+    reply, payload = cycle.bridge_frame(worker.stdout, b"AR01")
+    out = reply["outcome"]
+    require(bytes(reply["id"]).hex() == row["bridge"]["id"] and reply["request_hash"] == list(changed[12:44])
+            and out["status"] == "objects" and out["runtime"] == "text", "wrong text response")
+    parts = [*out["units"], out["wrapper"]]
+    require(out["entry"].startswith("ac8.") and [p["symbol"] for p in parts] ==
+            [out["entry"], "_start", "mn_typed_trap", "mn_lang_exit_report", "ac_start"], "text object order")
+    paths = []
+    for i, part in enumerate(parts):
+        size = part["len"]
+        require(type(size) is int and 0 < size <= len(payload), "text object size")
+        data, payload = payload[:size], payload[size:]
+        require(list(cycle.recovery.b4_verify.blake3_hash(data)) == part["hash"], "wrong text object")
+        path = root / f"{i}.o"
+        path.write_bytes(data)
+        paths.append(path)
+    require(not payload, "extra text object bytes")
+    # Match the CLI link order. The only input added on the second run is the SDK text archive.
+    elf = root / "probe.elf"
+    command = [linker, "--entry=_start", "-static", "--build-id=none", "--gc-sections",
+               "-o", elf, paths[-1], *paths[:-1]]
+    missing = run(command)
+    require(missing.returncode == 1 and b"undefined symbol: ac_rt_text_scalars" in missing.stderr
+            and not elf.exists(), "wrong missing-runtime control")
+    linked = run([*command, runtime])
+    require(linked.returncode == 0 and not linked.stderr, "text archive link failed")
+    info = cycle.package.inspect_elf64_bytes(elf.read_bytes())
+    require(info["static_elf"] and info["e_machine"] == cycle.package.ELF_MACHINE_AARCH64, "wrong text ELF")
+    image = sha(elf)
+    actual = run([elf])
+    require(actual.returncode == 42 and sha(elf) == image, "text result changed")
+    identities()
+    write(root / "text-gap.json", dict(
+        schema="aace-text-gap/1", timing_eligible=False, control=pin, inputs=inputs,
+        cli_error=row["gap"], original=row["bridge"], abc=row["abc"], request=digest(changed),
+        response=digest(worker.stdout), objects=parts, missing="ac_rt_text_scalars",
+        runtime=archive["sha256"], diagnostic_elf=image, diagnostic_exit=actual.returncode))
+    print("CLI still rejected. Text-only request needs ac_rt_text_scalars. SDK archive probe returned 42.")
 
 
 def check_child(result, exe, log, gdb_ns):
@@ -238,6 +317,7 @@ def main():
     for name in ("control", "root", "sdk"):
         parser.add_argument("--" + name, type=Path, required=True)
     parser.add_argument("--control-sha256", required=True)
+    parser.add_argument("--text-gap", action="store_true", help="isolate D-1520-01 without GDB")
     args = parser.parse_args()
     scope = Path(os.environ["AUTO_PLAN_ARTIFACTS"])
     require(scope.is_absolute() and scope.resolve(strict=True) == scope and scope.name == "plan-1520"
@@ -245,20 +325,23 @@ def main():
     root, sdk, control, temp = [cycle.local(p, scope) for p in
                                 (args.root, args.sdk, args.control, Path(os.environ["TMPDIR"]))]
     cycle.disjoint(root, sdk, control.parent, temp)
-    exe, inputs, row, request, expected = extract(control, args.control_sha256, sdk)
+    case = "text" if args.text_gap else "hosted"
+    exe, inputs, row, request, expected = extract(control, args.control_sha256, sdk, case)
     pin = inputs["tools"]["ace_aac_bridge"]
     root.mkdir()
     env = dict(PATH="/usr/bin:/bin", LC_ALL="C", HOME=str(root), TMPDIR=str(temp),
                SHELL="/bin/sh", PYTHONDONTWRITEBYTECODE="1")
-    write(root / "addresses.json", addresses(exe))
-    (root / "probe.gdb.py").write_text(PROBE)
     (root / "request.bin").write_bytes(request)
     begin = time.monotonic_ns()
     plain = subprocess.run([exe, "--worker"], input=request, capture_output=True, timeout=2,
                            cwd=root, env=env, check=True)
     plain_ns = time.monotonic_ns() - begin
     require(not plain.stderr and sha(exe) == pin, "changed or noisy worker")
+    if args.text_gap:
+        return text_gap(root, sdk, inputs, row, request, expected, plain.stdout, args.control_sha256)
     parts = match_response(plain.stdout, expected)
+    write(root / "addresses.json", addresses(exe))
+    (root / "probe.gdb.py").write_text(PROBE)
     cmd = ["/usr/bin/gdb", "-nx", "-batch", "-q", "-iex", "set debuginfod enabled off",
            "-iex", "set auto-load off", "-ex", "set disable-randomization off",
            "-ex", "set print frame-info location",

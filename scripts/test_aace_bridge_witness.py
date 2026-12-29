@@ -1,4 +1,4 @@
-"""Offline controls for the hosted Bridge interval diagnostic."""
+"""Offline controls for hosted Bridge intervals and the text gap diagnostic."""
 import json
 import time
 import unittest
@@ -75,6 +75,28 @@ class Controls(unittest.TestCase):
         with patch.object(witness.subprocess, "check_output", return_value=""):
             with self.assertRaisesRegex(ValueError, "missing"):
                 witness.addresses("worker")
+
+    def test_text_only(self):
+        text = "ac.runtime.text.v1"
+
+        def request(profile=3, caps=(text,), requested=()):
+            raw = [c.encode() for c in caps]
+            abc = (b"AVAD" + bytes(2) + profile.to_bytes(2, "little") + bytes(24)
+                   + len(raw).to_bytes(2, "little")
+                   + b"".join(len(c).to_bytes(2, "little") + c for c in raw))
+            meta = json.dumps(dict(capabilities=requested, options=dict(remaining_ms=30000))).encode()
+            lengths = len(meta).to_bytes(4, "little") + len(abc).to_bytes(4, "little")
+            return b"AQ01" + lengths + witness.cycle.recovery.b4_verify._aq01_body_hash(meta, abc) + meta + abc
+
+        original = request()
+        changed = witness.text_request(original)
+        meta, abc = witness.cycle.bridge_frame(changed, b"AQ01")
+        self.assertEqual(abc, witness.cycle.bridge_frame(original, b"AQ01")[1])
+        self.assertEqual(meta, dict(capabilities=[text], options=dict(remaining_ms=30000)))
+        for wrong in (request(4), request(caps=()), request(caps=(text, "other")),
+                      request(requested=(text,)), original[:-1]):
+            with self.assertRaises(ValueError):
+                witness.text_request(wrong)
 
     def test_wrong_object(self):
         valid = response()

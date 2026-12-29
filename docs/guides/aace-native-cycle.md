@@ -116,3 +116,16 @@ python3 -B scripts/aace_bridge_witness.py --control "$C" --control-sha256 "$CONT
 取该轮 `hosted` 的单个 `List<int>` 请求，在普通 worker 和调试 worker 各重放一次。两次响应都要与原始记录逐字节一致。逐个核对入口、支持对象、退出垫片和包装对象的顺序、长度及摘要。已有符号、调用顺序或对象不符时应先复查工具和输入，不能继续沿用本轮阶段划分。
 
 `witness.json` 保存 39 次实际调用和 3 个从 builder 创建至结束的组合区间。布局准入分别出现在 admit 与 emit 内。用调试子进程的 schedstat 记录 CPU 时间，`self_cpu_ns` 是每个区间扣除直接子区间后的余量。只累加这些余量，其和须等于 execute 的 `total_cpu_ns`。断点有扰动，CPU 时间也不包含进程等待。保留 `timing_eligible=false`，只用来核对这一请求的执行路径，不能推算无探针耗时上界、代际成本或优化收益。
+
+## 7. 分离文本工程的两个失败位置
+
+用第 3 节原始控制检查 [D-1520-01](../plans/KNOWN-DEBT-AND-RISKS.md)。这一项独立于后代制备和 GDB。若新 CLI 已能构建该工程，先重新评估缺口，不再使用本诊断的原始拒绝判据。
+
+```bash
+python3 -B scripts/aace_bridge_witness.py --text-gap --control "$C" \
+    --control-sha256 "$CONTROL_SHA256" --sdk "$R/tools/sdk" --root "$R/text-gap"
+```
+
+同一工程 `fn main() int { return "abc".len() + 39 }` 的 `run --project` 应返回 i32:42。保留 `build --verify-run` 原有的拒绝和无 ELF 记录。先把控制记录里的请求原样交给同一 Bridge，核对相同的 `bridge.capability` 拒绝。再独立测试仅列出 `ac.runtime.text.v1` 的请求。该项仅适用于声明这一项纯文本能力的 profile 3 样本，不能据此自动授予其他能力。
+
+重放用原 ABC，检查五个对象，再按 CLI 的链接顺序对照两次。缺少文本库时应定位到未定义符号 `ac_rt_text_scalars`。仅加同一 SDK 清单中的 `libac_text_runtime.a`，静态 ARM64 探针应返回 42。结果写入 `text-gap.json`。原 CLI 仍需由负责人验证，此探针不能用作 SDK 签收或计时样本。
