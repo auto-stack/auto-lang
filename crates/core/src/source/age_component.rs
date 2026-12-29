@@ -6837,6 +6837,7 @@ struct HandlerLocals {
     allow_focus: bool,
     allow_navigation: bool,
     emit_send_as_call: bool,
+    static_dispatch: bool,
     owner_ordinal: Option<usize>,
     exit_flag: Option<Ident>,
 }
@@ -7610,7 +7611,7 @@ fn hook_stmts_lower(
                     });
                     params.push((name.clone(), local, *param_span));
                 }
-                if locals.emit_send_as_call {
+                if locals.emit_send_as_call || locals.static_dispatch {
                     fn check_send_graph(
                         node: &ComponentNode,
                         stmts: &[ComponentStmt],
@@ -7758,7 +7759,11 @@ fn hook_stmts_lower(
             // 各自递归降——局部作用域按体独立（与 if 分支同规则）。
             ComponentStmt::Try { body, catch, span } => {
                 let mut try_out = Vec::new();
+                // A caught failure can observe partial local writes. Keep
+                // the protected body inline, just as for checked store calls.
+                let dispatch = std::mem::take(&mut locals.static_dispatch);
                 hook_stmts_lower(binding, seq, node, body, &scope, &mut try_out, locals)?;
+                locals.static_dispatch = dispatch;
                 let mut catch_out = Vec::new();
                 hook_stmts_lower(binding, seq, node, catch, &scope, &mut catch_out, locals)?;
                 out.push(Stmt::Try {
@@ -11892,7 +11897,7 @@ fn derive_event_items(
     record_names: &[String],
     allow_stateless: bool,
     emit_texts: bool,
-    console: bool,
+    static_root: bool,
 ) -> Result<DerivedEventItems, Vec<Diagnostic>> {
     let items = base_items;
     // PLAN-1273：本单元声明的顶层 `fn`。调用它们的 handler 不再整段缺席
@@ -12419,7 +12424,7 @@ fn derive_event_items(
         // `print`/`toast` are projected as effects (named explicitly); other
         // foreign bodies arrive through `body_foreign`. Do not mint an entry
         // that would call an unknown function; dispatch refuses the message.
-        if h.body_foreign || h.unprojected_body || has_unavailable_effect(&h.stmts, console) {
+        if h.body_foreign || h.unprojected_body || has_unavailable_effect(&h.stmts, static_root) {
             absent_handlers.push((
                 h.msg.clone(),
                 format!(
@@ -12636,6 +12641,13 @@ fn derive_event_items(
             body_stmts.push(outbound::empty_queue(queue, h.span));
         }
         let mut hook_locals = HandlerLocals::default();
+        // Static package handlers already have checked callable entries.
+        // Use the package dispatch protocol instead of copying a full body
+        // into each caller. The recursion check remains in hook_stmts_lower.
+        hook_locals.static_dispatch = static_root;
+        if hook_locals.static_dispatch {
+            hook_locals.owner_ordinal = Some(hi);
+        }
         hook_locals.allow_navigation = nav_requests;
         hook_locals.allow_outbound = outbound_requests;
         hook_locals.allow_focus = focus_requests;
@@ -12798,23 +12810,52 @@ fn derive_event_items(
             break;
         }
     }
-    let store_targets: std::collections::BTreeMap<String, (String, Vec<TypeAnn>)> = pending_handlers
-        .iter()
-        .map(|h| {
-            (
-                h.msg.clone(),
-                (
-                    h.fn_name.clone(),
-                    h.params.iter().map(|p| p.ty.clone()).collect(),
-                ),
-            )
+    // A nested dispatch can only observe or change a local through the
+    // shared cells it references transitively. Preserve queue protocol and
+    // the full caller commit at handler exit. The fixpoint also covers
+    // store cycles and intervening handlers that never read the field.
+    type SyncFields = std::collections::BTreeSet<String>;
+    struct DispatchTarget {
+        name: String,
+        params: Vec<TypeAnn>,
+        sync: Option<SyncFields>,
+    }
+    type Targets = std::collections::BTreeMap<String, DispatchTarget>;
+    let mut store_targets: Targets = pending_handlers.iter().map(|h| {
+        let sync = static_root.then(|| h.touched_fields.iter().map(|f| f.name.clone()).collect());
+        (h.msg.clone(), DispatchTarget {
+            name: h.fn_name.clone(),
+            params: h.params.iter().map(|p| p.ty.clone()).collect(),
+            sync,
         })
-        .collect();
+    }).collect();
+    if static_root {
+        let mut callers = std::collections::BTreeMap::<String, Vec<String>>::new();
+        for h in &pending_handlers {
+            let mut calls = Vec::new();
+            collect_store_call_targets(&h.stmts, &mut calls);
+            for msg in calls {
+                callers.entry(msg).or_default().push(h.msg.clone());
+            }
+        }
+        let mut todo: SyncFields = callers.keys().cloned().collect();
+        while let Some(msg) = todo.pop_first() {
+            let fields = store_targets[&msg].sync.clone().unwrap();
+            for caller in callers.get(&msg).into_iter().flatten() {
+                let used = store_targets.get_mut(caller).unwrap().sync.as_mut().unwrap();
+                let old = used.len();
+                used.extend(fields.iter().cloned());
+                if used.len() != old {
+                    todo.insert(caller.clone());
+                }
+            }
+        }
+    }
     fn expand_event_store_call_markers(
         stmts: &mut Vec<Stmt>,
         fields: &[ComponentField],
         queues: &[String],
-        targets: &std::collections::BTreeMap<String, (String, Vec<TypeAnn>)>,
+        targets: &Targets,
         seq: &mut usize,
     ) {
         let mut out = Vec::with_capacity(stmts.len());
@@ -12851,16 +12892,14 @@ fn derive_event_items(
                         .name
                         .strip_prefix(STORE_CALL_MARKER)
                         .and_then(|target_msg| targets.get(target_msg))
-                        .map(|(target_fn, param_tys)| {
-                            (target_fn.clone(), param_tys.clone(), args.clone(), *span)
-                        })
+                        .map(|target| (target, args.clone(), *span))
                 } else {
                     None
                 }
             } else {
                 None
             };
-            let Some((target_fn, param_tys, args, span)) = replacement else {
+            let Some((target, args, span)) = replacement else {
                 out.push(stmt);
                 continue;
             };
@@ -12880,7 +12919,7 @@ fn derive_event_items(
                 out.push(Stmt::Let {
                     kw: span,
                     name: local_ident.clone(),
-                    ann: param_tys.get(ai).cloned(),
+                    ann: target.params.get(ai).cloned(),
                     mutable: false,
                     value: expr,
                     span,
@@ -12908,7 +12947,11 @@ fn derive_event_items(
                     span,
                 });
             }
-            for (fi, f) in fields.iter().enumerate() {
+            let share = |f: &ComponentField| {
+                target.sync.as_ref().is_none_or(|used| used.contains(&f.name))
+                    || queues.contains(&f.name)
+            };
+            for (fi, f) in fields.iter().enumerate().filter(|(_, f)| share(f)) {
                 out.push(cell_set_stmt(
                     &format!("__age_ev_sc_w_{call_id}_{fi}"),
                     &f.name,
@@ -12937,7 +12980,7 @@ fn derive_event_items(
                     span,
                     kind: ExprKind::Call {
                         callee: Ident {
-                            name: target_fn,
+                            name: target.name.clone(),
                             span,
                         },
                         args: call_args,
@@ -12945,7 +12988,7 @@ fn derive_event_items(
                 },
                 span,
             });
-            for f in fields {
+            for f in fields.iter().filter(|f| share(f)) {
                 out.push(Stmt::Assign {
                     target: crate::source::ast::AssignTarget {
                         base: Ident {
@@ -13079,7 +13122,7 @@ fn derive_event_items(
     }) || node.messages.iter().any(|m| {
         m.payload.iter().any(|p| p == "str")
     });
-    let has_console = console && node.handlers.iter().any(|handler| {
+    let has_console = static_root && node.handlers.iter().any(|handler| {
         has_foreign_effect_builtin(&handler.stmts) && !has_unavailable_effect(&handler.stmts, true)
     });
     let hir_profile = if has_console || record_holds_list

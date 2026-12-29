@@ -1854,6 +1854,27 @@ pub fn compile_age_package_event_program_with_node(
     compile_age_package_event_lane(inputs, entry, alias, capabilities, node_index, emit_texts, entry_node, false, None)
 }
 
+thread_local! {
+    // The CST package binder is shared with the runtime view path. Only
+    // static event compilation discards scenario observations after binding.
+    static ONE_INITIALIZER: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+pub(crate) fn single_initializer_body() -> bool {
+    ONE_INITIALIZER.with(|flag| flag.get())
+}
+
+fn with_initializer_policy<T>(single: bool, f: impl FnOnce() -> T) -> T {
+    struct Restore(bool);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            ONE_INITIALIZER.with(|flag| flag.set(self.0));
+        }
+    }
+    let _restore = Restore(ONE_INITIALIZER.with(|flag| flag.replace(single)));
+    f()
+}
+
 /// A statically linked desktop root can export more than one external props
 /// writer. Each additional def id follows the original seed in field order.
 /// Declaration initialization and authored functions always stay intact.
@@ -1943,7 +1964,12 @@ fn compile_age_package_event_lane(
 ) -> Result<PackageEventChecked, Vec<Diagnostic>> {
     // The package entry serves the state-root lane, so it runs the derivation
     // under that lane's (wider) model-field surface.
-    let derived = crate::source::age_component::with_root_lane(|| {
+    // Keep all synthesized names when authored code can refer to one.
+    // Otherwise avoid constructing N identical initializer bodies just to
+    // discard N-1 after package binding. Type checks still visit every field.
+    let single = static_seed_pages.is_some()
+        && !inputs.iter().any(|unit| unit.source.contains("__age_state_"));
+    let derived = with_initializer_policy(single, || crate::source::age_component::with_root_lane(|| {
         crate::source::age_component::derive_package_event_items(
             inputs,
             entry,
@@ -1954,7 +1980,7 @@ fn compile_age_package_event_lane(
             entry_node,
             static_seed_pages.is_some(),
         )
-    })?;
+    }))?;
     let mut derived = derived;
     let static_root = static_seed_pages.is_some();
     if let Some(pages) = static_seed_pages {
@@ -2030,6 +2056,24 @@ fn compile_age_package_event_lane(
             Item::Fn(function) => !page_only.contains(&function.name.name),
             _ => true,
         });
+        if single {
+            // A signature registered for legacy view binding must never
+            // become an executable root, even if the naming rules change.
+            for item in &product.bound.program.items {
+                if let Item::Fn(f) = item {
+                    if f.body.stmts.is_empty()
+                        && product.bound.origins.get(&f.name.name)
+                            .is_some_and(|(_, _, name)| name.starts_with("__age_state_"))
+                    {
+                        return Err(vec![text_diag(
+                            "source.age.state-observation",
+                            "an unmaterialized static observation escaped package binding",
+                            f.span,
+                        )]);
+                    }
+                }
+            }
+        }
     }
     let own_package = entry
         .split_once("::")
@@ -8942,6 +8986,77 @@ widget App {
         };
         // Local-to-local assignment remains a move, still checked by MIR.
         assert_eq!(copies(".history"), copies("other") + 1);
+    }
+
+    #[test]
+    fn static_nested_dispatch_shares_checked_entries_and_preserves_catches() {
+        let source = r#"
+widget App {
+    model {
+        var n int = 3
+        var title str = "hello"
+        var words List = []
+    }
+    msg Msg { Run(int), Via(int), Update(int), Guard(int) }
+    on {
+        .Run(v) -> {
+            .n = v
+            .Via(.n + 1)
+            .Via(.n + 2)
+            .title = .title + "!"
+        }
+        .Via(v) -> { .Update(v) }
+        .Update(v) -> {
+            .n = .n + v
+            .words.push("中")
+            var xs List = [11, 22]
+            var value int = xs[v]
+            .n = value
+        }
+        .Guard(v) -> {
+            try { .Update(v) } catch { .n = .n + 10 }
+        }
+    }
+    view { text .title {} }
+}
+"#;
+        let compile = |code: &str| {
+            let input = [PackageModuleInput {
+                package: "app".into(),
+                id: "app".into(),
+                version: "0.1.0".into(),
+                source: code.into(),
+                provider: None,
+            }];
+            compile_static_age_package_events(
+                &input, "app::app", LegacyWidgetAlias::Accept, &caps(), None,
+            )
+        };
+        for text in [source.to_owned(), format!("{source}\n// __age_state_0_title")] {
+            let (program, _) = compile(&text).unwrap_or_else(|ds| panic!("{ds:?}"));
+            assert!(program.absent_handlers.is_empty());
+            assert_eq!(program.fields.len(), 3);
+            let name = |msg: &str| {
+                &program.handlers.iter().find(|h| h.msg == msg).unwrap().def_id
+            };
+            let calls = |caller: &str, target: &str| {
+                program.checked.bundle().modules.iter().map(|m| {
+                    m.bodies.iter()
+                        .filter(|body| m.defs[body.owner.0 as usize].id_text == *name(caller))
+                        .flat_map(|body| body.exprs.iter())
+                        .filter(|expr| matches!(expr.kind, crate::hir::ExprKind::Call { callee, .. }
+                            if m.defs[callee.0 as usize].id_text == *name(target)))
+                        .count()
+                }).sum::<usize>()
+            };
+            assert_eq!(calls("Run", "Via"), 2);
+            assert_eq!(calls("Via", "Update"), 1);
+            // A catch can observe writes before the failing expression.
+            assert_eq!(calls("Guard", "Update"), 0);
+        }
+        let invalid = source.replace("= \"hello\"", "= UnknownTitle()");
+        let errors = compile(&invalid).err().expect("all sibling initializers must bind");
+        assert!(errors.iter().any(|d| d.message.contains("UnknownTitle")));
     }
 
     #[test]

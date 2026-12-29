@@ -1932,6 +1932,7 @@ pub(crate) fn project_packages_front_with_widget_lists_mode(
                 };
                 if !skip_static_scenario_fns {
                 for inst in 0..state_instances {
+                    let mut initializer_checked = false;
                     for f in &node.fields {
                         // Bracket-annotated component lists are internal to the
                         // view and handlers. Explicit package List types also have
@@ -1946,31 +1947,45 @@ pub(crate) fn project_packages_front_with_widget_lists_mode(
                         if ty_text.starts_with('[') && !ty_text.starts_with("[]") {
                             continue;
                         }
-                        let mut stmts = match crate::source::age_component::instance_stmts(
-                            inst,
-                            node_index,
-                            &node,
-                            &node_scenario,
-                            &std::collections::HashMap::new(),
-                            true,
-                        ) {
-                            Ok(s) => s,
-                            Err(ds) => return Err(ds),
-                        };
-                        stmts.push(crate::source::ast::Stmt::Return {
-                            value: crate::source::ast::Expr {
+                        // One complete initializer still binds every field in
+                        // declaration order. Only the final observation differs.
+                        let ret = crate::source::age_component::model_type(f, true)?;
+                        // The package binder still needs every typed getter for
+                        // computed and view references. Register declarations
+                        // only for siblings discarded before HIR projection.
+                        let signature_only = initializer_checked
+                            && crate::source::age_package::single_initializer_body();
+                        initializer_checked = true;
+                        let stmts = if signature_only {
+                            Vec::new()
+                        } else {
+                            let mut stmts = match crate::source::age_component::instance_stmts(
+                                inst,
+                                node_index,
+                                &node,
+                                &node_scenario,
+                                &std::collections::HashMap::new(),
+                                true,
+                            ) {
+                                Ok(s) => s,
+                                Err(ds) => return Err(ds),
+                            };
+                            stmts.push(crate::source::ast::Stmt::Return {
+                                value: crate::source::ast::Expr {
+                                    span: f.span,
+                                    kind: crate::source::ast::ExprKind::Var(
+                                        crate::source::ast::Ident {
+                                            name: crate::source::age_component::local_name(
+                                                inst, &f.name,
+                                            ),
+                                            span: f.span,
+                                        },
+                                    ),
+                                },
                                 span: f.span,
-                                kind: crate::source::ast::ExprKind::Var(
-                                    crate::source::ast::Ident {
-                                        name: crate::source::age_component::local_name(
-                                            inst, &f.name,
-                                        ),
-                                        span: f.span,
-                                    },
-                                ),
-                            },
-                            span: f.span,
-                        });
+                            });
+                            stmts
+                        };
                         items.push(crate::source::ast::Item::Fn(crate::source::ast::FnItem {
                             name: crate::source::ast::Ident {
                                 name: crate::source::age_component::state_fn_name_at(
@@ -1980,7 +1995,7 @@ pub(crate) fn project_packages_front_with_widget_lists_mode(
                             },
                             type_params: Vec::new(),
                             params: Vec::new(),
-                            ret: crate::source::age_component::model_type(f, true)?,
+                            ret,
                             body: crate::source::ast::Block {
                                 stmts,
                                 span: node.span,
