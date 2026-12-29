@@ -69,6 +69,13 @@ pub enum SourceAnnotationKind {
         record: String,
         roots: Vec<String>,
     },
+    /// Registry output name, stable ID ledger and active entity imports.
+    CtRegistry {
+        record: String,
+        ledger: String,
+        /// Imported entity and its canonical key followed by aliases.
+        entries: Vec<[String; 2]>,
+    },
     /// Local spelling of an imported record, then output name templates.
     CtFrom {
         input: String,

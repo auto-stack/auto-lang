@@ -1135,6 +1135,7 @@ pub(crate) fn is_record_transform(kind: &SourceAnnotationKind) -> bool {
             | SourceAnnotationKind::CtMerge { .. }
             | SourceAnnotationKind::CtComponent { .. }
             | SourceAnnotationKind::CtEntity { .. }
+            | SourceAnnotationKind::CtRegistry { .. }
             | SourceAnnotationKind::CtFrom { .. }
     )
 }
@@ -11000,7 +11001,7 @@ impl<'a> Engine<'a> {
                 ))
             } else if matches!(
                 name.as_str(),
-                "ct_from" | "ct_merge" | "ct_component" | "ct_entity"
+                "ct_from" | "ct_merge" | "ct_component" | "ct_entity" | "ct_registry"
             ) && !package
             {
                 Some((
@@ -11016,6 +11017,7 @@ impl<'a> Engine<'a> {
                     | "ct_merge"
                     | "ct_component"
                     | "ct_entity"
+                    | "ct_registry"
                     | "ct_from"
             ) && (self.cx.profile != SourceProfile::Auto
                 || self.cx.age_face
@@ -11036,6 +11038,7 @@ impl<'a> Engine<'a> {
                     | "ct_merge"
                     | "ct_component"
                     | "ct_entity"
+                    | "ct_registry"
                     | "ct_from"
                     | "api"
                     | "export"
@@ -11235,7 +11238,7 @@ impl<'a> Engine<'a> {
         };
         let kind = match name {
             "ct_fields" | "ct_getters" | "ct_setters" | "ct_methods" | "ct_merge"
-            | "ct_component" | "ct_entity" | "ct_from" => {
+            | "ct_component" | "ct_entity" | "ct_registry" | "ct_from" => {
                 let values = self.annotation_values(args);
                 if name == "ct_component" && values.len() > 2 + 3 * 32 {
                     return Err(error(
@@ -11247,6 +11250,12 @@ impl<'a> Engine<'a> {
                     return Err(error(
                         "source.cte.budget",
                         "`ct_entity` permits at most eight roots",
+                    ));
+                }
+                if name == "ct_registry" && values.len() > 2 + 2 * 8 {
+                    return Err(error(
+                        "source.cte.budget",
+                        "`ct_registry` permits at most eight active entries",
                     ));
                 }
                 if name == "ct_merge" && values.len() > 2 + 4 * 8 {
@@ -11291,6 +11300,9 @@ impl<'a> Engine<'a> {
                             "ct_entity" => {
                                 "`ct_entity` expects a template and one or more root names as strings"
                             }
+                            "ct_registry" => {
+                                "`ct_registry` expects a name, a ledger and entity/key pairs as strings"
+                            }
                             "ct_from" => "`ct_from` expects three positional string literals",
                             _ => "`ct_fields` expects positional string literals",
                         },
@@ -11301,6 +11313,7 @@ impl<'a> Engine<'a> {
                     || (name == "ct_merge" && (values.len() < 6 || (values.len() - 2) % 4 != 0))
                     || (name == "ct_component" && (values.len() < 2 || (values.len() - 2) % 3 != 0))
                     || (name == "ct_entity" && values.len() < 2)
+                    || (name == "ct_registry" && (values.len() < 4 || values.len() % 2 != 0))
                     || (name == "ct_from" && values.len() != 3)
                 {
                     return Err(bad_arg());
@@ -11377,6 +11390,20 @@ impl<'a> Engine<'a> {
                         SourceAnnotationKind::CtEntity {
                             record: names.next().ok_or_else(bad_arg)?,
                             roots: names.collect(),
+                        }
+                    }
+                    "ct_registry" => {
+                        let mut names = templates.into_iter();
+                        let record = names.next().ok_or_else(bad_arg)?;
+                        let ledger = names.next().ok_or_else(bad_arg)?;
+                        let mut entries = Vec::new();
+                        while let Some(import) = names.next() {
+                            entries.push([import, names.next().ok_or_else(bad_arg)?]);
+                        }
+                        SourceAnnotationKind::CtRegistry {
+                            record,
+                            ledger,
+                            entries,
                         }
                     }
                     "ct_from" => {
