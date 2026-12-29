@@ -53,11 +53,17 @@ pin=409d7720dc7a5d9c3f3af848db49648dc18fb95022b440137e18c6c86b5de5b1
 for suite in control recovery; do
     "${cycle[@]}" --suite "$suite" --root "$R/$suite" --sdk "$R/tools/sdk" --sdk-digest "$pin"
 done
+C="$R/control/control.json"
+CONTROL_SHA256=$(sha256sum "$C" | cut -d ' ' -f 1)
+"${cycle[@]}" --suite replay --root "$R/replay" --sdk "$R/tools/sdk" --sdk-digest "$pin" \
+    --control "$C" --control-sha256 "$CONTROL_SHA256"
 ```
 
 此摘要对应本案工具和源码。若有差异，先核实全部生产者、运行库和前端。control 记录单次 CLI、AAC 实参和预算、Bridge 双向帧、对象、链接、执行与独立退出值。8 个成功样本、2 个准确拒绝及文本能力缺口分列。文本预期 42，当前 `bridge.capability` 拒绝，不能计作成功。recovery 在独立 SDK 副本上损坏编译器和旧 ABC，检查拒绝前未启动子工具、原 ELF 不变，恢复 SDK 后同缓存下重新编译并取得 42。
 
 在 control.json 中按 case 读取 `phase_bounds`。cli_us 是 CLI 从 execve 至退出的一段墙钟，children_us 列出每个子进程的运行区间，residual_us 为差额。ld.lld 和 rust-lld 在同一 PID 只计一次。未经过的阶段不填零。Bridge 子进程区间给出该次请求所有内部发射步骤合计的宽松上界，其中包含启动、等待和协议成本。该区间不能用作纯发射时间，外层诊断总耗时也不能和子进程区间相加。
+
+replay 在新目录中去掉 strace，以独立预期和刚保存的控制摘要核对所有工程的源码、命令终态、诊断和可执行结果。缺失、重复、换序或更换 SDK 都会中止。该模式只验证去掉追踪后结果的一致性，两条工程序列仍然并行。重放资格不等于正式计时资格。
 
 ## 4. 后代接力
 

@@ -120,6 +120,41 @@ class Controls(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "wrong SDK"):
             cycle.check_corrupt(rec, "one", "two")
 
+    def test_replay_denominator(self):
+        stamp = {"sdk": "pinned"}
+        rows = [{"case": case[0]} for case in cycle.CASES]
+        path = Mock()
+
+        def load(observed, expected=stamp):
+            raw = json.dumps(dict(schema="aace-traced-control/1", inputs=stamp, rows=observed)).encode()
+            path.read_bytes.return_value = raw
+            return cycle.replay_oracles(path, cycle.digest(raw), expected)
+
+        self.assertEqual(list(load(rows)), [r["case"] for r in rows])
+        for wrong in (rows[:-1], rows[::-1], [rows[1], *rows[1:]]):
+            with self.assertRaisesRegex(ValueError, "control order"):
+                load(wrong)
+        with self.assertRaisesRegex(ValueError, "tool identity"):
+            load(rows, {"sdk": "changed"})
+        with self.assertRaisesRegex(ValueError, "control digest"):
+            cycle.replay_oracles(path, "different", stamp)
+
+    def test_replay_rejects_stale_output(self):
+        case = next(c for c in cycle.CASES if c[0] == "arity")
+        observed = dict(case="arity", rc=1, report="ERROR source.argument 0 66..82 resolve", source={})
+        rec = dict(ok=False, verdict="diagnostics", aace_invocations=1,
+                   diagnostics=[dict(code="source.argument", stage="resolve", location="module=0 span=66..82")])
+        with tempfile.TemporaryDirectory() as tmp:
+            elf, abc = Path(tmp) / "app.elf", Path(tmp) / "s.abc"
+            cycle.replay_result(case, observed, observed.copy(), rec, elf, abc)
+            with self.assertRaisesRegex(ValueError, "changed result"):
+                cycle.replay_result(case, observed, observed | {"rc": 0}, rec, elf, abc)
+            for path in [elf, abc]:
+                path.touch()
+                with self.assertRaisesRegex(ValueError, "accepted bad source"):
+                    cycle.replay_result(case, observed, observed.copy(), rec, elf, abc)
+                path.unlink()
+
     def test_interleaved(self):
         trace = [r'30 execve("\x2f\x61", ["\x2f\x61"], [] <unfinished ...>',
                  r'31 write(4, "\x61", 1 <unfinished ...>',

@@ -452,8 +452,55 @@ def check_corrupt(rec, bad, good):
             "wrong SDK rejection")
 
 
-def consumer(root, sdk, pin, cli, linker, *, recover=False):
-    """Run a traced control. This lane deliberately produces no timing samples."""
+def replay_oracles(path, pin, stamp):
+    """Bind an untraced replay to all eleven observations, in their original order."""
+    data = path.read_bytes()
+    require(digest(data) == pin, "control digest")
+    record = json.loads(data)
+    require(record["schema"] == "aace-traced-control/1" and record["inputs"] == stamp,
+            "control tool identity")
+    rows = record["rows"]
+    require([r["case"] for r in rows] == [c[0] for c in CASES], "control order")
+    return {row["case"]: row for row in rows}
+
+
+def replay_result(case, reference, row, rec, elf, abc_file):
+    """Check actual outputs without assuming that an untraced process used a given route."""
+    name, _, _, expected = case
+    require(all(reference[k] == row[k] for k in ("case", "source", "report", "rc")),
+            f"{name}: changed result with tracing off")
+    if isinstance(expected, tuple):
+        require(row["rc"] == 1 and rec["ok"] is False and rec["verdict"] == "diagnostics"
+                and rec["aace_invocations"] == 1 and not abc_file.exists() and not elf.exists(),
+                f"{name}: replay accepted bad source")
+        rejection(case, rec, row["report"])
+        return
+    abc = abc_file.read_bytes()
+    require(sha(abc_file) == reference["abc"] == rec["abc_sha256"]
+            and rec["aace_invocations"] == 2 and rec["abc_bytes"] == len(abc)
+            and row["report"] == f"MIR aac.base-mir/1 {len(abc)}", "replay ABC")
+    row["abc"] = rec["abc_sha256"]
+    if "gap" in reference:
+        require(name == "text" and row["rc"] == 3 and rec["ok"] is False
+                and rec["error"]["code"] == "aace.bridge/rejected" and not elf.exists(),
+                "wrong replay gap")
+        refusal = json.loads(rec["error"]["message"].removeprefix("bridge failure: "))
+        require(refusal["kind"] == "admission" and refusal["code"] == reference["gap"]
+                == "bridge.capability", "wrong replay rejection")
+        row.update(gap=refusal["code"], expected=expected)
+        return
+    require(row["rc"] == 0 and rec["ok"] is True and rec["verdict"] == "built"
+            and rec["elf_path"] == str(elf) and rec["elf_static_aarch64"] is True
+            and rec["elf_bytes"] == elf.stat().st_size == reference["elf_bytes"]
+            and sha(elf) == rec["elf_sha256"] == reference["elf"], "replay ELF")
+    actual = subprocess.run([str(elf)], cwd=elf.parent, env={}, capture_output=True, timeout=1)
+    require(actual.returncode == rec["verify_run_exit_code"] == rec["verify_run_result"]
+            == reference["value"] == expected and sha(elf) == reference["elf"], "wrong replay value")
+    row.update(value=actual.returncode, elf=rec["elf_sha256"])
+
+
+def consumer(root, sdk, pin, cli, linker, *, recover=False, replay=None):
+    """Run diagnostic controls. No output from this lane is eligible for timing."""
     rust_lld = linker.parents[1] / "rust-lld"
     manifest = json.loads((sdk / "sdk-manifest.json").read_bytes())
     tools = {k: v["sha256"] for k, v in manifest["tools"].items()}
@@ -466,6 +513,8 @@ def consumer(root, sdk, pin, cli, linker, *, recover=False):
                     lock=sha(REPO / "Cargo.lock"))
 
     stamp = identities()
+    require(not (recover and replay), "mixed controls")
+    reference = replay_oracles(*replay, stamp) if replay else None
     root.mkdir()
     if recover:
         # Preserve the input SDK. Only the private copy may be damaged.
@@ -494,10 +543,10 @@ def consumer(root, sdk, pin, cli, linker, *, recover=False):
                 "build", "--project", str(project), "--out", str(elf), "--verify-run"]
         trace = out / "trace"
         trace_start = time.monotonic_ns()
-        result = subprocess.run(["strace", "--seccomp-bpf", "-s", "16384", "-f", "-v", "-xx", "-ttt",
-                                 "-e", "trace=execve,clone,clone3,write",
-                                 "-o", str(trace), *argv], cwd=root, capture_output=True,
-                                timeout=8, env=env)
+        command = argv if replay else [
+            "strace", "--seccomp-bpf", "-s", "16384", "-f", "-v", "-xx", "-ttt",
+            "-e", "trace=execve,clone,clone3,write", "-o", str(trace), *argv]
+        result = subprocess.run(command, cwd=root, capture_output=True, timeout=8, env=env)
         outer_ns = time.monotonic_ns() - trace_start
         (out / "receipt.json").write_bytes(result.stdout)
         (out / "stderr").write_bytes(result.stderr)
@@ -512,6 +561,13 @@ def consumer(root, sdk, pin, cli, linker, *, recover=False):
         report_bytes = report_path.read_bytes()
         report = report_bytes.decode().rstrip()
         abc_file = report_path.with_name("s.abc")
+        require(source == {p.name: sha(p) for p in project.iterdir()}, "changed project")
+        row = dict(case=name, source=source, argv=argv, report=report, rc=result.returncode)
+        if reference is not None:
+            replay_result(case, reference[name], row, rec, elf, abc_file)
+            row["elapsed_ns"] = time.monotonic_ns() - start
+            require(row["elapsed_ns"] < 10_000_000_000, f"{name}: replay exceeded 10s")
+            return row
         observed, starts, ends = timestamped_trace(trace.read_text().splitlines())
         execs, _, _, writes = observed
         expected_chain = [cli, sdk / "bin/aac1053-compile.exe"]
@@ -534,9 +590,7 @@ def consumer(root, sdk, pin, cli, linker, *, recover=False):
         emitted = b"".join(d for p, fd, d in writes if p == aac_pid and fd > 2)
         abc = b"" if rejected else abc_file.read_bytes()
         require(emitted == abc + report_bytes, "AAC output trace")
-        require(source == {p.name: sha(p) for p in project.iterdir()}, "changed project")
-        row = dict(case=name, source=source, argv=argv, report=report, rc=result.returncode,
-                   processes=processes, trace_sha256=sha(trace), traced_ns=outer_ns,
+        row.update(processes=processes, trace_sha256=sha(trace), traced_ns=outer_ns,
                    phase_bounds=phase_bounds(processes, starts, ends, outer_ns))
         if rejected:
             require(result.returncode == 1 and rec["ok"] is False and rec["verdict"] == "diagnostics"
@@ -651,7 +705,12 @@ def consumer(root, sdk, pin, cli, linker, *, recover=False):
         rows.extend(probes.result())
     require([row["case"] for row in rows] == [case[0] for case in CASES], "case mismatch")
     require(stamp == identities(), "changed tools")
-    write(root / "control.json", dict(schema="aace-traced-control/1", inputs=stamp, rows=rows))
+    if replay:
+        require(sha(replay[0]) == replay[1], "changed control")
+        write(root / "replay.json", dict(schema="aace-untraced-replay/1", inputs=stamp,
+              control_sha256=replay[1], timing_eligible=False, rows=rows))
+    else:
+        write(root / "control.json", dict(schema="aace-traced-control/1", inputs=stamp, rows=rows))
     return [(r["case"], r.get("value", r.get("gap", r["report"]))) for r in rows]
 
 
@@ -659,7 +718,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", required=True, type=Path)
     parser.add_argument("--suite", required=True,
-                        choices=["prepare", "control", "recovery", "generation", "inspect"])
+                        choices=["prepare", "control", "recovery", "replay", "generation", "inspect"])
     parser.add_argument("--kind", choices=["compiler", "boot"], default="compiler")
     parser.add_argument("--number", type=int, default=1)
     parser.add_argument("--parent-sha256", help="previous publication digest, required after the seed")
@@ -668,6 +727,8 @@ def main():
     parser.add_argument("--runtime-sha256")
     parser.add_argument("--sdk", type=Path)
     parser.add_argument("--sdk-digest")
+    parser.add_argument("--control", type=Path)
+    parser.add_argument("--control-sha256")
     args = parser.parse_args()
     scope = Path(os.environ["AUTO_PLAN_ARTIFACTS"])
     require(scope.is_absolute() and scope.resolve(strict=True) == scope
@@ -701,11 +762,17 @@ def main():
             write(root / f"{args.kind}-{args.number}.json", stages)
             print(result.stdout.strip())
         print(json.dumps(check_generation(root, args.number, args.kind), indent=2))
-    if args.suite in ("control", "recovery"):
+    if args.suite in ("control", "recovery", "replay"):
         require(args.sdk and args.sdk_digest, "provide --sdk and --sdk-digest")
         disjoint(root, scratch, args.sdk)
+        replay = None
+        if args.suite == "replay":
+            require(args.control and args.control_sha256, "provide --control and --control-sha256")
+            replay = (local(args.control, scope), args.control_sha256)
+            disjoint(root, scratch, args.sdk, args.control.parent)
         print(consumer(root, local(args.sdk, scope), args.sdk_digest,
-                       REPO / "target/debug/examples/m8-aace-cli", linker, recover=args.suite == "recovery"))
+                       REPO / "target/debug/examples/m8-aace-cli", linker,
+                       recover=args.suite == "recovery", replay=replay))
     if args.suite == "prepare":
         require(args.seed is not None, "provide the verified seed copy with --seed")
         print(json.dumps(prepare(root, local(args.seed, scope), linker, runtime,
