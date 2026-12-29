@@ -5,7 +5,7 @@ feature_name: aace-native-baseline
 author: [Codex]
 created_at: 2026-12-28
 updated_at: 2026-12-29
-plan_revision: 1
+plan_revision: 2
 priority: P0
 depends_on: [PLAN-1483, PLAN-1490]
 supersedes_spec_components: []
@@ -20,7 +20,7 @@ total_steps: 6
 
 ## 0. 变更摘要
 
-**r1 已获确认，Spark 执行中。** 把计量入口从 Rust 种子制备移到显式 AAC 编译用户工程和下一代。为中端筛选最多一条规则，同时给共享后端提供逐阶段基线。本案不做优化。
+**r2 已获确认，Spark 执行中。** 把计量入口从 Rust 种子制备移到显式 AAC 编译用户工程和下一代。为中端筛选最多一条规则，同时给共享后端提供逐阶段基线。本案不做优化。保留 900 s 基线和三次超时，单列 3600 s 后代制备。
 
 ## 1. 目标
 
@@ -51,6 +51,10 @@ total_steps: 6
 4. **重判热点。** 在 AAC 原始 MIR 与最终对象间对照 1490 的函数、槽、块、别名和调用，比较真实动态次数、内存及边际可省成本。另查 AAC 内的扫描、分配、帧和拷贝；记录运行库及未归因占比，不能把含子调用样本相加。采样缺失须改用校准计数或列阻塞。只有候选可证明安全、后端仍有剩余工作且有真实命中才交 1491。1490 已否决、当前已消除或无法满足等价条件时交具名不适用依据；超出候选的新机会单列。
 5. **冻结再计时。** 按路线 §3～4 做两组同版本 A/A，核分母、全机占用和采样误差，冻结 D/B/M 的次数、权重、独立预期、绝对预算、上界和反例。分报 AAC、Bridge、发射、链接、运行与首个断言，避免父子耗时相加。输出重建指南、样本定义与汇总，更新路线 §2 和 §4。后案须重建本案定义，禁止依赖此处暂存物。
 
+### r2 · V-02 独立制备
+
+沿用 [Design 85 §4](../design/85-aace-native-optimization.md#generations)，参考 [1525](archive/1525-ace-three-gen-preparation-recovery.md) 的 Gen3 制备窗口。在本案新根从 1515 已验种子重新制备。沿用 r1 诊断中单独优化两包的 runtime-dev 库和摘要，重建并核实。仅显式 `--preparation` → gen-next `--experiment-preparation`、独立目录 `preparation-3600` 和对应收据同时成立时允许接力。首代父编译仍为 900 s，后代父编译 3600 s。原普通入口、Bridge、探针、WU、步数、工程与 RACE 默认不变。保持实验冷建，禁止使用 1525 或上轮后代。每代可同时制备 Compiler 和 Boot，均通过才继续下一代，外部保留各次 stdout。仅三代制备查验，不能当作 900 s 成功、A/A 样本或正式认证。两个实验分支的产物互不代签。
+
 ### 规范增量
 
 无公开合同变化。测试专用入口与普通父件双向隔离，不新增认证种类。若必须改变正式父件准入，另提修订。
@@ -75,9 +79,11 @@ cargo t ace-aac-gen1 ace-aac-bridge ace-aac-frontend ace-facade
 | V-03 | 复跑 1490 的命中、无模板、借用结束、写入、投影与已知次数样本，关联真实负载；若表示已变，记录失配并重找真实调用。错 PID、缺符号、同型错值与插桩扰动不得产生有效排名 | AC-02 |
 | V-04 | 核每臂 D 各类≥10 次、B 6 次独立重建、候选 M 预登记与完整 A/A。删慢行、重复轮次、置换 SDK、混入并发作业、伪造命中均触发失败或整对重放。复算 P90 和噪声 | AC-03 |
 
+V-02 r2 待验。用 `python3 -B scripts/aace_native_cycle.py --preparation --suite prepare --root "$G" --seed "$SEED" --runtime "$ARCHIVE" --runtime-sha256 "$HASH"`，依次 `--preparation --suite generation --root "$G" --kind compiler|boot --number 1|2|3`，后代另附前一代 Compiler 的外部 `--parent-sha256`。专树指南补重建与 `scripts/aace_preparation_check.py` 核验命令。交叉模式、缺参、普通准入、任意改秒数和错代须拒绝。核 42 与宽退出值及 Gen2/3 同类 ABC、对象、ELF 字节，分别登记父编译、后端、链接、探针与总时长。
+
 ## 7. 验收标准
 
-- AC-01 · work　V-01/02 两条通路的原始输入、生产者与消费者全部匹配，真实运行值及失败位置符合独立预期，待测段 RACE 与旧 project.rs 调用均为零。无误接纳、假冷建或错代发布。
+- AC-01 · work　V-01/02 两条通路的原始输入、生产者与消费者全部匹配，真实运行值及失败位置符合独立预期，待测段 RACE 与旧 project.rs 调用均为零。无误接纳、假冷建或错代发布。r2 分开报告后代可复建性和 900 s 基线结果。不得将独立制备计作基线通过。
 - AC-02 · work　V-03 逐类列出命中、拒绝与未归因。交付零或一条规则的合法性、成本、反例与拒绝依据，证据缺失不计零。明确每个后端阶段的成本上界。
 - AC-03 · work　V-04 完整分母、排除和重放可复算。交接重建命令与本轮噪声，不认领优化收益。
 - AC-04 · review　独立在新目录重建两条代表路径，复核身份与统计反控、告警、遗漏及 Spec 影响。
@@ -88,7 +94,7 @@ cargo t ace-aac-gen1 ace-aac-bridge ace-aac-frontend ace-facade
 在 Spark 从已验 `master` 建 `$HOME/autostack/.wt/lang-1520/auto-lang`、`plan-1520-dev`。登记唯一材料根 `P="$HOME/autostack/plan-artifacts/plan-1520"` 的 owner、用途、路径和在途状态，核实际依赖与任务跟踪。同树实施与独立复审，主检出仅记进度。
 
 - [✅] T-01 work · 接 1483、1490。核 §4 入口、实交结论与源闭包，冻结 V-01～04 表、预算和工具，AC-01～03。
-- [ ] T-02 work · 接 T-01。在 gen-next 与拟建驱动实现隔离父代、SDK 消费、两类工程和身份反控，V-01/02，AC-01。
+- [ ] T-02 work · 接 T-01。在 gen-next 与驱动实现隔离父代、SDK 消费、两类工程和身份反控，按 r2 单独核三代制备与固定点，V-01/02，AC-01。
 - [ ] T-03 work · 接 T-02。对照 AAC 降级与 Bridge 真实生产记录，补计数、反例及候选处置，V-03，AC-02。
 - [ ] T-04 work · 接 T-03。跑 §6 并复核 V-04，形成 `docs/guides/aace-native-cycle.md`（拟新增），AC-01～03。
 - [ ] T-05 review · 接 T-04。独立核验，写 `docs/reviews/plan-1520.md`，AC-04。
@@ -249,8 +255,12 @@ cargo t ace-aac-gen1 ace-aac-bridge ace-aac-frontend ace-facade
 - 两次 Compiler-2 与此次 Boot-2 均在原上限超时。样本的工具和追踪条件不全相同，不能相互换算，不能用一次失败否定固定点，也不能以历史固定点替代本案验收。对照 [1525 §9](archive/1525-ace-three-gen-preparation-recovery.md)，其 Gen3 两轮 Compiler / Boot 依次 1460.87 / 1515.70 s 和 1441.14 / 1495.85 s，制备窗口为 3600 s，见 `tests/aac-gen1/examples/prepare_m7_c1_three_gen.rs`。此处仅说明原 900 s 可能截断制备，未证明 1520 能在 3600 s 完成。
 - 尚未运行完整代际和 baseline 套件。T-03 的独立诊断不替代其整项验收。T-04 两组正式 A/A、D/B/M、影响组并集、T-05 独立复审、T-06 交付与批量回归均待办。保留在途专树及登记材料，不合并或推送。1526 和 Windows 验证独立，M9 四案维持各自分支，M8.5-E 签收后才复验。
 
+### 2026-12-29 · r2 后代制备获批
+
+`stage: new` · PLAN-1520 r2 · `outcome: pass` · `next: work`。用户明确同意 `10eaee131f` §9～10 所提独立制备方案。取消上一节等待确认的状态。保留 r1 的三次失败原文、T-01 及独立 SDK/热点证据，既有生成件不得充当 r2 重建。仅在原 Spark 专树 `plan-1520-dev@e8aa0b1cc0` 继续。M8.5 验证不变，M9 四案保留原分支。
+
 ## 10. 待澄清事项
 
-**待用户确认 V-02 后代制备条件。** 建议保留 r1 的 900 s 基线与三次失败。仅对后代实验制备单列 3600 s 窗口，在独立新根从已验种子重建，另报制备、编译和探针结果，不替代 900 s 基线，不变更产品、普通认证、工程预算或 Windows 验收。未确认前不启用，T-02 不勾选。
+**V-02 后代制备条件已确认。** 若独立制备仍失败，保留准确失败点，继续不依赖该结果的工作，不自动扩大上限。
 
 T-01 已核历史起点、入口和 hosted 样本。T-02 由实验父代负责人核完整过渡链与独立 SDK，T-04 再核独占计时窗口。缺失时保持待验。
