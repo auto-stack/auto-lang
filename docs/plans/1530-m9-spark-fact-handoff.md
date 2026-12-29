@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1530
-status: drafting
+status: executing
 feature_name: m9-spark-fact-handoff
 author: [Codex]
 created_at: 2026-12-28
@@ -21,7 +21,7 @@ total_steps: 6
 
 ## 0. 变更摘要
 
-r1 已有条件批准，等待上游独立复审。首批收尾只验证一个只读消费者能否区分已确定、失败、缺失和失效的事实，并交付接管后的重放清单。首批前三案分别通过独立复审后才启动本案。无须等它们合回主线。
+r1 已确认，三份输入通过独立复审，Spark 执行中。首批收尾只验证一个只读消费者能否区分已确定、失败、缺失和失效的事实，并交付接管后的重放清单。首批前三案分别通过独立复审后才启动本案。无须等它们合回主线。
 
 ## 1. 目标
 
@@ -97,6 +97,18 @@ python3 -B tests/m9/facts/replay.py --sources tests/m9/facts/sources.json --out 
 批准文本为 `0bdc9c67ec:docs/plans/1530-m9-spark-fact-handoff.md` §1～8（blob `2ef7ceae729dbc22b0528b82ba25579dd761afc7`）。仅限 Spark 独立预研。Windows 1526 及 M8.5-C/D/E 独立推进，E 前保留专树，不合入、归档或替换产品。
 
 本案保留 `drafting`。待 1527、1528、1529 分别达到 `reviewed`，才可领取审定提交、建树及执行 T-01。用户已批准该顺序，无需重复确认。
+
+### 2026-12-29 · T-01 启动
+
+`stage: work` · PLAN-1530 r1 · executing。主线 `7c38e53483` 已记录 1527、1528、1529 全部独立复审通过。1529 首审的 F-01 由 `89c6f29aa2` 修复，再审通过后才建树。领取以下审定的代码提交，不以分支或复审文档作为代码源。
+
+| 上游 | 审定代码 | 复审文档所在提交 |
+|---|---|---|
+| 1527 | `6a81dfe50f38f04d8866aca1fd47181844d1812d` | `67013b4bfb` |
+| 1528 | `f7331789d7440cac9eb75185ac6d713293ad0e2e` | `457af4d379` |
+| 1529 | `89c6f29aa2c8848274262d8f4430a7bb2a3ba4b4` | `a9a2198343` |
+
+Codex 使用 `~/autostack/.wt/lang-1530/auto-lang` 的 `plan-1530-dev`，沿用共同基面 `0bdc9c67ec848a11f94d681a83409d5ed3782581`（到审批提交仅文档差异），兄弟 `auto-parser@58dfaa8437`、`auto-down@ec81459e1b`。无链接，`P=~/autostack/plan-artifacts/plan-1530` 已独立登记。按共同制备步骤另核 1510 工具和库，七项 SHA 一致，显式打包 0.49 s，独立校验 0.11 s。SDK 摘要 `2d33ca91844c6757880b4a3da26598b2d65101c4aa275ea4fafca555bf127bf7`。与 1520、1526 分离。
 
 ## 10. 待澄清事项
 
