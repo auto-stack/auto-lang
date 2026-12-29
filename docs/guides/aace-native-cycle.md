@@ -1,0 +1,94 @@
+# PLAN-1520 在 Spark 重建实验编译器和 SDK
+
+本文覆盖 [1520](../plans/1520-aace-native-baseline.md) 的 V-01、V-02 制备和诊断。正式计时和验收尚未完成。保留产品默认 RACE，隔离所有实验件。不得把此目录交给普通认证、Windows 签收或 SDK 发布流程。
+
+## 1. 工具和输入
+
+从本案专树根运行。组内 auto-parser 固定为 `58dfaa8437`，auto-down 为 `ec81459e1b`。历史起点是 [1515 第一路](m8-three-path-recovery.md) 已验证的 Gen1，SHA-256 为 `d0322cf68e806fb04f0b744d579da8e97b8b13cbf4900db6144b6c83c3478124`。把本次独立领取的只读副本放在已登记的 P 下，用绝对路径设置 SEED。缺少种子时先按 1515 恢复并核验，禁止给其他二进制补签。
+
+```bash
+set -euo pipefail
+export P="$HOME/autostack/plan-artifacts/plan-1520"
+export AUTO_PLAN_ARTIFACTS="$P" TMPDIR="$P/tmp"
+export CARGO_BUILD_JOBS=4 RUSTC_WRAPPER="" CARGO_PROFILE_DEV_DEBUG=0
+export CARGO_TARGET_DIR="$PWD/target" AUTO_PARSER_DIR="$(realpath ../auto-parser)"
+export ACE_LINUX_ELF_LINKER="$(rustc --print sysroot)/lib/rustlib/aarch64-unknown-linux-gnu/bin/gcc-ld/ld.lld"
+ulimit -s 32768
+mkdir -p "$TMPDIR"
+test -f "$SEED"
+cargo build --offline --locked -p ace-aac-gen1-conformance --bin gen-next
+cargo build --offline --locked -p ace-aac-bridge --bin ace-aac-bridge
+cargo build --offline --locked --profile runtime-dev -p ace-collections-runtime -p ace-text-runtime
+cargo --config 'profile.dev.package.sha2.opt-level=2' build --offline --locked -p auto-lang-ace-host --example m8-aace-cli
+cargo --config 'profile.dev.package.sha2.opt-level=2' build --offline --locked -p ace-aac-gen1-conformance --example aace-prepare-aa2r
+python3 -B scripts/test_aace_native_cycle.py
+python3 -B scripts/test_aace_cycle_sdk.py
+```
+
+## 2. 从种子分别冷建 Compiler 和 Boot
+
+每次都新建根。临时目录、SDK 与工程输出彼此分离。仅在诊断轮用 strace。生成入口禁止指定额外的超时参数，要求显式 Linux ARM64 和禁用缓存。编译父件从上一次成功发布的独立摘要定位。
+
+```bash
+R=$(mktemp -d "$P/replay.XXXXXXXX")
+G="$R/generations"
+cycle=(python3 -B scripts/aace_native_cycle.py)
+"${cycle[@]}" --suite prepare --root "$G" --seed "$SEED"
+for kind in compiler boot; do
+    strace -f -qq -s 512 -e trace=execve -o "$R/$kind.trace" \
+        "${cycle[@]}" --suite generation --kind "$kind" --number 1 --root "$G"
+    "${cycle[@]}" --suite inspect --kind "$kind" --number 1 --root "$G"
+done
+```
+
+核对 Compiler 探针 42 和 Boot 宽退出 1123076701。独立冻结的源码摘要按 inventory 顺序对每行“模块名、空格、文件 SHA-256、LF”拼接取 SHA-256，含入口、生成前端和可达标准库。Compiler 76 个模块，Boot 92 个。新源码须先独立核定本案脚本中的 SUBJECTS，不能读取待验后代来更新期望。
+
+## 3. 从源码装配 SDK 并重放用户工程
+
+AAV 和生成器由已准入种子编译。AA2R 的五个源文件由 Direct AC 宿主制备，核静态 ELF 和版本，未验证 AA2R 自译。实际运行生成器并核五模块。工具制备全部在工程待测段外。
+
+```bash
+python3 -B scripts/aace_cycle_sdk.py --generation "$G/compiler-1" --root "$R/tools"
+pin=409d7720dc7a5d9c3f3af848db49648dc18fb95022b440137e18c6c86b5de5b1
+for suite in control recovery; do
+    "${cycle[@]}" --suite "$suite" --root "$R/$suite" --sdk "$R/tools/sdk" --sdk-digest "$pin"
+done
+```
+
+此摘要对应本案工具和源码。若有差异，先核实全部生产者、运行库和前端。control 记录单次 CLI、AAC 实参和预算、Bridge 双向帧、对象、链接、执行与独立退出值。8 个成功样本、2 个准确拒绝及文本能力缺口分列。文本预期 42，当前 `bridge.capability` 拒绝，不能计作成功。recovery 在独立 SDK 副本上损坏编译器和旧 ABC，检查拒绝前未启动子工具、原 ELF 不变，恢复 SDK 后同缓存下重新编译并取得 42。
+
+## 4. 后代接力
+
+```bash
+for n in 2 3; do
+    for kind in compiler boot; do
+        strace -f -qq -s 512 -e trace=execve -o "$R/$kind-$n.trace" \
+            "${cycle[@]}" --suite generation --root "$G" --number "$n" --kind "$kind"
+    done
+done
+```
+
+每个编号取前一代 Compiler 作父件。900 秒只约束单次父编译进程，Bridge、链接及执行另有独立限制。失败时保留原始材料，停止依赖该结果的步骤。冷建一代成功不能证明二代与三代已收敛。实验目录中保存的 pin 只作本次交接核验。
+
+## 5. 复核 1490 候选
+
+这一步只依赖已验证的 compiler-1 和对应的用户工程，调试器只启动自己的子进程。采样、首个调用现场和准确计数均独立于性能对照。下列 C 来自第 3 节，CONTROL_SHA256 取该轮写完后独立保存的 control.json SHA-256。更换 SDK 或重跑工程要重新取值。
+
+```bash
+cargo --config 'profile.dev.package.sha2.opt-level=2' build --offline --locked \
+    -p ace-aac-gen1-conformance --example aace-mir-census --example mir-hotspots
+python3 -B scripts/test_aace_cycle_hotspots.py
+C="$R/control/control.json"
+T="$R/hotspots"
+mkdir "$T"
+for phase in micro-build micro census f14 no-template clean hosted platform; do
+    out="$phase"
+    if [ "$phase" = micro-build ]; then out=micro; fi
+    python3 -B scripts/aace_cycle_hotspots.py --phase "$phase" --root "$T/$out" \
+        --generation "$G/compiler-1" --control "$C" --control-sha256 "$CONTROL_SHA256"
+done
+```
+
+先核准入后的 ABC、链接输入与 ELF 中的函数符号，再逐函数查同一基本块内仍有效的同一视图。对应的机器指令也要核实。F14 的七个调用点按地址依次触发 17、17、17、17、17、9、9 次。无模板对照全部为零。求长次数只证明代码实际执行。若缺少合法复用的视图，不能据此推荐消除规则。
+
+`clean` 和 `hosted` 用原生 CLI 产物和独立 AV 双重核验。平台样本取 1068 的 T-17，验证能力与可达性。只用被打断的指令地址计算互斥份额，最近 Auto 调用者和包含子调用的栈计数各自独立。保留截断深度、无法解析的调用者和未知地址。对照输出或分配失配时停止归因。
