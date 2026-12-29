@@ -8128,6 +8128,19 @@ fn assemble_unit(
     let mut impl_imports: Vec<PackageImport> = Vec::new();
     if let Some(is) = &impl_syntax {
         let delta = public.pieces.first().map(|p| p.source.len()).unwrap_or(0) + 1;
+        // Only the public source's annotations survive provider assembly.
+        // Do not silently erase a generator on a provider implementation.
+        use crate::source::cst::SourceAnnotationKind::{CtFields, CtFrom, CtGetters};
+        if let Some(attr) = is.syntax.source_metadata.annotations.iter().find(|a| {
+            matches!(a.kind, CtFields { .. } | CtFrom { .. } | CtGetters { .. })
+        }) {
+            return Err(fail(
+                key,
+                "source.attribute-position",
+                "record generation requires the ordinary module source",
+                attr.span,
+            ));
+        }
         let mut iitems = is.syntax.program.items.clone();
         let mut iimports = is.syntax.imports.clone();
         let mut iextra = 0usize;

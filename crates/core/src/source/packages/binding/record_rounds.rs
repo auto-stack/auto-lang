@@ -1,6 +1,9 @@
 //! Cross-module record transforms. Reserve names before imports are checked.
 //! Populate imported records after the binder has assigned nominal identities.
 use super::*;
+
+#[cfg(test)]
+mod tests;
 use crate::source::record_expansion::{self as records, ImportRule};
 
 struct Pending {
@@ -91,23 +94,23 @@ impl Rounds {
             return Ok(());
         };
         let request = &mut pending.request;
-        if !walker.binds.get(&request.input).is_some_and(|b| b.is_type)
-            || !walker.units[walker.key]
-                .imports
-                .iter()
-                .any(|i| i.bound_name() == request.input)
-        {
+        // Use the explicit import binding directly. A second lookup by
+        // spelling could reinterpret e.g. an alias called Iter as a builtin.
+        let Some(binding) = walker.binds.get(&request.input).filter(|b| {
+            b.is_type
+                && walker.units[walker.key]
+                    .imports
+                    .iter()
+                    .any(|i| i.bound_name() == request.input)
+        }) else {
             return Err(fail(
                 walker.key,
                 "source.cte.record",
                 "ct_from expects an explicitly imported record",
                 pending.span,
             ));
-        }
-        pending.input = walker.type_name(&Ident {
-            name: request.input.clone(),
-            span: pending.span,
-        })?;
+        };
+        pending.input = binding.symbol.clone();
         sh(&mut pending.span, offset);
         if let Some((_, span)) = &mut request.getter {
             sh(span, offset);
