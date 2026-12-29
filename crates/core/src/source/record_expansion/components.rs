@@ -5,11 +5,11 @@ use crate::atom_text::{Diagnostic, Span};
 use crate::source::ast::TypeItem;
 use std::collections::BTreeSet;
 
-fn identifier(text: &str, span: Span) -> Result<String, Diagnostic> {
+pub(super) fn identifier(text: &str, span: Span) -> Result<String, Diagnostic> {
     if text.contains('{') {
         return Err(error(
             "source.cte.name",
-            "ct_merge expects literal identifiers",
+            "expected literal identifiers for component and record rules",
             span,
         ));
     }

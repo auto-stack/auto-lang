@@ -9,11 +9,14 @@ use std::collections::BTreeSet;
 
 mod bodies;
 mod components;
+pub(in crate::source) mod entities;
+mod entity_rules;
 mod getters;
 mod merge_bodies;
 mod selection;
 
 pub(super) use components::merge;
+pub(super) use entity_rules::parse_part;
 mod setters;
 #[cfg(test)]
 mod tests;
@@ -97,9 +100,13 @@ fn render(
 /// A rule only declares an output name until the package binder has
 /// resolved the explicit import. No field types are inferred from strings.
 pub(super) struct ImportRule {
-    pub input: String,
-    pub field: String,
+    pub source: RecordSource,
     pub methods: MethodRules,
+}
+
+pub(super) enum RecordSource {
+    From { input: String, field: String },
+    Entity { roots: Vec<String> },
 }
 
 #[derive(Default)]
@@ -241,7 +248,9 @@ pub(super) fn declare(
     capabilities: &[String],
     package: bool,
 ) -> Result<Vec<Output>, Diagnostic> {
-    use SourceAnnotationKind::{CtFields, CtFrom, CtGetters, CtMerge, CtMethods, CtSetters};
+    use SourceAnnotationKind::{
+        CtEntity, CtFields, CtFrom, CtGetters, CtMerge, CtMethods, CtSetters,
+    };
     let mut requests = Vec::new();
     let mut methods = std::collections::BTreeMap::<&String, MethodRules>::new();
     let mut owners = BTreeSet::new();
@@ -270,7 +279,7 @@ pub(super) fn declare(
                 methods.entry(&a.declaration).or_default().merge =
                     Some(components::parse(output, method, components, a.span)?);
             }
-            CtFields { .. } | CtFrom { .. } => {
+            CtFields { .. } | CtFrom { .. } | CtEntity { .. } => {
                 if !owners.insert(&a.declaration) {
                     return Err(error(
                         "source.cte.duplicate",
@@ -287,7 +296,7 @@ pub(super) fn declare(
         if !owners.contains(*decl) {
             return Err(error(
                 "source.cte.record",
-                "method generation requires ct_fields or ct_from",
+                "method generation requires ct_fields, ct_from or ct_entity",
                 rules.span().expect("nonempty method request"),
             ));
         }
@@ -330,6 +339,22 @@ pub(super) fn declare(
                 )
             })?;
         let mut rules = methods.remove(&attr.declaration).unwrap_or_default();
+        if matches!(&attr.kind, CtEntity { .. }) {
+            if rules.body.is_some() || rules.merge.is_some() {
+                return Err(error(
+                    "source.cte.record",
+                    "ct_entity discovers methods and cannot select explicit bodies",
+                    span,
+                ));
+            }
+            if !capabilities.iter().any(|c| c == super::METHOD_CAPABILITY) {
+                return Err(error(
+                    "source.cte.method-capability",
+                    "ct_entity requires cte.meta.methods/v1",
+                    span,
+                ));
+            }
+        }
         if let Some(merge) = &rules.merge {
             if !matches!(&attr.kind, CtFrom { .. }) || rules.body.is_some() {
                 return Err(error(
@@ -400,11 +425,7 @@ pub(super) fn declare(
                     generated.push(next);
                 }
             }
-            CtFrom {
-                input,
-                record,
-                field,
-            } => {
+            CtFrom { .. } | CtEntity { .. } => {
                 if !package
                     || !seed.fields.is_empty()
                     || !seed.methods.is_empty()
@@ -413,23 +434,39 @@ pub(super) fn declare(
                 {
                     return Err(error(
                         "source.cte.record",
-                        "ct_from requires an empty package rule record",
+                        "ct_from and ct_entity require an empty package rule record",
                         span,
                     ));
                 }
-                // Validate an import identifier, never a path or expression.
-                if input.contains('{') {
-                    return Err(error(
-                        "source.cte.name",
-                        "expected an imported type name",
-                        span,
-                    ));
-                }
-                render(input, "", None, span)?;
-                let name = render(record, input, None, span)?;
+                let (name, source) = match &attr.kind {
+                    CtFrom {
+                        input,
+                        record,
+                        field,
+                    } => {
+                        components::identifier(input, span)?;
+                        let source = RecordSource::From {
+                            input: input.clone(),
+                            field: field.clone(),
+                        };
+                        (render(record, input, None, span)?, source)
+                    }
+                    CtEntity { record, roots } => {
+                        if !(1..=8).contains(&roots.len()) {
+                            return Err(budget(span));
+                        }
+                        for root in roots {
+                            components::identifier(root, span)?;
+                        }
+                        let source = RecordSource::Entity {
+                            roots: roots.clone(),
+                        };
+                        (render(record, &roots[0], None, span)?, source)
+                    }
+                    _ => unreachable!(),
+                };
                 let rule = ImportRule {
-                    input: input.clone(),
-                    field: field.clone(),
+                    source,
                     methods: rules,
                 };
                 generated.push(reserve(name, 0, Some(rule))?);

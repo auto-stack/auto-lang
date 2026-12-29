@@ -6,21 +6,23 @@ use super::*;
 mod component_tests;
 #[cfg(test)]
 mod tests;
-use crate::source::record_expansion::{self as records, ImportRule};
+use crate::source::cst::SourceAnnotationKind;
+use crate::source::record_expansion::{self as records, entities, ImportRule, RecordSource};
 
 struct Pending {
     name: String,
     request: ImportRule,
     span: Span,
-    input: String,
-    // Symbols in rule order, independent of the spelling of import aliases.
+    // A projected layout or all entity roots, in declaration order.
+    inputs: Vec<String>,
+    // Explicit ct_merge components are separate from the projected layout.
     components: Vec<String>,
 }
 
 impl Pending {
     fn dependencies(&self) -> impl Iterator<Item = (&str, Span)> {
-        let layout = (self.input.as_str(), self.span);
-        std::iter::once(layout).chain(self.request.methods.merge.iter().flat_map(move |rule| {
+        let inputs = self.inputs.iter().map(|id| (id.as_str(), self.span));
+        inputs.chain(self.request.methods.merge.iter().flat_map(move |rule| {
             self.components
                 .iter()
                 .map(move |id| (id.as_str(), rule.span))
@@ -34,6 +36,8 @@ pub(super) struct Rounds {
     depth: BTreeMap<String, usize>,
     pending: BTreeMap<String, Pending>,
     fields: usize,
+    // Implicit base components must not leak across a package boundary.
+    parts: BTreeMap<String, BTreeMap<String, entities::Part>>,
 }
 
 impl Rounds {
@@ -44,6 +48,52 @@ impl Rounds {
         caps: &[String],
     ) -> Result<(), PackageDiagnostic> {
         let (pkg, module) = split_key(key);
+        for annotation in &unit.source_metadata.annotations {
+            let SourceAnnotationKind::CtComponent {
+                mode,
+                borrowed,
+                policies,
+            } = &annotation.kind
+            else {
+                continue;
+            };
+            let name = &annotation.declaration;
+            if !unit.type_exports.contains(name)
+                || !unit.program.items.iter().any(|item| {
+                    matches!(item, Item::Type(t) if t.name.name == *name
+                        && t.type_params.is_empty() && t.instance.is_none())
+                })
+            {
+                return Err(fail(
+                    key,
+                    "source.cte.component",
+                    "ct_component requires a public concrete record",
+                    annotation.span,
+                ));
+            }
+            let part = records::parse_part(mode, borrowed, policies, annotation.span).map_err(
+                |diagnostic| PackageDiagnostic {
+                    module: key.into(),
+                    function: None,
+                    diagnostic,
+                },
+            )?;
+            let symbol = type_symbol(pkg, module, name);
+            if self
+                .parts
+                .entry(pkg.to_owned())
+                .or_default()
+                .insert(symbol, part)
+                .is_some()
+            {
+                return Err(fail(
+                    key,
+                    "source.cte.duplicate",
+                    "duplicate component declaration",
+                    annotation.span,
+                ));
+            }
+        }
         let start = unit.program.items.len();
         let outputs = records::declare(&mut unit.program, &unit.source_metadata, caps, true)
             .map_err(|diagnostic| PackageDiagnostic {
@@ -89,7 +139,7 @@ impl Rounds {
                         name: output.name,
                         request,
                         span: output.span,
-                        input: String::new(),
+                        inputs: Vec::new(),
                         components: Vec::new(),
                     },
                 );
@@ -121,15 +171,23 @@ impl Rounds {
                         .any(|i| i.bound_name() == name)
             })
         };
-        let Some(binding) = imported(&request.input) else {
-            return Err(fail(
-                walker.key,
+        let (inputs, code, message) = match &request.source {
+            RecordSource::From { input, .. } => (
+                std::slice::from_ref(input),
                 "source.cte.record",
                 "ct_from expects an explicitly imported record",
-                pending.span,
-            ));
+            ),
+            RecordSource::Entity { roots } => (
+                roots.as_slice(),
+                "source.cte.component",
+                "ct_entity expects explicitly imported component roots",
+            ),
         };
-        pending.input = binding.symbol.clone();
+        for input in inputs {
+            let binding =
+                imported(input).ok_or_else(|| fail(walker.key, code, message, pending.span))?;
+            pending.inputs.push(binding.symbol.clone());
+        }
         sh(&mut pending.span, offset);
         let rules = &mut request.methods;
         for (_, span) in [&mut rules.getter, &mut rules.setter].into_iter().flatten() {
@@ -243,7 +301,7 @@ impl Rounds {
                     Item::Type(t) if t.type_params.is_empty() && t.instance.is_none() => Some(t),
                     _ => None,
                 };
-                let input = concrete(&job.input).ok_or_else(reject)?;
+                let (pkg, module, name) = type_origins.get(&owner).ok_or_else(reject)?;
                 let mut depth = 1;
                 for (id, span) in job.dependencies() {
                     depth = depth.max(self.depth.get(id).copied().unwrap_or(0) + 1);
@@ -251,19 +309,39 @@ impl Rounds {
                         return Err(locate_flat(segments, records::budget(span)));
                     }
                 }
-                self.fields += input.fields.len();
+                match &job.request.source {
+                    RecordSource::From { input, field } => {
+                        let layout = concrete(&job.inputs[0]).ok_or_else(reject)?;
+                        if self.fields + layout.fields.len() > records::MAX_FIELDS {
+                            return Err(locate_flat(segments, records::budget(job.span)));
+                        }
+                        records::populate(
+                            layout,
+                            &mut target,
+                            input,
+                            &job.name,
+                            field,
+                            &job.request.methods,
+                        )
+                    }
+                    RecordSource::Entity { .. } => {
+                        let empty = BTreeMap::new();
+                        entities::generate(
+                            &mut target,
+                            &job.inputs,
+                            self.parts.get(pkg).unwrap_or(&empty),
+                            |id| Some((type_origins.get(id)?.2.as_str(), concrete(id)?)),
+                            &job.request.methods,
+                            &job.name,
+                            job.span,
+                        )
+                    }
+                }
+                .map_err(|d| locate_flat(segments, d))?;
+                self.fields += target.fields.len();
                 if self.fields > records::MAX_FIELDS {
                     return Err(locate_flat(segments, records::budget(job.span)));
                 }
-                records::populate(
-                    input,
-                    &mut target,
-                    &job.request.input,
-                    &job.name,
-                    &job.request.field,
-                    &job.request.methods,
-                )
-                .map_err(|d| locate_flat(segments, d))?;
                 if let Some(rule) = &job.request.methods.merge {
                     let mut components = Vec::with_capacity(job.components.len());
                     for id in &job.components {
@@ -281,10 +359,10 @@ impl Rounds {
                         };
                         components.push((name.as_str(), ty));
                     }
+                    let input = concrete(&job.inputs[0]).ok_or_else(reject)?;
                     records::merge(input, &mut target, rule, &components)
                         .map_err(|d| locate_flat(segments, d))?;
                 }
-                let (pkg, module, name) = type_origins.get(&owner).ok_or_else(reject)?;
                 for method in &target.methods {
                     let sym = format!("{owner}.{}", method.name.name);
                     walks.insert(sym.clone());
