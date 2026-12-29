@@ -1,6 +1,6 @@
 # Design 86 · v0.6 从泛型实例到任务和消息的生命周期
 
-2026-12-28 · 设计提案，待确认。承接 [Design 78 的接管条件](78-v06-aace-and-product-architecture.md#cutover)、[Design 42 的语义交接](42-semantic-metadata-inference-and-comptime.md#amp-m9-m10)与[内存安全及 AMP](78-v06-aace-and-product-architecture.md#safety-amp)。[总体路线](strategy/v06-m9-m13-delivery-roadmap.md)维护批次、负责人和验收顺序。
+2026-12-29 · 已确认首批隔离预研，正式接入另议。承接 [Design 78 的接管条件](78-v06-aace-and-product-architecture.md#cutover)、[Design 42 的语义交接](42-semantic-metadata-inference-and-comptime.md#amp-m9-m10)与[内存安全及 AMP](78-v06-aace-and-product-architecture.md#safety-amp)。[总体路线](strategy/v06-m9-m13-delivery-roadmap.md)维护批次、负责人和验收顺序。
 
 ## 1. 从一个真实调用追到最后释放
 

@@ -1,8 +1,8 @@
 # v0.6 · M9～M13 研发与交付路线
 
-2026-12-28 · r1 待确认 · [版本总表](../../roadmap-v0.6.md#joint-m4-m13) · [Design 86](../86-v06-typed-instances-and-task-lifetimes.md) · [各期平台责任](v06-m4-m13-platforms.md#stage)
+2026-12-29 · 首批 r1 已确认 · [版本总表](../../roadmap-v0.6.md#joint-m4-m13) · [Design 86](../86-v06-typed-instances-and-task-lifetimes.md) · [各期平台责任](v06-m4-m13-platforms.md#stage)
 
-**[PLAN-1520](../../plans/1520-aace-native-baseline.md) 已在 Spark 启动。M9 首批 4 案均为草案，等待确认。** [M8.5-C 的 1526](../../plans/1526-m85-windows-station-c-repair-and-revalidation.md) 由 Windows 继续，按原顺序交 D 和 E。预研结果单列，不作为 M9 签收依据，也不为 M8.5 增加前置。M10～M13 尚未立项。
+**[PLAN-1520](../../plans/1520-aace-native-baseline.md) 已在 Spark 启动。M9 首批 1527～1529 正在并行推进，1530 等待三案独立复审通过。** [M8.5-C 的 1526](../../plans/1526-m85-windows-station-c-repair-and-revalidation.md) 由 Windows 继续，按原顺序交 D 和 E。预研结果单列，不作为 M9 签收依据，也不为 M8.5 增加前置。M10～M13 尚未立项。
 
 <a id="order"></a>
 
@@ -34,12 +34,12 @@
 
 | 计划与独占目录 | 前置与可复核结果 | 当前状态 |
 |---|---|---|
-| [1527 · 泛型约束](../../plans/1527-m9-spark-constraint-prototype.md) · `tests/m9/constraints/` | 1509、1510 已交。Auto 有限求解原型定位同源三次调用中仅第二次违反约束的原因，附原始七例 | drafting · 0/6 |
-| [1528 · 实例和编辑](../../plans/1528-m9-spark-instance-edits.md) · `tests/m9/edits/` | 1509、1510 已交。只改体、签名、位置、撤销声明再恢复，分列工作表、实际运行和依赖失效模型 | drafting · 0/6 |
-| [1529 · 借用与移动](../../plans/1529-m9-spark-borrow-boundaries.md) · `tests/m9/borrows/` | 1510、1514 已交。移动与恢复、冲突借用、跨挂起和线程交接，区分准确拒绝、其他拒绝与模型假设 | drafting · 0/6 |
+| [1527 · 泛型约束](../../plans/1527-m9-spark-constraint-prototype.md) · `tests/m9/constraints/` | 1509、1510 已交。Auto 有限求解原型定位同源三次调用中仅第二次违反约束的原因，附原始七例 | executing · 0/6 |
+| [1528 · 实例和编辑](../../plans/1528-m9-spark-instance-edits.md) · `tests/m9/edits/` | 1509、1510 已交。只改体、签名、位置、撤销声明再恢复，分列工作表、实际运行和依赖失效模型 | executing · 0/6 |
+| [1529 · 借用与移动](../../plans/1529-m9-spark-borrow-boundaries.md) · `tests/m9/borrows/` | 1510、1514 已交。移动与恢复、冲突借用、跨挂起和线程交接，区分准确拒绝、其他拒绝与模型假设 | executing · 0/6 |
 | [1530 · 事实交接](../../plans/1530-m9-spark-fact-handoff.md) · `tests/m9/facts/` | 接 1527、1528、1529 各自通过复审的提交。M10 只读查询原型核缺证、错版与失效，另用 AAV 实测权限及预算 | drafting · 0/6 |
 
-**请确认的范围**　同意后先并行 1527、1528、1529 的独立实现与定向验证。1530 在三案达到 `reviewed` 后取定版输入。各案都在 E 前停于独立复审，合入、归档与产品采用分开决定。1530 的整十批量回归在实际交付时核对，取号不会触发该批次。
+**已确认的顺序**　先并行 1527、1528、1529 的独立实现与定向验证。1530 在三案达到 `reviewed` 后取定版输入。各案都在 E 前停于独立复审，合入、归档与产品采用分开决定。1530 的整十批量回归在实际交付时核对，取号不会触发该批次。
 
 **共同对照**　取[1364 交替实例](../../../crates/auto-lang/test/cases/language/15_generics/record-templates.case.ad#L1043)的 `main.at` 原文，保留末尾 LF。三个调用按 UTF-8 半开区间 `453..465`、`478..490`、`503..515` 对齐。预期 42、43、42，首尾同实例。只去掉 Beta 对 First 的名义声明，保留方法，观察第二次拒绝和恢复。记录源码字节、声明及实参、诊断原文、模型预期和实际观测来源。没有真实事实时不能推断“安全”或“纯”。
 

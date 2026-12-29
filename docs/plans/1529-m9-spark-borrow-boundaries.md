@@ -1,10 +1,10 @@
 ---
 plan_id: PLAN-1529
-status: drafting
+status: executing
 feature_name: m9-spark-borrow-boundaries
 author: [Codex]
 created_at: 2026-12-28
-updated_at: 2026-12-28
+updated_at: 2026-12-29
 plan_revision: 1
 priority: P1
 milestone: v0.6-M9
@@ -21,7 +21,7 @@ total_steps: 6
 
 ## 0. 变更摘要
 
-r1 待确认。给同一资源在调用、挂起和线程交接时的合法与非法用法建立成对样本。只交独立模型、同源重放入口及差距记录。M8.5-E 前止于独立复审。
+r1 已确认，执行中。给同一资源在调用、挂起和线程交接时的合法与非法用法建立成对样本。只交独立模型、同源重放入口及差距记录。M8.5-E 前止于独立复审。
 
 ## 1. 目标
 
@@ -95,6 +95,14 @@ python3 -B tests/m9/borrows/replay.py --aac --cli "$CLI" --sdk "$SDK" --out "$P/
 
 2026-12-28 · `stage: new` · PLAN-1529 r1 · `outcome: pass`（仅编制）· `next: work` 待用户确认。未建树、未制备、未执行验证。
 
+### 2026-12-29 · 用户确认 r1
+
+批准文本为 `0bdc9c67ec:docs/plans/1529-m9-spark-borrow-boundaries.md` §1～8（blob `8d0bcf2f8e8e986d602012b736e2c605f1e9dd39`）。仅限 Spark 独立预研。Windows 1526 及 M8.5-C/D/E 独立推进，E 前保留专树，不合入、归档或替换产品。
+
+`stage: work` · PLAN-1529 r1 · executing。Codex 已从共同基面 `0bdc9c67ec848a11f94d681a83409d5ed3782581` 分出 `plan-1529-dev`，独占 `~/autostack/.wt/lang-1529/auto-lang`。组内只读 `auto-down@ec81459e1b`、`auto-parser@58dfaa8437`。无链接，材料根 `P=~/autostack/plan-artifacts/plan-1529` 已登记。三案并行，各自准备 CLI 和 SDK，按 §8 追踪。
+
+1510 SDK v1 只读核验后，复制五个工具与两个运行库到本案 `$P/prep/inputs`，七项 SHA-256 复核一致。在专树用 [共同制备步骤](../design/strategy/v06-m9-m13-delivery-roadmap.md#first)显式指定七份输入，重装 `$P/prep/sdk` 并独立验证，均退出 0，摘要 `2d33ca91844c6757880b4a3da26598b2d65101c4aa275ea4fafca555bf127bf7`。未借用 1520 或 1526 的制备件。
+
 ## 10. 待澄清事项
 
-用户确认 r1 后方可启动。T-03 由执行人核实当前 AACE 可观察的诊断与清理字段，不能观察的内容具名列出，保留原预期。若需要新增产品接口，交后续实施案决定。
+T-03 由执行人核实当前 AACE 可观察的诊断与清理字段，不能观察的内容具名列出，保留原预期。若需要新增产品接口，交后续实施案决定。

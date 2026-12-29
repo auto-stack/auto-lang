@@ -4,7 +4,7 @@ status: drafting
 feature_name: m9-spark-fact-handoff
 author: [Codex]
 created_at: 2026-12-28
-updated_at: 2026-12-28
+updated_at: 2026-12-29
 plan_revision: 1
 priority: P1
 milestone: v0.6-M9
@@ -21,7 +21,7 @@ total_steps: 6
 
 ## 0. 变更摘要
 
-待确认。首批收尾只验证一个只读消费者能否区分已确定、失败、缺失和失效的事实，并交付接管后的重放清单。首批前三案分别通过独立复审后才启动本案。无须等它们合回主线。
+r1 已有条件批准，等待上游独立复审。首批收尾只验证一个只读消费者能否区分已确定、失败、缺失和失效的事实，并交付接管后的重放清单。首批前三案分别通过独立复审后才启动本案。无须等它们合回主线。
 
 ## 1. 目标
 
@@ -91,6 +91,12 @@ python3 -B tests/m9/facts/replay.py --sources tests/m9/facts/sources.json --out 
 ## 9. 复审记录
 
 2026-12-28 · `stage: new` · PLAN-1530 r1 · `outcome: pass`（仅编制）· `next: work` 待用户确认和前三案独立复审通过。未建树，未验证。
+
+### 2026-12-29 · 用户确认 r1
+
+批准文本为 `0bdc9c67ec:docs/plans/1530-m9-spark-fact-handoff.md` §1～8（blob `2ef7ceae729dbc22b0528b82ba25579dd761afc7`）。仅限 Spark 独立预研。Windows 1526 及 M8.5-C/D/E 独立推进，E 前保留专树，不合入、归档或替换产品。
+
+本案保留 `drafting`。待 1527、1528、1529 分别达到 `reviewed`，才可领取审定提交、建树及执行 T-01。用户已批准该顺序，无需重复确认。
 
 ## 10. 待澄清事项
 
