@@ -13,7 +13,7 @@ fn error(e: impl std::fmt::Display) -> MnError {
     MnError::Infra(format!("static package: {e}"))
 }
 
-fn check_library(bytes: &[u8], storage: bool) -> Result<(), MnError> {
+fn check_library(bytes: &[u8], storage: bool) -> Result<[String; 3], MnError> {
     // Archive linker member #1 lists the public symbols as terminated names.
     // Do not accidentally accept a freestanding library with a second CRT.
     if bytes.get(..8) != Some(b"!<arch>\n") || bytes.get(8) != Some(&b'/') {
@@ -44,7 +44,19 @@ fn check_library(bytes: &[u8], storage: bool) -> Result<(), MnError> {
             "rebuild runtime support libraries with feature static-host",
         ));
     }
-    Ok(())
+    let prefix = if has(b"ac_rt_context_enter") {
+        "ac_rt_context_"
+    } else {
+        "ac_rt_text_context_"
+    };
+    let exports = ["enter", "leave", "drop"].map(|name| format!("{prefix}{name}"));
+    if !has(b"ac_rt_context_state")
+        || (storage && prefix != "ac_rt_context_")
+        || !exports.iter().all(|name| has(name.as_bytes()))
+    {
+        return Err(error("missing multi-root runtime context exports"));
+    }
+    Ok(exports)
 }
 
 pub(super) fn publish(
@@ -77,7 +89,7 @@ pub(super) fn publish(
         return Err(error("expected one resolved runtime library"));
     };
     let runtime = fs::read(sdk).map_err(error)?;
-    check_library(&runtime, storage)?;
+    data["context_exports"] = json!(check_library(&runtime, storage)?);
     let mut parts = Vec::new();
     for (i, obj) in objects.iter().enumerate() {
         if obj.bytes.get(..2) != Some(b"\x64\x86") {
@@ -178,10 +190,24 @@ mod tests {
     fn static_archive_must_declare_host_abi_and_requested_services() {
         let freestanding = index(&["memcpy", "ac_rt_trace_ops"]);
         assert!(check_library(&freestanding, false).is_err());
-        let text = index(&["ac_rt_static_host_v1"]);
+        assert!(check_library(&index(&["ac_rt_static_host_v1"]), false).is_err());
+        let text = index(&[
+            "ac_rt_static_host_v1",
+            "ac_rt_context_state",
+            "ac_rt_text_context_enter",
+            "ac_rt_text_context_leave",
+            "ac_rt_text_context_drop",
+        ]);
         assert!(check_library(&text, false).is_ok());
         assert!(check_library(&text, true).is_err());
-        let sdk = index(&["ac_rt_static_host_v1", "ac_rt_storage_version"]);
+        let sdk = index(&[
+            "ac_rt_static_host_v1",
+            "ac_rt_storage_version",
+            "ac_rt_context_state",
+            "ac_rt_context_enter",
+            "ac_rt_context_leave",
+            "ac_rt_context_drop",
+        ]);
         assert!(check_library(&sdk, true).is_ok());
         assert!(check_library(&sdk[..sdk.len() - 1], true).is_err());
     }

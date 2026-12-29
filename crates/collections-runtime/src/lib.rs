@@ -8,6 +8,8 @@
 // Embed the delivered text implementation and its single panic handler in
 // this static library. Linking two independent no_std panic handlers conflicts.
 extern crate ac_text_runtime;
+#[cfg(all(feature = "static-host", windows))]
+mod context;
 mod arena;
 mod json;
 mod physical;
@@ -529,7 +531,8 @@ struct State {
 }
 const NODE_POOL_CAP: usize = 256;
 const PLACE_POOL_CAP: usize = 64;
-static mut STATE: State = State {
+static mut STATE: State = EMPTY_STATE;
+const EMPTY_STATE: State = State {
     head: null_mut(),
     frame: null_mut(),
     managed: 0,

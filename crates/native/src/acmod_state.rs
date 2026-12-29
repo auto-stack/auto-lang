@@ -1312,6 +1312,34 @@ pub(crate) fn emit_state_support_with_dirty(
         }
     )?;
 
+    // New static roots share one linked runtime. Account for lifetime
+    // transitions before mutating bytes or freeing instance-owned values.
+    let transition = if dirty.is_some() {
+        Some(om.declare_function(
+            "ac_rt_context_state",
+            Linkage::Import,
+            &sig(vec![AbiParam::new(types::I64), AbiParam::new(types::I32)], vec![AbiParam::new(types::I32)]),
+        ).map_err(|e| MnError::Backend(format!("declare ac_rt_context_state: {e}")))?)
+    } else {
+        None
+    };
+    macro_rules! require_owner {
+        ($fb:ident, $state:ident, $op:expr) => {
+            if let Some(id) = transition {
+                let select = om.declare_func_in_func(id, $fb.func);
+                let op = $fb.ins().iconst(types::I32, $op);
+                let call = $fb.ins().call(select, &[$state, op]);
+                let result = $fb.inst_results(call)[0];
+                let fail = $fb.create_block();
+                let next = $fb.create_block();
+                $fb.ins().brif(result, fail, &[], next, &[]);
+                $fb.switch_to_block(fail);
+                $fb.ins().return_(&[result]);
+                $fb.switch_to_block(next);
+            }
+        };
+    }
+
     // `acmod.state.open.v1 (state) -> i32`: zero the cells, write the header
     // the epoch runtime reads (its queue length starts at 0).
     {
@@ -1379,6 +1407,7 @@ pub(crate) fn emit_state_support_with_dirty(
             vec![AbiParam::new(types::I32)],
             |fb| {
                 let state = entry_params(&fb)[0];
+                require_owner!(fb, state, 1);
                 if let Some(trace_id) = trace_ops {
                     let trace = om.declare_func_in_func(trace_id, fb.func);
                     let off = fb.ins().iconst(types::I32, 0);
@@ -1505,6 +1534,7 @@ pub(crate) fn emit_state_support_with_dirty(
             vec![AbiParam::new(types::I32)],
             |fb| {
                 let state = entry_params(&fb)[0];
+                require_owner!(fb, state, 0);
                 let free = om.declare_func_in_func(free_id, fb.func);
                 let flags = MemFlags::new();
                 for off in &owned_offsets {

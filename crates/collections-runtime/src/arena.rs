@@ -93,7 +93,7 @@ impl Block {
     }
 }
 pub const HEADER: usize = core::mem::size_of::<Block>();
-struct Arena {
+pub(super) struct Arena {
     base: *mut u8,
     used: usize,
     committed: usize,
@@ -108,7 +108,8 @@ struct Arena {
     external: usize,
     domain_peak: usize,
 }
-static mut ARENA: Arena = Arena {
+pub(super) static mut ARENA: Arena = EMPTY_ARENA;
+pub(super) const EMPTY_ARENA: Arena = Arena {
     base: null_mut(),
     used: 0,
     committed: 0,
@@ -126,6 +127,17 @@ static mut ARENA: Arena = Arena {
 #[inline(always)]
 fn arena() -> &'static mut Arena {
     unsafe { &mut *core::ptr::addr_of_mut!(ARENA) }
+}
+
+#[cfg(all(feature = "static-host", windows))]
+pub(super) unsafe fn release_domain(bitmap: &mut *mut u64) -> bool {
+    // Node membership is a second VirtualAlloc reservation, not an arena block.
+    if !bitmap.is_null() && VirtualFree((*bitmap).cast(), 0, 0x8000) == 0 {
+        return false;
+    }
+    *bitmap = null_mut();
+    let base = arena().base;
+    base.is_null() || VirtualFree(base, 0, 0x8000) != 0
 }
 #[inline(always)]
 pub fn base_addr() -> usize {

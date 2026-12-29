@@ -544,7 +544,8 @@ struct Counters {
     epoch_rollbacks: u32, // PLAN-1165: dispatch epochs rolled back
 }
 
-static mut C: Counters = Counters {
+static mut C: Counters = INITIAL_COUNTERS;
+const INITIAL_COUNTERS: Counters = Counters {
     attempts: 0,
     allocs: 0,
     frees: 0,
@@ -2265,6 +2266,9 @@ pub extern "system" fn ac_rt_trim_range(ptr: *const u8, len: i32, out_first: *mu
 // no_std handler here too would define rust_begin_unwind twice.
 #[cfg(feature = "static-host")]
 extern crate std;
+
+#[cfg(all(feature = "static-host", windows))]
+pub mod context;
 
 #[cfg(feature = "static-host")]
 #[no_mangle]

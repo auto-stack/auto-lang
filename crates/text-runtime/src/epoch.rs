@@ -153,6 +153,10 @@ pub(crate) unsafe fn defer_free(base: *mut u8, ptr: *mut u8) {
 /// Open the call epoch on `state`: snapshot the cells and start recording.
 #[no_mangle]
 pub extern "system" fn ac_rt_epoch_begin(state: *mut u8) -> i32 {
+    #[cfg(all(feature = "static-host", windows))]
+    if crate::context::ac_rt_context_state(state as usize, -1) != 0 {
+        return crate::context::WRONG_OWNER;
+    }
     unsafe {
         if state.is_null() || !root().is_null() {
             return ERR_NESTED;
