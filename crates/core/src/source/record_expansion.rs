@@ -1,4 +1,4 @@
-//! Declarative field transforms for standalone Auto. Build concrete records
+//! Declarative field transforms for ordinary Auto. Build concrete records
 //! before name resolution without re-parsing text or running a host macro.
 use super::ast::{Ident, Item, Program, TypeItem};
 use super::cst::{SourceAnnotationKind, SourceMetadata};
@@ -7,11 +7,13 @@ use crate::atom_text::{Diagnostic, Span, Stage};
 use ace_syntax_runtime::program::Matcher;
 use std::collections::BTreeSet;
 
+mod getters;
 #[cfg(test)]
 mod tests;
 
-const MAX_TYPES: usize = 64;
-const MAX_FIELDS: usize = 2048;
+pub(super) const MAX_TYPES: usize = 64;
+pub(super) const MAX_ROUNDS: usize = 8;
+pub(super) const MAX_FIELDS: usize = 2048;
 const MAX_TEMPLATE: usize = 256;
 const MAX_NAME: usize = 128;
 
@@ -85,35 +87,145 @@ fn render(
     Ok(name)
 }
 
+/// A rule only declares an output name until the package binder has
+/// resolved the explicit import. No field types are inferred from strings.
+pub(super) struct ImportRule {
+    pub input: String,
+    pub field: String,
+    pub getter: Option<(String, Span)>,
+}
+
+pub(super) struct Output {
+    pub owner: String,
+    pub name: String,
+    pub span: Span,
+    pub depth: usize,
+    pub rule: Option<ImportRule>,
+}
+
+fn error(code: &str, message: &str, span: Span) -> Diagnostic {
+    Diagnostic::new(Stage::Bind, code, message, span)
+}
+
+pub(super) fn budget(span: Span) -> Diagnostic {
+    error(
+        "source.cte.budget",
+        "record generation exceeds 8 rounds, 64 records or 2048 fields",
+        span,
+    )
+}
+
+fn empty_record(name: String, span: Span, source: Span) -> TypeItem {
+    TypeItem {
+        name: Ident { name, span },
+        type_params: vec![],
+        instance: None,
+        conforms: vec![],
+        spec_memberships: vec![],
+        fields: vec![],
+        methods: vec![],
+        span: source,
+    }
+}
+
+/// The template context uses local spelling. The field types and receiver
+/// keep their resolved identities even when imported under aliases.
+pub(super) fn populate(
+    source: &TypeItem,
+    target: &mut TypeItem,
+    input_name: &str,
+    output_name: &str,
+    field_template: &str,
+    getter: Option<&(String, Span)>,
+) -> Result<(), Diagnostic> {
+    let span = target.name.span;
+    let mut seen = BTreeSet::new();
+    if source.fields.is_empty() {
+        render(field_template, input_name, Some(("x", 0)), span)?;
+    }
+    for (i, source) in source.fields.iter().enumerate() {
+        let name = render(
+            field_template,
+            input_name,
+            Some((&source.name.name, i)),
+            span,
+        )?;
+        if !seen.insert(name.clone()) {
+            return Err(error(
+                "source.cte.duplicate",
+                "duplicate generated field",
+                span,
+            ));
+        }
+        let mut field = source.clone();
+        field.name.name = name;
+        target.fields.push(field);
+    }
+    if let Some((template, span)) = getter {
+        getters::generate(target, output_name, template, *span)?;
+    }
+    Ok(())
+}
+
 pub(super) fn expand(
     program: &mut Program,
     metadata: &SourceMetadata,
     capabilities: &[String],
 ) -> Result<(), Diagnostic> {
-    let mut requests = metadata
-        .annotations
-        .iter()
-        .filter_map(|a| match &a.kind {
-            SourceAnnotationKind::CtFields { templates } => Some((a, templates)),
-            _ => None,
-        })
-        .peekable();
-    let Some((first, _)) = requests.peek() else {
-        return Ok(());
+    declare(program, metadata, capabilities, false).map(|_| ())
+}
+
+pub(super) fn declare(
+    program: &mut Program,
+    metadata: &SourceMetadata,
+    capabilities: &[String],
+    package: bool,
+) -> Result<Vec<Output>, Diagnostic> {
+    use SourceAnnotationKind::{CtFields, CtFrom, CtGetters};
+    let mut requests = Vec::new();
+    let mut accessors = std::collections::BTreeMap::new();
+    let mut owners = BTreeSet::new();
+    for a in &metadata.annotations {
+        match &a.kind {
+            CtGetters { template } => {
+                accessors.insert(&a.declaration, (template.clone(), a.span));
+            }
+            CtFields { .. } | CtFrom { .. } => {
+                if !owners.insert(&a.declaration) {
+                    return Err(error(
+                        "source.cte.duplicate",
+                        "only one generation rule per record",
+                        a.span,
+                    ));
+                }
+                requests.push(a);
+            }
+            _ => {}
+        }
+    }
+    if let Some((_, (_, span))) = accessors.iter().find(|(decl, _)| !owners.contains(*decl)) {
+        return Err(error(
+            "source.cte.record",
+            "ct_getters requires ct_fields or ct_from",
+            *span,
+        ));
+    }
+    let Some(first) = requests.first() else {
+        return Ok(Vec::new());
     };
     if !capabilities.iter().any(|c| c == META_CAPABILITY) {
-        return Err(Diagnostic::new(
-            Stage::Bind,
+        return Err(error(
             "source.cte.meta-capability",
-            "ct_fields requires cte.meta.fields/v1",
+            "record generation requires cte.meta.fields/v1",
             first.span,
         ));
     }
     let mut taken = stdlib_refs::declared_names(program);
     taken.extend(metadata.projected_type_names.iter().cloned());
     let mut generated: Vec<TypeItem> = Vec::new();
+    let mut outputs = Vec::new();
     let mut fields_left = MAX_FIELDS;
-    for (attr, templates) in requests {
+    for attr in requests {
         let span = attr.span;
         let seed = program
             .items
@@ -129,74 +241,92 @@ pub(super) fn expand(
                 _ => None,
             })
             .ok_or_else(|| {
-                Diagnostic::new(
-                    Stage::Bind,
+                error(
                     "source.cte.record",
-                    "ct_fields requires a concrete source record",
+                    "expected a concrete source record",
                     span,
                 )
             })?;
-        let budget = || {
-            Diagnostic::new(
-                Stage::Bind,
-                "source.cte.budget",
-                "ct_fields permits 64 generated records and 2048 generated fields per source",
-                span,
-            )
-        };
-        let duplicate = |name: &str| {
-            Diagnostic::new(
-                Stage::Bind,
-                "source.cte.duplicate",
-                format!("ct_fields would duplicate the name `{name}`"),
-                span,
-            )
-        };
-        let mut previous: Option<usize> = None;
-        for pair in templates.chunks_exact(2) {
-            let input = match previous {
-                Some(i) => &generated[i],
-                None => seed,
-            };
-            if generated.len() >= MAX_TYPES {
-                return Err(budget());
+        let getter = accessors.remove(&attr.declaration);
+        let mut reserve = |name: String,
+                           depth: usize,
+                           rule: Option<ImportRule>|
+         -> Result<TypeItem, Diagnostic> {
+            if outputs.len() >= MAX_TYPES || depth > MAX_ROUNDS {
+                return Err(budget(span));
             }
-            fields_left = fields_left
-                .checked_sub(input.fields.len())
-                .ok_or_else(budget)?;
-            let ty = input.name.name.as_str();
-            let name = render(&pair[0], ty, None, span)?;
             if !taken.insert(name.clone()) {
-                return Err(duplicate(&name));
+                return Err(error(
+                    "source.cte.duplicate",
+                    "duplicate generated record",
+                    span,
+                ));
             }
-            let mut seen = BTreeSet::new();
-            let mut fields = Vec::with_capacity(input.fields.len());
-            if input.fields.is_empty() {
-                render(&pair[1], ty, Some(("x", 0)), span)?;
-            }
-            for (i, source) in input.fields.iter().enumerate() {
-                let field_name = render(&pair[1], ty, Some((&source.name.name, i)), span)?;
-                if !seen.insert(field_name.clone()) {
-                    return Err(duplicate(&field_name));
-                }
-                let mut field = source.clone();
-                field.name.name = field_name;
-                fields.push(field);
-            }
-            previous = Some(generated.len());
-            generated.push(TypeItem {
-                name: Ident { name, span },
-                type_params: vec![],
-                instance: None,
-                conforms: vec![],
-                spec_memberships: vec![],
-                fields,
-                methods: vec![],
-                span: seed.span,
+            outputs.push(Output {
+                owner: attr.declaration.clone(),
+                name: name.clone(),
+                span,
+                depth,
+                rule,
             });
+            Ok(empty_record(name, span, seed.span))
+        };
+        match &attr.kind {
+            CtFields { templates } => {
+                let start = generated.len();
+                for (i, pair) in templates.chunks_exact(2).enumerate() {
+                    let input = if i == 0 {
+                        seed
+                    } else {
+                        &generated[start + i - 1]
+                    };
+                    fields_left = fields_left
+                        .checked_sub(input.fields.len())
+                        .ok_or_else(|| budget(span))?;
+                    let ty = input.name.name.as_str();
+                    let name = render(&pair[0], ty, None, span)?;
+                    let mut next = reserve(name.clone(), i + 1, None)?;
+                    populate(input, &mut next, ty, &name, &pair[1], getter.as_ref())?;
+                    generated.push(next);
+                }
+            }
+            CtFrom {
+                input,
+                record,
+                field,
+            } => {
+                if !package
+                    || !seed.fields.is_empty()
+                    || !seed.methods.is_empty()
+                    || !seed.conforms.is_empty()
+                    || !seed.spec_memberships.is_empty()
+                {
+                    return Err(error(
+                        "source.cte.record",
+                        "ct_from requires an empty package rule record",
+                        span,
+                    ));
+                }
+                // Validate an import identifier, never a path or expression.
+                if input.contains('{') {
+                    return Err(error(
+                        "source.cte.name",
+                        "expected an imported type name",
+                        span,
+                    ));
+                }
+                render(input, "", None, span)?;
+                let name = render(record, input, None, span)?;
+                let rule = ImportRule {
+                    input: input.clone(),
+                    field: field.clone(),
+                    getter,
+                };
+                generated.push(reserve(name, 0, Some(rule))?);
+            }
+            _ => unreachable!(),
         }
     }
-    // A failure in any round leaves the caller's AST unchanged.
     program.items.extend(generated.into_iter().map(Item::Type));
-    Ok(())
+    Ok(outputs)
 }
