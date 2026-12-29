@@ -70,8 +70,32 @@ def freeze(source, dest):
     return expected
 
 
-def prepare(root, seed, linker, runtime=None, runtime_sha256=None):
+def check_lane(root, preparation):
+    require((root.name == "preparation-3600") == preparation, "wrong preparation root or mode")
+
+
+def preparation_record(number):
+    if number == 0:
+        return dict(descendant_compile_seconds=3600, timing_eligible=False)
+    return dict(parent_compile_seconds=900 if number == 1 else 3600, timing_eligible=False)
+
+
+def check_lane_record(record, number, preparation):
+    if preparation:
+        schema = "aace-preparation-generation/1" if number else "aace-preparation-seed/1"
+        require(record["schema"] == schema and record.get("preparation") == preparation_record(number)
+                and record["preparation"]["timing_eligible"] is False, "wrong preparation budget or identity")
+    else:
+        schema = "aace-native-generation/2" if number else "aace-native-seed/1"
+        require(record["schema"] == schema and "preparation" not in record, "wrong baseline identity")
+
+
+def prepare(root, seed, linker, runtime=None, runtime_sha256=None, *, preparation=False):
     """Pin an admitted historical seed. All other inputs are local dev builds."""
+    check_lane(root, preparation)
+    if preparation:
+        require(runtime is not None and runtime_sha256 and sha(runtime) == runtime_sha256,
+                "preparation requires its own pinned runtime")
     recovery.admit_seed_binary(seed, expected_sha256=SEED)
     require(sha(seed) == SEED, "unverified seed")
     root.mkdir()
@@ -91,6 +115,8 @@ def prepare(root, seed, linker, runtime=None, runtime_sha256=None):
         "lock_sha256": sha(REPO / "Cargo.lock"),
     }
     require(identity["seed_sha256"] == SEED, "seed changed during admission")
+    if preparation:
+        identity.update(schema="aace-preparation-seed/1", preparation=preparation_record(0))
     if runtime is not None or runtime_sha256 is not None:
         require(runtime is not None and identity["runtime_sha256"] == runtime_sha256,
                 "runtime changed during admission")
@@ -99,14 +125,16 @@ def prepare(root, seed, linker, runtime=None, runtime_sha256=None):
     return identity
 
 
-def cold_command(root, generation, kind, *, fresh=True):
-    require(kind in {"boot", "compiler"} and 1 <= generation <= 33, "generation")
+def cold_command(root, generation, kind, *, fresh=True, preparation=False):
+    check_lane(root, preparation)
+    require(kind in {"boot", "compiler"} and 1 <= generation <= (3 if preparation else 33), "generation")
     parent = root / ("seed" if generation == 1 else f"compiler-{generation - 1}")
     child = root / f"{kind}-{generation}"
     if fresh:
         require(not child.exists() and not child.is_symlink(), "existing output")
     return [str(root / "gen-next"), "--experiment-parent", str(parent / "experiment.json"),
             "--target", "linux-arm64", "--no-cache",
+            *(["--experiment-preparation"] if preparation else []),
             *(["--compiler-entry"] if kind == "compiler" else []), str(parent), str(child)]
 
 
@@ -121,7 +149,7 @@ def generation_env(root, number, published=None):
                 ACE_EXPERIMENT_PARENT_SHA256=pin, PATH="/usr/bin:/bin", LC_ALL="C")
 
 
-def accept_generation(root, number, kind, line):
+def accept_generation(root, number, kind, line, *, preparation=False):
     child = root / f"{kind}-{number}"
     tag, name, probe, *pairs = line.strip().split()
     values = dict(item.split("=", 1) for item in pairs)
@@ -130,13 +158,16 @@ def accept_generation(root, number, kind, line):
                             "receipt_sha256"}, "incomplete generation")
     pin = values.pop("receipt_sha256")
     require(pin == sha(child / "experiment.json"), "changed publication")
-    rec = check_generation(root, number, kind, published=pin)
+    rec = check_generation(root, number, kind, published=pin, preparation=preparation)
     require(probe == rec["probe"], "probe identity")
     stages = {k: int(v) for k, v in values.items()}
     require(min(stages.values()) >= 0 and stages["object_bytes"] > 0, "invalid measurement")
     result = dict(stages, receipt=pin, abc_bytes=(child / "s.abc").stat().st_size,
                   elf_bytes=(child / rec["image"]).stat().st_size, image=rec["image_sha256"],
                   abc=rec["abc_sha256"], source=rec["source"])
+    if preparation:
+        require(stages["compile_ms"] > 0, "missing cold compilation")
+        result["preparation"] = rec["preparation"]
     # Only a verified publication may become the next invocation's parent.
     write(root / (child.name + ".pin"), pin)
     return result
@@ -148,15 +179,18 @@ def subject_digest(project, modules):
     return digest("".join(f"{m} {sha(project / (m + '.at'))}\n" for m in modules).encode())
 
 
-def check_generation(root, number, kind, *, published=None):
+def check_generation(root, number, kind, *, published=None, preparation=False):
     """Check the independent consumer view, including every transition and its probes."""
-    cmd = cold_command(root, number, kind, fresh=False)
+    cmd = cold_command(root, number, kind, fresh=False, preparation=preparation)
     parent, child = map(Path, cmd[-2:])
     if number > 1:
-        check_generation(root, number - 1, "compiler")
+        check_generation(root, number - 1, "compiler", preparation=preparation)
     else:
         seed = json.loads((parent / "experiment.json").read_bytes())
-        require(seed["schema"] == "aace-native-seed/1" and seed["directory"] == str(parent)
+        check_lane_record(seed, 0, preparation)
+        require(not any((parent / f).exists() for f in ("tools.manifest", "compile.manifest",
+                                                       "generation.manifest")), "normal seed manifest")
+        require(seed["directory"] == str(parent)
                 and seed["seed_sha256"] == sha(parent / "compiler.elf") == SEED
                 and seed["bridge_sha256"] == sha(parent / "bridge")
                 and seed["runtime_sha256"] == sha(parent / "collections.a")
@@ -172,7 +206,8 @@ def check_generation(root, number, kind, *, published=None):
     require(digest(raw) == published, "changed receipt")
     receipt = json.loads(raw)
     name = kind + ".elf"
-    require(receipt["schema"] == "aace-native-generation/2" and receipt["image"] == name
+    check_lane_record(receipt, number, preparation)
+    require(receipt["image"] == name
             and receipt["directory"] == str(child)
             and receipt["parent_sha256"] == sha(parent / "experiment.json"), "wrong generation")
     for field, filename in (("image", name), ("inventory", "inventory.txt"),
@@ -722,6 +757,8 @@ def main():
     parser.add_argument("--kind", choices=["compiler", "boot"], default="compiler")
     parser.add_argument("--number", type=int, default=1)
     parser.add_argument("--parent-sha256", help="previous publication digest, required after the seed")
+    parser.add_argument("--preparation", action="store_true",
+                        help="isolated three-generation preparation only, never a timing sample")
     parser.add_argument("--seed", type=Path)
     parser.add_argument("--runtime", type=Path, help="isolated development archive for a separate diagnostic")
     parser.add_argument("--runtime-sha256")
@@ -738,6 +775,9 @@ def main():
     require(scratch.is_dir(), "missing scratch")
     disjoint(root, scratch)
     linker = Path(os.environ["ACE_LINUX_ELF_LINKER"])
+    check_lane(root, args.preparation)
+    require(not args.preparation or args.suite in ("prepare", "generation", "inspect"),
+            "preparation does not apply to SDK suites")
     require(args.parent_sha256 is None or args.suite == "generation",
             "--parent-sha256 only applies to generation")
     runtime = None
@@ -750,18 +790,19 @@ def main():
                 and sha(runtime) == args.runtime_sha256, "runtime identity")
     if args.suite in ("generation", "inspect"):
         start = json.loads((root / "seed/experiment.json").read_text())
+        check_lane_record(start, 0, args.preparation)
         require(sha(linker) == start["lld_sha256"] and
                 sha(linker.parents[1] / "rust-lld") == start["rust_lld_sha256"], "linker identity")
         require(sha(root / "gen-next") == start["gen_next_sha256"], "gen-next identity")
         if args.suite == "generation":
-            cmd = cold_command(root, args.number, args.kind)
+            cmd = cold_command(root, args.number, args.kind, preparation=args.preparation)
             env = generation_env(root, args.number, args.parent_sha256)
             result = subprocess.run(cmd, cwd=root, env=env,
                                     stdout=subprocess.PIPE, text=True, check=True)
-            stages = accept_generation(root, args.number, args.kind, result.stdout)
+            stages = accept_generation(root, args.number, args.kind, result.stdout, preparation=args.preparation)
             write(root / f"{args.kind}-{args.number}.json", stages)
             print(result.stdout.strip())
-        print(json.dumps(check_generation(root, args.number, args.kind), indent=2))
+        print(json.dumps(check_generation(root, args.number, args.kind, preparation=args.preparation), indent=2))
     if args.suite in ("control", "recovery", "replay"):
         require(args.sdk and args.sdk_digest, "provide --sdk and --sdk-digest")
         disjoint(root, scratch, args.sdk)
@@ -776,7 +817,7 @@ def main():
     if args.suite == "prepare":
         require(args.seed is not None, "provide the verified seed copy with --seed")
         print(json.dumps(prepare(root, local(args.seed, scope), linker, runtime,
-                                 args.runtime_sha256), indent=2))
+                                 args.runtime_sha256, preparation=args.preparation), indent=2))
 
 
 if __name__ == "__main__":

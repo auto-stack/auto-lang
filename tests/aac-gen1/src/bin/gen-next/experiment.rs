@@ -11,7 +11,16 @@ use std::{
 const SEED: &str = "d0322cf68e806fb04f0b744d579da8e97b8b13cbf4900db6144b6c83c3478124";
 const RECEIPT: &str = "experiment.json";
 const PARENT_PIN: &str = "ACE_EXPERIMENT_PARENT_SHA256";
+const PREPARATION_SECS: u64 = 3600;
 type Failure = (&'static str, String);
+
+fn parent_seconds(preparation: bool, number: u32) -> u64 {
+    if preparation && number > 1 {
+        PREPARATION_SECS
+    } else {
+        900
+    }
+}
 
 fn err(reason: impl ToString) -> Failure {
     ("gen-next.experiment", reason.to_string())
@@ -200,7 +209,13 @@ fn check_link_receipt(
     Ok(())
 }
 
-fn generation(dir: &Path, parent: &str, entry: Entry) -> Result<Value, Failure> {
+fn generation(
+    dir: &Path,
+    parent: &str,
+    entry: Entry,
+    preparation: bool,
+    number: u32,
+) -> Result<Value, Failure> {
     let inventory = read(&dir.join("inventory.txt"))?;
     let sources = check_project(&dir.join("s-project"), &inventory, entry)?;
     let abc = read(&dir.join("s.abc"))?;
@@ -215,7 +230,7 @@ fn generation(dir: &Path, parent: &str, entry: Entry) -> Result<Value, Failure> 
             ),
         ),
     };
-    Ok(json!({
+    let mut fields = json!({
         "schema":"aace-native-generation/2", "directory":dir, "image":image,
         "parent_sha256":parent, "image_sha256":sha(&dir.join(image))?,
         "abc_sha256":sha256_hex(&abc), "inventory_sha256":sha256_hex(&inventory),
@@ -223,7 +238,15 @@ fn generation(dir: &Path, parent: &str, entry: Entry) -> Result<Value, Failure> 
         "report_sha256":report_digest,
         "source":sources.source.to_hex().to_string(), "grammar":sources.grammar.to_hex().to_string(),
         "stdlib":sources.stdlib.to_hex().to_string(), "probe":verification
-    }))
+    });
+    if preparation {
+        fields["schema"] = json!("aace-preparation-generation/1");
+        fields["preparation"] = json!({
+            "parent_compile_seconds":parent_seconds(preparation, number),
+            "timing_eligible":false,
+        });
+    }
+    Ok(fields)
 }
 
 pub(super) struct Checked<'a> {
@@ -263,11 +286,16 @@ impl Checked<'_> {
 pub(super) struct Chain {
     root: PathBuf,
     depth: u32,
+    preparation: bool,
     entry: Entry,
     parent_digest: String,
 }
 
 impl Chain {
+    pub(super) fn parent_budget(&self) -> std::time::Duration {
+        std::time::Duration::from_secs(parent_seconds(self.preparation, self.depth + 1))
+    }
+
     pub(super) fn bridge(&self) -> PathBuf {
         self.root.join("seed/bridge")
     }
@@ -296,13 +324,20 @@ impl Chain {
         if sha(&seed.join("compiler.elf"))? != SEED {
             return Err(err("historical seed digest differs from PLAN-1515"));
         }
-        let tools = json!({
+        let mut tools = json!({
             "schema":"aace-native-seed/1", "directory":seed,
             "seed_sha256":SEED, "bridge_sha256":sha(&self.bridge())?,
             "gen_next_sha256":sha(&driver)?, "runtime_sha256":sha(&runtime)?,
             "lld_sha256":sha(&lld)?, "rust_lld_sha256":sha(&rust_lld)?,
             "lock_sha256":sha256_hex(include_bytes!("../../../../../Cargo.lock")),
         });
+        if self.preparation {
+            tools["schema"] = json!("aace-preparation-seed/1");
+            tools["preparation"] = json!({
+                "descendant_compile_seconds":PREPARATION_SECS,
+                "timing_eligible":false,
+            });
+        }
         self.verify_receipts(&tools)
     }
 
@@ -313,7 +348,8 @@ impl Chain {
         let mut parent = compare(&self.root.join("seed"), tools)?;
         for n in 1..=self.depth {
             let dir = compiler_dir(&self.root, n);
-            parent = compare(&dir, &generation(&dir, &parent, Entry::Compiler)?)?;
+            let fields = generation(&dir, &parent, Entry::Compiler, self.preparation, n)?;
+            parent = compare(&dir, &fields)?;
         }
         if parent != self.parent_digest {
             return Err(err("independent parent receipt SHA-256 mismatch"));
@@ -328,6 +364,7 @@ impl Chain {
         target: TargetFormat,
         no_cache: bool,
         entry: Entry,
+        preparation: bool,
     ) -> Result<Self, Failure> {
         if !cfg!(all(target_os = "linux", target_arch = "aarch64"))
             || target != TargetFormat::ElfAarch64
@@ -350,6 +387,9 @@ impl Chain {
         let depth = (0..=32)
             .find(|d| compiler_dir(&root, *d) == parent)
             .ok_or_else(|| err("parent must be seed or a numbered compiler"))?;
+        if root.ends_with("preparation-3600") != preparation || (preparation && depth > 2) {
+            return Err(err("wrong preparation root, mode or generation"));
+        }
         let kind = if entry == Entry::Compiler {
             "compiler"
         } else {
@@ -361,6 +401,7 @@ impl Chain {
         let result = Self {
             root,
             depth,
+            preparation,
             entry,
             parent_digest: env::var(PARENT_PIN)
                 .map_err(|_| err(format!("missing {PARENT_PIN}")))?,
@@ -386,7 +427,13 @@ impl Chain {
         fs::write(child.join("inventory.txt"), inventory).map_err(err)?;
         fs::rename(link, child.join("experiment-link.txt")).map_err(err)?;
         fs::rename(image, child.join(name)).map_err(err)?;
-        let fields = generation(child, &self.parent_digest, self.entry)?;
+        let fields = generation(
+            child,
+            &self.parent_digest,
+            self.entry,
+            self.preparation,
+            self.depth + 1,
+        )?;
         checked.check(&fields, inventory)?;
         let bytes = serde_json::to_vec_pretty(&fields).map_err(err)?;
         super::write_atomic(&child.join(RECEIPT), &bytes).map_err(err)?;
@@ -397,6 +444,25 @@ impl Chain {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_prepared_descendants_get_the_long_parent_window() {
+        for preparation in [false, true] {
+            for entry in [Entry::Compiler, Entry::Boot] {
+                for depth in 0..=2 {
+                    let chain = Chain {
+                        root: PathBuf::new(),
+                        depth,
+                        entry,
+                        preparation,
+                        parent_digest: String::new(),
+                    };
+                    let expected = if preparation && depth != 0 { 3600 } else { 900 };
+                    assert_eq!(chain.parent_budget().as_secs(), expected);
+                }
+            }
+        }
+    }
 
     #[test]
     fn receipt_requires_the_audited_inputs_and_executed_image() {
@@ -503,7 +569,8 @@ mod tests {
             fs::write(out.join("compile-report.txt"), b"MIR aac.base-mir/1 3\n").unwrap();
         }
         let record = || {
-            let fields = generation(&dir, &sha256_hex(&seed_bytes), Entry::Compiler).unwrap();
+            let fields =
+                generation(&dir, &sha256_hex(&seed_bytes), Entry::Compiler, false, 1).unwrap();
             let bytes = serde_json::to_vec_pretty(&fields).unwrap();
             fs::write(dir.join(RECEIPT), &bytes).unwrap();
             sha256_hex(&bytes)
@@ -511,6 +578,7 @@ mod tests {
         let chain = Chain {
             root,
             depth: 1,
+            preparation: false,
             entry: Entry::Compiler,
             parent_digest: record(),
         };

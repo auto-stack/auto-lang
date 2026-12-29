@@ -28,6 +28,45 @@ class Controls(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "generation"):
             cycle.cold_command(root, 0, "boot")
 
+    def test_preparation_cannot_use_a_baseline_root_or_sdk(self):
+        root = Path("/example/preparation-3600")
+        for n in (1, 2, 3):
+            for kind in ("compiler", "boot"):
+                cmd = cycle.cold_command(root, n, kind, preparation=True)
+                self.assertEqual(cmd.count("--experiment-preparation"), 1)
+                self.assertNotIn("3600", cmd)
+                self.assertIn("--no-cache", cmd)
+                self.assertEqual(cmd[-1], str(root / f"{kind}-{n}"))
+                with self.assertRaisesRegex(ValueError, "wrong preparation root"):
+                    cycle.check_generation(root, n, kind)
+                with self.assertRaisesRegex(ValueError, "wrong preparation root"):
+                    cycle.cold_command(root.parent, n, kind, preparation=True)
+        with self.assertRaisesRegex(ValueError, "generation"):
+            cycle.cold_command(root, 4, "compiler", preparation=True)
+        with self.assertRaisesRegex(ValueError, "pinned runtime"):
+            cycle.prepare(root, Path("seed"), Path("linker"), preparation=True)
+
+    def test_preparation_identity_and_parent_seconds(self):
+        for n in range(4):
+            key = "parent_compile_seconds" if n else "descendant_compile_seconds"
+            schema = "aace-preparation-generation/1" if n else "aace-preparation-seed/1"
+            expected = 900 if n == 1 else 3600
+            record = dict(schema=schema, preparation={key: expected, "timing_eligible": False})
+            cycle.check_lane_record(record, n, True)
+            baseline = dict(schema="aace-native-generation/2" if n else "aace-native-seed/1")
+            cycle.check_lane_record(baseline, n, False)
+            with self.assertRaisesRegex(ValueError, "baseline"):
+                cycle.check_lane_record(record, n, False)
+            with self.assertRaisesRegex(ValueError, "baseline"):
+                cycle.check_lane_record(dict(baseline, preparation=record["preparation"]), n, False)
+            for change in ({key: 3600 if expected == 900 else 900}, {"timing_eligible": True},
+                           {"timing_eligible": 0}, {"extra": 1}):
+                wrong = dict(record, preparation={**record["preparation"], **change})
+                with self.assertRaisesRegex(ValueError, "preparation"):
+                    cycle.check_lane_record(wrong, n, True)
+            with self.assertRaisesRegex(ValueError, "preparation"):
+                cycle.check_lane_record(baseline, n, True)
+
     def test_invalid_generation_never_pins_parent(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp).resolve()

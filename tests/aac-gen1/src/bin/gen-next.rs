@@ -103,6 +103,9 @@ impl RecoverySeed {
 fn main() {
     let raw_args: Vec<std::ffi::OsString> = std::env::args_os().skip(1).collect();
     if raw_args.first().map(|a| a == "--blake3").unwrap_or(false) {
+        if raw_args.iter().any(|a| a == "--experiment-preparation") {
+            usage();
+        }
         let target = PathBuf::from(raw_args.get(1).cloned().unwrap_or_default());
         match digest_file(&target) {
             Ok(h) => {
@@ -123,6 +126,7 @@ fn main() {
     let mut seed = None;
     let mut seed_hash = None;
     let mut receipt = None;
+    let mut preparation = false;
     let mut explicit_target = false;
     let mut idx = 0usize;
     while idx < raw_args.len() {
@@ -150,6 +154,9 @@ fn main() {
                     .to_owned(),
             );
             idx += 2;
+        } else if arg == "--experiment-preparation" && !preparation {
+            preparation = true;
+            idx += 1;
         } else if arg == "--experiment-parent" && receipt.is_none() {
             receipt = Some(PathBuf::from(
                 raw_args.get(idx + 1).unwrap_or_else(|| usage()),
@@ -182,7 +189,7 @@ fn main() {
         ),
         _ => usage(),
     };
-    if recovery.is_some() && receipt.is_some() {
+    if (recovery.is_some() && receipt.is_some()) || (preparation && receipt.is_none()) {
         usage();
     }
     if build_generator {
@@ -251,7 +258,7 @@ fn main() {
         target,
         no_cache,
         recovery.as_ref(),
-        receipt.as_deref(),
+        receipt.as_deref().map(|file| (file, preparation)),
     ) {
         Ok(summary) => {
             println!("{summary}");
@@ -447,7 +454,7 @@ fn run_for_target(
     target: TargetFormat,
     no_cache: bool,
     recovery: Option<&RecoverySeed>,
-    receipt: Option<&Path>,
+    receipt: Option<(&Path, bool)>,
 ) -> Result<String, (&'static str, String)> {
     if recovery.is_some() && receipt.is_some() {
         return Err((
@@ -474,7 +481,9 @@ fn run_for_target(
     };
 
     let experiment = receipt
-        .map(|file| experiment::Chain::admit(parent, child, file, target, no_cache, entry))
+        .map(|(file, preparation)| {
+            experiment::Chain::admit(parent, child, file, target, no_cache, entry, preparation)
+        })
         .transpose()?;
     let (bridge_exe, bridge_digest, compile, tools) = match &experiment {
         None => prepared_tools(parent, recovery)?,
@@ -611,12 +620,17 @@ fn run_for_target(
             (abc, compile_ms)
         }
     } else {
+        // Only the admitted cold parent may use the separate preparation window.
+        // Keep the original budget for the Bridge, Boot and compiler smoke probe.
+        let compile_budget = experiment
+            .as_ref()
+            .map_or(budget, experiment::Chain::parent_budget);
         compile_project(
             &compile,
             &project,
             &inventory_text,
             child,
-            budget,
+            compile_budget,
             sys_target,
         )?
     };
