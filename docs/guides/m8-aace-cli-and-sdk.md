@@ -103,6 +103,15 @@ python3 -B scripts/aace-module-dependencies.py --check --check-m8-isolation
 python3 -B scripts/test_m8_isolation_audit.py
 ```
 
+M7 的两个 AA2R 制备命令仍从 `ace-a2x-rust` 的同名 example 进入。显式 `cargo run` 会在相同 target 和 profile 下离线制备 `ace-av` 的原生工具。未指定 `ACE_AAC_COLLECTIONS_LIB` 时，显式制备会同时构建 ARM64 运行库。M8 直接启动 `prepare_m7_aa2r` 时只调用同目录的 `prepare_m7_aa2r_native`，并由调用方提供已制备运行库的绝对路径。若只使用 `cargo build`，在同一专树先制备两者，保留这对工具供后续直接调用。
+
+~~~bash
+cargo build --offline --locked -p ace-av --example prepare_m7_aa2r_native --example prepare_m7_aa2r_closure_native
+cargo build --offline --locked -p ace-a2x-rust --example prepare_m7_aa2r --example prepare_m7_aa2r_closure
+~~~
+
+在 Spark 显式运行 `cargo run --offline --locked -p ace-a2x-rust --example prepare_m7_aa2r_closure -- "$AUTO_PLAN_ARTIFACTS/m7-c2-closure"` 后，保留制备工具直至 `cargo test --offline --locked -p ace-a2x-rust --test m7_aa2r_full_closure_recovery` 完成。工作区锁文件是来源摘要的一部分。更换制备工具、审核源码或锁文件需在新目录重新制备。`aa2r-elf-auditor.txt` 绑定同一原生工具的只读 ELF 校验入口，位于零种子快照外，仅记录版本和摘要。测试默认查找同一 profile 下的 `examples/prepare_m7_aa2r_closure_native`。跨目录运行时用 `M7_AA2R_CLOSURE_AUDITOR` 指定该工具的绝对路径。缺件或摘要不符时测试失败，不调用 Cargo 补建工具。
+
 ---
 
 ## 4. 版本升级（v1 → v2）与坏包自动回退操作

@@ -14,8 +14,6 @@
 //!   cargo run --offline --locked -p ace-a2x-rust --example prepare_m7_aa2r_closure -- "$AUTO_PLAN_ARTIFACTS/m7-c2-closure"
 
 use ace_core::runtime_contract::sha256_hex;
-use ace_native::mn_target::TargetDesc;
-use ace_native::platform_io_linux::audit_elf_for_target;
 use std::collections::BTreeMap;
 use std::env;
 use std::fmt::Write as _;
@@ -289,6 +287,7 @@ fn extract_json_string_map(raw: &str, section: &str) -> BTreeMap<String, String>
 
 struct PreparedClosure {
     manifest_raw: String,
+    audit_binding: PathBuf,
     native_aa2r: PathBuf,
     native_aav: PathBuf,
     native_aac: PathBuf,
@@ -394,6 +393,7 @@ fn load_verified_closure() -> PreparedClosure {
     }
 
     PreparedClosure {
+        audit_binding: dir.join("aa2r-elf-auditor.txt"),
         snapshot_ws: dir.join("snapshot-workspace"),
         hirs_dir: dir.join("hirs"),
         fixtures_dir: dir.join("fixtures"),
@@ -488,14 +488,96 @@ fn run_aav_bin(bin: &Path, args: &[String]) -> (i32, String) {
     )
 }
 
+// Re-run the producer's static ELF audit on the bytes under test. The
+// preparation tool has a separate, verification-only dispatch. Missing or
+// stale tools are preparation failures, never requests to rebuild one.
+fn audit_prepared_aa2r(prep: &PreparedClosure, bytes: &[u8], image_sha: &str) {
+    let binding =
+        fs::read_to_string(&prep.audit_binding).expect("prepare M7 C2 with the ELF auditor");
+    let mut lines = binding.lines();
+    assert_eq!(lines.next(), Some("m7.aa2r-elf-auditor/1"));
+    // Select the prebuilt example from the test profile or an explicit
+    // installation. Never interpret a receipt field as an executable path.
+    let tool = env::var_os("M7_AA2R_CLOSURE_AUDITOR")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| {
+            env::current_exe()
+                .expect("locate M7 verifier")
+                .ancestors()
+                .nth(2)
+                .expect("test profile directory")
+                .join("examples/prepare_m7_aa2r_closure_native")
+        });
+    assert!(
+        tool.is_absolute() && tool.is_file(),
+        "missing prepared ELF auditor at {}. Set M7_AA2R_CLOSURE_AUDITOR to its absolute path",
+        tool.display()
+    );
+    let checksum = Command::new("sha256sum")
+        .stdin(fs::File::open(&tool).expect("open prepared auditor"))
+        .output()
+        .expect("hash prepared auditor");
+    assert!(checksum.status.success());
+    let actual = String::from_utf8(checksum.stdout).unwrap();
+    let digest = actual
+        .split_whitespace()
+        .next()
+        .expect("ELF auditor SHA256");
+    assert_eq!(lines.next(), Some(digest), "stale ELF auditor");
+    for source in [
+        "crates/av/examples/prepare_m7_aa2r_closure_native.rs",
+        "crates/native/src/platform_io_linux.rs",
+        "crates/native/src/mn_target.rs",
+        "Cargo.lock",
+    ] {
+        let digest = sha256_hex(&fs::read(repo_root().join(source)).unwrap());
+        assert_eq!(lines.next(), Some(digest.as_str()), "stale {source}");
+    }
+    assert_eq!(lines.next(), None);
+    let audit = Command::new(&tool)
+        .arg("--audit-static-aa2r")
+        .arg(&prep.native_aa2r)
+        .output()
+        .expect("run prepared ELF auditor");
+    assert!(
+        audit.status.success(),
+        "native/aa2r ELF audit: {}",
+        String::from_utf8_lossy(&audit.stderr)
+    );
+    assert_eq!(
+        audit.stdout,
+        format!("m7.aa2r-elf/1 {} {image_sha}\n", bytes.len()).into_bytes()
+    );
+
+    // Same headers and symbols, but a zero e_entry. The original native
+    // auditor must reject this before any application code can be run.
+    let scratch = TempDirGuard::new("zero_entry");
+    let bad = scratch.path().join("aa2r");
+    let mut invalid = bytes.to_vec();
+    invalid[24..32].fill(0);
+    fs::write(&bad, invalid).unwrap();
+    let rejected = Command::new(&tool)
+        .arg("--audit-static-aa2r")
+        .arg(&bad)
+        .output()
+        .expect("audit corrupt ELF");
+    assert!(!rejected.status.success() && rejected.stdout.is_empty());
+    assert!(
+        String::from_utf8_lossy(&rejected.stderr).contains("invalid page size or entry alignment"),
+        "wrong rejection: {}",
+        String::from_utf8_lossy(&rejected.stderr)
+    );
+}
+
 #[test]
 fn v01_aa2r_static_elf64_and_large_closure_bounds_negatives() {
     let prep = load_verified_closure();
 
     // 1. Audit native static ELF64 AArch64 `aa2r` binary: 0 PT_INTERP, 0 PT_DYNAMIC, 0 forbidden symbols.
     let aa2r_bytes = fs::read(&prep.native_aa2r).expect("read native aa2r");
+    let image_sha = sha256_hex(&aa2r_bytes);
     assert_eq!(
-        sha256_hex(&aa2r_bytes),
+        image_sha,
         extract_json_string(&prep.manifest_raw, "aa2r_sha256").unwrap(),
         "native/aa2r sha256 mismatch vs manifest"
     );
@@ -504,9 +586,7 @@ fn v01_aa2r_static_elf64_and_large_closure_bounds_negatives() {
         extract_json_u64(&prep.manifest_raw, "aa2r_bytes").unwrap(),
         "native/aa2r byte size mismatch vs manifest"
     );
-    let entry = audit_elf_for_target(TargetDesc::LINUX_AARCH64, &aa2r_bytes, 4096)
-        .expect("native/aa2r must be a clean static ELF64 AArch64 executable");
-    assert!(entry != 0, "native/aa2r entry address must be non-zero");
+    audit_prepared_aa2r(&prep, &aa2r_bytes, &image_sha);
 
     let ph_out = Command::new("readelf")
         .args(["-l", "-d"])
