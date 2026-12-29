@@ -660,11 +660,11 @@ fn build_root_from_program(
     let entry_defs = entry_defs(&program);
     // An assets-only host lends read-only input. The validation wrapper
     // need not coordinate irreversible effects from unrelated services.
-    let age_only = (host.uses_assets() || host.uses_graphics())
-        && host
-            .services
-            .iter()
-            .all(|id| *id >= crate::acmod_host::LEGACY_SERVICE_COUNT);
+    let age_services = host.services.iter().all(|&id| {
+        let service = &crate::acmod_host::SERVICES[id as usize];
+        crate::acmod_host::age_service_id(service.symbol).is_some()
+    });
+    let age_only = !host.services.is_empty() && age_services;
     let mut entries = Vec::with_capacity(entry_defs.len());
     for (ordinal, (kind, def_id, msg, payload)) in entry_defs.into_iter().enumerate() {
         let func = module
@@ -695,10 +695,7 @@ fn build_root_from_program(
         if packed_scene
             && (!msg.as_deref().is_some_and(|name| {
                 ace_core::source::age_package::w2::matches_event_payload(name, &payload)
-            }) || host
-                .services
-                .iter()
-                .any(|id| *id < crate::acmod_host::LEGACY_SERVICE_COUNT))
+            }) || !age_services)
         {
             return Err(MnError::Unsupported(
                 "acmod.w2.payload",
