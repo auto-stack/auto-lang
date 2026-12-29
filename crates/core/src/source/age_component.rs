@@ -1251,8 +1251,7 @@ fn desugar_widget_src(src: &str) -> Result<String, Vec<Diagnostic>> {
 // 组件 msg（前缀 `St_`），handler 同前缀并重写体内 `.field` → `.st_field`；
 // 组件侧 `.store.field` 读/写改写成 `.st_field`。
 //
-// 具名边界（不静默丢行为）：`store.<Msg>(…)` 方法调度、未知 store 字段、多个
-// store 声明在接线完成前都具名拒。
+// 同名字段按 Store 类型限定。跨 Store 读写须有明确归属，不能默认选第一项。
 
 fn store_field_prefixed(name: &str) -> String {
     format!("st_{name}")
@@ -1287,9 +1286,8 @@ struct StoreFieldMap<'a> {
     /// Fields of the Store whose body is being rewritten.
     names: &'a [(String, String)],
     local_names: &'a [String],
-    /// Every Store field of the unit, consulted when `names` does not own the
-    /// field: `.store.<field>` and `<Store>.<field>` route by field ownership.
-    all: &'a [(String, String)],
+    /// Positional peers of store_names. A qualified read must check its owner.
+    maps: &'a [Vec<(String, String)>],
     /// Names of the Stores bound by this unit, for `<Store>.<field>` reads.
     store_names: &'a [String],
 }
@@ -1304,7 +1302,14 @@ impl StoreFieldMap<'_> {
 
     /// The checked-model field behind `.store.<field>` / `<Store>.<field>`.
     fn owned(&self, name: &str) -> Option<&str> {
-        self.all
+        let mut hits = self.maps.iter().flatten().filter(|(field, _)| field == name);
+        let (_, field) = hits.next()?;
+        hits.next().is_none().then_some(field.as_str())
+    }
+
+    fn named(&self, owner: &str, name: &str) -> Option<&str> {
+        let index = self.store_names.iter().position(|store| store == owner)?;
+        self.maps[index]
             .iter()
             .find(|(field, _)| field == name)
             .map(|(_, field)| field.as_str())
@@ -1332,9 +1337,11 @@ fn rewrite_store_expr(e: &mut Expr, map: &StoreFieldMap<'_>) -> Result<(), Vec<D
                 }
                 return Ok(());
             }
-            if matches!(&base.kind, ExprKind::Var(v) if map.is_store_name(&v.name)) {
-                // `<Store>.<field>`: a read of a bound Store, named or not.
-                let Some(prefixed) = map.owned(&name.name) else {
+            if matches!(&base.kind, ExprKind::Var(v) if map.is_store_name(&v.name))
+                || matches!(&base.kind, ExprKind::Field { base: recv, name: store }
+                    if map.is_store_name(&store.name) && matches!(&recv.kind, ExprKind::Var(v) if v.name == "self"))
+            {
+                let Some(prefixed) = map.named(&store_name_of(base), &name.name) else {
                     return Err(vec![text_diag(
                         "source.age.component-unsupported",
                         format!(
@@ -1479,7 +1486,12 @@ fn rewrite_store_stmts(
             ComponentStmt::Assign(a) => {
                 if (a.field == "store" || map.is_store_name(&a.field)) && !a.path.is_empty() {
                     let target = &a.path[0];
-                    let Some(prefixed) = map.owned(&target.name) else {
+                    let resolved = if a.field == "store" {
+                        map.owned(&target.name)
+                    } else {
+                        map.named(&a.field, &target.name)
+                    };
+                    let Some(prefixed) = resolved else {
                         return Err(vec![text_diag(
                             "source.age.component-unsupported",
                             format!(
@@ -3103,7 +3115,14 @@ pub(crate) fn inline_store_decl_with_helpers(
     }
     // 字段映射：组件已有**同名字段** = 作者刻意镜像（016 App 的 dark_mode 镜像
     // store 同名状态）——直接复用该字段；否则加 `st_` 前缀新字段。前缀名相撞
-    // （与组件字段或另一个 Store 的同名字段）仍具名拒（不静默覆盖）。
+    // 重名时按声明类型隔离，长度前缀消除 Store 名和字段名中下划线的歧义。
+    // 无歧义字段保留旧 ABI，组件自身同名镜像只在唯一归属时复用。
+    let mut owners = std::collections::BTreeMap::new();
+    for store in &node.stores {
+        for field in &store.fields {
+            *owners.entry(field.name.as_str()).or_insert(0usize) += 1;
+        }
+    }
     let local_names: Vec<String> = if imported {
         node.fields.iter().map(|field| field.name.clone()).collect()
     } else {
@@ -3114,12 +3133,18 @@ pub(crate) fn inline_store_decl_with_helpers(
     for store in &node.stores {
         let mut map = Vec::new();
         for f in &store.fields {
-            if !imported && node.fields.iter().any(|cf| cf.name == f.name) {
+            let shared = owners[f.name.as_str()] > 1;
+            if !shared && !imported && node.fields.iter().any(|cf| cf.name == f.name) {
                 map.push((f.name.clone(), f.name.clone()));
                 all.push((f.name.clone(), f.name.clone()));
                 continue;
             }
-            let prefixed = store_field_prefixed(&f.name);
+            let prefixed = if shared {
+                let owner = &store.name.name;
+                format!("st_{}_{owner}_{}", owner.len(), f.name)
+            } else {
+                store_field_prefixed(&f.name)
+            };
             if node.fields.iter().any(|cf| cf.name == prefixed) {
                 return Err(vec![text_diag(
                     "source.age.component-unsupported",
@@ -3134,7 +3159,9 @@ pub(crate) fn inline_store_decl_with_helpers(
             nf.name = prefixed.clone();
             node.fields.push(nf);
             map.push((f.name.clone(), prefixed.clone()));
-            all.push((f.name.clone(), prefixed));
+            if !shared {
+                all.push((f.name.clone(), prefixed));
+            }
         }
         if let Some(binding) = node
             .imported_stores
@@ -3145,6 +3172,7 @@ pub(crate) fn inline_store_decl_with_helpers(
         }
         maps.push(map);
     }
+    drop(owners);
     let widget_own_msgs: Vec<String> = node.messages.iter().map(|m| m.name.clone()).collect();
     let mut store_msgs: Vec<(String, String)> = Vec::new();
     let mut store_bodies: Vec<(String, Vec<ComponentStmt>, Vec<(String, Span)>)> = Vec::new();
@@ -3218,7 +3246,7 @@ pub(crate) fn inline_store_decl_with_helpers(
         let store_fields = StoreFieldMap {
             names: &maps[index],
             local_names: &[],
-            all: &all,
+            maps: &maps,
             store_names: &store_names,
         };
         for h in &store.handlers {
@@ -3566,7 +3594,7 @@ pub(crate) fn inline_store_decl_with_helpers(
     let widget_fields = StoreFieldMap {
         names: &all,
         local_names: &local_names,
-        all: &all,
+        maps: &maps,
         store_names: &store_names,
     };
     for h in &mut node.handlers {
