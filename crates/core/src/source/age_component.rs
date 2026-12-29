@@ -11958,8 +11958,15 @@ fn derive_event_items(
         let mut merged: Vec<ComponentHandler> = Vec::with_capacity(node.handlers.len());
         for handler in node.handlers.drain(..) {
             if let Some(existing) = merged.iter_mut().find(|m| m.msg == handler.msg) {
-                if existing.params != handler.params
-                    || existing.param_annotations != handler.param_annotations
+                // Source locations differ by construction. Compare the
+                // actual binding names and types, including omitted types.
+                let names_match = existing.params.iter().map(|p| &p.0)
+                    .eq(handler.params.iter().map(|p| &p.0));
+                let annotations_match = existing.param_annotations.iter()
+                    .map(|a| a.as_ref().map(|p| &p.0))
+                    .eq(handler.param_annotations.iter().map(|a| a.as_ref().map(|p| &p.0)));
+                if !names_match
+                    || !annotations_match
                     || existing.empty_params != handler.empty_params
                     || existing.unprojected_body
                     || handler.unprojected_body

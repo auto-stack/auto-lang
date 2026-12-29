@@ -419,3 +419,48 @@ fn p981_event_a_cross_component_payload_does_not_block_unit_dispatch() {
         "node B declares Add(str) but does not handle it; A's unit dispatch stays legal: {out:?}"
     );
 }
+
+/// A root handler pair may share a payload binding even though its source
+/// spans necessarily differ. Distinct binding names, optionality and types
+/// still reject instead of silently discarding one of the bodies.
+#[test]
+fn root_handler_merge_compares_binders_without_their_source_spans() {
+    use ace_core::source::age_package::compile_age_package_event_program;
+
+    let compile = |x: &str, y: &str| {
+        let source = format!(
+            r#"widget App {{
+    model {{ var total int = 0 }}
+    msg Msg {{ Add(int) }}
+    on {{
+        .Add({x}) -> {{ .total = .total + v }}
+        .Add({y}) -> {{ .total = .total * 3 }}
+    }}
+    view {{ text "count" {{}} }}
+}}"#
+        );
+        compile_age_package_event_program(
+            &[input(&source)],
+            "app::main",
+            LegacyWidgetAlias::Accept,
+            &[PACKAGES_CAPABILITY.to_owned()],
+            None,
+            true,
+        )
+    };
+    for payload in ["v", "v int"] {
+        let root = compile(payload, payload).expect("identical binder names and types");
+        assert!(root.absent_handlers.is_empty());
+        assert_eq!(root.handlers.len(), 1);
+        assert_eq!(root.handlers[0].msg, "Add");
+    }
+    for (first, second, expected) in [
+        ("v", "w", "source.age.component-duplicate"),
+        ("v", "", "source.age.component-duplicate"),
+        ("v", "v int", "source.age.component-duplicate"),
+        ("v int", "v str", "source.age.handler-parameter-type"),
+    ] {
+        let diagnostics = compile(first, second).err().expect("different binders");
+        assert_eq!(diagnostics[0].code, expected);
+    }
+}
