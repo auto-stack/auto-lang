@@ -35,6 +35,7 @@ use std::path::Path;
 pub mod generated_world;
 pub mod release;
 mod static_link;
+mod static_units;
 
 /// Numbers the scratch dirs of one process so two concurrent builds
 /// never share one.
@@ -776,7 +777,11 @@ fn build_root_from_program(
 
     // Cells: read back through one entry each; no module data object. The
     // root layout (cell offsets, str pairs, epoch region) is the module's.
-    let root_layout = crate::acmod_state::layout(&module)?;
+    let root_layout = if static_link {
+        crate::acmod_state::static_layout(&module)?
+    } else {
+        crate::acmod_state::layout(&module)?
+    };
     let mut cells = Vec::with_capacity(program.cell_names.len());
     for (index, cell_name) in program.cell_names.iter().enumerate() {
         let ordinal = module
@@ -811,6 +816,19 @@ fn build_root_from_program(
 
     let units = ace_av::cache::split_units(&module)
         .map_err(|e| MnError::Unsupported("component-units", e))?;
+    let (units, list_users) = if static_link {
+        let mut roots = entries.iter().map(|e| e.def_id.as_str()).collect::<Vec<_>>();
+        roots.extend(program.scene_values.iter().map(|r| r.def_id.as_str()));
+        roots.extend(program.batch_values.iter().map(|r| r.def_id.as_str()));
+        roots.extend(graphics_hook.iter().map(|(_, id)| id.as_str()));
+        roots.extend(module.init.iter().map(|&i| module.funcs[i as usize].name.as_str()));
+        if let Some(entry) = module.funcs.get(module.entry as usize) {
+            roots.push(&entry.name);
+        }
+        static_units::reachable(units, &roots, &root_layout)
+    } else {
+        (units, Default::default())
+    };
     let mut objects: Vec<ObjectInput> = Vec::with_capacity(units.len() + 3);
     let console = static_link && module.host_imports.iter()
         .any(|import| import.symbol.starts_with("auto.console."));
@@ -821,20 +839,25 @@ fn build_root_from_program(
         });
     }
     // PLAN-1172: the units share one host context while they lower.
-    let emitted_units = crate::acmod_host::with_context(&host, root_layout.host_off, || {
-        units
-            .iter()
-            // PLAN-1190: a unit with error edges catches its guarded
-            // failures; every other unit keeps its frozen emission.
-            .map(|unit| {
-                emit::emit_stateful_unit_with_console(
-                    unit,
-                    crate::collections_lower::module_has_error_edges(unit),
-                    console,
-                )
-            })
-            .collect::<Result<Vec<_>, MnError>>()
-    })?;
+    let emitted_units = crate::acmod_host::with_snapshot_context(
+        &host,
+        root_layout.host_off,
+        static_link && root_layout.list_count != 0,
+        || {
+            units
+                .iter()
+                // PLAN-1190: a unit with error edges catches its guarded
+                // failures; every other unit keeps its frozen emission.
+                .map(|unit| {
+                    emit::emit_stateful_unit_with_console(
+                        unit,
+                        crate::collections_lower::module_has_error_edges(unit),
+                        console,
+                    )
+                })
+                .collect::<Result<Vec<_>, MnError>>()
+        },
+    )?;
     for emitted in emitted_units {
         objects.push(ObjectInput {
             name: emitted.symbol.clone(),
@@ -863,6 +886,9 @@ fn build_root_from_program(
             })?;
         let mut transaction = entry_host(&module, &host, &root_layout, &entry.def_id, entry.kind)?;
         transaction.observe = static_link;
+        if static_link && entry.kind == AcmodEntryKind::Handler && list_users.contains(&entry.def_id) {
+            transaction.lists = true;
+        }
         let bytes = crate::acmod_state::emit_entry_wrapper_coff(
             &module,
             &target,

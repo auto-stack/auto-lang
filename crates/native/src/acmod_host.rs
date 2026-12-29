@@ -1405,7 +1405,7 @@ pub fn profile(module: &MirModule) -> Profile {
 thread_local! {
     // The root build sets it for the duration of unit emission: the
     // lowering of one function-unit cannot see the other units.
-    static CONTEXT: std::cell::RefCell<Option<(Profile, u32)>> =
+    static CONTEXT: std::cell::RefCell<Option<(Profile, u32, bool)>> =
         const { std::cell::RefCell::new(None) };
 }
 
@@ -1416,10 +1416,31 @@ thread_local! {
 /// not derive it from the unit: a unit holds one function, so its queue
 /// capacity — and everything placed after the queue — can differ.
 pub fn with_context<R>(profile: &Profile, host_off: u32, f: impl FnOnce() -> R) -> R {
-    CONTEXT.with(|c| c.replace(Some((profile.clone(), host_off))));
-    let out = f();
-    CONTEXT.with(|c| c.borrow_mut().take());
-    out
+    with_snapshot_context(profile, host_off, false, f)
+}
+
+pub(crate) fn with_snapshot_context<R>(
+    profile: &Profile,
+    host_off: u32,
+    lists: bool,
+    f: impl FnOnce() -> R,
+) -> R {
+    struct Reset(Option<(Profile, u32, bool)>);
+    impl Drop for Reset {
+        fn drop(&mut self) {
+            CONTEXT.with(|c| c.replace(self.0.take()));
+        }
+    }
+    let _reset = Reset(CONTEXT.with(|c| c.replace(Some((profile.clone(), host_off, lists)))));
+    f()
+}
+
+pub(crate) fn list_snapshots() -> bool {
+    CONTEXT.with(|c| {
+        c.borrow()
+            .as_ref()
+            .is_some_and(|(p, _, lists)| p.uses_host() || *lists)
+    })
 }
 
 /// Whether the export `symbol` can reach a pending call under the current
@@ -1428,24 +1449,37 @@ pub fn symbol_suspends(symbol: &str) -> bool {
     CONTEXT.with(|c| {
         c.borrow()
             .as_ref()
-            .is_some_and(|(p, _)| p.suspend_symbols.contains(symbol))
+            .is_some_and(|(p, _, _)| p.suspend_symbols.contains(symbol))
     })
 }
 
 /// Whether the current context carries a host table at all.
 pub fn host_present() -> bool {
-    CONTEXT.with(|c| c.borrow().as_ref().is_some_and(|(p, _)| p.uses_host()))
+    CONTEXT.with(|c| c.borrow().as_ref().is_some_and(|(p, _, _)| p.uses_host()))
 }
 
 /// The host region's offset in the module's root layout under the current
 /// context (`None` outside a root build).
 pub fn host_offset() -> Option<u32> {
-    CONTEXT.with(|c| c.borrow().as_ref().map(|(_, offset)| *offset))
+    CONTEXT.with(|c| c.borrow().as_ref().map(|(_, offset, _)| *offset))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn static_lists_need_retirement_without_a_host_table() {
+        let empty = Profile::default();
+        assert!(!list_snapshots());
+        with_snapshot_context(&empty, 0, true, || {
+            assert!(!host_present());
+            assert!(list_snapshots());
+            with_context(&empty, 0, || assert!(!list_snapshots()));
+            assert!(list_snapshots());
+        });
+        assert!(!list_snapshots());
+    }
 
     #[test]
     fn table_contract_preserves_legacy_tiers_and_admits_image2d_table_v5() {

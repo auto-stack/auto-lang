@@ -159,7 +159,8 @@ pub struct Layout {
     /// only in a module that touches a host service.
     pub host_off: u32,
     /// PLAN-1172: the list-cell snapshot region (one 16-byte image per
-    /// list cell) and its offset table; present only with a host table.
+    /// list cell) and its offset table. Static roots also need this
+    /// when a handler fails without ever reaching a host service.
     pub list_snap_off: u32,
     pub list_count: u32,
     pub total: u32,
@@ -569,7 +570,11 @@ pub(crate) fn needs_collections(module: &MirModule) -> bool {
     list_global || collection_host || collection_instr
 }
 
-/// Compute the root layout of `module`.
+/// Static roots must be able to restore lists after a failed dispatch.
+pub(crate) fn static_layout(module: &MirModule) -> Result<Layout, MnError> {
+    root_layout(module, true, false)
+}
+
 pub fn layout(module: &MirModule) -> Result<Layout, MnError> {
     root_layout(module, false, false)
 }
@@ -3870,6 +3875,14 @@ mod tests {
         assert!(layout.cells[0].is_list, "the slot is a collections Cell");
         assert!(layout.cells[0].carrier.is_none(), "no scalar carrier");
         assert!(!layout.cells[0].is_str);
+
+        let transactional = static_layout(&mir).unwrap();
+        assert_eq!(layout.list_count, 0);
+        assert_eq!(transactional.list_count, 1);
+        assert_eq!(transactional.host_off, 0);
+        assert_eq!(transactional.cells[0].offset, layout.cells[0].offset);
+        assert_eq!(transactional.list_snap_off, layout.total);
+        assert_eq!(transactional.total, layout.total + LIST_CELL_BYTES + 8);
     }
 
     /// PLAN-1167 T-01a: an element shape the host cannot read back is refused

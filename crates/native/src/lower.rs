@@ -6025,16 +6025,16 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                     self.fb.switch_to_block(drop_old);
                     self.fb.seal_block(drop_old);
                     // PLAN-1172: under an open list snapshot the old node
-                    // is retired, not freed. Only a module with a host table
-                    // opens one; every other module keeps its exact imports.
-                    let host_table = crate::acmod_host::host_present();
+                    // is retired, not freed. A static handler may also open
+                    // a snapshot to roll back a failed nested dispatch.
+                    let snapshots = crate::acmod_host::list_snapshots();
                     if std::env::var("ACE_DUMP_MIR").is_ok() {
                         eprintln!(
-                            "LIST-DROP host_table={host_table} symbol={}",
-                            list_drop_symbol(host_table)
+                            "LIST-DROP snapshots={snapshots} symbol={}",
+                            list_drop_symbol(snapshots)
                         );
                     }
-                    let drop = self.rt_ref(list_drop_symbol(host_table), &[types::I64], &[])?;
+                    let drop = self.rt_ref(list_drop_symbol(snapshots), &[types::I64], &[])?;
                     self.fb.ins().call(drop, &[address]);
                     self.copy_cell(src_addr, address);
                     let flags = MemFlags::new();
@@ -12164,14 +12164,10 @@ fn trace_call_sig(conv: cranelift_codegen::isa::CallConv) -> cranelift_codegen::
     }
 }
 
-/// PLAN-1172: the runtime entry a root list's replaced node is dropped
-/// through. Only a module with a host table opens list snapshots (its
-/// suspend-capable entries), so only such a module retires the node; every
-/// other module keeps the drop it always had. (The build installs its
-/// context for EVERY module, with offset 0 when there is no table — so the
-/// test is `host_present`, never `host_offset().is_some()`.)
-pub(crate) fn list_drop_symbol(host_table: bool) -> &'static str {
-    if host_table {
+/// A root with list snapshots must retire replaced nodes until commit.
+/// This includes static list handlers even in the absence of a host table.
+pub(crate) fn list_drop_symbol(snapshots: bool) -> &'static str {
+    if snapshots {
         "mn_coll_drop_deferred"
     } else {
         "mn_coll_drop"
