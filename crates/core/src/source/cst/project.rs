@@ -1132,6 +1132,7 @@ pub(crate) fn is_record_transform(kind: &SourceAnnotationKind) -> bool {
             | SourceAnnotationKind::CtGetters { .. }
             | SourceAnnotationKind::CtSetters { .. }
             | SourceAnnotationKind::CtMethods { .. }
+            | SourceAnnotationKind::CtMerge { .. }
             | SourceAnnotationKind::CtFrom { .. }
     )
 }
@@ -10995,14 +10996,14 @@ impl<'a> Engine<'a> {
                     "source.attribute-position",
                     "`async` marks a function and takes no arguments".into(),
                 ))
-            } else if name == "ct_from" && !package {
+            } else if matches!(name.as_str(), "ct_from" | "ct_merge") && !package {
                 Some((
                     "source.attribute-position",
-                    "`ct_from` requires an Auto package module".into(),
+                    format!("`{name}` requires an Auto package module"),
                 ))
             } else if matches!(
                 name.as_str(),
-                "ct_fields" | "ct_getters" | "ct_setters" | "ct_methods" | "ct_from"
+                "ct_fields" | "ct_getters" | "ct_setters" | "ct_methods" | "ct_merge" | "ct_from"
             ) && (self.cx.profile != SourceProfile::Auto
                 || self.cx.age_face
                 || !av_visible
@@ -11019,6 +11020,7 @@ impl<'a> Engine<'a> {
                     | "ct_getters"
                     | "ct_setters"
                     | "ct_methods"
+                    | "ct_merge"
                     | "ct_from"
                     | "api"
                     | "export"
@@ -11217,8 +11219,14 @@ impl<'a> Engine<'a> {
             ));
         };
         let kind = match name {
-            "ct_fields" | "ct_getters" | "ct_setters" | "ct_methods" | "ct_from" => {
+            "ct_fields" | "ct_getters" | "ct_setters" | "ct_methods" | "ct_merge" | "ct_from" => {
                 let values = self.annotation_values(args);
+                if name == "ct_merge" && values.len() > 2 + 4 * 8 {
+                    return Err(error(
+                        "source.cte.budget",
+                        "`ct_merge` permits at most eight components",
+                    ));
+                }
                 if name == "ct_methods" && values.len() > 9 {
                     return Err(error(
                         "source.cte.budget",
@@ -11246,6 +11254,9 @@ impl<'a> Engine<'a> {
                             "ct_methods" => {
                                 "`ct_methods` expects a name and one or more input names"
                             }
+                            "ct_merge" => {
+                                "`ct_merge` expects two names and groups of four component strings"
+                            }
                             "ct_from" => "`ct_from` expects three positional string literals",
                             _ => "`ct_fields` expects positional string literals",
                         },
@@ -11253,6 +11264,7 @@ impl<'a> Engine<'a> {
                 };
                 if (matches!(name, "ct_getters" | "ct_setters") && values.len() != 1)
                     || (name == "ct_methods" && values.len() < 2)
+                    || (name == "ct_merge" && (values.len() < 6 || (values.len() - 2) % 4 != 0))
                     || (name == "ct_from" && values.len() != 3)
                 {
                     return Err(bad_arg());
@@ -11285,6 +11297,25 @@ impl<'a> Engine<'a> {
                         SourceAnnotationKind::CtMethods {
                             output: names.next().ok_or_else(bad_arg)?,
                             inputs: names.collect(),
+                        }
+                    }
+                    "ct_merge" => {
+                        let mut names = templates.into_iter();
+                        let output = names.next().ok_or_else(bad_arg)?;
+                        let method = names.next().ok_or_else(bad_arg)?;
+                        let mut components = Vec::new();
+                        while let Some(import) = names.next() {
+                            components.push([
+                                import,
+                                names.next().ok_or_else(bad_arg)?,
+                                names.next().ok_or_else(bad_arg)?,
+                                names.next().ok_or_else(bad_arg)?,
+                            ]);
+                        }
+                        SourceAnnotationKind::CtMerge {
+                            output,
+                            method,
+                            components,
                         }
                     }
                     "ct_from" => {

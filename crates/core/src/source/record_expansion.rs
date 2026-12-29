@@ -8,7 +8,12 @@ use ace_syntax_runtime::program::Matcher;
 use std::collections::BTreeSet;
 
 mod bodies;
+mod components;
 mod getters;
+mod merge_bodies;
+mod selection;
+
+pub(super) use components::merge;
 mod setters;
 #[cfg(test)]
 mod tests;
@@ -102,6 +107,22 @@ pub(super) struct MethodRules {
     pub getter: Option<(String, Span)>,
     pub setter: Option<(String, Span)>,
     pub body: Option<BodyRule>,
+    pub merge: Option<MergeRule>,
+}
+
+pub(super) struct MergeRule {
+    output: String,
+    method: String,
+    pub components: Vec<Component>,
+    pub span: Span,
+}
+
+pub(super) struct Component {
+    pub input: String,
+    priority: f32,
+    replace: bool,
+    support: bool,
+    deps: Vec<String>,
 }
 
 pub(super) struct BodyRule {
@@ -117,6 +138,7 @@ impl MethodRules {
             .or(self.setter.as_ref())
             .map(|a| a.1)
             .or_else(|| self.body.as_ref().map(|b| b.span))
+            .or_else(|| self.merge.as_ref().map(|m| m.span))
     }
 
     // Each local round after the first sees only the composed method.
@@ -219,7 +241,7 @@ pub(super) fn declare(
     capabilities: &[String],
     package: bool,
 ) -> Result<Vec<Output>, Diagnostic> {
-    use SourceAnnotationKind::{CtFields, CtFrom, CtGetters, CtMethods, CtSetters};
+    use SourceAnnotationKind::{CtFields, CtFrom, CtGetters, CtMerge, CtMethods, CtSetters};
     let mut requests = Vec::new();
     let mut methods = std::collections::BTreeMap::<&String, MethodRules>::new();
     let mut owners = BTreeSet::new();
@@ -239,6 +261,14 @@ pub(super) fn declare(
                     inputs: inputs.clone(),
                     span: a.span,
                 });
+            }
+            CtMerge {
+                output,
+                method,
+                components,
+            } => {
+                methods.entry(&a.declaration).or_default().merge =
+                    Some(components::parse(output, method, components, a.span)?);
             }
             CtFields { .. } | CtFrom { .. } => {
                 if !owners.insert(&a.declaration) {
@@ -300,12 +330,30 @@ pub(super) fn declare(
                 )
             })?;
         let mut rules = methods.remove(&attr.declaration).unwrap_or_default();
-        if let Some(body) = &rules.body {
+        if let Some(merge) = &rules.merge {
+            if !matches!(&attr.kind, CtFrom { .. }) || rules.body.is_some() {
+                return Err(error(
+                    "source.cte.record",
+                    "ct_merge requires ct_from and cannot be combined with ct_methods",
+                    merge.span,
+                ));
+            }
+        }
+        if let Some(site) = rules
+            .body
+            .as_ref()
+            .map(|b| b.span)
+            .or_else(|| rules.merge.as_ref().map(|m| m.span))
+        {
             if !capabilities.iter().any(|c| c == super::METHOD_CAPABILITY) {
                 return Err(error(
                     "source.cte.method-capability",
-                    "ct_methods requires cte.meta.methods/v1",
-                    body.span,
+                    if rules.merge.is_some() {
+                        "ct_merge requires cte.meta.methods/v1"
+                    } else {
+                        "ct_methods requires cte.meta.methods/v1"
+                    },
+                    site,
                 ));
             }
         }

@@ -50,6 +50,13 @@ pub enum SourceAnnotationKind {
         output: String,
         inputs: Vec<String>,
     },
+    /// One output and one method signature shared by imported components.
+    CtMerge {
+        output: String,
+        method: String,
+        /// Import, priority, mode and direct dependencies, in source order.
+        components: Vec<[String; 4]>,
+    },
     /// Local spelling of an imported record, then output name templates.
     CtFrom {
         input: String,
