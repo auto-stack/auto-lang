@@ -460,7 +460,9 @@ fn p981_age_package_grammar_id_is_frozen() {
         // PLAN-1350: the `use.web <fn>[, <fn>] from "<path>"` import arm
         // (`age-use-web-fn-item` / `age-use-web-fn-tail`) is age-package only;
         // every other frozen profile keeps its ID. 572ce679… → this value.
-        "93ad28e8d7cf71c280eef4edc45d67c9f5d9abc2399d4e6d151c0781cdecbe48"
+        // PLAN-1526 (ded52db0e2/34e632de78): named and package-root `pac.`
+        // imports expand age-package; 93ad28e8… → this value.
+        "1f73fbde8c6ccb570080b1c70745de3c1c333a02289fbe30560a8780c6c86717"
     );
 
     let prior_names = include_str!("../../../../grammars/auto-source.at")
@@ -471,8 +473,10 @@ fn p981_age_package_grammar_id_is_frozen() {
     assert_eq!(
         prior.identity.grammar_id.0.to_string(),
         // PLAN-1350: same renamed-field replay now carries the Web function
-        // import arm as well. 07ee56a6… → this value.
-        "812afaa3c77167705f35c0dfa44008eb4cc9fc50cacb26a0f433a79964a2a058"
+        // import arm as well. 07ee56a6… → 812afaa3….
+        // PLAN-1526 (ded52db0e2/34e632de78): same renamed-field replay now
+        // carries the named and package-root `pac.` imports as well.
+        "490894ecd28b5946ceac46c25087c28d66998414ee509228913727fc0c02c046"
     );
 
     use ace_core::source::cst::FrontBudget;

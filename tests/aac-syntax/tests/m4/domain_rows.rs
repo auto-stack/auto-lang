@@ -1170,31 +1170,33 @@ pub(crate) fn config_readback(label: &str) -> (String, String) {
 #[test]
 fn plan1457_c01_custom_identity_bytes_are_pinned_to_the_pre_split_rendering() {
     // SHA-256 of `profile_identity.at` as rendered by the assembler (updated for
-    // PLAN-1508 `AUTO_PARSER_COMMIT = 58dfaa8437e86ce0dab69cc2ab81883684975d03`).
+    // PLAN-1508 `AUTO_PARSER_COMMIT = 58dfaa8437e86ce0dab69cc2ab81883684975d03`
+    // and PLAN-1526 `ded52db0e2`/`34e632de78`
+    // `GRAMMAR_SOURCE_SHA256 = 1c79dc913383b1ca0564892f26d2f9bb6a727d4c0aeb4b724102550ccc50aa03`).
     let pinned: [(&str, &str); 6] = [
         (
             "conf-a",
-            "7d81a76aa6f5c5c422c4197b02855b3743b93f87de24416ffc96880e07e5d2bf",
+            "66984aa5d4c9187c611187b5daaf70e37a276353f06244b4cbf829ce7a7dfc58",
         ),
         (
             "conf-b",
-            "2600d25eb87b857e9964e5202426a79629a2425b342e5a6db08fddbb1db5231b",
+            "250a53ebd1b52662368e42413f0e5de7b0988a53020e2aea3a331901223cdaff",
         ),
         (
             "cus-a",
-            "3f18f7f84a4ccde5bcc4a2a6a8a9e9cf533b411310e27ef2551a1b45a547a6ae",
+            "80a91159c7c66eaae91cc65f9293eaf55b3939c6382a4e2da4895d2dc0e17368",
         ),
         (
             "cus-b",
-            "6322c32d0bf7914c00d0cbeb3fe33f6307eb4aaec0b836b96f052dedb57a3ad6",
+            "fc1a8682e957453591b1b7dae9292092ba24717c3e0130cc9b013d4dac6f2bfa",
         ),
         (
             "ui-component",
-            "53531dd238f3ddc74a323d96551c4659547829715b7b8ab390e0f49c346268a4",
+            "a60857eac7ff49108946b3ec78fcfd50f94ceb59a7519ea2a1d31e3497b354e3",
         ),
         (
             "mini-age",
-            "b6add5c896e345a1e9196d38bbbedd47bbd1aa2b5fbb7ab4b5b4bfb06c40f8bf",
+            "097ca20b2075c3eda935316fa4d7880a96a03224025da0b3f72f35e7f6f0509d",
         ),
     ];
     for (label, expected) in pinned {
