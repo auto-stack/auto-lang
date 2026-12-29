@@ -19,6 +19,7 @@ use app.binding.bind_budget
 use app.binding.bind_duplicate
 use app.binding.bind_immutable
 use app.binding.bind_import_cycle
+use app.binding.unsupported_package_path
 use app.binding.bind_instance_inputs
 use app.binding.bind_module
 use app.binding.bind_private
@@ -253,6 +254,7 @@ fn diagnostic_stage(code int) Str {
     if (code == bind_module()) { return " resolve the module or member it names does not exist" }
     if (code == bind_private()) { return " resolve the name is private to its module" }
     if (code == bind_import_cycle()) { return " resolve the module imports form a cycle" }
+    if (code == unsupported_package_path()) { return " resolve nested package imports exceed this source profile" }
     if (code == source_unresolved()) { return " resolve the declaration has no definition" }
     if (code == nested_fn_capture()) { return " resolve a nested named function cannot capture an outer local" }
     if (code == instances_bound()) { return " resolve the type argument does not declare the spec as a witness" }
@@ -336,6 +338,7 @@ fn diagnostic_name(code int) Str {
     if (code == bind_private()) { return "source.module-private" }
     if (code == bind_module()) { return "source.module-missing" }
     if (code == bind_import_cycle()) { return "source.module-cycle" }
+    if (code == unsupported_package_path()) { return "source.unsupported" }
     if (code == initializer_cycle()) { return "source.module-init-cycle" }
     if (code == initializer_module_order()) { return "bind.initializer-order" }
     if (code == global_type_error()) { return "type.global" }

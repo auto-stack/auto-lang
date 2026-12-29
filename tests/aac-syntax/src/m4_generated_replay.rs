@@ -189,6 +189,7 @@ use app.binding.bind_arguments
 use app.binding.bind_module
 use app.binding.bind_private
 use app.binding.bind_import_cycle
+use app.binding.unsupported_package_path
 use app.binding.source_unresolved
 use app.binding.operator_ambiguous
 use app.binding.argument_missing
@@ -262,6 +263,7 @@ fn diagnostic_name(code int) Str {
     if (code == bind_private()) { return "source.module-private" }
     if (code == bind_module()) { return "source.module-missing" }
     if (code == bind_import_cycle()) { return "source.module-cycle" }
+    if (code == unsupported_package_path()) { return "source.unsupported" }
     if (code == operator_ambiguous()) { return "source.operator-ambiguous" }
     if (code == type_unknown()) { return "type.unresolved" }
     if (code == type_operator()) { return "type.operator" }

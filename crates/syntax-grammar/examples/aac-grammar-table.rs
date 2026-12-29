@@ -1,5 +1,5 @@
 //! Standalone offline generator and strict read-only checker for
-//! `aac/syntax/syntax_grammar_data.at` (PLAN-1439).
+//! `tests/aac-syntax/fixtures/reference-grammar/syntax_grammar_data.at` (PLAN-1439/1526).
 //!
 //! Unlike the legacy `tests/aac-syntax/src/bin/generate-grammar.rs`, this tool
 //! depends only on `ace-syntax-grammar` and `std` — it never depends on
@@ -330,11 +330,24 @@ mod tests {
     }
 
     #[test]
+    fn m85_handwritten_recovery_table_stays_frozen() {
+        // Independent of the live conformance table. Keep the original M8
+        // recovery input, also checked by m8_c2_joint_signoff.py (SHA-256).
+        let frozen = fs::read(repo_root().join("aac/syntax/syntax_grammar_data.at"))
+            .expect("read M8 recovery table");
+        assert_eq!(
+            blake3::hash(&frozen).to_hex().as_str(),
+            "be2738de2b70eee59bb93e52fa0ed5327dbc6b9ec345d5aa672bd27d63524851"
+        );
+    }
+
+    #[test]
     fn v01_generated_table_matches_committed_and_all_8_profiles_decode_identically() {
         let root = repo_root();
         let g_path = root.join("grammars/auto-source.at");
         let ov_path = root.join("grammars/overlays/auto-file-mode.at");
-        let data_path = root.join("aac/syntax/syntax_grammar_data.at");
+        let data_path =
+            root.join("tests/aac-syntax/fixtures/reference-grammar/syntax_grammar_data.at");
 
         let g_src = fs::read_to_string(&g_path).expect("read grammar");
         let ov_src = fs::read_to_string(&ov_path).expect("read overlay");

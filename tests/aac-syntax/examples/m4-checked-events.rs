@@ -541,6 +541,7 @@ fn diag_code_for_rc(stage: &str, rc: i64) -> String {
         -15 => "source.module-missing",
         -16 => "source.module-private",
         -17 => "source.module-cycle",
+        -146 => "source.unsupported",
         -92 => "source.unresolved",
         -94 => "source.nested-fn-no-capture",
         -20 => "type.unresolved",

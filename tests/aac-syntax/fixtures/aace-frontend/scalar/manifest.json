@@ -3,7 +3,7 @@
   "auto_parser_commit": "58dfaa8437e86ce0dab69cc2ab81883684975d03",
   "grammar_name": "auto-source/scalar",
   "grammar_path": "grammars/auto-source.at",
-  "grammar_source_sha256": "1713148d62405a2a240cb20d8dee829a3852ea4361a3f08467c011a511d6ff1f",
+  "grammar_source_sha256": "1c79dc913383b1ca0564892f26d2f9bb6a727d4c0aeb4b724102550ccc50aa03",
   "profile": "scalar",
   "grammar_id": "c6105d6196fe36b4b8e7113bfedfb5a24858ddb9376787f3bc62d935dfaa00c4",
   "codec_version": 6,

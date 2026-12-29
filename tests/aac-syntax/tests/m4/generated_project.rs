@@ -323,6 +323,7 @@ use app.binding.bind_source
 use app.binding.bind_unresolved
 use app.binding.bind_module
 use app.binding.bind_import_cycle
+use app.binding.unsupported_package_path
 use app.binding.bind_private
 use app.binding.bind_duplicate
 use app.binding.source_unresolved
@@ -338,6 +339,7 @@ fn err_name(code int) Str {
     if (code == source_unresolved()) { return "source.unresolved" }
     if (code == bind_module()) { return "source.module-missing" }
     if (code == bind_import_cycle()) { return "source.module-cycle" }
+    if (code == unsupported_package_path()) { return "source.unsupported" }
     if (code == bind_private()) { return "source.module-private" }
     if (code == bind_duplicate()) { return "bind.duplicate" }
     if (code == bind_arguments()) { return "bind.arguments" }

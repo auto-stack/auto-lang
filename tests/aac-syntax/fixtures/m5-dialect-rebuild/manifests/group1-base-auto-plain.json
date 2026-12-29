@@ -7,8 +7,8 @@
   "grammar": {
     "name": "auto-source",
     "path": "grammars/auto-source.at",
-    "sha256": "1713148d62405a2a240cb20d8dee829a3852ea4361a3f08467c011a511d6ff1f",
-    "blake3": "afa751de8429131c02ef2148f17e3d535260fdb100d91b6668376db336e8b5a2"
+    "sha256": "1c79dc913383b1ca0564892f26d2f9bb6a727d4c0aeb4b724102550ccc50aa03",
+    "blake3": "86666e9807f5612151a23f71ada013512718c4c667a9070cbdd1bde72265c24c"
   },
   "overlays": [],
   "overlay_reader": {

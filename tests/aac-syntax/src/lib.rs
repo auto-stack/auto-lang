@@ -86,7 +86,10 @@ pub const CST_SOURCE: &str = include_str!("../../../aac/syntax/syntax_cst.at");
 pub const PARSE_SOURCE: &str = include_str!("../../../aac/syntax/syntax_parse.at");
 pub const SNAPSHOT_SOURCE: &str = include_str!("../../../aac/syntax/syntax_snapshot.at");
 pub const INCREMENTAL_SOURCE: &str = include_str!("../../../aac/syntax/syntax_incremental.at");
-pub const GRAMMAR_DATA_SOURCE: &str = include_str!("../../../aac/syntax/syntax_grammar_data.at");
+// Differential tests follow the current grammar. The M8 RACE recovery
+// snapshot under aac/syntax remains byte-frozen through Station D.
+pub const GRAMMAR_DATA_SOURCE: &str =
+    include_str!("../fixtures/reference-grammar/syntax_grammar_data.at");
 pub const SYNTAX_FRONTEND: &str = include_str!("../../../aac/syntax/syntax_frontend.at");
 const SYNTAX_FSTR: &str = include_str!("../../../aac/syntax/syntax_fstr.at");
 const SYNTAX_FORMAT_EDIT: &str = include_str!("../../../aac/syntax/syntax_format_edit.at");

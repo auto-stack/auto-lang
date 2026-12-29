@@ -53,10 +53,13 @@
   （两个 AGE profile 的专用 token 拼写）与 `.`/`:`/`,`/括号/`-`/`+`；
   布尔关键字 token 不在其集合内。投影只取花括号之间的原文
   （`role: "actions"`），条目不参与受检执行。语法源仍为单文件
-  `grammars/auto-source.at`；改语法后按
-  `cargo run --offline --locked -p ace-syntax-grammar --example aac-grammar-table -- grammars/auto-source.at grammars/overlays/auto-file-mode.at --output aac/syntax/syntax_grammar_data.at`
-  （只读校验用 `--check aac/syntax/syntax_grammar_data.at`；原 `generate-grammar` 二进制已随 PLAN-1439 在 `aace-dev` 退役）
-  重生嵌入数据，并重冻两个 AGE 指纹；其余冻结 profile 不变。
+  `grammars/auto-source.at`。修改后用下方命令重建当前参考表并更新受影响的配置指纹。
+  对已有文件执行只读校验时，将 `--output` 换成 `--check`。
+  M8.5 的 A 至 D 站保留 `aac/syntax/syntax_grammar_data.at` 的原始字节，供冻结的 RACE 恢复使用。
+
+  ```sh
+  cargo run --offline --locked -p ace-syntax-grammar --example aac-grammar-table -- grammars/auto-source.at grammars/overlays/auto-file-mode.at --output tests/aac-syntax/fixtures/reference-grammar/syntax_grammar_data.at
+  ```
 
 - PLAN-1299：Auto 的等待属性为 `future.wait`。点后成员的 CST 保留普通名称，绑定器根据接收者区分 Future 等待与普通成员访问。前缀 `await f` 和后缀 `f.await` 不在语法中。受影响 profile 及 AAC 嵌入规则按各自内容获得新身份。
 

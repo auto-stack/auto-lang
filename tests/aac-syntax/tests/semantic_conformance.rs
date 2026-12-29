@@ -610,6 +610,19 @@ fn reports_exact_global_layout_and_accesses_from_autodown_source() {
 }
 
 #[test]
+fn p1526_flat_project_refuses_nested_package_paths_at_the_use_keyword() {
+    let root = "// 中文 😀\r\nuse pac.lib.util\r\nfn main() int { return 1 }";
+    let start = root.find("use").unwrap();
+    assert_eq!(
+        project(&[("main", root)]),
+        format!(
+            "ERROR source.unsupported 0 {start}..{} resolve nested package imports exceed this source profile\n",
+            start + 3
+        )
+    );
+}
+
+#[test]
 fn rejects_private_import_and_import_cycle_separately() {
     let root = "use beta.hidden\nfn main() int { return hidden() }";
     let private = "fn hidden() int { return 4 }";

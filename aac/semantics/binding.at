@@ -56,6 +56,7 @@ pub fn argument_unknown() int { return -82 }
 pub fn bind_module() int { return -15 }
 pub fn bind_private() int { return -16 }
 pub fn bind_import_cycle() int { return -17 }
+pub fn unsupported_package_path() int { return -146 }
 // PLAN-1142 T-06: a prototype without a definition is the oracle's
 // resolve-stage source.unresolved.
 pub fn source_unresolved() int { return -92 }
@@ -571,6 +572,11 @@ fn collect_imports(pg List<int>, ast List<List<int>>, links List<List<int>>, src
     for (row < row_count(ast)) {
         if (!take_step(fuel, deadline)) { return fail(errors, row, bind_budget()) }
         let node_kind = kind(pg, ast, row)
+        if (node_kind == "aac-pac-path-item") {
+            let keyword = child_with_role(pg, ast, links, row, "kw")
+            if (keyword < 0) { return fail(errors, row, bind_module()) }
+            return fail(errors, keyword, unsupported_package_path())
+        }
         if (node_kind == "use-item-p" || node_kind == "use-tail-p") {
             let path = child_with_role(pg, ast, links, row, "path")
             let head = child_with_role(pg, ast, links, path, "head")

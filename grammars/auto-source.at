@@ -421,6 +421,7 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
             alt(profiles: [auto-packages]) { auto-var-item() {} }
             alt(profiles: [age-package]) { age-let-item() {} }
             alt(profiles: [packages-modules, age-package, auto-packages]) { age-use-sym-item() {} }
+            alt(profiles: [aac]) { aac-pac-path-item() {} }
             // PLAN-1188（T-03）：普通包面的相对父级导入 `use super.a[.b][: X, Y]`
             //（仅 auto-packages 裁剪；其余冻结 profile 的 grammar id 逐字节不变）。
             alt(profiles: [auto-packages]) { auto-use-super-sym-item() {} }
@@ -2449,6 +2450,16 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
         age-use-web-fn-tail(profiles: [age-package]) {
             comma() {}
             ident(field: "name") {}
+        }
+        // In the flat AAC package profile, preserve the complete spelling of
+        // a package-root path that needs more than one module segment.
+        // A single segment plus a colon uses age-use-sym-item above.
+        aac-pac-path-item(profiles: [aac]) {
+            r-use(field: "kw") {}
+            r-pac() {} dot(same-line: true) {} ident(field: "module") {}
+            use-seg() {} many { use-seg() {} }
+            opt { in-use-syms(field: "syms") }
+            opt { use-alias() {} }
         }
         age-use-sym-tail(profiles: [packages-modules, age-package, auto-packages]) {
             comma() {}
