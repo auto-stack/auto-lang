@@ -311,3 +311,30 @@ fn main() int { return use_path(true) }
         false,
     );
 }
+
+#[test]
+fn loop_list_aliased_to_outer_var_not_cleared() {
+    runs_cleanly(
+        r#"
+fn make_list(v int) List<int> {
+    var xs = List<int>.new()
+    xs.push(v)
+    return xs
+}
+fn main() int {
+    let tag Str = "ok"
+    var prev = make_list(0)
+    var i = 1
+    for (i < 4) {
+        let cur = make_list(i)
+        if (prev.get(0) != i - 1) { return 1 }
+        prev = cur
+        i = i + 1
+    }
+    if (prev.get(0) != 3 || tag.len() != 2) { return 2 }
+    return 0
+}
+"#,
+        false,
+    );
+}

@@ -1651,9 +1651,15 @@ impl<'v, 'a> PyLowerCtx<'v, 'a> {
                 } else if !self.loop_stack.is_empty()
                     && !view_kind
                     && self.owned_locals.contains_key(&local.0)
+                    && matches!(lty, Ty::Record(_))
+                    && matches!(
+                        self.facts.body.exprs[value.0 as usize].kind,
+                        hir::ExprKind::RecordCtor { .. } | hir::ExprKind::Call { .. }
+                    )
                 {
                     // A loop reuses the same Python binding on each iteration.
-                    // The final sweep can release only its last owned value.
+                    // The final sweep can release only its last record; lists may be
+                    // aliased into outer variables and are released on replacement/exit.
                     self.replace_owned(&lname, &v, lty);
                 } else {
                     self.emit_line(&format!("{lname} = {v}"));
