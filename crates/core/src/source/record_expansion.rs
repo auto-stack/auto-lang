@@ -7,7 +7,9 @@ use crate::atom_text::{Diagnostic, Span, Stage};
 use ace_syntax_runtime::program::Matcher;
 use std::collections::BTreeSet;
 
+mod bodies;
 mod getters;
+mod setters;
 #[cfg(test)]
 mod tests;
 
@@ -92,7 +94,37 @@ fn render(
 pub(super) struct ImportRule {
     pub input: String,
     pub field: String,
+    pub methods: MethodRules,
+}
+
+#[derive(Default)]
+pub(super) struct MethodRules {
     pub getter: Option<(String, Span)>,
+    pub setter: Option<(String, Span)>,
+    pub body: Option<BodyRule>,
+}
+
+pub(super) struct BodyRule {
+    output: String,
+    inputs: Vec<String>,
+    pub span: Span,
+}
+
+impl MethodRules {
+    fn span(&self) -> Option<Span> {
+        self.getter
+            .as_ref()
+            .or(self.setter.as_ref())
+            .map(|a| a.1)
+            .or_else(|| self.body.as_ref().map(|b| b.span))
+    }
+
+    // Each local round after the first sees only the composed method.
+    fn advance(&mut self) {
+        if let Some(rule) = &mut self.body {
+            rule.inputs = vec![rule.output.clone()];
+        }
+    }
 }
 
 pub(super) struct Output {
@@ -136,7 +168,7 @@ pub(super) fn populate(
     input_name: &str,
     output_name: &str,
     field_template: &str,
-    getter: Option<&(String, Span)>,
+    rules: &MethodRules,
 ) -> Result<(), Diagnostic> {
     let span = target.name.span;
     let mut seen = BTreeSet::new();
@@ -161,8 +193,14 @@ pub(super) fn populate(
         field.name.name = name;
         target.fields.push(field);
     }
-    if let Some((template, span)) = getter {
+    if let Some((template, span)) = &rules.getter {
         getters::generate(target, output_name, template, *span)?;
+    }
+    if let Some((template, span)) = &rules.setter {
+        setters::generate(target, output_name, template, *span)?;
+    }
+    if let Some(rule) = &rules.body {
+        bodies::generate(source, target, &rule.output, &rule.inputs, rule.span)?;
     }
     Ok(())
 }
@@ -181,14 +219,26 @@ pub(super) fn declare(
     capabilities: &[String],
     package: bool,
 ) -> Result<Vec<Output>, Diagnostic> {
-    use SourceAnnotationKind::{CtFields, CtFrom, CtGetters};
+    use SourceAnnotationKind::{CtFields, CtFrom, CtGetters, CtMethods, CtSetters};
     let mut requests = Vec::new();
-    let mut accessors = std::collections::BTreeMap::new();
+    let mut methods = std::collections::BTreeMap::<&String, MethodRules>::new();
     let mut owners = BTreeSet::new();
     for a in &metadata.annotations {
         match &a.kind {
             CtGetters { template } => {
-                accessors.insert(&a.declaration, (template.clone(), a.span));
+                methods.entry(&a.declaration).or_default().getter =
+                    Some((template.clone(), a.span));
+            }
+            CtSetters { template } => {
+                methods.entry(&a.declaration).or_default().setter =
+                    Some((template.clone(), a.span));
+            }
+            CtMethods { output, inputs } => {
+                methods.entry(&a.declaration).or_default().body = Some(BodyRule {
+                    output: output.clone(),
+                    inputs: inputs.clone(),
+                    span: a.span,
+                });
             }
             CtFields { .. } | CtFrom { .. } => {
                 if !owners.insert(&a.declaration) {
@@ -203,12 +253,14 @@ pub(super) fn declare(
             _ => {}
         }
     }
-    if let Some((_, (_, span))) = accessors.iter().find(|(decl, _)| !owners.contains(*decl)) {
-        return Err(error(
-            "source.cte.record",
-            "ct_getters requires ct_fields or ct_from",
-            *span,
-        ));
+    for (decl, rules) in &methods {
+        if !owners.contains(*decl) {
+            return Err(error(
+                "source.cte.record",
+                "method generation requires ct_fields or ct_from",
+                rules.span().expect("nonempty method request"),
+            ));
+        }
     }
     let Some(first) = requests.first() else {
         return Ok(Vec::new());
@@ -247,7 +299,16 @@ pub(super) fn declare(
                     span,
                 )
             })?;
-        let getter = accessors.remove(&attr.declaration);
+        let mut rules = methods.remove(&attr.declaration).unwrap_or_default();
+        if let Some(body) = &rules.body {
+            if !capabilities.iter().any(|c| c == super::METHOD_CAPABILITY) {
+                return Err(error(
+                    "source.cte.method-capability",
+                    "ct_methods requires cte.meta.methods/v1",
+                    body.span,
+                ));
+            }
+        }
         let mut reserve = |name: String,
                            depth: usize,
                            rule: Option<ImportRule>|
@@ -286,7 +347,8 @@ pub(super) fn declare(
                     let ty = input.name.name.as_str();
                     let name = render(&pair[0], ty, None, span)?;
                     let mut next = reserve(name.clone(), i + 1, None)?;
-                    populate(input, &mut next, ty, &name, &pair[1], getter.as_ref())?;
+                    populate(input, &mut next, ty, &name, &pair[1], &rules)?;
+                    rules.advance();
                     generated.push(next);
                 }
             }
@@ -320,7 +382,7 @@ pub(super) fn declare(
                 let rule = ImportRule {
                     input: input.clone(),
                     field: field.clone(),
-                    getter,
+                    methods: rules,
                 };
                 generated.push(reserve(name, 0, Some(rule))?);
             }

@@ -8130,10 +8130,13 @@ fn assemble_unit(
         let delta = public.pieces.first().map(|p| p.source.len()).unwrap_or(0) + 1;
         // Only the public source's annotations survive provider assembly.
         // Do not silently erase a generator on a provider implementation.
-        use crate::source::cst::SourceAnnotationKind::{CtFields, CtFrom, CtGetters};
-        if let Some(attr) = is.syntax.source_metadata.annotations.iter().find(|a| {
-            matches!(a.kind, CtFields { .. } | CtFrom { .. } | CtGetters { .. })
-        }) {
+        if let Some(attr) = is
+            .syntax
+            .source_metadata
+            .annotations
+            .iter()
+            .find(|a| crate::source::cst::is_record_transform(&a.kind))
+        {
             return Err(fail(
                 key,
                 "source.attribute-position",

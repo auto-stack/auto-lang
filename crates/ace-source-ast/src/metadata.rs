@@ -41,6 +41,15 @@ pub enum SourceAnnotationKind {
     CtGetters {
         template: String,
     },
+    /// Generate a mutable write method for each writable field.
+    CtSetters {
+        template: String,
+    },
+    /// A single new method built from explicitly selected source bodies.
+    CtMethods {
+        output: String,
+        inputs: Vec<String>,
+    },
     /// Local spelling of an imported record, then output name templates.
     CtFrom {
         input: String,

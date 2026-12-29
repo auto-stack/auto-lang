@@ -1125,11 +1125,13 @@ pub(crate) fn project_program_with_caps_and_specs(
     ))
 }
 
-pub(super) fn is_record_transform(kind: &SourceAnnotationKind) -> bool {
+pub(crate) fn is_record_transform(kind: &SourceAnnotationKind) -> bool {
     matches!(
         kind,
         SourceAnnotationKind::CtFields { .. }
             | SourceAnnotationKind::CtGetters { .. }
+            | SourceAnnotationKind::CtSetters { .. }
+            | SourceAnnotationKind::CtMethods { .. }
             | SourceAnnotationKind::CtFrom { .. }
     )
 }
@@ -10998,12 +11000,14 @@ impl<'a> Engine<'a> {
                     "source.attribute-position",
                     "`ct_from` requires an Auto package module".into(),
                 ))
-            } else if matches!(name.as_str(), "ct_fields" | "ct_getters" | "ct_from")
-                && (self.cx.profile != SourceProfile::Auto
-                    || self.cx.age_face
-                    || !av_visible
-                    || !record
-                    || self.is_type_alias(owner))
+            } else if matches!(
+                name.as_str(),
+                "ct_fields" | "ct_getters" | "ct_setters" | "ct_methods" | "ct_from"
+            ) && (self.cx.profile != SourceProfile::Auto
+                || self.cx.age_face
+                || !av_visible
+                || !record
+                || self.is_type_alias(owner))
             {
                 Some((
                     "source.attribute-position",
@@ -11011,8 +11015,18 @@ impl<'a> Engine<'a> {
                 ))
             } else if matches!(
                 name.as_str(),
-                "ct_fields" | "ct_getters" | "ct_from" | "api" | "export" | "derive" | "serde"
-                    | "tokio" | "allow" | "cfg"
+                "ct_fields"
+                    | "ct_getters"
+                    | "ct_setters"
+                    | "ct_methods"
+                    | "ct_from"
+                    | "api"
+                    | "export"
+                    | "derive"
+                    | "serde"
+                    | "tokio"
+                    | "allow"
+                    | "cfg"
             ) {
                 if let Err(diagnostic) =
                     self.project_host_attribute(owner, &name, span, args, av_visible)
@@ -11203,8 +11217,14 @@ impl<'a> Engine<'a> {
             ));
         };
         let kind = match name {
-            "ct_fields" | "ct_getters" | "ct_from" => {
+            "ct_fields" | "ct_getters" | "ct_setters" | "ct_methods" | "ct_from" => {
                 let values = self.annotation_values(args);
+                if name == "ct_methods" && values.len() > 9 {
+                    return Err(error(
+                        "source.cte.budget",
+                        "`ct_methods` permits at most eight input methods",
+                    ));
+                }
                 if name == "ct_fields" && values.len() > 16 {
                     return Err(error(
                         "source.cte.budget",
@@ -11222,12 +11242,17 @@ impl<'a> Engine<'a> {
                         "source.attribute-argument",
                         match name {
                             "ct_getters" => "`ct_getters` expects one positional string literal",
+                            "ct_setters" => "`ct_setters` expects one positional string literal",
+                            "ct_methods" => {
+                                "`ct_methods` expects a name and one or more input names"
+                            }
                             "ct_from" => "`ct_from` expects three positional string literals",
                             _ => "`ct_fields` expects positional string literals",
                         },
                     )
                 };
-                if (name == "ct_getters" && values.len() != 1)
+                if (matches!(name, "ct_getters" | "ct_setters") && values.len() != 1)
+                    || (name == "ct_methods" && values.len() < 2)
                     || (name == "ct_from" && values.len() != 3)
                 {
                     return Err(bad_arg());
@@ -11249,6 +11274,18 @@ impl<'a> Engine<'a> {
                         let [template]: [String; 1] =
                             templates.try_into().map_err(|_| bad_arg())?;
                         SourceAnnotationKind::CtGetters { template }
+                    }
+                    "ct_setters" => {
+                        let [template]: [String; 1] =
+                            templates.try_into().map_err(|_| bad_arg())?;
+                        SourceAnnotationKind::CtSetters { template }
+                    }
+                    "ct_methods" => {
+                        let mut names = templates.into_iter();
+                        SourceAnnotationKind::CtMethods {
+                            output: names.next().ok_or_else(bad_arg)?,
+                            inputs: names.collect(),
+                        }
                     }
                     "ct_from" => {
                         let [input, record, field]: [String; 3] =

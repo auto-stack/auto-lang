@@ -21,6 +21,7 @@ mod widget_selectors;
 mod kinds;
 mod lex;
 mod project;
+pub(crate) use project::is_record_transform;
 mod shift;
 pub mod units;
 

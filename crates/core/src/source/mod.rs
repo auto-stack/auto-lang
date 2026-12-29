@@ -147,6 +147,9 @@ pub fn trace_intrinsic(callee: &str) -> Option<&'static str> {
 /// never silently shadows the query).
 pub const META_CAPABILITY: &str = "cte.meta.fields/v1";
 
+/// Selecting method implementations is separate from reading field metadata.
+pub const METHOD_CAPABILITY: &str = "cte.meta.methods/v1";
+
 /// Map a source-level callee name to its meta-query intrinsic symbol
 /// (PLAN-936 §5.2). The type/field operands are QUERY SELECTORS, never
 /// runtime values: they are validated at bind and consumed by the CT

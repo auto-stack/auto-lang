@@ -112,8 +112,12 @@ impl Rounds {
         };
         pending.input = binding.symbol.clone();
         sh(&mut pending.span, offset);
-        if let Some((_, span)) = &mut request.getter {
+        let rules = &mut request.methods;
+        for (_, span) in [&mut rules.getter, &mut rules.setter].into_iter().flatten() {
             sh(span, offset);
+        }
+        if let Some(body) = &mut rules.body {
+            sh(&mut body.span, offset);
         }
         Ok(())
     }
@@ -192,7 +196,7 @@ impl Rounds {
                     &job.request.input,
                     &job.name,
                     &job.request.field,
-                    job.request.getter.as_ref(),
+                    &job.request.methods,
                 )
                 .map_err(|d| locate_flat(segments, d))?;
                 let (pkg, module, name) = type_origins.get(&owner).ok_or_else(reject)?;
