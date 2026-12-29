@@ -102,3 +102,17 @@ done
 先核准入后的 ABC、链接输入与 ELF 中的函数符号，再逐函数查同一基本块内仍有效的同一视图。对应的机器指令也要核实。F14 的七个调用点按地址依次触发 17、17、17、17、17、9、9 次。无模板对照全部为零。求长次数只证明代码实际执行。若缺少合法复用的视图，不能据此推荐消除规则。
 
 `clean` 和 `hosted` 用原生 CLI 产物和独立 AV 双重核验。平台样本取 1068 的 T-17，验证能力与可达性。只用被打断的指令地址计算互斥份额，最近 Auto 调用者和包含子调用的栈计数各自独立。保留截断深度、无法解析的调用者和未知地址。对照输出或分配失配时停止归因。
+
+## 6. 核对集合工程的 Bridge 内部调用
+
+第 3 节完成后可独立执行。使用当轮 SDK 原路径和保存的控制摘要，准备未使用的输出目录。只在 Spark 上由 GDB 启动本轮专有的子进程。
+
+```bash
+python3 -B scripts/test_aace_bridge_witness.py
+python3 -B scripts/aace_bridge_witness.py --control "$C" --control-sha256 "$CONTROL_SHA256" \
+    --sdk "$R/tools/sdk" --root "$R/bridge"
+```
+
+取该轮 `hosted` 的单个 `List<int>` 请求，在普通 worker 和调试 worker 各重放一次。两次响应都要与原始记录逐字节一致。逐个核对入口、支持对象、退出垫片和包装对象的顺序、长度及摘要。已有符号、调用顺序或对象不符时应先复查工具和输入，不能继续沿用本轮阶段划分。
+
+`witness.json` 保存 39 次实际调用和 3 个从 builder 创建至结束的组合区间。布局准入分别出现在 admit 与 emit 内。用调试子进程的 schedstat 记录 CPU 时间，`self_cpu_ns` 是每个区间扣除直接子区间后的余量。只累加这些余量，其和须等于 execute 的 `total_cpu_ns`。断点有扰动，CPU 时间也不包含进程等待。保留 `timing_eligible=false`，只用来核对这一请求的执行路径，不能推算无探针耗时上界、代际成本或优化收益。
