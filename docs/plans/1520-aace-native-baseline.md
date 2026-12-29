@@ -4,7 +4,7 @@ status: executing
 feature_name: aace-native-baseline
 author: [Codex]
 created_at: 2026-12-28
-updated_at: 2026-12-28
+updated_at: 2026-12-29
 plan_revision: 1
 priority: P0
 depends_on: [PLAN-1483, PLAN-1490]
@@ -125,6 +125,42 @@ cargo t ace-aac-gen1 ace-aac-bridge ace-aac-frontend ace-facade
 - `$P/t01/closure.py` 读取本次 Cargo 的 extern 参数，复用 gen-next 中的项目装配段和 `read_project_inputs`，不调编译入口。首轮仓外探针未解析相对 Cargo.lock（0.25 s 失败），改用本案专树同一锁的绝对路径，探针编译 2.42 s、运行 1.57 s。Compiler 76、Boot 92 个输入，各含 std 16，前端各 5/5 与 SDK 源一致。两路 **分别** 拒绝附加 syntax_lexer。source 前缀 `62e58c55c10b` / `5bb2bfb4479d`，共用 grammar `b516d90de189`、stdlib `932f90f1e475`，完整编译指纹 `85d30b1bf0e8` / `60070e1b765c`。保留 P/t01 下装配清单，不能据此认定已自举。
 - `admit_seed_binary` 首轮额外假定历史种子为静态文件，0.14 s 断言失败。核实该 10,696,120 B ARM64 Gen1 为动态 PIE，1515 按架构和固定摘要准入。只读领取并校验本案副本 0.023 s，错摘要触发 `m8.recovery/tampered-seed` 0.006 s，整命令 0.09 s。SDK 的纯 Auto 工具仍必须是静态 ELF。
 - `python3 -B "$P/t01/smoke.py" hosted1` 0.20 s，集合探针本体 0.113 s。该种子以 CLI 同等步数编译到 373 B ABC、profile 4（11 ms），本树 Bridge 2 单元（25 ms），LLD 链接（20 ms），静态 ARM64 ELF 817896 B，独立运行退出 42，分配和释放各 1，live=0。此处恢复脚本 `bridge_and_link_static_elf64` 显式指定 hosted、180000 ms 与 nonce 0。只证明 hosted 样本可行，尚未核产品 CLI 自动路由、30000 ms 与实验 SDK，也未证明过渡链已独立复建。无新增日常用例。
+
+### 2026-12-29 · T-02 进行中 · 实验冷建及用户工程对照
+
+`stage: work` · r1 · 同一专树、基面及材料根。仅功能验真。T-02 未签收，不能据此给出优化收益。同期另有 `regress-1490` 全量制备和回归，未开统一验证或正式计量。未读取、修改 Windows 的候选、工具或 C/D 证据。
+
+**V-02 第一段。** `scripts/aace_native_cycle.py --suite prepare --root "$P/t02/cold1" --seed "$P/t01/seed.elf"`。历史 Gen1 只按 1515 定版摘要准入。实验目录内的 gen-next、Bridge、集合库、种子执行件均独立复制。LLD 及其 rust-lld、工作树锁文件按摘要绑定。实验链使用 `experiment.json`，不写普通 compile、tools、generation 或认证 v3 清单。
+
+- 专树执行 §6 gen-next 的 dev 构建，初建 5.76 s。按本仓日常 SHA2 单包优化重编，`cargo --config 'profile.dev.package.sha2.opt-level=2' build --offline --locked -p ace-aac-gen1-conformance --bin gen-next` 用时 33.62 s，`CARGO_PROFILE_DEV_DEBUG=0`。实验执行件 SHA-256 `191514a9555b834f5adc8d2868aa9623235a77cf19531740d140d252f9c7a903`。单目标 `cargo check --offline --locked -p ace-aac-gen1-conformance --bin gen-next` 46.83 s。均退出 0，保留依赖原有告警。
+- 设 `Q="$P/t02/cold1"`，`ACE_AAC_COLLECTIONS_LIB="$Q/seed/collections.a"`。设置旧缓存和种子目录指向含无效 ABC 的 `$Q/stale`。栈、运行时和 LLD 沿用 T-01。在 Q 执行 `nice -n 19 strace -f -e trace=execve -s 300 -o cold1.trace ./gen-next --experiment-parent "$Q/seed/experiment.json" --target linux-arm64 --no-cache --compiler-entry "$Q/seed" "$Q/compiler-1"`。退出 0，318.53 s。实际种子编译 250923 ms，Bridge 63340 ms，链接 1656 ms，产生 7128066 B ABC，SHA-256 `1c73d6d13d0823398fd81e334019ee6fe0492cd4ed97f633db27962f362f830a`。新 ELF `11ce7b5c029020997d324a4272e3f5ff47df776b872767276802b3a8a254775e`，真实启动子编译器编译 42，独立解码验证后执行为 42。源码、语法、标准库指纹与 T-01 一致。进程链见种子、Bridge、两次 LLD 驱动及新镜像，无 Cargo、RACE 或旧 project.rs 入口。
+- 对 seed、compiler-1 去掉实验参数仅保留普通 `--no-cache`，均在读普通准备清单时退出 1，0.002059 / 0.001191 s。向 compiler-1 错交 seed 收据，实验准入退出 1，0.002584 s。三次均无子目录。尚须核完整代际、Boot、置换与重建，不作为正式认证。
+
+**V-01 历史工具对照。** 用已核 1510 v1 的工具与库，七项逐一复制、核 SHA，显式指定本案 `$P/prep/inputs`、重装并验证 `$P/prep/sdk`（0.50 / 0.09 s）。仅作对照。CLI 按上述 SHA2 选项在本树 dev 重编，19.88 s，摘要 `02a04a1b9c63de6228f6b63e328a43a000efe52e701cd0074db9ae8b3cd64e1a`。重放命令为 `python3 -B scripts/aace_native_cycle.py --suite control --root "$P/t02/control5" --sdk "$P/prep/sdk" --sdk-digest 2d33ca91844c6757880b4a3da26598b2d65101c4aa275ea4fafca555bf127bf7`，每轮使用新根。
+
+- 首轮 5.25 s 因 strace 拆行中断，按 PID 合并未完成的系统调用。第二轮 5.77 s 发现文本工程被拒，第三轮 5.58 s 发现 Bridge 准入拒绝的 CLI 退出码为 3。保留文本预期 42，单列能力差距并核 ABC 与请求实值。第四轮 6.04 s，补齐能力对照后第五轮 5.60 s。总计 11 轮输入，8 份可执行结果、2 个符合预期的编译拒绝、1 个不能计为通过的文本缺口。所有轮次显式 AACE，逐条核对进程、工具、ABC、CLI 回执，RACE / project.rs 计数均为 0。
+- 实测秒数含子进程。clean、body、undo 为 0.505351、0.537797、0.480953，独立运行 42→43→42。signature 0.589281 得 42。arity 0.431408 在 resolve 报 source.argument 0 66..82，missing 0.331146 在 semantic 报 bind.unresolved 1 29..42，均无新 ABC 或 ELF。restore / reopen 0.607901 / 0.640029 均得 42。hosted 0.480704 得 42，实查 AQ01 的 profile 4、native_hosted_collections、mn.collections.cell/3、30000 ms 与非零奇数 nonce。arithmetic 0.342326 得 42。text 0.359319 产出 profile 3 的 ABC，声明 `ac.runtime.text.v1`，CLI 的请求能力列表为空，被 `bridge.capability` 拒绝，无 ELF。主线入口留待专项归因及 E 后重验。
+- `python3 -B scripts/test_aace_native_cycle.py` 共 5 项，0.08 s，退出 0。first_error、generation、hosted、interleaved、isolation 分别 0.000083152、0.000090208、0.000066832、0.000056112、0.000107952 s。制备另计，发现未分计，材料留存待复核。
+
+**发布前复核。** 追加独立静态检查发现，探针到写收据之间若输入改变，末次读取的值可能与已验值不同。已把编译时项目指纹、已审 ELF 和链接凭证 SHA-256、已执行的探针摘要带入最终比较。采用独立 `aace-native-generation/2` 收据，保留初验记录，不回填旧件。输出、SDK 与临时目录不得相等或嵌套。未修改产品路径或普通认证标准。
+
+- 首次目标测试 `cargo test --offline --locked -p ace-aac-gen1-conformance --bin gen-next -- --test-threads=1` 用时 118.33 s 含编译，7/8，执行 0.13 s。加固后同命令 2.57 s 含编译，8/9，执行 0.14 s。两次各有原条件忽略 1，`compiler_image_must_emit_and_run_the_independent_probe` 要求普通认证准备目录，未以实验件代替。新用例 `receipt_requires_the_audited_inputs_and_executed_image` 单独运行含进程起停 0.003916670 s，正确记录可读，逐项改动 8 个字段均拒绝。增量 check 0.35 s。新增 Rust 文件 rustfmt 通过，原文件在未改的生成器和标准库段存量四处格式差异保留，修改行无空白错误。
+- Python 单测加固后 6/6，0.08 s。first_error、generation、hosted、interleaved、isolation、outputs 分别 0.000093619、0.000081347、0.000067842、0.000058498、0.000106068、0.000105603 s。另以 P/t02/negative.py 在各自新根准备同版 seed，分别篡改种子、Bridge、集合库副本末字节，0.312177、0.499040、0.532921 s 均准确拒绝且无子目录。
+
+**从源码准备 SDK 工具。** 只在 P/t02 设探针，不从 1526 或 M9 领取工具。首轮用 cold1 子编译器编生成器约 394 s 未结束，主动终止该探索（退出 143，不计成功）。改按 1515 的路径一，由上述已准入的起始种子单独制备工具。所有制备在待测段外。
+
+- P/t02/seed-tools.py 使用 `materialize_auto_parser_auto_project` 和 `compile_auto_project`、`bridge_and_link_static_elf64`。以组内 auto-parser 十模块重建生成器并运行 `run_auto_parser_auto_emit_aac`，45.620435 s，新生成五模块与当前源码字节相同。AAV 使用 aav 七份源码加可达 std，driver 映为 main，22.638647 s，静态 ELF `05b066500ad52267734e5cff40c8930494c2eeac5235f5583ae2d763b6c1ee90`。
+- AA2R 五模块加可达 std 的同路直编 15.137247 s，无 ABC，报 `ERROR resource.semantic 0 1..1257`。保留该失败。按 1515 的制备边界，另在 P/t02/native-prepare.py 取当前 `prepare_m7_aa2r.rs` 中的五模块、能力和原生装配段，到 ELF 审计与版本断言止。复用 T-01 的 dev Rust 依赖和 runtime-dev，未运行 AA2R 自译 release 固定点。14.50 s，得 `aa2r/1 pure-auto-full`、`0b2b75f29953b4af53d7411ad100c23aa0469dd9c0dd733e5b09c27ab3aa9728`。此处使用 Rust 宿主制备，不能据此声称 AA2R 可由新 AAC 自编译。
+
+**最终复验。** 进度提交 `741b545aaa1522ed14bb79ab3ad29ae4bc0f091b` 在 `plan-1520-dev`，仅含两份脚本及 gen-next 的内部实验入口与子模块。常规产品与 Windows 验收维持原路径。专树 `git diff --check` 通过，已核 gen-next 修改段格式及未改段与基面相同。
+
+- 重新编译工具 3.22 s，SHA-256 `54be44ab03eaac12a518cc038588d9d8b6d06ce9fddf2b413b02078dac940102`。按上述固定入口在 `Q=$P/t02/cold2` 全新制备并冷建，318.68 s，实际编译 251199 ms、Bridge 63240 ms、链接 1517 ms，42 探针通过。对两轮全部项目源码、清单、ABC、ELF、探针 ABC 做逐字节比较，差异为零。`python3 -B scripts/aace_native_cycle.py --suite inspect --root "$Q"` 0.23 s。第二轮不读取第一轮制备件。
+- 单独用实验副本做过渡代反控。P/t02/transition-check.py 在原件封存后按原路径使用副本，分别改 main.at、s.abc、compiler.elf、compiler-smoke/s.abc、experiment-link.txt 末字节，再向实验入口申请 compiler-2。依次命中 source、abc_sha256、image_sha256、probe、link_sha256，0.353356、0.358489、0.365209、0.353940、0.330115 s，各退出 1，未创建子目录。总时 2.01 s，还原后 85 个文件全部同摘要。未用这些负控替代成功建立下一代。
+- 本树 `m8_sdk_package.py --build-sdk` 在 `W=$P/t02` 下用 `--out "$W/sdk2" --aac "$Q/compiler-1/compiler.elf" --bridge "$Q/seed/bridge" --aav "$W/seed-tools/aav/aav" --aa2r "$W/native-aa2r/aa2r" --auto-parser-auto "$W/seed-tools/auto-parser-auto.elf/auto-parser-auto.elf" --runtime-dir "$PWD/target/runtime-dev"`。组装和 `--validate-sdk` 分别 0.55、0.12 s，摘要 `409d7720dc7a5d9c3f3af848db49648dc18fb95022b440137e18c6c86b5de5b1`。5 工具、5 前端模块、58 标准库文件、2 个库，隔离检查 73 文件、0 链接。SDK 内 AA2R version 正确，159 次分配 / 159 次释放。以上只作实验，未发布。
+- 按 V-01 对照命令改用 `--sdk "$W/sdk2"` 和本轮摘要。整组首轮 `consumer2` 14.66 s，行为正确但新包装超过 10 s。改用 strace 的 `--seccomp-bpf` 只跟踪指定调用，`consumer3` 7.64 s 首败，原因是线程退出中出现未分类的 `???(`。仅对 execve 和 write 按 PID 合并，保留这两种操作的完整性检查。将独立的单模块工程和顺序编辑的双模块工程分开目录并行，编辑、撤销、拒绝、恢复、重开仍是同一顺序和缓存。没有删除断言。
+- 终轮 `--root "$W/consumer4"` 8.97 s。11 项依前表顺序分别 1.184271、1.209278、1.198809、1.276563、0.861044、0.508819、1.202071、1.184194、0.780462、0.441541、0.512479 s。逐项核除命令路径和时间外的全记录与首轮一致，包括原生结果与文本拒绝。另用本版 AAV 对 8 份成功 ABC 按摘要定位后执行，0.076236 s，结果与各自独立预期一致，步骤依次为 52、54、52、54、52、52、9、4，存活分配均 0。最终版重放 1510 对照 2.16 s。最后一次 Python 单测 6/6，0.06 s，依上表次序为 0.000169827、0.000078946、0.000067457、0.000058209、0.000102546、0.000104786 s。显式制备和集成未加入日常用例。
+
+**后续。** 仍需独立核 Boot 和实验子孙代、完成制备配方与完整 V-01/02。T-03 热点、T-04 独占 A/A 及后续固定组、复审和归档均未完成。T-02 保持执行中。
 
 ## 10. 待澄清事项
 
