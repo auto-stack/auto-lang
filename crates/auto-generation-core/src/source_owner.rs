@@ -349,6 +349,19 @@ impl InstalledSdkReceipt {
     }
 }
 
+// Old SDKs had a standalone implementation. A producer that declares
+// the split implementation must carry its source and ownership receipt.
+pub(crate) fn native_std_package(crates: &Path) -> Option<&'static str> {
+    const NAME: &str = "auto-native-std";
+    let required = crates.join(NAME).exists() || ["a2r-std", "auto-host-runtime"].iter().any(|name| {
+        fs::read_to_string(crates.join(name).join("Cargo.toml"))
+            .ok()
+            .and_then(|text| text.parse::<toml::Value>().ok())
+            .is_some_and(|doc| doc.get("dependencies").and_then(|deps| deps.get(NAME)).is_some())
+    });
+    required.then_some(NAME)
+}
+
 /// A detected managed SDK is authoritative: validate its workspace manifest
 /// and language packages against its receipt before generating any output.
 pub fn validate_installed_language_source(producer_root: &Path) -> AutoResult<()> {
@@ -356,7 +369,8 @@ pub fn validate_installed_language_source(producer_root: &Path) -> AutoResult<()
     receipt.verify_tree("", producer_root)?;
     let language_crates = ["auto-host-runtime", "a2r-std", "auto-media-core"];
     let legacy = (!receipt.is_ace_candidate()).then_some("auto-lang");
-    for name in language_crates.into_iter().chain(legacy) {
+    let native = native_std_package(&producer_root.join("crates"));
+    for name in language_crates.into_iter().chain(native).chain(legacy) {
         let source = installed_crate_source(producer_root, name, None, "auto-lang")
             .map_err(|err| format!("producer 安装语言源校验失败 {name}: {err}"))?
             .ok_or("producer 安装 SDK 清单缺失")?;
@@ -373,6 +387,7 @@ pub fn validate_installed_service_source(producer_root: &Path) -> AutoResult<()>
     let receipt = InstalledSdkReceipt::open_service(producer_root)?
         .ok_or("producer 安装服务 SDK 清单缺失")?;
     receipt.verify_tree("", producer_root)?;
+    let native = native_std_package(&producer_root.join("crates")).map(|name| (name, "auto-lang"));
     for (name, owner) in [
         ("auto-host-runtime", "auto-lang"),
         ("a2r-std", "auto-lang"),
@@ -381,7 +396,7 @@ pub fn validate_installed_service_source(producer_root: &Path) -> AutoResult<()>
         ("auto-web", "auto-web"),
         // PLAN-906: 轻合同单源迁语言仓——receipt owner 随源树翻转。
         ("auto-web-contract", "auto-lang"),
-    ] {
+    ].into_iter().chain(native) {
         let revision = receipt.source_revision(owner).unwrap_or_default();
         if revision.len() != 40 || !revision.bytes().all(|b| b.is_ascii_hexdigit()) {
             return Err(format!("producer 安装服务来源无效: {owner}").into());
@@ -1046,6 +1061,18 @@ version = \"0.1.0\"
     }
 
     #[test]
+    fn split_runtime_requires_an_sdk_source_even_when_missing_from_disk() {
+        let dir = tempfile::tempdir().unwrap();
+        let compat = dir.path().join("a2r-std");
+        fs::create_dir_all(&compat).unwrap();
+        let file = compat.join("Cargo.toml");
+        fs::write(&file, "[dependencies]\nserde = '1'").unwrap();
+        assert_eq!(native_std_package(dir.path()), None);
+        fs::write(&file, "[dependencies]\nauto-native-std = {path='../auto-native-std'}").unwrap();
+        assert_eq!(native_std_package(dir.path()), Some("auto-native-std"));
+    }
+
+    #[test]
     fn service_sdk_profiles_require_web_owner_hashes_and_ace_admits_ui() {
         let tmp = tempfile::tempdir().unwrap();
         let sdk = tmp.path().join("sdk");
@@ -1071,6 +1098,7 @@ version = \"0.1.0\"
             "auto-generation-core",
             "auto-web",
             "auto-web-contract",
+            "auto-native-std",
         ] {
             let relative = format!("crates/{name}");
             add(
@@ -1112,6 +1140,7 @@ version = \"0.1.0\"
             "hash",
             "revision",
             "missing-package",
+            "missing-native-std",
             "future-profile",
         ] {
             let mut doc = base.clone();
@@ -1119,11 +1148,14 @@ version = \"0.1.0\"
                 "owner" => doc["source_closure"]["packages"][4]["source_repo"] = "auto-lang".into(),
                 "hash" => doc["files"]["sdk/crates/auto-web/src/lib.rs"]["sha256"] = "wrong".into(),
                 "revision" => doc["sources"]["auto-web"] = serde_json::Value::Null,
-                "missing-package" => {
-                    doc["source_closure"]["packages"]
-                        .as_array_mut()
-                        .unwrap()
-                        .pop();
+                "missing-package" | "missing-native-std" => {
+                    let missing = if mutation == "missing-package" {
+                        "auto-web-contract"
+                    } else {
+                        "auto-native-std"
+                    };
+                    doc["source_closure"]["packages"].as_array_mut().unwrap()
+                        .retain(|package| package["name"] != missing);
                 }
                 _ => doc["profile"] = "future".into(),
             }
@@ -1155,6 +1187,7 @@ version = \"0.1.0\"
             "auto-lang",
             "auto-host-runtime",
             "a2r-std",
+            "auto-native-std",
             "auto-media-core",
             "auto-val",
         ] {

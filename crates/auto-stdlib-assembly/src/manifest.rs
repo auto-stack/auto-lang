@@ -362,36 +362,36 @@ pub fn provider_inputs(target: AssemblyTarget) -> Vec<ProviderInput> {
             ),
         ],
         AssemblyTarget::Rust => &[(
-            "a2r_std.rs",
-            include_str!("../../auto-host-runtime/src/a2r_std.rs"),
+            "native_std.rs",
+            include_str!("../../auto-host-runtime/src/native_std.rs"),
         )],
         AssemblyTarget::C => &[],
     };
     inputs.extend(selected.iter().map(|(name, text)| ProviderInput {
-        source_id: format!("crates/auto-lang/src/{name}"),
+        source_id: format!("crates/auto-host-runtime/src/{name}"),
         content_hash: fnv1a64(text),
     }));
     if target == AssemblyTarget::Rust {
         for (name, source) in [
-            ("Cargo.toml", include_str!("../../a2r-std/Cargo.toml")),
-            ("src/lib.rs", include_str!("../../a2r-std/src/lib.rs")),
-            ("src/json.rs", include_str!("../../a2r-std/src/json.rs")),
-            ("src/str.rs", include_str!("../../a2r-std/src/str.rs")),
-            ("src/hash.rs", include_str!("../../a2r-std/src/hash.rs")),
-            ("src/fs.rs", include_str!("../../a2r-std/src/fs.rs")),
-            ("src/http.rs", include_str!("../../a2r-std/src/http.rs")),
-            ("src/sse.rs", include_str!("../../a2r-std/src/sse.rs")),
+            ("Cargo.toml", include_str!("../../auto-native-std/Cargo.toml")),
+            ("src/lib.rs", include_str!("../../auto-native-std/src/lib.rs")),
+            ("src/json.rs", include_str!("../../auto-native-std/src/json.rs")),
+            ("src/str.rs", include_str!("../../auto-native-std/src/str.rs")),
+            ("src/hash.rs", include_str!("../../auto-native-std/src/hash.rs")),
+            ("src/fs.rs", include_str!("../../auto-native-std/src/fs.rs")),
+            ("src/http.rs", include_str!("../../auto-native-std/src/http.rs")),
+            ("src/sse.rs", include_str!("../../auto-native-std/src/sse.rs")),
         ] {
             inputs.push(ProviderInput {
-                source_id: format!("crates/a2r-std/{name}"),
+                source_id: format!("crates/auto-native-std/{name}"),
                 content_hash: fnv1a64(source),
             });
         }
     }
     if matches!(target, AssemblyTarget::Vm | AssemblyTarget::Rust) {
         inputs.push(ProviderInput {
-            source_id: "crates/a2r-std/src/zip.rs".to_string(),
-            content_hash: fnv1a64(include_str!("../../a2r-std/src/zip.rs")),
+            source_id: "crates/auto-native-std/src/zip.rs".to_string(),
+            content_hash: fnv1a64(include_str!("../../auto-native-std/src/zip.rs")),
         });
     }
     inputs.sort_by(|a, b| a.source_id.cmp(&b.source_id));
@@ -497,6 +497,14 @@ mod plan814_build_input_boundary {
     }
     #[test]
     fn assembly_contract_source_is_in_sdk_identity_without_backend_sources() {
+        for path in [
+            "crates/a2r-std/src/lib.rs",
+            "crates/auto-native-std/src/lib.rs",
+            "crates/auto-native-std/src/http/client.rs",
+            "crates/auto-host-runtime/src/native_std.rs",
+        ] {
+            assert!(BUILD_INPUTS.iter().any(|(id, _)| *id == path), "{path}");
+        }
         assert!(BUILD_INPUTS
             .iter()
             .any(|(id, _)| *id == "crates/semantics-contract/src/assembly.rs"));

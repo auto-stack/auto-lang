@@ -239,7 +239,7 @@ fn plan705_gate_default_callgraph_no_busy_wait() {
     let mut files = vec![
         web.join("http_server.rs"),
         web.join("http_transport.rs"),
-        here.join("../../../../crates/a2r-std/src/http/client.rs"),
+        here.join("../../../../crates/auto-native-std/src/http/client.rs"),
     ];
     files.extend(
         std::fs::read_dir(web.join("http_server"))

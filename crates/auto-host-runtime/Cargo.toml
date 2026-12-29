@@ -2,7 +2,7 @@
 name = "auto-host-runtime"
 version = "0.1.0"
 edition = "2021"
-description = "Neutral host runtime, ACE facade contracts, a2r_std, SSE, file_session, paths, and config primitives with zero legacy frontend/AST dependencies (PLAN-1319)"
+description = "Neutral host runtime, ACE facade contracts, native_std, SSE, file_session, paths, and config primitives with zero legacy frontend/AST dependencies (PLAN-1319)"
 license = "MIT"
 
 [features]
@@ -11,7 +11,7 @@ code-editor = []
 streaming-http = ["dep:tokio-util"]
 
 [dependencies]
-a2r-std = { path = "../a2r-std" }
+auto-native-std = { path = "../auto-native-std" }
 auto-ace-session = { path = "../auto-ace-session" }
 auto-atom = { path = "../auto-atom" }
 auto-bindgen = { path = "../auto-bindgen" }

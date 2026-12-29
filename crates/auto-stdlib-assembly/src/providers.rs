@@ -3,7 +3,7 @@
 //! `stdlib/assembly-providers.json` 声明「谁承担哪个模块哪个目标」。目录
 //! 不是第二份"声称已实现"表——每个 supported 声明必须能被真实面机器核对：
 //! - vm / native-shim → BIGVM_NATIVES 名 surface 存在 `locator` 前缀名；
-//! - rust / a2r-std → a2r-std crate 存在 `pub mod <leaf>`；
+//! - rust / a2r-std → 所选 crate 提供 `pub mod <leaf>`；
 //! - c / c-generated → locator 指向的 `.c.at`（或生成产物）在磁盘存在；
 //! - unsupported/unverified → reason 必填。
 //!
@@ -93,8 +93,37 @@ pub fn shape_checks(catalog: &ProviderCatalog) -> Vec<AssemblyDiagnostic> {
     out
 }
 
+// Older SDKs implement the module directly. Newer ones expose the same
+// module through the public native glob, whose target must still exist.
+pub(super) fn exposes_module(source: &str, leaf: &str) -> bool {
+    let Ok(file) = syn::parse_file(source) else { return false };
+    file.items.iter().any(|item| match item {
+        syn::Item::Mod(m) => matches!(m.vis, syn::Visibility::Public(_)) && m.ident == leaf,
+        syn::Item::Use(u) if matches!(u.vis, syn::Visibility::Public(_)) => {
+            matches!(&u.tree, syn::UseTree::Path(p)
+                if p.ident == "auto_native_std" && matches!(p.tree.as_ref(), syn::UseTree::Glob(_)))
+                && syn::parse_file(include_str!("../../auto-native-std/src/lib.rs"))
+                    .is_ok_and(|native| native.items.iter().any(|item| matches!(item,
+                        syn::Item::Mod(m) if matches!(m.vis, syn::Visibility::Public(_)) && m.ident == leaf
+                    )))
+        }
+        _ => false,
+    })
+}
+
+#[test]
+fn compatibility_provider_follows_only_a_public_native_glob() {
+    let compat = include_str!("../../a2r-std/src/lib.rs");
+    assert!(exposes_module(compat, "json"));
+    assert!(exposes_module("pub mod json;", "json"));
+    assert!(!exposes_module(compat, "missing"));
+    assert!(!exposes_module("use auto_native_std::*;", "json"));
+    assert!(!exposes_module("pub use foreign::*;", "json"));
+    assert!(!exposes_module("// pub mod json;", "json"));
+}
+
 /// 对照真实面（T-02 机器对照的核心）：
-/// - rust/a2r-std supported：a2r-std lib.rs 存在 `pub mod <leaf>`；
+/// - rust/a2r-std supported：兼容 crate 或其原生实现提供 `pub mod <leaf>`；
 /// - c/c-generated supported：locator 的 stdlib 相对文件存在；
 /// - vm/native-shim supported：`vm_names`（真实注册名 surface）存在以
 ///   locator 前缀（剥 `*`）开头的名字。
@@ -129,7 +158,7 @@ pub fn cross_check_real_surfaces(
             ("rust", "a2r-std") => {
                 let leaf = locator.rsplit("::").next().unwrap_or(locator);
                 let marker = format!("pub mod {leaf}");
-                if !a2r_lib_rs.contains(&marker) {
+                if !exposes_module(a2r_lib_rs, leaf) {
                     out.push(bad(format!(
                         "a2r-std has no '{marker}' for locator '{locator}'"
                     )));

@@ -2,6 +2,7 @@
 // cleanly separated from UI/Man/legacy auto-lang-core (PLAN-1319).
 const IDENTITY_SOURCE_CRATES: &[&str] = &[
     "a2r-std",
+    "auto-native-std",
     "ace-semantics-contract",
     "auto-diagnostics",
     "auto-host-runtime",

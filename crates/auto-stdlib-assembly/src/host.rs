@@ -1413,25 +1413,30 @@ fn resolve_runtime_producer(
     callee: &str,
     runtime: RustRuntime,
 ) -> crate::AutoResult<(String, syn::ItemFn)> {
+    if matches!(runtime, RustRuntime::Standalone)
+        && !super::providers::exposes_module(include_str!("../../a2r-std/src/lib.rs"), module)
+    {
+        return Err(unproved(module, callee, "missing public standard-library module"));
+    }
     let (producer_id, producer_text, nested) = match (runtime, module) {
         (RustRuntime::Standalone, "json") => (
-            "crates/a2r-std/src/json.rs",
-            include_str!("../../a2r-std/src/json.rs"),
+            "crates/auto-native-std/src/json.rs",
+            include_str!("../../auto-native-std/src/json.rs"),
             false,
         ),
         (RustRuntime::Standalone, "http") => (
-            "crates/a2r-std/src/http.rs",
-            include_str!("../../a2r-std/src/http.rs"),
+            "crates/auto-native-std/src/http.rs",
+            include_str!("../../auto-native-std/src/http.rs"),
             false,
         ),
         (RustRuntime::Standalone, "sse") => (
-            "crates/a2r-std/src/sse.rs",
-            include_str!("../../a2r-std/src/sse.rs"),
+            "crates/auto-native-std/src/sse.rs",
+            include_str!("../../auto-native-std/src/sse.rs"),
             false,
         ),
         (RustRuntime::Embedded, _) => (
-            "crates/auto-host-runtime/src/a2r_std.rs",
-            include_str!("../../auto-host-runtime/src/a2r_std.rs"),
+            "crates/auto-host-runtime/src/native_std.rs",
+            include_str!("../../auto-host-runtime/src/native_std.rs"),
             true,
         ),
         _ => {
@@ -1673,37 +1678,37 @@ fn direct_public_fn<'a>(items: &'a [syn::Item], callee: &str) -> Option<&'a syn:
     })
 }
 
-/// 独立 a2r-std crate 的闭世界模块文件映射（路径段 → 源身份与文本）。
+/// 独立 auto-native-std crate 的闭世界模块文件映射（路径段 → 源身份与文本）。
 fn standalone_source(path: &[String]) -> Option<(&'static str, &'static str)> {
     let segments: Vec<&str> = path.iter().map(String::as_str).collect();
     match segments.as_slice() {
         ["json"] => Some((
-            "crates/a2r-std/src/json.rs",
-            include_str!("../../a2r-std/src/json.rs"),
+            "crates/auto-native-std/src/json.rs",
+            include_str!("../../auto-native-std/src/json.rs"),
         )),
         ["sse"] => Some((
-            "crates/a2r-std/src/sse.rs",
-            include_str!("../../a2r-std/src/sse.rs"),
+            "crates/auto-native-std/src/sse.rs",
+            include_str!("../../auto-native-std/src/sse.rs"),
         )),
         ["http"] => Some((
-            "crates/a2r-std/src/http.rs",
-            include_str!("../../a2r-std/src/http.rs"),
+            "crates/auto-native-std/src/http.rs",
+            include_str!("../../auto-native-std/src/http.rs"),
         )),
         ["http", "server_file"] => Some((
-            "crates/a2r-std/src/http/server_file.rs",
-            include_str!("../../a2r-std/src/http/server_file.rs"),
+            "crates/auto-native-std/src/http/server_file.rs",
+            include_str!("../../auto-native-std/src/http/server_file.rs"),
         )),
         ["http", "server_upload"] => Some((
-            "crates/a2r-std/src/http/server_upload.rs",
-            include_str!("../../a2r-std/src/http/server_upload.rs"),
+            "crates/auto-native-std/src/http/server_upload.rs",
+            include_str!("../../auto-native-std/src/http/server_upload.rs"),
         )),
         ["http", "client"] => Some((
-            "crates/a2r-std/src/http/client.rs",
-            include_str!("../../a2r-std/src/http/client.rs"),
+            "crates/auto-native-std/src/http/client.rs",
+            include_str!("../../auto-native-std/src/http/client.rs"),
         )),
         ["http", "transfer"] => Some((
-            "crates/a2r-std/src/http/transfer.rs",
-            include_str!("../../a2r-std/src/http/transfer.rs"),
+            "crates/auto-native-std/src/http/transfer.rs",
+            include_str!("../../auto-native-std/src/http/transfer.rs"),
         )),
         _ => None,
     }
@@ -1757,10 +1762,10 @@ fn resolve_producer(
             if name != callee {
                 continue;
             }
-            // `::a2r_std::…` 与 crate 内 `crate::…` 根都指向独立 crate 模块树。
+            // `::auto_native_std::…` 与 crate 内 `crate::…` 根都指向独立 crate 模块树。
             let mut segments = module_path;
             match segments.first().map(String::as_str) {
-                Some("a2r_std") | Some("crate") => {
+                Some("auto_native_std") | Some("crate") => {
                     segments.remove(0);
                 }
                 _ => continue,
@@ -1876,7 +1881,7 @@ mod plan738_host {
         .unwrap()
         .unwrap();
         assert_eq!(proof.callee, "a2r_std::json::parse");
-        assert_eq!(proof.producer, "crates/a2r-std/src/json.rs::parse");
+        assert_eq!(proof.producer, "crates/auto-native-std/src/json.rs::parse");
         assert_eq!(proof.selected_adapter.returns, "JsonValue?");
         let changed = verify_rust_reference(
             "json",
@@ -1905,7 +1910,7 @@ mod plan738_host {
         )
         .unwrap()
         .unwrap();
-        assert_eq!(proof.producer, "crates/auto-host-runtime/src/a2r_std.rs::parse");
+        assert_eq!(proof.producer, "crates/auto-host-runtime/src/native_std.rs::parse");
     }
 
     #[test]
@@ -1918,7 +1923,7 @@ mod plan738_host {
         )
         .unwrap()
         .unwrap();
-        assert_eq!(proof.producer, "crates/auto-host-runtime/src/a2r_std.rs::get");
+        assert_eq!(proof.producer, "crates/auto-host-runtime/src/native_std.rs::get");
         assert_eq!(proof.selected_adapter.returns, "JsonValue?");
 
         let lifetime = syn::parse_str::<syn::Signature>(
@@ -1975,7 +1980,7 @@ mod plan738_host {
         .unwrap();
         assert_eq!(
             proof.producer,
-            "crates/a2r-std/src/http/server_file.rs::file_response"
+            "crates/auto-native-std/src/http/server_file.rs::file_response"
         );
         assert_eq!(proof.selected_adapter.returns, "FileResponse");
         assert_eq!(proof.selected_adapter.parameters, ["str", "str", "str"]);
@@ -1994,7 +1999,7 @@ mod plan738_host {
         .unwrap();
         assert_eq!(
             proof.producer,
-            "crates/a2r-std/src/http/server_upload.rs::upload_receive"
+            "crates/auto-native-std/src/http/server_upload.rs::upload_receive"
         );
         assert_eq!(proof.selected_adapter.returns, "UploadSession");
         assert!(proof
@@ -2122,7 +2127,7 @@ mod plan738_host {
             .unwrap()
             .unwrap();
         assert_eq!(proof.callee, "a2r_std::http::post");
-        assert_eq!(proof.producer, "crates/auto-host-runtime/src/a2r_std.rs::post");
+        assert_eq!(proof.producer, "crates/auto-host-runtime/src/native_std.rs::post");
         assert_eq!(proof.selected_adapter.returns, "Response");
         assert_eq!(proof.selected_adapter.parameters, ["str", "str", "str"]);
         assert_eq!(proof.public_signature.parameters, ["str", "str"]);

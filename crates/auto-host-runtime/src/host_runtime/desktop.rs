@@ -103,7 +103,7 @@ impl DesktopSession {
                             frame.present_ms()
                         }
                     });
-                    Output::Number(crate::a2r_std::frame::narrow_i32(ms))
+                    Output::Number(crate::native_std::frame::narrow_i32(ms))
                 }
                 ClipboardText => Output::Text(
                     self.clipboard

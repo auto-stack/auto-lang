@@ -65,6 +65,7 @@ mod controls {
             "auto-lang",
             "auto-host-runtime",
             "a2r-std",
+            "auto-native-std",
             "auto-media-core",
         ] {
             let package = lang.join("crates").join(name);

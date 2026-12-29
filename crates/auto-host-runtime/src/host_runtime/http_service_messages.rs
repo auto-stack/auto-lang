@@ -39,7 +39,7 @@ pub struct ApiRequest {
     pub body: Vec<u8>,
     /// PLAN-730 T-05：上传路由的原始 body（bridge 不消费，授权后由
     /// receive 增量读取；非上传路由恒 None——`body` 语义不变）。
-    pub raw_upload_body: Option<a2r_std::http::UploadBodyStream>,
+    pub raw_upload_body: Option<auto_native_std::http::UploadBodyStream>,
     pub peer: Option<std::net::SocketAddr>,
 }
 
@@ -65,7 +65,7 @@ pub enum ApiBody {
 
 /// [`ApiBody::File`] 载荷：owned 描述符 + 请求 id（日志/CORS 追加用）。
 pub struct FileReplySeed {
-    pub descriptor: a2r_std::http::FileResponse,
+    pub descriptor: auto_native_std::http::FileResponse,
     pub request_id: String,
 }
 

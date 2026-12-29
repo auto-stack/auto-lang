@@ -1,4 +1,4 @@
-//! AutoLang Standard Library for a2r (Auto-to-Rust Transpiler)
+//! Native standard-library facade for Auto hosts
 //!
 //! This module provides Rust implementations of AutoLang's standard types
 //! so that transpiled code can compile and run.
@@ -19,9 +19,9 @@
 
 use std::cell::RefCell;
 
-pub use ::a2r_std::{json_condition, json_display};
-pub use ::a2r_std::type_of;
-pub use ::a2r_std::{hash, str, uuid, zip};
+pub use ::auto_native_std::{json_condition, json_display};
+pub use ::auto_native_std::type_of;
+pub use ::auto_native_std::{hash, str, uuid, zip};
 
 /// Extension trait to provide stable `as_str()` for String/&str.
 /// In Rust 1.93, String::as_str() is stable but str::as_str() is still unstable (E0658).
@@ -251,7 +251,7 @@ impl StringBuilder {
     /// mode parity): take `&self` + clone so the a2r backend mirrors the VM's
     /// non-consuming semantics (taking `self` moves the builder and breaks any
     /// `.at` source that builds more than once or build()s after a conditional
-    /// append path). Kept in sync with crates/a2r-std/src/string_builder.rs.
+    /// append path). Kept in sync with crates/auto-native-std/src/string_builder.rs.
     pub fn build(&self) -> String {
         self.buffer.clone()
     }
@@ -559,7 +559,7 @@ pub mod json {
         serde_json::to_string(val).unwrap_or_default()
     }
 
-    pub use ::a2r_std::json::{get_at_frag_str, get_frag_str, keys_str, stringify, type_of_str};
+    pub use ::auto_native_std::json::{get_at_frag_str, get_frag_str, keys_str, stringify, type_of_str};
     pub fn keys(val: &Value) -> Vec<String> {
         match val {
             Value::Object(map) => map.keys().cloned().collect(),
@@ -586,7 +586,7 @@ pub fn str_new(s: &str, _capacity: usize) -> String {
 /// PLAN-956: returns UTF-8 byte offsets, paired with byte slice/substr (VM parity).
 /// In AutoLang: s.find(needle)
 pub fn str_find<S: AsRef<str>, P: AsRef<str>>(s: S, needle: P) -> i64 {
-    ::a2r_std::str::str_find(s, needle)
+    ::auto_native_std::str::str_find(s, needle)
 }
 
 pub fn str_find_from<S: AsRef<str>, P: AsRef<str>, I: TryInto<usize>>(
@@ -594,7 +594,7 @@ pub fn str_find_from<S: AsRef<str>, P: AsRef<str>, I: TryInto<usize>>(
     needle: P,
     start: I,
 ) -> i64 {
-    ::a2r_std::str::str_find_from(s, needle, start)
+    ::auto_native_std::str::str_find_from(s, needle, start)
 }
 /// Get substring from position with length.
 /// In AutoLang: s.substr(start, length)
@@ -603,7 +603,7 @@ pub fn str_substr<S: AsRef<str>, I: TryInto<usize>, N: TryInto<usize>>(
     start: I,
     length: N,
 ) -> String {
-    ::a2r_std::str::str_substr(s.as_ref(), start, length)
+    ::auto_native_std::str::str_substr(s.as_ref(), start, length)
 }
 
 /// String contains check.
@@ -648,7 +648,7 @@ pub fn value_to_int(val: &serde_json::Value) -> i64 {
 pub fn value_len(val: &serde_json::Value) -> i64 {
     val.as_str()
         .map(|s| s.len())
-        .unwrap_or_else(|| ::a2r_std::json::json_len(val)) as i64
+        .unwrap_or_else(|| ::auto_native_std::json::json_len(val)) as i64
 }
 
 // PLAN-714 r3 R3-T1: json! 宏再导出——发射臂发 a2r_std::json!({...})
@@ -660,7 +660,7 @@ pub use serde_json::json;
 // 已实现（epoch i64，与 VM 轨 native.rs/sys_env.rs 同源）。内嵌 facade
 // 缺该模块导致生成后端 E0433（001 记录的 time 路径缺口）。
 pub mod time {
-    pub use ::a2r_std::time::{local_timestamp, now_ms, now_sec, time_now};
+    pub use ::auto_native_std::time::{local_timestamp, now_ms, now_sec, time_now};
 
     /// Sleep without starving a multi-threaded Tokio worker thread when called
     /// from generated synchronous Axum endpoints.
@@ -673,7 +673,7 @@ pub mod time {
                 return;
             }
         }
-        ::a2r_std::time::sleep_ms(ms);
+        ::auto_native_std::time::sleep_ms(ms);
     }
 
     pub use crate::host_runtime::time_shims::local_clock_json;
@@ -734,7 +734,7 @@ pub mod env {
         std::env::args().skip(1).collect::<Vec<_>>().join(" ")
     }
 
-    pub use ::a2r_std::env::local_data_dir;
+    pub use ::auto_native_std::env::local_data_dir;
 }
 
 // =============================================================================
@@ -759,10 +759,10 @@ pub mod fs {
     // `a2r_std::fs::tree` and the qualify_a2r_std-post-processed
     // `auto_lang::a2r_std::fs::tree` — resolve to the ONE implementation
     // (tests/fs_tree_parity.rs pins the VM byte parity).
-    pub use a2r_std::fs::{basename, tree};
+    pub use auto_native_std::fs::{basename, tree};
     // PLAN-687: chunked-read envelope re-export (trans File 表映射发射
     // auto_lang::a2r_std::fs::read_text_range —— facade 面)。
-    pub use a2r_std::fs::read_text_range;
+    pub use auto_native_std::fs::read_text_range;
 
     pub fn read_text<S: AsRef<str>>(path: S) -> String {
         std::fs::read_to_string(path.as_ref()).unwrap_or_default()
@@ -797,7 +797,7 @@ pub mod fs {
     }
 
     pub fn create_dir(path: impl AsRef<str>) -> i64 {
-        ::a2r_std::fs::create_dir(path.as_ref()) as i64
+        ::auto_native_std::fs::create_dir(path.as_ref()) as i64
     }
 
     /// Plan 742 D9: 与独立 a2r-std crate 的 fs::list_dir 对齐（直接子文件名，
@@ -821,14 +821,14 @@ pub mod fs {
     }
 
     pub fn write_text(path: impl AsRef<str>, content: impl AsRef<str>) -> i64 {
-        ::a2r_std::fs::write_text(path.as_ref(), content.as_ref()) as i64
+        ::auto_native_std::fs::write_text(path.as_ref(), content.as_ref()) as i64
     }
 
     pub fn copy(src: impl AsRef<str>, dst: impl AsRef<str>) -> i64 {
-        ::a2r_std::fs::copy(src.as_ref(), dst.as_ref()) as i64
+        ::auto_native_std::fs::copy(src.as_ref(), dst.as_ref()) as i64
     }
 
-    pub use ::a2r_std::fs::{
+    pub use ::auto_native_std::fs::{
         b64_inspect, canonical, copy_int, copy_recursive, file_identity, join, metadata, mtime,
         parent, read_dir, read_file_b64, read_int_bytes, remove_dir, remove_dir_all, rename, size,
         write_b64_exclusive, write_int_bytes,
@@ -839,7 +839,7 @@ pub mod fs {
     }
 
     pub fn delete(path: impl AsRef<str>) -> i64 {
-        ::a2r_std::fs::delete(path.as_ref()) as i64
+        ::auto_native_std::fs::delete(path.as_ref()) as i64
     }
 
     pub fn is_dir(path: impl AsRef<str>) -> bool {
@@ -955,7 +955,7 @@ pub mod fs {
     fn write_byte_values(path: &str, data: impl Iterator<Item = serde_json::Value>) -> i64 {
         let bytes: Option<Vec<u8>> = data.map(|value| value.as_i64().map(|n| n as u8)).collect();
         match bytes {
-            Some(bytes) => ::a2r_std::fs::write_bytes(path, &bytes) as i64,
+            Some(bytes) => ::auto_native_std::fs::write_bytes(path, &bytes) as i64,
             None => -1,
         }
     }
@@ -1016,19 +1016,19 @@ pub fn sleep_ms(ms: u64) {
 /// AutoLang's http module — async HTTP helpers
 ///
 /// PLAN-724 T-05：网络执行单源化——本模块全部请求改走独立 a2r-std crate
-/// 的共享 async 内核（`::a2r_std::http::client`，reqwest async + 固定
+/// 的共享 async 内核（`::auto_native_std::http::client`，reqwest async + 固定
 /// runtime + 有界准入 + owned typed 结果）。reqwest::blocking、
 /// spawn_blocking 与每请求线程全部退役。历史签名（认证 tuple 形状、
 /// last_status 线程局部）逐字节保留；线程局部状态只作同步兼容信息，
 /// 异步消费使用调用方 own 的返回值（不依赖 TLS 关联并发请求）。
 #[allow(non_snake_case)]
 pub mod http {
-    use ::a2r_std::http::client::{self, ClientError, HttpRequest};
+    use ::auto_native_std::http::client::{self, ClientError, HttpRequest};
 
     // PLAN-727 T-06：文件传输公共面——本 facade 是**转发壳**，执行全部走
     // 独立 crate 的共享传输核心（a2r_std::http::transfer）；独立转译产物
     // 直发 `a2r_std::http::transfer_*`（同词汇同形）。
-    pub use ::a2r_std::http::{
+    pub use ::auto_native_std::http::{
         cancel_transfer_by_id, transfer_cancel, transfer_download, transfer_error,
         transfer_next_progress, transfer_upload, transfer_wait, transfer_wait_async,
         transfer_wait_typed, FileTransfer, TransferObserver,
@@ -1037,7 +1037,7 @@ pub mod http {
     // PLAN-729 T-02：服务端文件响应公共面——同形转发（描述符 + 纯协议
     // 决策在 a2r_std::http::server_file；宿主执行在
     // crate::http_file_service，供 VM 与生成 Rust 两腿共用）。
-    pub use ::a2r_std::http::{
+    pub use ::auto_native_std::http::{
         file_response, FileInitError, FileInitErrorKind, FileProtocolDecision, FileRangePlan,
         FileRequestConditions, FileResponse, FileResponseOptions, RepresentationValidators,
     };
@@ -1045,7 +1045,7 @@ pub mod http {
     // PLAN-736 T-02：服务端上传公共面——同形转发（730 上传 glue 生成后经
     // api_gen qualify_a2r_std 落到 auto_lang::a2r_std::http；此前缺此转发
     // 使生成上传后端 E0425——727 transfer/729 file 壳均有、upload 漏网）。
-    pub use ::a2r_std::http::{
+    pub use ::auto_native_std::http::{
         cancel_upload_session, failed_session, install_upload_executor,
         parse_upload_receive_options, upload_commit, upload_error, upload_metadata,
         upload_metadata_json, upload_receive, upload_reject, upload_request_from_parts,
@@ -1077,12 +1077,12 @@ pub mod http {
         }
     }
 
-    pub use ::a2r_std::http::{delete, get, post_json_reply, put, Response};
+    pub use ::auto_native_std::http::{delete, get, post_json_reply, put, Response};
 
     /// Two-argument synchronous POST returning a full `Response`.
     /// Kept separate from 3-arg `async fn post` and 3-arg `fn post_sync`.
     pub fn post_response(url: &str, body: &str) -> Response {
-        ::a2r_std::http::post(url, body)
+        ::auto_native_std::http::post(url, body)
     }
 
     /// Send a JSON POST from a synchronous source-level API handler.

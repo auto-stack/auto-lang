@@ -12,7 +12,7 @@ ace-foreign-contract ace-lowering ace-semantics ace-semantics-contract ace-sourc
 ace-source-query ace-stdlib-native ace-syntax-artifacts ace-syntax-core ace-syntax-grammar
 ace-syntax-runtime auto-ace-config auto-ace-session auto-api-contract auto-atom
 auto-bindgen auto-cache auto-diagnostics auto-generation-core auto-host-runtime
-auto-media-core auto-project-model auto-stdlib-assembly auto-terminal-core auto-text-core
+auto-media-core auto-native-std auto-project-model auto-stdlib-assembly auto-terminal-core auto-text-core
 auto-tool-execution auto-val auto-web auto-web-contract shim-metadata
 """.split())
 

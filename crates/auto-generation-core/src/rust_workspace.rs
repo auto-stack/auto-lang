@@ -165,7 +165,8 @@ fn validate_language_candidate(
             || crate::source_owner::valid_source_crate(candidate, "auto-lang"))
         && crates.is_some_and(|dir| {
             ["auto-host-runtime", "a2r-std", "auto-media-core"]
-                .iter()
+                .into_iter()
+                .chain(crate::source_owner::native_std_package(dir))
                 .all(|name| crate::source_owner::valid_source_crate(&dir.join(name), name))
         });
     if !valid {
@@ -186,7 +187,10 @@ fn validate_language_candidate(
             // The facade has optional renderer path dependencies. Cargo resolves
             // them even when disabled, but a service never selects that facade.
             // Validate every actually selected language/media path instead.
-            for name in ["auto-lang", "auto-host-runtime", "a2r-std", "auto-media-core"] {
+            for name in ["auto-lang", "auto-host-runtime", "a2r-std", "auto-media-core"]
+                .into_iter()
+                .chain(crate::source_owner::native_std_package(crates.unwrap()))
+            {
                 if name == "auto-lang" && requirements == WorkspaceRequirements::Service {
                     continue;
                 }
@@ -792,7 +796,7 @@ mod plan842_tests {
         let ui = tmp.path().join("auto-ui");
         fs::create_dir_all(&lang).unwrap();
         fs::write(lang.join("Cargo.toml"), "[workspace]\n").unwrap();
-        for name in ["auto-lang", "auto-host-runtime", "a2r-std", "auto-media-core"] {
+        for name in ["auto-lang", "auto-host-runtime", "a2r-std", "auto-native-std", "auto-media-core"] {
             let package = lang.join("crates").join(name);
             fs::create_dir_all(package.join("src")).unwrap();
             fs::write(
@@ -805,7 +809,7 @@ mod plan842_tests {
         let broken_workspace = tmp.path().join("bad-lang-workspace");
         fs::create_dir_all(&broken_workspace).unwrap();
         fs::write(broken_workspace.join("Cargo.toml"), "[workspace").unwrap();
-        for name in ["auto-lang", "auto-host-runtime", "a2r-std", "auto-media-core"] {
+        for name in ["auto-lang", "auto-host-runtime", "a2r-std", "auto-native-std", "auto-media-core"] {
             let source = lang.join("crates").join(name);
             let target = broken_workspace.join("crates").join(name);
             fs::create_dir_all(target.join("src")).unwrap();
@@ -815,7 +819,7 @@ mod plan842_tests {
         let missing_transitive = tmp.path().join("bad-lang-transitive");
         fs::create_dir_all(&missing_transitive).unwrap();
         fs::write(missing_transitive.join("Cargo.toml"), "[workspace]\n").unwrap();
-        for name in ["auto-lang", "auto-host-runtime", "a2r-std", "auto-media-core"] {
+        for name in ["auto-lang", "auto-host-runtime", "a2r-std", "auto-native-std", "auto-media-core"] {
             let source = lang.join("crates").join(name);
             let target = missing_transitive.join("crates").join(name);
             fs::create_dir_all(target.join("src")).unwrap();
@@ -976,7 +980,7 @@ mod plan842_tests {
         ] {
             fs::create_dir_all(&root).unwrap();
             fs::write(root.join("Cargo.toml"), "[workspace]\n").unwrap();
-            for name in ["auto-lang", "auto-host-runtime", "a2r-std", "auto-media-core"] {
+            for name in ["auto-lang", "auto-host-runtime", "a2r-std", "auto-native-std", "auto-media-core"] {
                 let package = root.join("crates").join(name);
                 fs::create_dir_all(package.join("src")).unwrap();
                 fs::write(
@@ -1042,7 +1046,7 @@ mod plan842_tests {
         let ws = project.join("workspace");
         fs::create_dir_all(&lang).unwrap();
         fs::write(lang.join("Cargo.toml"), "[workspace]\n").unwrap();
-        for name in ["auto-lang", "auto-host-runtime", "a2r-std", "auto-media-core"] {
+        for name in ["auto-lang", "auto-host-runtime", "a2r-std", "auto-native-std", "auto-media-core"] {
             let package = lang.join("crates").join(name);
             fs::create_dir_all(package.join("src")).unwrap();
             fs::write(
@@ -1187,7 +1191,7 @@ mod plan842_tests {
         let lang = tmp.path().join("auto-lang");
         fs::create_dir_all(&lang).unwrap();
         fs::write(lang.join("Cargo.toml"), "[workspace]\n").unwrap();
-        for name in ["auto-lang", "auto-host-runtime", "a2r-std", "auto-media-core"] {
+        for name in ["auto-lang", "auto-host-runtime", "a2r-std", "auto-native-std", "auto-media-core"] {
             let package = lang.join("crates").join(name);
             fs::create_dir_all(package.join("src")).unwrap();
             fs::write(

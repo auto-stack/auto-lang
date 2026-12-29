@@ -1,6 +1,6 @@
 //! Versioned, atomic source-file transactions for the default editor
 //! (auto-jade PLAN-044).  The generated Rust backend reaches these through
-//! `a2r_std::fs::{versioned_read, versioned_write}`.
+//! `native_std::fs::{versioned_read, versioned_write}`.
 //!
 //! Envelope layout (always four fields, content is the only multi-line one):
 //!   status \n version \n note \n content

@@ -1,5 +1,5 @@
 /// Rust implementation of the rand module (secure randomness).
-/// Backs `crates/a2r-std/src/rand.rs` (getrandom, OS CSPRNG) — Plan 907.
+/// Backs `crates/auto-native-std/src/rand.rs` (getrandom, OS CSPRNG) — Plan 907.
 ///
 /// This file is the Auto-side source of truth for the hand-copied a2r-std
 /// module (KNOWN-DEBT 396 manual-copy pattern): keep the signatures below in

@@ -14,7 +14,7 @@ python = []
 [dependencies]
 auto-host-runtime = { path = "../auto-host-runtime" }
 auto-diagnostics = { path = "../auto-diagnostics" }
-a2r-std = { path = "../a2r-std" }
+auto-native-std = { path = "../auto-native-std" }
 auto-val = { path = "../auto-val", features = ["serde"] }
 ace-semantics-contract = { path = "../semantics-contract" }
 dirs = { workspace = true }

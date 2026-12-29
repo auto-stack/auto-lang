@@ -1,13 +1,15 @@
 #![recursion_limit = "512"]
 
 //! `auto-host-runtime` — Neutral host runtime, ACE facade contracts,
-//! `a2r_std`, SSE, `file_session`, OS/SDK path helpers, and configuration
+//! `native_std`, SSE, `file_session`, OS/SDK path helpers, and configuration
 //! primitives with zero legacy frontend (`parser`/`ast`/`typeck`) dependencies (PLAN-1319).
 
 pub use auto_diagnostics::error;
 pub use auto_diagnostics::error::{AutoError, AutoResult};
 
-pub mod a2r_std;
+pub mod native_std;
+/// Previous public name used by generated Auto-to-Rust clients.
+pub use native_std as a2r_std;
 pub mod aace_cli;
 pub mod ace_client;
 pub mod ace_config;
