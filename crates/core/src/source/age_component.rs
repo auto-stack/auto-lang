@@ -13266,6 +13266,52 @@ pub fn derive_component_event_items_for_package(
     )
 }
 
+/// Only static hosts observe the final projection after dispatch. Watch
+/// assignments, Store events and native requests must run on the actual root
+/// through the same checked lane as authored handlers. The widget runtime
+/// already schedules watches itself and must not receive extra entries.
+fn static_watch_handlers(node: &mut ComponentNode) -> Result<(), Vec<Diagnostic>> {
+    for (index, row) in node.members.iter().filter(|row| row.role == "watch").enumerate() {
+        let name = format!("AcWatch{index}");
+        if node.messages.iter().any(|m| m.name == name) || node.handlers.iter().any(|h| h.msg == name) {
+            return Err(vec![text_diag(
+                "source.age.component-shape",
+                format!("watch #{index} needs reserved static event {name}"),
+                row.span,
+            )]);
+        }
+        let Some(stmts) = row.watch_body.clone() else {
+            return Err(vec![text_diag(
+                "source.age.component-shape",
+                format!("watch #{index} did not project an event body"),
+                row.span,
+            )]);
+        };
+        let mut assigns = Vec::new();
+        lambda_assigns(&stmts, &mut assigns);
+        node.messages.push(ComponentMsgVariant {
+            name: name.clone(),
+            outbound: false,
+            payload: Vec::new(),
+            span: row.span,
+        });
+        node.handlers.push(ComponentHandler {
+            msg: name,
+            params: Vec::new(),
+            param_annotations: Vec::new(),
+            empty_params: false,
+            from_widget: true,
+            body_foreign: false,
+            unprojected_body: false,
+            channel_calls: Vec::new(),
+            stmts,
+            assigns,
+            span: row.span,
+        });
+    }
+    Ok(())
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(super) fn derive_package_event_items(
     units: &[crate::source::packages::PackageModuleInput],
@@ -13275,7 +13321,7 @@ pub(super) fn derive_package_event_items(
     node_index: Option<usize>,
     emit_texts: bool,
     entry_node: Option<&str>,
-    console: bool,
+    static_root: bool,
 ) -> Result<PackageEventDerivation, Vec<Diagnostic>> {
     // 1) Bind exactly as the package lane does (one parse/visibility/mangle).
     let scenario = ComponentScenario {
@@ -13436,6 +13482,9 @@ pub(super) fn derive_package_event_items(
         record_names.dedup();
     }
     // 5) Derive on the bound node (its references are already mangled).
+    if static_root {
+        static_watch_handlers(&mut node)?;
+    }
     let derived = derive_event_items(
         &mut node,
         Vec::new(),
@@ -13443,7 +13492,7 @@ pub(super) fn derive_package_event_items(
         &record_names,
         true,
         emit_texts,
-        console,
+        static_root,
     )?;
     let mut derived = derived;
     // The component's synthesized record types (record-list element shapes such
