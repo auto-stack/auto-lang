@@ -1955,6 +1955,7 @@ fn compile_age_package_event_lane(
         )
     })?;
     let mut derived = derived;
+    let static_root = static_seed_pages.is_some();
     if let Some(pages) = static_seed_pages {
         page_static_seed(&mut derived.items, pages)?;
     }
@@ -1983,13 +1984,47 @@ fn compile_age_package_event_lane(
     // the owned lowering surface does not accept. Drop them (roots only —
     // nothing else in the merged program calls them).
     {
-        let page_only: std::collections::BTreeSet<String> = product
+        let mut page_only: std::collections::BTreeSet<String> = product
             .bound
             .origins
             .iter()
             .filter(|(_, (_, _, name))| name.starts_with(AGE_PACKAGE_HIDDEN_PREFIX))
             .map(|(symbol, _)| symbol.clone())
             .collect();
+        if static_root {
+            // Each synthetic scenario getter runs the *same complete*
+            // instance_stmts and only differs in the final return. The
+            // desktop entries use their own cells and init, not these
+            // scenario observations. Keep one full validation body per
+            // component (including every initializer) and any explicitly
+            // referenced getter. Match actual field registrations, never
+            // a prefix that might also match an authored function.
+            let referenced: Vec<_> = inputs
+                .iter()
+                .filter(|unit| unit.source.contains("__age_state_"))
+                .collect();
+            for (node_index, component) in product.age_components.iter().enumerate() {
+                let Some((package, module)) = component.module.split_once("::") else {
+                    continue;
+                };
+                let mut kept_initializer = false;
+                for field in &component.node.fields {
+                    let ty = field.ty.trim_start();
+                    if ty.starts_with('[') && !ty.starts_with("[]") {
+                        continue;
+                    }
+                    let name = super::age_component::state_fn_name_at(node_index, 0, &field.name);
+                    let symbol = super::packages::fn_symbol(package, module, &name, entry);
+                    if !product.bound.origins.contains_key(&symbol) {
+                        continue;
+                    }
+                    if kept_initializer && !referenced.iter().any(|u| u.source.contains(&name)) {
+                        page_only.insert(symbol);
+                    }
+                    kept_initializer = true;
+                }
+            }
+        }
         product.bound.program.items.retain(|item| match item {
             Item::Fn(function) => !page_only.contains(&function.name.name),
             _ => true,

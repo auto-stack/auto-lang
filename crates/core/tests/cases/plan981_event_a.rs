@@ -507,3 +507,70 @@ fn root_text_methods_type_utf16_units_and_boolean_display() {
         assert_eq!(diagnostics[0].code, code);
     }
 }
+
+#[test]
+fn static_event_state_checks_one_complete_initializer_per_node() {
+    use ace_core::source::age_package::{
+        compile_age_package_event_program_with_node, compile_static_age_package_events,
+    };
+    let source = r#"
+fn __age_state_0_custom() int { return 7 }
+widget Small {
+    model {
+        var x int = 2
+        var y int = 3
+    }
+    view { text .x {} }
+}
+widget Root {
+    model {
+        var a int = 10
+        var b int = 15
+        var c int = 25
+    }
+    msg Msg { Add }
+    on { .Add -> { .b = .a + .b + .c + __age_state_0_custom() } }
+    view { text .b {} }
+}"#;
+    let compile = |src: &str, static_root| {
+        let inputs = [input(src)];
+        let caps = &[PACKAGES_CAPABILITY.to_owned()];
+        if static_root {
+            compile_static_age_package_events(
+                &inputs, "app::main", LegacyWidgetAlias::Accept, caps, Some("Root"),
+            )
+            .map(|(program, _)| program)
+        } else {
+            compile_age_package_event_program_with_node(
+                &inputs, "app::main", LegacyWidgetAlias::Accept, caps, None, true, Some("Root"),
+            )
+        }
+    };
+    for static_root in [true, false] {
+        for explicit in [false, true] {
+            let mut src = source.to_owned();
+            if explicit {
+                src = src.replace(" + __age_state_0_custom()", " + __age_state_n1_0_c()");
+            }
+            let root = compile(&src, static_root).expect("valid root");
+            assert_eq!(root.fields.len(), 3);
+            assert_eq!(root.handlers.len(), 1);
+            assert_eq!(root.handlers[0].msg, "Add");
+            let definitions = &root.checked.bundle().modules[0].defs;
+            let has = |name: &str| definitions.iter().any(|d| d.id_text.ends_with(name));
+            assert!(has("__age_state_0_custom"));
+            assert!(has("__age_state_0_x"));
+            assert!(has("__age_state_n1_0_a"));
+            assert_eq!(has("__age_state_0_y"), !static_root);
+            assert_eq!(has("__age_state_n1_0_b"), !static_root);
+            assert_eq!(has("__age_state_n1_0_c"), !static_root || explicit);
+        }
+
+        // Non-first fields still get checked in the entry and in its sibling.
+        for name in ["y int = 3", "c int = 25"] {
+            let bad = source.replace(name, &format!("{} int = true", &name[..1]));
+            let errors = compile(&bad, static_root).err().expect("invalid initializer");
+            assert_eq!(errors[0].code, "source.type-mismatch");
+        }
+    }
+}
