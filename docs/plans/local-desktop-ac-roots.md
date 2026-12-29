@@ -103,5 +103,21 @@ V-03 实测。两轮 Windows 实窗共 84 次启动和退出。第二轮交替�
 
 另以不含 A2R 的本地 SDK 复建三款程序，构建参数中不引用旧 A2R 缓存。界面代码、原生服务对象、静态清单和 EXE 大小与对照版一致，重新链接后 EXE 哈希不同。三个窗口均通过[启动和退出复检](D:/autostack/plan-artifacts/desktop-ac-roots/independent/audit/isolated/results.json)。
 
+### 2026-12-29 状态同步、体积和原生语法复验
+
+本地工作树 D:/autostack/.wt/desktop-ac-roots，分支 local/desktop-ac-roots。未改动应用、正式安装与主线，无上传。
+
+V-01 修复嵌套请求失败时按字节还原先于列表所有权转移所致的泄漏。保留回滚前的活跃列表，分别归还原所有权和当前所有权。调试探针确认释放后存活记录及字节数均为零，根退出成功。覆盖失败恢复、多根交错、线程交接及提交销毁。focus、nested、host-replay 各 20 批 200 个原生事件通过。
+
+V-02 文本按散列探测释放，覆盖探测环绕、删除、扩容及跨代所有权。短 JSON 行首次计数直接收集，过长继续完整计数并按需重试，含边界、转义测试。组件包共享请求队列复位，减少只读标量写回。四个静态生成回归通过。独立前端补上多 Store 和循环子件。静态字段仍要求跨 Store 唯一，挂起重放只验语言层，T-02 保持进行中。
+
+本地基线 6da272bf60，执行 a6fb7d7150、ec8cce6f0a、8abafb6e0e。验证脚本和记录见 [lang](D:/autostack/plan-artifacts/desktop-ac-roots/projection/lang/)。
+
+V-03 对 Calendar、Edit 和 Jade 使用相同的 16、12、58 份应用 Auto 文件及各自同一份 Windows 资源。最终静态包沿用 Cranelift speed，AC 服务沿用 speed_and_size，未改 Cranelift 后端。以独立 SDK 编译 AC，以中性 SDK 复建 A2R，八个共享库摘要一致。两条路径各有三个 x64 GUI Release。
+
+三款 AC 依次为 43.49、49.08、54.29 MiB，较上轮减少 1.00、0.34、3.52 MiB。42 个窗口均启动并正常结束。两批交互按上轮 AC / 新 AC / A2R 记录，Calendar 六步 13.19 / 13.37 / 14.54 ms，Edit 标签切换百次 63.99 / 47.01 / 38.76 ms，Jade 查找开关百次 58.02 / 55.14 / 61.74 ms、阅读切换百次 95.35 / 82.41 / 80.74 ms。独立探针的同步部分依次为 Edit 3.34 → 1.91 ms、Jade 查找 2.41 → 1.57 ms、Jade 阅读 7.09 → 3.57 ms。构建时间受其他进程影响，不作为固定加速比。
+
+[完整报告](D:/autostack/plan-artifacts/desktop-ac-roots/projection/验证报告.md)含原始计时、输入验证和复现命令。Jade 的 AC 和 A2R 版均通过手工保存和重开校验，均在 Windows 盘符路径下复现自动草稿 err:path。通用异步、任意载荷和跨平台尚未验收，保留未完成项。
+
 ## 10. 待澄清事项
 正式编号待 Spark 分配。未授权上传或主线合入。
