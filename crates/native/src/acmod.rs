@@ -644,6 +644,15 @@ fn build_root_from_program(
     // The state-root admission (scalar carriers in this step, MIR zero-arg
     // initializers, no closure surface).
     emit::admit_stateful_module(&module)?;
+    if static_link {
+        let missing = crate::acmod_host::unsupported_widget_calls(&module);
+        if !missing.is_empty() {
+            return Err(MnError::Unsupported(
+                "widget-host",
+                format!("unavailable static widget services: {}", missing.into_iter().collect::<Vec<_>>().join(", ")),
+            ));
+        }
+    }
 
     // The root lane's entry wrappers and state support import the call epoch
     // (`ac_rt_epoch_*`) and the owned-value release, both of which live in

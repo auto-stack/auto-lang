@@ -39,6 +39,10 @@ pub const EDITOR_TABLE_ABI_NAME: &str = "ac.host.table/8";
 pub const DIALOG_TABLE_ABI: u32 = 9;
 pub const DIALOG_SERVICE_COUNT: u32 = 66;
 pub const DIALOG_TABLE_ABI_NAME: &str = "ac.host.table/9";
+/// Desktop document and plugin operations append to the frozen dialog table.
+pub const DESKTOP_TABLE_ABI: u32 = 10;
+pub const DESKTOP_SERVICE_COUNT: u32 = 104;
+pub const DESKTOP_TABLE_ABI_NAME: &str = "ac.host.table/10";
 /// The frozen v1 prefix. Extending the catalog cannot change this count.
 pub const LEGACY_SERVICE_COUNT: u32 = 27;
 pub const ASSET_SERVICE_COUNT: u32 = 29;
@@ -107,6 +111,10 @@ pub enum Shape {
     /// Checked editor requests with borrowed text and/or scalar arguments.
     EditorText,
     EditorBool,
+    EditorInt,
+    EditorI64,
+    /// Five or six arguments using the existing EditorFrame extension.
+    EditorWideText,
     /// The schedule request carries seven more arguments after HostFrame.
     EditorAnchor,
     /// `(Str) -> I32`
@@ -632,8 +640,312 @@ pub const SERVICES: &[ServiceSpec] = &[
         true,
         Shape::TextText,
     ),
+    s(
+        "auto.widget.editor.edit.v1",
+        "(str,i32,i32,str)->bool",
+        "widget.editor/1",
+        false,
+        true,
+        Shape::EditorBool,
+    ),
+    s(
+        "auto.widget.editor.delta.v1",
+        "(str)->str",
+        "widget.editor/1",
+        false,
+        true,
+        Shape::EditorText,
+    ),
+    s(
+        "auto.widget.editor.load-file.v1",
+        "(str,str)->i32",
+        "widget.editor/1",
+        false,
+        true,
+        Shape::EditorInt,
+    ),
+    s(
+        "auto.widget.editor.set-cursor.v1",
+        "(str,i32,i32)->bool",
+        "widget.editor/1",
+        false,
+        true,
+        Shape::EditorBool,
+    ),
+    s(
+        "auto.widget.diff.snapshots.v1",
+        "(str,str)->str",
+        "widget.editor/1",
+        false,
+        false,
+        Shape::EditorText,
+    ),
+    s(
+        "auto.widget.editor.ape-outline.v1",
+        "(str)->str",
+        "widget.editor/1",
+        false,
+        true,
+        Shape::EditorText,
+    ),
+    s(
+        "auto.widget.editor.ape-state.v1",
+        "()->str",
+        "widget.editor/1",
+        false,
+        false,
+        Shape::EditorText,
+    ),
+    s(
+        "auto.widget.editor.ape-action.v1",
+        "(str)->str",
+        "widget.editor/1",
+        false,
+        true,
+        Shape::EditorText,
+    ),
+    s(
+        "auto.widget.editor.ape-diff-catalog.v1",
+        "()->str",
+        "widget.editor/1",
+        false,
+        false,
+        Shape::EditorText,
+    ),
+    s(
+        "auto.widget.editor.ape-diff.v1",
+        "(str,str,i32,str,str,bool)->str",
+        "widget.editor/1",
+        false,
+        true,
+        Shape::EditorWideText,
+    ),
+    s(
+        "auto.widget.editor.ape-tab-open.v1",
+        "(str,str,str)->str",
+        "widget.editor/1",
+        false,
+        true,
+        Shape::EditorText,
+    ),
+    s(
+        "auto.widget.editor.ape-tab-event.v1",
+        "(str,str,str)->str",
+        "widget.editor/1",
+        false,
+        true,
+        Shape::EditorText,
+    ),
+    s(
+        "auto.widget.editor.ape-tab-close.v1",
+        "(str)->str",
+        "widget.editor/1",
+        false,
+        true,
+        Shape::EditorText,
+    ),
+    s(
+        "auto.widget.editor.ape-tab-view.v1",
+        "(str)->str",
+        "widget.editor/1",
+        false,
+        false,
+        Shape::EditorText,
+    ),
+    s(
+        "auto.widget.editor.ape-task-catalog.v1",
+        "()->str",
+        "widget.editor/1",
+        false,
+        false,
+        Shape::EditorText,
+    ),
+    s(
+        "auto.widget.editor.ape-task-run.v1",
+        "(str,str,str,str)->str",
+        "widget.editor/1",
+        false,
+        true,
+        Shape::EditorText,
+    ),
+    s(
+        "auto.widget.editor.ape-task-poll.v1",
+        "(str,i32)->str",
+        "widget.editor/1",
+        false,
+        true,
+        Shape::EditorText,
+    ),
+    s(
+        "auto.widget.editor.ape-task-cancel.v1",
+        "(str)->str",
+        "widget.editor/1",
+        false,
+        true,
+        Shape::EditorText,
+    ),
+    s(
+        "auto.widget.editor.ape-syntax-viewport.v1",
+        "(str,i32,i32,str)->str",
+        "widget.editor/1",
+        false,
+        false,
+        Shape::EditorText,
+    ),
+    s(
+        "auto.widget.editor.ape-folding.v1",
+        "(str,i32,i32)->str",
+        "widget.editor/1",
+        false,
+        false,
+        Shape::EditorText,
+    ),
+    s(
+        "auto.widget.editor.ape-decorations.v1",
+        "(str,i32,i32)->str",
+        "widget.editor/1",
+        false,
+        false,
+        Shape::EditorText,
+    ),
+    s(
+        "auto.widget.editor.ape-lsp-symbols.v1",
+        "(str,str)->str",
+        "widget.editor/1",
+        false,
+        true,
+        Shape::EditorText,
+    ),
+    s(
+        "auto.widget.editor.ape-lsp-navigate.v1",
+        "(str,str,str,i32,i32)->str",
+        "widget.editor/1",
+        false,
+        true,
+        Shape::EditorWideText,
+    ),
+    s(
+        "auto.widget.editor.ape-lsp-format.v1",
+        "(str,str,i32,bool)->str",
+        "widget.editor/1",
+        false,
+        true,
+        Shape::EditorText,
+    ),
+    s(
+        "auto.widget.editor.ape-doc-event.v1",
+        "(str,str,str)->str",
+        "widget.editor/1",
+        false,
+        true,
+        Shape::EditorText,
+    ),
+    s(
+        "auto.widget.scroll.to.v1",
+        "(str,str,f32)->bool",
+        "widget.host/1",
+        false,
+        true,
+        Shape::EditorBool,
+    ),
+    s(
+        "auto.widget.shell.add-recent.v1",
+        "(str)->bool",
+        "widget.host/1",
+        false,
+        true,
+        Shape::EditorBool,
+    ),
+    s(
+        "auto.widget.frame.begin-ms.v1",
+        "()->i64",
+        "widget.host/1",
+        false,
+        false,
+        Shape::EditorI64,
+    ),
+    s(
+        "auto.widget.frame.present-ms.v1",
+        "()->i64",
+        "widget.host/1",
+        false,
+        false,
+        Shape::EditorI64,
+    ),
+    s(
+        "auto.widget.editor.document-open.v1",
+        "(str,str)->bool",
+        "widget.editor/1",
+        false,
+        true,
+        Shape::EditorBool,
+    ),
+    s(
+        "auto.widget.editor.document-close.v1",
+        "(str)->bool",
+        "widget.editor/1",
+        false,
+        true,
+        Shape::EditorBool,
+    ),
+    s(
+        "auto.widget.editor.document-load.v1",
+        "(str,str)->str",
+        "widget.editor/1",
+        false,
+        true,
+        Shape::EditorText,
+    ),
+    s(
+        "auto.widget.editor.document-save.v1",
+        "(str,str)->str",
+        "widget.editor/1",
+        false,
+        true,
+        Shape::EditorText,
+    ),
+    s(
+        "auto.widget.editor.document-state.v1",
+        "(str)->str",
+        "widget.editor/1",
+        false,
+        false,
+        Shape::EditorText,
+    ),
+    s(
+        "auto.widget.editor.disk-stamp.v1",
+        "(str)->str",
+        "widget.editor/1",
+        false,
+        false,
+        Shape::EditorText,
+    ),
+    s(
+        "auto.widget.editor.apply-edits.v1",
+        "(str,str)->str",
+        "widget.editor/1",
+        false,
+        true,
+        Shape::EditorText,
+    ),
+    s(
+        "auto.widget.editor.draft.v1",
+        "(str,str)->str",
+        "widget.editor/1",
+        false,
+        true,
+        Shape::EditorText,
+    ),
+    s(
+        "auto.widget.editor.search.v1",
+        "(str,str)->str",
+        "widget.editor/1",
+        false,
+        false,
+        Shape::EditorText,
+    ),
 ];
-const _: () = assert!(SERVICES.len() == DIALOG_SERVICE_COUNT as usize);
+const _: () = assert!(SERVICES.len() == DESKTOP_SERVICE_COUNT as usize);
 
 const fn graphics(
     symbol: &'static str,
@@ -675,7 +987,8 @@ pub(crate) fn age_service_id(symbol: &str) -> Option<u32> {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct HostArg {
     /// 0 empty, 1 borrowed text `(ptr, len)`, 2 `i64`, 3 `f64`, 4 `bool`,
-    /// 5 borrowed AGE asset identity (64 hex bytes, resource length).
+    /// 5 borrowed AGE asset identity (64 hex bytes, resource length),
+    /// 6 f32 bits in the low word.
     pub kind: u32,
     pub a: u64,
     pub b: u64,
@@ -705,8 +1018,8 @@ const _: () = {
 pub const FRAME_BYTES: u32 = 8 + 5 * 24;
 /// `HostArg`'s size in bytes.
 pub const ARG_BYTES: u32 = 24;
-/// Only the anchor service may access the extended suffix. The output word
-/// stays at its v1 offset, including when the host returns an error.
+/// Only the anchor request and desktop services with more than four
+/// arguments use the suffix. The output stays at its v1 offset.
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct EditorFrame {
@@ -872,6 +1185,16 @@ impl HostTable {
             ..Self::new(DIALOG_SERVICE_COUNT, ctx, call)
         }
     }
+
+    pub fn with_desktop(
+        ctx: i64,
+        call: unsafe extern "system" fn(i64, u32, u32, *mut HostFrame) -> i32,
+    ) -> Self {
+        Self {
+            abi: DESKTOP_TABLE_ABI,
+            ..Self::new(DESKTOP_SERVICE_COUNT, ctx, call)
+        }
+    }
 }
 
 /// What a module needs from the host, derived from its MIR.
@@ -904,7 +1227,9 @@ impl Profile {
     }
 
     pub fn table_contract(&self) -> (u32, u32, &'static str) {
-        if self.services.iter().any(|&id| id >= EDITOR_SERVICE_COUNT) {
+        if self.services.iter().any(|&id| id >= DIALOG_SERVICE_COUNT) {
+            (DESKTOP_TABLE_ABI, DESKTOP_SERVICE_COUNT, DESKTOP_TABLE_ABI_NAME)
+        } else if self.services.iter().any(|&id| id >= EDITOR_SERVICE_COUNT) {
             (DIALOG_TABLE_ABI, DIALOG_SERVICE_COUNT, DIALOG_TABLE_ABI_NAME)
         } else if self.services.iter().any(|&id| id >= EDITOR_SERVICE_START) {
             (EDITOR_TABLE_ABI, EDITOR_SERVICE_COUNT, EDITOR_TABLE_ABI_NAME)
@@ -968,6 +1293,30 @@ pub struct HostServiceReceipt {
     pub sig: String,
     pub capability: String,
     pub suspend: bool,
+}
+
+// The static lane emits every checked function. Collect all uncovered
+// platform calls before starting per-function Cranelift emission. Console,
+// storage and time are implemented directly in lower.rs, without a host.
+pub(crate) fn unsupported_widget_calls(module: &MirModule) -> BTreeSet<&str> {
+    module.funcs.iter()
+        .flat_map(|func| &func.blocks)
+        .flat_map(|block| &block.instrs)
+        .filter_map(|op| match op {
+            MirInstr::PlatformCall { host, .. } => module.host_imports.get(*host as usize),
+            _ => None,
+        })
+        .map(|import| import.symbol.as_str())
+        .filter(|&symbol| {
+            symbol.starts_with("auto.widget.")
+                && !matches!(symbol,
+                    "auto.widget.storage.get.v1" | "auto.widget.storage.set.v1"
+                    | "auto.widget.console.log.v1" | "auto.widget.console.lines.v1"
+                    | "auto.widget.console.clear.v1" | "auto.widget.time.now-sec.v1"
+                )
+                && !service_id(symbol).is_some_and(|id| !SERVICES[id as usize].suspend)
+        })
+        .collect()
 }
 
 /// Derive the profile: the touched services, and the functions that reach
@@ -1216,6 +1565,8 @@ mod tests {
         let types = |vt: VT| match vt {
             VT::Str | VT::StrOwned => "str",
             VT::I32 => "i32",
+            VT::I64 => "i64",
+            VT::F32 => "f32",
             VT::Bool => "bool",
             VT::Dyn => "json",
             _ => panic!("unrepresentable desktop service type"),
@@ -1238,6 +1589,44 @@ mod tests {
             "editor.parse-json.v1",
             "dialog.open.v1",
             "dialog.save.v1",
+            "editor.edit.v1",
+            "editor.delta.v1",
+            "editor.load-file.v1",
+            "editor.set-cursor.v1",
+            "diff.snapshots.v1",
+            "editor.ape-outline.v1",
+            "editor.ape-state.v1",
+            "editor.ape-action.v1",
+            "editor.ape-diff-catalog.v1",
+            "editor.ape-diff.v1",
+            "editor.ape-tab-open.v1",
+            "editor.ape-tab-event.v1",
+            "editor.ape-tab-close.v1",
+            "editor.ape-tab-view.v1",
+            "editor.ape-task-catalog.v1",
+            "editor.ape-task-run.v1",
+            "editor.ape-task-poll.v1",
+            "editor.ape-task-cancel.v1",
+            "editor.ape-syntax-viewport.v1",
+            "editor.ape-folding.v1",
+            "editor.ape-decorations.v1",
+            "editor.ape-lsp-symbols.v1",
+            "editor.ape-lsp-navigate.v1",
+            "editor.ape-lsp-format.v1",
+            "editor.ape-doc-event.v1",
+            "scroll.to.v1",
+            "shell.add-recent.v1",
+            "frame.begin-ms.v1",
+            "frame.present-ms.v1",
+            "editor.document-open.v1",
+            "editor.document-close.v1",
+            "editor.document-load.v1",
+            "editor.document-save.v1",
+            "editor.document-state.v1",
+            "editor.disk-stamp.v1",
+            "editor.apply-edits.v1",
+            "editor.draft.v1",
+            "editor.search.v1",
         ];
         for (index, suffix) in expected.iter().enumerate() {
             let id = 49 + index as u32;
@@ -1253,13 +1642,18 @@ mod tests {
             let profile = Profile { services: vec![id], ..Default::default() };
             let tier = if id < 64 {
                 (8, 64, "ac.host.table/8")
-            } else {
+            } else if id < 66 {
                 assert!(spec.effect);
                 (9, 66, "ac.host.table/9")
+            } else {
+                (10, 104, "ac.host.table/10")
             };
             assert_eq!(profile.table_contract(), tier);
             let max_args = if id == 60 {
                 assert_eq!(spec.shape, Shape::EditorAnchor);
+                EDITOR_MAX_ARGS
+            } else if matches!(id, 75 | 88) {
+                assert_eq!(spec.shape, Shape::EditorWideText);
                 EDITOR_MAX_ARGS
             } else {
                 4

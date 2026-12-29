@@ -147,7 +147,9 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
         let (max_args, frame_bytes) = match shape {
             Shape::Graphics => (host::GRAPHICS_MAX_ARGS, host::GRAPHICS_FRAME_BYTES),
             Shape::Image2DIdentity => (4, host::IMAGE2D_FRAME_BYTES),
-            Shape::EditorAnchor => (host::EDITOR_MAX_ARGS, host::EDITOR_FRAME_BYTES),
+            Shape::EditorAnchor | Shape::EditorWideText => {
+                (host::EDITOR_MAX_ARGS, host::EDITOR_FRAME_BYTES)
+            }
             _ => (4, host::FRAME_BYTES),
         };
         if args.len() > max_args {
@@ -213,7 +215,8 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
         // The catalog's shape and the call's MIR signature must agree.
         let wants_text = matches!(
             shape,
-            Shape::TextText | Shape::Text2Text | Shape::TextIntText | Shape::TextJson | Shape::EditorText
+            Shape::TextText | Shape::Text2Text | Shape::TextIntText | Shape::TextJson
+                | Shape::EditorText | Shape::EditorWideText
         );
         let is_text = matches!(
             self.mir_type(sig.result)?,
@@ -244,6 +247,8 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                     | (VT::StrOwned, MirType::Str)
                     | (VT::Dyn, MirType::Dyn)
                     | (VT::I32, MirType::I32)
+                    | (VT::I64, MirType::I64)
+                    | (VT::F32, MirType::F32)
                     | (VT::Bool, MirType::Bool)
             );
             if op.params.len() != sig.params.len() || !fits(op.result, self.mir_type(result_type)?) {
@@ -258,7 +263,7 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
         let argc = self.fb.ins().iconst(types::I32, args.len() as i64);
         self.fb.ins().store(flags, argc, frame, F_ARGC);
         for (index, (arg, pty)) in args.iter().zip(sig.params.iter()).enumerate() {
-            let offset = if shape == Shape::EditorAnchor && index >= 4 {
+            let offset = if matches!(shape, Shape::EditorAnchor | Shape::EditorWideText) && index >= 4 {
                 host::FRAME_BYTES + (index as u32 - 4) * host::ARG_BYTES
             } else {
                 F_ARGS as u32 + index as u32 * host::ARG_BYTES
@@ -281,7 +286,7 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                     (KIND_I64, self.fb.use_var(self.v_wide(*arg)?), None)
                 }
                 MirType::F64 => (KIND_F64, self.fb.use_var(self.v_wide(*arg)?), None),
-                MirType::F32 if shape == Shape::Graphics => {
+                MirType::F32 if shape == Shape::Graphics || editor => {
                     let value = self.v_num(*arg)?;
                     (
                         u64::from(host::GRAPHICS_F32),
@@ -366,7 +371,13 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
             // words before adopting text or narrowing a boolean result.
             let kind = self.fb.ins().load(types::I32, flags, out, A_KIND);
             let b = self.fb.ins().load(types::I64, flags, out, A_B);
-            let tag = if wants_text { KIND_TEXT } else { KIND_BOOL };
+            let tag = if wants_text {
+                KIND_TEXT
+            } else if matches!(shape, Shape::EditorInt | Shape::EditorI64) {
+                KIND_I64
+            } else {
+                KIND_BOOL
+            };
             let bad_kind = self.fb.ins().icmp_imm(IntCC::NotEqual, kind, tag as i64);
             let bad_status = self.fb.ins().icmp_imm(IntCC::NotEqual, status, 0);
             let bad_word = if wants_text {
@@ -375,6 +386,15 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                 let nonempty = self.fb.ins().icmp_imm(IntCC::NotEqual, b, 0);
                 let missing = self.fb.ins().band(null, nonempty);
                 self.fb.ins().bor(big, missing)
+            } else if shape == Shape::EditorI64 {
+                self.fb.ins().icmp_imm(IntCC::NotEqual, b, 0)
+            } else if shape == Shape::EditorInt {
+                // Accept either zero- or sign-extension of a single i32.
+                let large = self.fb.ins().icmp_imm(IntCC::UnsignedGreaterThan, a, u32::MAX as i64);
+                let not_signed = self.fb.ins().icmp_imm(IntCC::UnsignedLessThan, a, i32::MIN as i64);
+                let invalid = self.fb.ins().band(large, not_signed);
+                let extra = self.fb.ins().icmp_imm(IntCC::NotEqual, b, 0);
+                self.fb.ins().bor(invalid, extra)
             } else {
                 let range = self.fb.ins().icmp_imm(IntCC::UnsignedGreaterThan, a, 1);
                 let extra = self.fb.ins().icmp_imm(IntCC::NotEqual, b, 0);
@@ -390,7 +410,8 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
             self.fb.switch_to_block(valid);
         }
         match shape {
-            Shape::TextText | Shape::Text2Text | Shape::TextIntText | Shape::EditorText => {
+            Shape::TextText | Shape::Text2Text | Shape::TextIntText
+            | Shape::EditorText | Shape::EditorWideText => {
                 let len = self.fb.ins().load(types::I32, flags, out, A_B);
                 let (ptr, len) =
                     self.abic_call("ac_rt_own_from_lit", &[types::I64, types::I32], &[a, len])?;
@@ -408,7 +429,8 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                 )?;
                 self.negative_guard_reason(r, 32)?;
             }
-            Shape::TextInt => {
+            Shape::EditorI64 => self.def_wide(dst, a)?,
+            Shape::TextInt | Shape::EditorInt => {
                 let v = self.fb.ins().ireduce(types::I32, a);
                 self.def_scalar(dst, v)?;
             }
