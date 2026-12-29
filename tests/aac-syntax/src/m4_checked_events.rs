@@ -30,8 +30,11 @@ const WIN64: bool = cfg!(all(
     target_arch = "x86_64",
     target_env = "msvc"
 ));
+const LINUX_X64: bool = cfg!(all(target_os = "linux", target_arch = "x86_64"));
 const PRODUCER_TARGET: &str = if WIN64 {
     "x86_64-pc-windows-msvc"
+} else if LINUX_X64 {
+    "x86_64-unknown-linux-gnu"
 } else {
     "aarch64-unknown-linux-gnu"
 };
@@ -45,6 +48,13 @@ fn mode_contract(mode: &str) -> Option<(&'static str, &'static str, &'static str
             "msvc-x64/priv-i32-bool-v1",
         )),
         "release" if WIN64 => Some(("a2r", "rustc-llvm", "a2r", "x86_64-pc-windows-msvc")),
+        "debug" if LINUX_X64 => Some((
+            "direct-ac",
+            "cranelift",
+            "direct-ac",
+            "sysv-x64/priv-i32-bool-v1",
+        )),
+        "release" if LINUX_X64 => Some(("a2r", "rustc-llvm", "a2r", "x86_64-unknown-linux-gnu")),
         "debug" => Some((
             "direct-ac",
             "cranelift",

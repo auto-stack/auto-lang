@@ -18,7 +18,7 @@ fn main() {
     let root = PathBuf::from(env::args_os().nth(1).expect("new output path"));
     let target = env::args().nth(2).expect("target triple");
     let win = target == c::C_TARGET;
-    let cross = cfg!(target_arch = "aarch64") && target == c::C_LINUX_TARGET;
+    let cross = !cfg!(all(target_os = "linux", target_arch = "x86_64")) && target == c::C_LINUX_TARGET;
     fs::create_dir(&root).unwrap();
     env::set_current_dir(root).unwrap();
     fs::create_dir("out").unwrap();
@@ -77,14 +77,19 @@ fn main() {
     } else {
         "libscalar_c.so"
     };
-    run(rs().args([
+    let mut rust_cdylib = rs();
+    rust_cdylib.args([
         "--crate-type=cdylib",
         "provider.rs",
         "--crate-name",
         "scalar_r",
         "-o",
         &format!("out/{rust_lib}"),
-    ]));
+    ]);
+    if !win {
+        rust_cdylib.args(["-C", &format!("link-arg=-Wl,-soname,{rust_lib}")]);
+    }
+    run(&mut rust_cdylib);
     let header = fs::read_to_string("scalar.h").unwrap();
     let entries = c::parse_annotations(&header).unwrap();
     let decls = header
@@ -146,6 +151,7 @@ fn main() {
                 "-fPIC",
                 "scalar.c",
                 &format!("-D{opt}"),
+                &format!("-Wl,-soname,{c_lib}"),
                 "-o",
                 &dll,
             ]);
@@ -216,8 +222,8 @@ fn main() {
         for entry in fs::read_dir(dir).unwrap() {
             let path = entry.unwrap().path();
             if path.is_file() {
-                let name = path.to_str().unwrap();
-                files.insert(name.to_string(), sha(name));
+                let name = path.to_str().unwrap().replace('\\', "/");
+                files.insert(name.clone(), sha(&name));
             }
         }
     }
