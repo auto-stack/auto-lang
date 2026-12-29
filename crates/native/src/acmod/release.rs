@@ -25,7 +25,8 @@ use std::{
 pub const USAGE: &str = concat!(
     "build-package <src/front> --entry <package::module> --version <version> --release ",
     "--output <dir> --support-lib <text.lib> [--support-lib <in-process-collections.lib>] ",
-    "[--theme <themes.at>] [--overlay <generated.json>] [--package name=dir]... [--static]"
+    "[--theme <themes.at>] [--overlay <generated.json>] [--package name=dir]... ",
+    "[--back-api <back/api.at>] [--static]"
 );
 pub(crate) const STORAGE: [&str; 2] = ["ac_rt_storage_get", "ac_rt_storage_set"];
 
@@ -238,6 +239,25 @@ fn prepare(src: &str, theme: Option<&Theme>) -> Result<String, String> {
             "is" if i > 0 && ts[i - 1].line < t.line => {
                 if let Some(rewrites) = literal_dispatch(&ts, i) {
                     changes.extend(rewrites);
+                }
+            }
+            // AutoUI's legacy bare auto.json import designates AGE's
+            // built-in json.value/1 primitives, not the std.json text
+            // helpers. Keep aliases, re-exports and selected imports bound
+            // to ordinary module admission. Preserve byte positions.
+            "use"
+                if scopes.len() == 1
+                    && (i == 0 || ts[i - 1].text != "pub")
+                    && tok(i + 1) == "auto"
+                    && tok(i + 2) == "."
+                    && tok(i + 3) == "json"
+                    && !matches!(tok(i + 4), "." | ":" | "as")
+                    && (tok(i + 4) == ";"
+                        || ts.get(i + 4).is_none_or(|next| next.line > ts[i + 3].line)) =>
+            {
+                let end = i + 3 + usize::from(tok(i + 4) == ";");
+                for part in &ts[i..=end] {
+                    changes.push((part.start, part.end, " ".repeat(part.end - part.start)));
                 }
             }
             "use"
@@ -527,6 +547,76 @@ fn package_sources(
     Ok(result)
 }
 
+/// Build a checked, typed client using the same application-host transport
+/// as AutoUI. The original API document, not the generated client, remains
+/// the authored unit for the receipt. Only declared services can be linked.
+fn attach_api(
+    source: String,
+    authored: &mut Vec<PackageModuleInput>,
+    units: &mut Vec<PackageModuleInput>,
+) -> Result<(), String> {
+    use auto_api_contract::{targets::age, ApiContract, ApiExtractor};
+    let api = ApiExtractor::new().extract_from_source(age::MODULE, &source)?;
+    let contract = ApiContract::build(&api);
+    let mut names = BTreeSet::new();
+    for unit in units.iter() {
+        if unit.package == age::PACKAGE && unit.id == age::MODULE {
+            return Err("duplicate back::api, pass either --back-api or package modules".into());
+        }
+        if !unit.source.contains("back.api") {
+            continue;
+        }
+        let key = format!("{}::{}", unit.package, unit.id);
+        let tree = ace_core::source::item_tree::scan_module_item_tree(&key, &unit.source)
+            .map_err(|_| format!("cannot scan backend imports of {key}"))?;
+        let ts = tokens(&unit.source)?;
+        for import in tree.uses {
+            match import.module_path.as_slice() {
+                [package, module] if package == age::PACKAGE && module == age::MODULE => {
+                    if import.symbols.is_empty() {
+                        let alias = import.alias.as_deref().unwrap_or(age::MODULE);
+                        for w in ts.windows(4) {
+                            if w[0].text == alias && w[1].text == "." && w[3].text == "(" {
+                                names.insert(w[2].text.to_owned());
+                            }
+                        }
+                    } else {
+                        names.extend(import.symbols.iter().cloned());
+                    }
+                }
+                [package, module, name] if package == age::PACKAGE && module == age::MODULE => {
+                    names.insert(name.clone());
+                }
+                _ => (),
+            }
+        }
+    }
+    if names.is_empty() {
+        return Err("no imports resolved for --back-api".into());
+    }
+    let (bindings, shapes) = age::render_client(&api, &contract, names, age::BackendTarget::App)?;
+    age::share_record_declarations(
+        units
+            .iter_mut()
+            .filter(|u| u.package != age::PACKAGE)
+            .map(|u| &mut u.source),
+        &shapes,
+    );
+    let input = PackageModuleInput {
+        package: age::PACKAGE.to_string(),
+        id: age::MODULE.to_string(),
+        version: "1.0.0".into(),
+        source,
+        provider: None,
+    };
+    units.push(PackageModuleInput {
+        source: bindings,
+        ..input.clone()
+    });
+    authored.push(input);
+    Ok(())
+}
+
 pub fn build(args: &[String]) -> Result<AcmodProduct, String> {
     let Some((src, args)) = args.split_first() else {
         return Err(USAGE.into());
@@ -554,7 +644,7 @@ pub fn build(args: &[String]) -> Result<AcmodProduct, String> {
                 libs.push(PathBuf::from(args.next().ok_or(USAGE)?));
                 continue;
             }
-            "--entry" | "--version" | "--output" | "--overlay" | "--theme" => {
+            "--entry" | "--version" | "--output" | "--overlay" | "--theme" | "--back-api" => {
                 args.next().ok_or(USAGE)?.as_str()
             }
             _ => return Err(format!("unknown option {key}")),
@@ -587,7 +677,7 @@ pub fn build(args: &[String]) -> Result<AcmodProduct, String> {
         .transpose()
         .map_err(|e| format!("overlay: {e}"))?;
     let mut components = BTreeSet::new();
-    let authored = package_sources(
+    let mut authored = package_sources(
         Path::new(src),
         package,
         version,
@@ -607,16 +697,22 @@ pub fn build(args: &[String]) -> Result<AcmodProduct, String> {
             }
         }
         unit.source = prepare(&unit.source, theme.as_ref())?;
+        units.push(unit);
+    }
+    if let Some(path) = opts.get("--back-api") {
+        attach_api(read(Path::new(path))?, &mut authored, &mut units)
+            .map_err(|e| format!("source.age.back-api: {path}: {e}"))?;
+    }
+    for unit in &units {
         if prepared
             .insert(
-                format!("{}::{}", input.package, input.id),
+                format!("{}::{}", unit.package, unit.id),
                 sha256_hex(unit.source.as_bytes()),
             )
             .is_some()
         {
-            return Err(format!("duplicate module {}::{}", input.package, input.id));
+            return Err(format!("duplicate module {}::{}", unit.package, unit.id));
         }
-        units.push(unit);
     }
     if !prepared.contains_key(entry) {
         return Err(format!("missing {entry}"));
@@ -669,6 +765,54 @@ pub fn build(args: &[String]) -> Result<AcmodProduct, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn legacy_json_namespace_only_normalizes_bare_imports() {
+        let rest = "fn t(x str) { let obj = json.parse(x) }\n// use auto.json\n";
+        let source = format!("use auto.json\r\n{rest}");
+        let normalized = prepare(&source, None).unwrap();
+        assert_eq!(source.len(), normalized.len());
+        assert_eq!(normalized, format!("             \r\n{rest}"));
+        for import in [
+            "pub use auto.json",
+            "use auto.json as j",
+            "use auto.json: parse",
+            "use auto.json.parser",
+            "use std.json",
+        ] {
+            assert_eq!(prepare(import, None).unwrap(), import);
+        }
+    }
+
+    #[test]
+    fn backend_authored_source_and_typed_client_are_distinct() {
+        let api =
+            "#[api(method = \"POST\", path = \"/api/cancel\")]\npub fn cancel() { server_cancel() }";
+        let front = PackageModuleInput {
+            package: "app".into(),
+            version: "1.0.0".into(),
+            id: "app".into(),
+            source: "use back.api: cancel\nfn stop() Str { return cancel() }\n".into(),
+            provider: None,
+        };
+        let mut authored = vec![front.clone()];
+        let mut units = authored.clone();
+        attach_api(api.into(), &mut authored, &mut units).unwrap();
+        assert_eq!(authored[1].source, api);
+        assert_eq!(units[1].package, "back");
+        assert_eq!(units[1].id, "api");
+        assert!(units[1].source.contains("auto:app:/api/cancel"));
+        assert!(units[1].source.contains("Http.post_json("));
+        assert!(!units[1].source.contains("server_cancel"));
+        assert!(attach_api(api.into(), &mut authored, &mut units)
+            .unwrap_err()
+            .contains("duplicate"));
+        let mut bad = vec![front];
+        bad[0].source = "use back.api: absent\nfn stop() Str { return absent() }\n".into();
+        assert!(attach_api(api.into(), &mut authored, &mut bad)
+            .unwrap_err()
+            .contains("undeclared"));
+    }
 
     #[test]
     fn adapts_legacy_owned_locals_only() {

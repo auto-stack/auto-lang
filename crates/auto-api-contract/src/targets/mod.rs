@@ -4,6 +4,7 @@
 
 // PLAN-1073: `pub` — the backend adapter generator (auto-ui) is built
 // against the same IPC type mapping the command signatures use.
+pub mod age;
 pub mod tauri;
 
 pub use tauri::TauriGenerator;

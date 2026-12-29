@@ -493,6 +493,7 @@ dependencies = [
  "ace-source-cte",
  "ace-source-query",
  "ace-syntax-runtime",
+ "auto-api-contract",
  "auto-tool-execution",
  "base64 0.22.1",
  "blake3",
