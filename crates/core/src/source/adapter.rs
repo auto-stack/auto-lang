@@ -890,6 +890,7 @@ fn graft_fns() -> Vec<&'static str> {
 
 pub(super) fn needs_linked_text_predicates(src: &str) -> bool {
     src.contains(".starts_with")
+        || src.contains(".charCodeAt")
         || src.contains(".ends_with")
         || src.contains(".find(")
         || src.contains(".trim(")
@@ -914,6 +915,9 @@ pub(super) fn graft_package_text_predicates(
     // (the recursive stdlib `find_at`/`rep_at` overflows AV's 1024-frame limit
     // on 64KB EOL probes in auto-edit).
     source.push_str(AV_TEXT_HELPERS);
+    if bound.segments.iter().any(|s| s.source.contains(".charCodeAt")) {
+        source.push_str(TEXT_UTF16_HELPER);
+    }
     // PLAN-1190（026）：`to_int`/`to_float` 的数值解析 helper 只在源用到时接枝。
     let needs_num_parse = bound.segments.iter().any(|s| {
         s.source.contains(".to_int(")
@@ -1146,6 +1150,9 @@ pub fn graft_package_stdlib_text(
         .collect();
     let mut source = mangle_stdlib_functions(STDLIB_ASM_TEXT_AT, &functions, STDLIB_TEXT_MANGLE);
     source.push_str(AV_TEXT_HELPERS);
+    if bound.segments.iter().any(|s| s.source.contains(".charCodeAt")) {
+        source.push_str(TEXT_UTF16_HELPER);
+    }
     let helpers = super::parse_program_with(&source, SourceProfile::Auto)?;
     let start = bound.source_len() + 1;
     let mut kept = Vec::new();
@@ -1178,6 +1185,36 @@ pub fn graft_package_stdlib_text(
     });
     Ok(())
 }
+
+// AutoUI charCodeAt indexes UTF-16 code units (including the low
+// surrogate), unlike scalar char_at or codepoint_at. Keep the original
+// text borrowed and the index live; out-of-range reads yield zero.
+const TEXT_UTF16_HELPER: &str = r#"
+fn __std_text_charCodeAt(s str, index int) int {
+    if index < 0 { return 0 }
+    let n = s.len()
+    if s.len_bytes() == n {
+        if index >= n { return 0 }
+        return s.char_at(index).to_codepoint()
+    }
+    var left = index
+    var i = 0
+    for i < n {
+        let cp = s.char_at(i).to_codepoint()
+        if cp < 65536 {
+            if left == 0 { return cp }
+            left = left - 1
+        } else {
+            let pair = cp - 65536
+            if left == 0 { return 55296 + pair / 1024 }
+            if left == 1 { return 56320 + pair % 1024 }
+            left = left - 2
+        }
+        i = i + 1
+    }
+    return 0
+}
+"#;
 
 // The assembly helpers use exact checked intrinsic signatures. Portable
 // stdlib consumers still compile the shared source implementations.
@@ -1621,6 +1658,9 @@ fn graft_stdlib_text(
             STDLIB_TEXT_MANGLE,
         ));
         src.push_str(AV_TEXT_HELPERS);
+        if user_source.contains(".charCodeAt") {
+            src.push_str(TEXT_UTF16_HELPER);
+        }
     }
     src
 }

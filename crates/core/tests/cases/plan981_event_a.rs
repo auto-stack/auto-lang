@@ -464,3 +464,46 @@ fn root_handler_merge_compares_binders_without_their_source_spans() {
         assert_eq!(diagnostics[0].code, expected);
     }
 }
+
+#[test]
+fn root_text_methods_type_utf16_units_and_boolean_display() {
+    use ace_core::source::age_package::compile_age_package_event_program;
+
+    let source = r#"widget App {
+    model {
+        var message str = "A中😀B"
+        var unit int = 0
+        var label str = ""
+    }
+    msg Msg { Unit(int), Flag(bool), Piece(int) }
+    on {
+        .Unit(i) -> { .unit = .message.charCodeAt(i) }
+        .Flag(v) -> { .label = v.str() }
+        .Piece(i) -> { .unit = .message.substr(2, 1).charCodeAt(i) }
+    }
+    view { text .label {} }
+}"#;
+    let compile = |text: &str| {
+        compile_age_package_event_program(
+            &[input(text)],
+            "app::main",
+            LegacyWidgetAlias::Accept,
+            &[PACKAGES_CAPABILITY.to_owned()],
+            None,
+            true,
+        )
+    };
+    let root = compile(source).expect("UTF-16 indexing of borrowed and owned text");
+    assert_eq!(root.handlers.len(), 3);
+    assert!(root.absent_handlers.is_empty());
+    let only_units = source.replace(".substr(2, 1)", "");
+    compile(&only_units).expect("UTF-16 helper is linked without other text methods");
+    for (from, to, code) in [
+        ("charCodeAt(i)", "charCodeAt()", "source.type-mismatch"),
+        ("charCodeAt(i)", "charCodeAt(true)", "source.type-mismatch"),
+        ("v.str()", "v.str(1)", "source.undefined"),
+    ] {
+        let diagnostics = compile(&source.replace(from, to)).err().expect("invalid arguments");
+        assert_eq!(diagnostics[0].code, code);
+    }
+}

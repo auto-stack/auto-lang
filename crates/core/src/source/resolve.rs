@@ -28469,6 +28469,7 @@ impl<'a, 's> FnResolver<'a, 's> {
                             | "trim"
                             | "split"
                             | "substr"
+                            | "charCodeAt"
                             | "starts_with"
                             | "ends_with"
                             | "lines"
@@ -28851,7 +28852,9 @@ impl<'a, 's> FnResolver<'a, 's> {
         // round-22 同节点 TextDisplay，执行器按值渲染）。
         // PLAN-1153：`.to_string()` 拼写同样接受（与数值接收者一致，018 书架
         // `book.progress.to_string()`）。
-        if recv.vt == VT::Dyn
+        // A Boolean uses the same display operation as a Boolean text
+        // leaf, producing lowercase "true" or "false" on every backend.
+        if matches!(recv.vt, VT::Dyn | VT::Bool)
             && matches!(name.name.as_str(), "str" | "to_string")
             && args.is_empty()
             && to_word.is_none()
