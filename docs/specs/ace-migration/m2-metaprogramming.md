@@ -124,7 +124,26 @@ type Reading {
 
 每两个位置字符串给出一轮的记录名和字段名。第一轮读取原记录，下一轮读取刚生成的记录。类型模板仅可插入 `{type}`，字段模板另可插入 `{field}`、从零开始的十进制 `{index}`。按当轮声明顺序枚举，保留解析后的字段类型、只读性和原字段跨度。例中产生 ReadingView.c1_valid 和 PackedReadingView.p_c1_valid。原记录与各轮记录都参与普通绑定和类型检查。输出只含字段，不继承方法和 spec。源输入的别名和泛型投影先完成。随后在标准库依赖分析、函数实例化和标量 CTE 前展开，标量查询能读取产物。运行期没有反射入口。
 
-- 每次展开都要求 `cte.meta.fields/v1`，缺失报 `source.cte.meta-capability`。标量表达式另需原权限。普通无标注程序无新增权限。包、AGE、只返回 Program 的编译桥不接受此标注。泛型模板不能充当输入记录。
+- 每次展开都要求 `cte.meta.fields/v1`，缺失报 `source.cte.meta-capability`。标量表达式另需原权限。普通无标注程序无新增权限。普通 Auto 包的扩展见下节。AGE、只返回 Program 的编译桥不接受此标注。泛型模板不能充当输入记录。
 - 每个标注 1 至 8 轮，每文件新增至多 64 个记录、2048 个字段。每个解码后模板至多 256 字节、结果名至多 128 字节。超限报 `source.cte.budget`。生成名须为 ASCII 标识符，禁止单独的下划线与当前 Auto 扫描器的关键字。未识别的占位符、非法名报 `source.cte.name`。空记录也会验证模板。
 - 新记录名不能占用已有声明（含投影消除的别名、泛型记录和 spec）或其他输出名。字段在单个记录内不能重名。冲突报 `source.cte.duplicate`。任一轮失败都不提交新增声明。生成错误指向原标注，使用错误由普通检查器报告。
-- 这是声明级的受限字段遍历。未开放用户宏、任意 AST 写入、动态方法体或不限轮次的递归。覆盖见 `ace-core` 的 `source::record_expansion::tests` 和 Autustry 的 `tests/cte/records.py`。
+- 这是声明级的受限字段遍历。未开放用户宏、任意 AST 写入或不限轮次的递归。方法合成另需显式规则。覆盖见 `ace-core` 的 `source::record_expansion::tests` 和 Autustry 的 `tests/cte/records.py`。
+
+## 生成字段读取方法与跨文件记录（Autustry PLAN-013）
+
+`ct_getters("get_{field}")` 必须与一个 `ct_fields` 或 `ct_from` 放在同一记录声明上。每个输出记录的每个字段各生成一个只读实例方法。方法名可插入输出记录的本地名称 `{type}`、生成后的字段名 `{field}` 和零起始 `{index}`。返回类型与字段一致，方法体为普通的 self 字段访问与返回。以字段 r_value 为例，效果相当于 `fn get_r_value() int { return .r_value }`。方法不接受显式实参，读取调用者实例。原始记录的方法不复制。冲突报 source.cte.duplicate，拒绝隐式覆盖。未提供 setter、任意代码片段或自定义方法体搬运。
+
+普通 Auto 包的模块源可使用以上标注和下列导入规则。A 文件可以由 `#[ct_fields("{type}Row", "r_{field}")]` 在公开 Reading 上产生 ReadingRow。B 文件写成
+
+```auto
+use a.ReadingRow as Input
+#[ct_from("Input", "{type}Wire", "w_{field}")]
+#[ct_getters("read_{field}")]
+pub type WireRule {}
+```
+
+WireRule 为普通空规则记录，InputWire 是编译器声明的新记录。若 Reading 具有整数 value，则 C 文件可导入 b.InputWire，构造 w_r_value 并调用 read_w_r_value()。规则以本地显式导入名替换输入模板的 `{type}`。类型身份由正常包绑定确定，输出可见性跟随规则记录。不按路径搜索私有声明，不能把本地记录冒充导入或在 provider 实现层单独声明规则。
+
+包先预留输出名与导出，再校验导入与别名。模块符号和字段类型绑定后按已就绪的依赖逐轮填充，在包级单态化与普通类型检查前完成。跨文件复制保留来源的名义类型身份、字段跨度与只读约束。完整产物以绑定后扁平程序为准，模块语法清单中的跨文件输出只登记名字。环报 source.cte.cycle。未绑定、私有或非法输入由模块绑定器或 source.cte.record 拒绝。任一错误拒绝整个包，不发布半成品。
+
+复用字段能力与模板限制。包内所有生成规则合计上限 64 个新记录和 2048 个新字段，路径上每次本地变换和跨模块变换均占一轮，最多 8 轮。所有新增方法都按以上字段数受限。普通无标注程序无需新增能力。首批覆盖单文件和包 AV 的值字段与嵌套记录，其他宿主与后端未验证。
