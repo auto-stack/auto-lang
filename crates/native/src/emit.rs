@@ -84,7 +84,8 @@ pub(crate) fn make_isa_for_settings(
     configured_isa(target, opt_level, algorithm, false)
 }
 
-pub(crate) fn static_package_isa() -> Result<cranelift_codegen::isa::OwnedTargetIsa, MnError> {
+/// Optimized Windows x64 target shared by native static desktop emitters.
+pub fn static_package_isa() -> Result<cranelift_codegen::isa::OwnedTargetIsa, MnError> {
     configured_isa(
         TargetDesc::for_target(crate::mn_target::MnOsTarget::WinMsvc),
         "speed",

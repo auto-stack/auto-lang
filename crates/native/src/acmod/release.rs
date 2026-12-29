@@ -25,7 +25,7 @@ use std::{
 pub const USAGE: &str = concat!(
     "build-package <src/front> --entry <package::module> --version <version> --release ",
     "--output <dir> --support-lib <text.lib> [--support-lib <in-process-collections.lib>] ",
-    "[--theme <themes.at>] [--overlay <generated.json>] [--static]"
+    "[--theme <themes.at>] [--overlay <generated.json>] [--package name=dir]... [--static]"
 );
 pub(crate) const STORAGE: [&str; 2] = ["ac_rt_storage_get", "ac_rt_storage_set"];
 
@@ -235,6 +235,11 @@ fn prepare(src: &str, theme: Option<&Theme>) -> Result<String, String> {
     let mut signature = false;
     for (i, t) in ts.iter().enumerate() {
         match t.text {
+            "is" if i > 0 && ts[i - 1].line < t.line => {
+                if let Some(rewrites) = literal_dispatch(&ts, i) {
+                    changes.extend(rewrites);
+                }
+            }
             "use"
                 if scopes.len() == 1
                     && theme.is_some_and(|v| tok(i + 1) == v.package && tok(i + 3) == v.module)
@@ -301,8 +306,82 @@ fn prepare(src: &str, theme: Option<&Theme>) -> Result<String, String> {
         }
     }
     let mut out = src.to_owned();
+    changes.sort_by_key(|edit| edit.0);
     for (start, end, replacement) in changes.into_iter().rev() {
         out.replace_range(start..end, &replacement);
+    }
+    Ok(out)
+}
+
+// The legacy UI surface also accepts a statement-level literal dispatch
+// over one local variable. Restrict the lowering to simple string labels
+// with block bodies and a final else. Leave all other forms to AGE.
+fn literal_dispatch(ts: &[Token<'_>], start: usize) -> Option<Vec<(usize, usize, String)>> {
+    let key = ts.get(start + 1)?.text;
+    if !identifier(key) || ts.get(start + 2)?.text != "{" {
+        return None;
+    }
+    let mut i = start + 3;
+    let mut edits = vec![(ts[start].start, ts[start + 2].end, String::new())];
+    loop {
+        let label = ts.get(i)?.text;
+        let last = label == "else";
+        if ts.get(i + 1)?.text != "->" || ts.get(i + 2)?.text != "{" {
+            return None;
+        }
+        let prefix = if last {
+            if i == start + 3 {
+                return None;
+            }
+            "else".to_owned()
+        } else {
+            if !label.starts_with('"') || !label.ends_with('"') {
+                return None;
+            }
+            let more = if i == start + 3 { "" } else { "else " };
+            format!("{more}if {key} == {label}")
+        };
+        edits.push((ts[i].start, ts[i + 1].end, prefix));
+        let mut depth = 1;
+        i += 3;
+        while depth > 0 {
+            match ts.get(i)?.text {
+                "{" => depth += 1,
+                "}" => depth -= 1,
+                _ => (),
+            }
+            i += 1;
+        }
+        if last {
+            if ts.get(i)?.text != "}" {
+                return None;
+            }
+            edits.push((ts[i].start, ts[i].end, String::new()));
+            return Some(edits);
+        }
+    }
+}
+
+// AutoUI PLAN-118 exposes top-level fn/type declarations from legacy
+// component packages. Ordinary source units retain their AGE visibility.
+fn component_exports(source: &str) -> Result<String, String> {
+    let mut depth = 0;
+    let mut starts = Vec::new();
+    for t in tokens(source)? {
+        match t.text {
+            "{" => depth += 1,
+            "}" => depth -= 1,
+            "fn" | "type"
+                if depth == 0 && (t.start == 0 || source.as_bytes()[t.start - 1] == b'\n') =>
+            {
+                starts.push(t.start)
+            }
+            _ => (),
+        }
+    }
+    let mut out = source.to_owned();
+    for at in starts.into_iter().rev() {
+        out.insert_str(at, "pub ");
     }
     Ok(out)
 }
@@ -320,16 +399,157 @@ fn read(path: &Path) -> Result<String, String> {
     Ok(src)
 }
 
+// Direct widget package declarations can refer to folders inside the source
+// root. A dependency outside that tree needs an explicit --package binding;
+// source text must not grant arbitrary access to the build machine.
+fn declared_components(src: &str) -> Result<Vec<(String, String)>, String> {
+    let ts = tokens(src)?;
+    let mut result = Vec::new();
+    for slice in ts.windows(8) {
+        let [a, b, c, d, name, e, path, f] = slice else {
+            continue;
+        };
+        if (a.text, b.text, c.text, d.text, e.text, f.text)
+            != ("use", "{", "package", ":", "from", "}")
+        {
+            continue;
+        }
+        if !identifier(name.text) {
+            return Err(format!("bad component package {}", name.text));
+        }
+        let path: String = serde_json::from_str(path.text)
+            .map_err(|_| format!("bad component path {}", path.text))?;
+        result.push((name.text.to_owned(), path));
+    }
+    Ok(result)
+}
+
+fn package_sources(
+    src: &Path,
+    main: &str,
+    version: &str,
+    explicit: &BTreeMap<String, PathBuf>,
+    components: &mut BTreeSet<String>,
+) -> Result<Vec<PackageModuleInput>, String> {
+    let root = src
+        .canonicalize()
+        .map_err(|e| format!("{}: {e}", src.display()))?;
+    let mut dirs = explicit.clone();
+    if dirs.insert(main.to_string(), root.clone()).is_some() {
+        return Err(format!("duplicate entry package {main}"));
+    }
+    let mut seen = BTreeSet::new();
+    let mut result = vec![];
+    while let Some((package, dir)) = dirs
+        .iter()
+        .find(|(name, _)| !seen.contains(*name))
+        .map(|(k, v)| (k.clone(), v.clone()))
+    {
+        seen.insert(package.clone());
+        if package != main && dir.join("package.at").is_file() {
+            components.insert(package.clone());
+        }
+        let mut paths = fs::read_dir(&dir)
+            .map_err(|e| format!("{}: {e}", dir.display()))?
+            .map(|p| p.map(|entry| entry.path()))
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|e| e.to_string())?;
+        paths.sort();
+        let mut pkg_version = version.to_string();
+        if package != main {
+            for metadata in ["package.at", "pac.at"] {
+                let path = dir.join(metadata);
+                if path.is_file() {
+                    let text = read(&path)?;
+                    if let Some(v) = text.lines().find_map(|l| l.trim().strip_prefix("version:")) {
+                        pkg_version = v.trim().trim_matches('"').to_owned();
+                        break;
+                    }
+                }
+            }
+        }
+        let begin = result.len();
+        for path in paths
+            .into_iter()
+            .filter(|p| p.extension().is_some_and(|s| s == "at"))
+        {
+            let id = path
+                .file_stem()
+                .and_then(|s| s.to_str())
+                .filter(|s| identifier(s))
+                .ok_or_else(|| format!("invalid module name {}", path.display()))?;
+            if matches!(id, "package" | "pac") {
+                continue;
+            }
+            let source = read(&path)?;
+            for (name, raw) in declared_components(&source)? {
+                if explicit.contains_key(&name) {
+                    continue;
+                }
+                let sub = Path::new(&raw);
+                if sub.components().any(|c| {
+                    !matches!(
+                        c,
+                        std::path::Component::Normal(_) | std::path::Component::CurDir
+                    )
+                }) {
+                    return Err(format!("bind external component {name} with --package {name}=<directory> (declared {raw})"));
+                }
+                let path = dir
+                    .join(sub)
+                    .canonicalize()
+                    .map_err(|e| format!("component package {name}: {e}"))?;
+                if !path.starts_with(&root) {
+                    return Err(format!("bind external component {name} with --package"));
+                }
+                if dirs.get(&name).is_some_and(|p| p != &path) {
+                    return Err(format!("conflicting source directories for {name}"));
+                }
+                dirs.insert(name, path);
+            }
+            let (owner, id) = if let Some((owner, prefix)) = package.split_once('.') {
+                (owner.to_string(), format!("{prefix}.{id}"))
+            } else {
+                (package.clone(), id.to_string())
+            };
+            result.push(PackageModuleInput {
+                package: owner,
+                id,
+                version: pkg_version.clone(),
+                source,
+                provider: None,
+            });
+        }
+        if result.len() == begin {
+            return Err(format!("no source modules for {package}"));
+        }
+    }
+    Ok(result)
+}
+
 pub fn build(args: &[String]) -> Result<AcmodProduct, String> {
     let Some((src, args)) = args.split_first() else {
         return Err(USAGE.into());
     };
     let mut opts = BTreeMap::new();
     let mut libs = Vec::new();
+    let mut dependencies = BTreeMap::new();
     let mut args = args.iter();
     while let Some(key) = args.next() {
         let value = match key.as_str() {
             "--release" | "--static" => "",
+            "--package" => {
+                let (name, dir) = args.next().ok_or(USAGE)?.split_once('=').ok_or(USAGE)?;
+                if !name.split('.').all(identifier)
+                    || dir.is_empty()
+                    || dependencies
+                        .insert(name.to_owned(), PathBuf::from(dir))
+                        .is_some()
+                {
+                    return Err(format!("invalid or duplicate package {name}"));
+                }
+                continue;
+            }
             "--support-lib" => {
                 libs.push(PathBuf::from(args.next().ok_or(USAGE)?));
                 continue;
@@ -366,43 +586,36 @@ pub fn build(args: &[String]) -> Result<AcmodProduct, String> {
         .map(serde_json::from_str)
         .transpose()
         .map_err(|e| format!("overlay: {e}"))?;
-    let mut paths = fs::read_dir(src)
-        .map_err(|e| e.to_string())?
-        .map(|f| f.map(|entry| entry.path()))
-        .collect::<Result<Vec<_>, _>>()
-        .map_err(|e| e.to_string())?;
-    paths.sort();
-    let mut authored = Vec::new();
+    let mut components = BTreeSet::new();
+    let authored = package_sources(
+        Path::new(src),
+        package,
+        version,
+        &dependencies,
+        &mut components,
+    )?;
     let mut units = Vec::new();
     let mut prepared = BTreeMap::new();
-    for path in paths
-        .into_iter()
-        .filter(|p| p.extension().is_some_and(|s| s == "at"))
-    {
-        let id = path
-            .file_stem()
-            .and_then(|s| s.to_str())
-            .filter(|id| identifier(id))
-            .ok_or_else(|| format!("invalid module name {}", path.display()))?;
-        let input = PackageModuleInput {
-            package: package.to_string(),
-            id: id.to_owned(),
-            version: version.to_owned(),
-            source: read(&path)?,
-            provider: None,
-        };
+    for input in &authored {
         let mut unit = input.clone();
-        authored.push(input);
-        if id == root {
+        if input.package != package && components.contains(&input.package) {
+            unit.source = component_exports(&unit.source)?;
+        }
+        if input.package == package && input.id == root {
             if let Some(overlay) = &overlay {
                 unit.source = inject(&unit.source, overlay)?;
             }
         }
         unit.source = prepare(&unit.source, theme.as_ref())?;
-        prepared.insert(
-            format!("{package}::{id}"),
-            sha256_hex(unit.source.as_bytes()),
-        );
+        if prepared
+            .insert(
+                format!("{}::{}", input.package, input.id),
+                sha256_hex(unit.source.as_bytes()),
+            )
+            .is_some()
+        {
+            return Err(format!("duplicate module {}::{}", input.package, input.id));
+        }
         units.push(unit);
     }
     if !prepared.contains_key(entry) {
@@ -526,6 +739,27 @@ mod tests {
         assert!(result.is_err());
         assert!(!active());
         assert_eq!(isa().unwrap().flags().opt_level(), OptLevel::None);
+    }
+
+    #[test]
+    fn component_dependencies_and_dispatch_respect_scope() {
+        let src="fn helper() int { return 1 }\ntype Exported {}\npub fn shown() {}\nwidget W {\nfn inner() {}\n}";
+        assert_eq!(
+            component_exports(src).unwrap(),
+            format!(
+                "pub {}",
+                src.replacen("type Exported", "pub type Exported", 1)
+            )
+        );
+        let deps = declared_components("widget Root { use { package: child from \"./widgets\" } }")
+            .unwrap();
+        assert_eq!(deps, vec![("child".to_string(), "./widgets".to_string())]);
+        let original="fn f(m str) {\n is m {\n \"a\" -> { var text str = \"ok\" }\n \"b\" -> {}\n else -> {}\n }\n}";
+        let adapted = prepare(original, None).unwrap();
+        assert!(adapted.contains("if m == \"a\" { var text Str"));
+        assert!(adapted.contains("else if m == \"b\" {}"));
+        let unsupported = "fn f(m str) {\n is call(m) { \"a\" -> {} else -> {} }\n}";
+        assert_eq!(prepare(unsupported, None).unwrap(), unsupported);
     }
 
     #[test]

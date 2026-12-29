@@ -130,7 +130,7 @@ pub struct AcmodProduct {
 fn front_door_error(ds: &[ace_core::atom_text::Diagnostic]) -> MnError {
     let joined = ds
         .iter()
-        .map(|d| format!("{} {}: {}", d.stage.as_str(), d.code, d.message))
+        .map(|d| format!("{} {}: {} [bytes {}..{}]", d.stage.as_str(), d.code, d.message, d.span.start, d.span.end))
         .collect::<Vec<_>>()
         .join("; ");
     MnError::Unsupported("component-frontdoor", joined)
