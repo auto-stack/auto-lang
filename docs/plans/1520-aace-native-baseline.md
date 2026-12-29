@@ -169,6 +169,63 @@ cargo t ace-aac-gen1 ace-aac-bridge ace-aac-frontend ace-facade
 - 1490 到期批次已补跑，收据见 `b8cc0da515`，覆盖 `d8acc9065748f264f2e5c94513337a155bdeb5b7`。1694 项实际执行，35 个调用中 31 通过、3 首败、1 不适用。短路径重放解决其中的 socket 路径问题，余两项为已知红。主检出 `time_shims.rs` 已恢复，SHA-256 `e2296f0b75ba8aa3f7619a760de2620842728597727dcd47dc12445094fda2c8`，原 stash 保留。
 - **1520 交付触发的 `cargo t all` 待跑（NOT_RUN）。** 核验时尚未合入。用户明确保留本地修改，无再次 stash 授权。交付时按提交窗口核到期，由 Spark 主检出批量回归负责人在工作区满足条件后补跑。不得用本案定向组抵扣，亦不推进 `covered_commit`。本条只登记批次，不改变计划步骤、验收结论或 1526 的验证边界。
 
+### 2026-12-29 · T-02 实验父代、SDK 复建及坏件恢复
+
+`stage: work`，r1，`executing`。用户同意继续集中推进本案。原会话接管同一专树中的在途改动、`probeNext` 和 `cold` 两个诊断，另一会话转为只读核验。承接点 `741b545aaa`，仍用 T-01 的专树、两个同组只读依赖和材料根。M9 四案保留独立分支，等 M8.5-E 后复验。未改 1526、产品默认、Windows 包与收据，未推送。非独占诊断与制备交错进行，本节时间均不可计入 A/A。
+
+**专树变更。** `5dfcdbc275` 在 Rust 父件准入、发布和 Python 消费核对整套源码、生成式前端、探针、Bridge 对象、运行库与链接输入。独立保留已验收据摘要，发布或断言失败不写下一轮父件 pin。`4d57898f29` 提供可复建的 SDK 配方。`4715abb0ac` 增加热点探针和 `docs/guides/aace-native-cycle.md` 的准备步骤。`ff25511216` 核对工程各子进程区间。原样保留普通认证和默认 900 s 的实验运行限制。新增代码均为专用工具或测试，未改 AAC、CLI、Bridge、运行库或普通 SDK 实现。
+
+**V-02 同源首代。** 按指南 §1～2 从 T-01 的种子独立执行。取 `G=$P/verified`，本轮 gen-next 不加单包优化，dev 增量核验 0.187 s，SHA-256 `596b3abec3b37adf4ecd581743d337b31749de2b6335fe9ddb7f7e30bd12688c`，种子准备 0.348 s。两条 generation 命令在单独空目录串行执行，均返回 0。
+
+| 被测项目 | 编译 / Bridge / 链接 / 探针 ms | 对象包 / ABC / ELF B | 总墙秒 | 实际值 |
+|---|---|---|---:|---:|
+| compiler-1 | 252864 / 65975 / 2566 / 551 | 22142760 / 7128066 / 13906768 | 332.986 | 42 |
+| boot-1 | 270027 / 1728 / 431 / 751 | 545808 / 388928 / 1190480 | 283.021 | 1123076701 |
+
+两套输入各 76 / 92 个模块，独立按 T-01 清单逐文件计算，聚合 SHA-256 为 `36cadadde7432210c7c918db2dde4cb865063db8e1a395b538faa187540628d5` / `ad3328da86530fdb988268d61e2859008fe9bbdcceaf15db42d13da2601d1a18`。ABC、ELF 与上一轮 cold2 分别字节相同。实际种子、Bridge worker、LLD 版本探测与链接、子代均已启动。长参数的 strace 输出有截断，逐对象采用 Rust 侧 Bridge 返回与 LLD 完整输入收据核对。两份独立收据 SHA-256 为 `9d298ce2b27b6755488cf1db60e91291413fcea6e9e7fa41a87f73df431d5390` 和 `c24df1eeb06e67eb425b986bc0c74fadd19980a7bff0ee357716cc3d7ea1b3f1`。阶段区间包含子工作，不另加进墙钟。
+
+- `--suite inspect` 0.277 s。用 P/control-checks/parent.py 从原始 stdout 重新检查发布读回和新旧实件。普通 gen-next 带 / 不带 --no-cache 均拒绝 seed、compiler-1、boot-1。向实验入口错交全零父 pin、缺 pin、指定 910 s，分别报 independent parent、missing ACE_EXPERIMENT_PARENT_SHA256 和 default budget，退出 1、1、2，均无子目录。两轮含读回和反例 5.401 / 5.532 s，最慢的单例为 5.106690 s。
+- 前一驱动 `54be44ab…` 在 P/t02/cold2/ 用首代作父件执行 `./gen-next --experiment-parent "$PWD/compiler-1/experiment.json" --target linux-arm64 --no-cache --compiler-entry "$PWD/compiler-1" "$PWD/compiler-2"`。两代 76 文件逐字节相同，共 3,787,975 B。父编译 900.025372377 s 超时，整命令 901.318 s，退出 1，进程被收回。只有 s-project，无 ABC、Bridge、链接、后代收据。PID 3820475 的 rchar 由 198690 增至 450426，差值恰等于第四个输入 aace_gen_kinds.at 的 251736 B，直到超时无写入。此为冷建失败，不能签收 AC-01。
+
+**V-01 新配方。** dev CLI、Bridge、runtime-dev 用 T-01 与上轮 CLI 配置。专树 `cargo --config 'profile.dev.package.sha2.opt-level=2' build --offline --locked -p ace-aac-gen1-conformance --example aace-prepare-aa2r` 3.49 s。驱动 SHA-256 `83791ab5c97f60f733f18a9e4d211e74d2803051eaf2879371f4ecbfe719e4a4`。按指南 §3，`W=$P/sdk-rebuild`、`TMPDIR=$W/tmp`，执行 `python3 -B scripts/aace_cycle_sdk.py --generation "$G/compiler-1" --root "$W/one"` 82.17 s，AA2R / AAV / 生成器及前端 / 打包校验 12.224309 / 22.738122 / 46.088758 / 0.791550 s，另含输入核验。AA2R 使用本树 Direct AC 宿主，不再从日志抽取编译命令，保留上轮 AAC 直编的失败。AAV 实跑探针 42，2 步，存活分配 0。SDK 摘要 `409d7720dc7a5d9c3f3af848db49648dc18fb95022b440137e18c6c86b5de5b1`，全部 73 文件与前版同内容，0 链接。复交已有输出根及其 SDK 两次均在覆盖前拒绝，0.153970 / 0.150029 s，含复查总计 0.81 s。
+
+- 新 SDK `--suite control` 首轮 8.801 s，`--suite recovery` 3.088 s。对照旧 SDK 实验副本另跑恢复 3.425 s。独立私有副本先执行得 42，再破坏旧 ABC 和 SDK 内 AAC 末字节，同一命令返回 2、`aace.sdk/digest-mismatch`，未启动工具、未改原 ELF 和缓存。修复副本后同缓存路径重开，实际重新编译得到同一 ABC、ELF 和 42，损坏的旧 ABC 保持原状。
+- 加时间戳后执行 `D=$P/control-checks`，按指南 §3 在 D/intervals 与 D/intervals-repair 分别重放。最终 control 8.927 s，恢复 3.212 s，控制记录 SHA-256 `51ad246fafab42c38228c4e45643c28f86508947104e6c5aed8b994fff1d0441`。输入、输出摘要、Bridge 双向帧、对象字节数、工具、错误及独立断言与原轮逐项相同。8 次成功、2 次准确拒绝、1 次 D-1520-01 文本能力缺口。按 CASES 次序各 1.175074277、1.195347612、1.183927647、1.284280041、0.862322241、0.512700186、1.182483152、1.180581834、0.765013276、0.456038462、0.487786688 s。CLI 内实测 RACE / project.rs 调用均为 0。
+- `body` 从 CLI exec 到退出 1172546 µs。AAC 952658、Bridge 9879、链接 6930、验证运行 180、其余 202899 µs。hosted 同顺序为 742603 / 500513 / 16532 / 14047 / 4952 / 206559 µs。后端内部单阶段的宽松上界为所在 Bridge 区间，不据此认领纯发射耗时。所有区间显式验 PID、起止和串行性，rust-lld 原地替换只算一次，拒绝未到阶段不填零。
+
+**定向验证。** 专树 `cargo check --offline --locked` 针对 gen-next、aace-prepare-aa2r、aace-mir-census，0.412 / 10.133 / 0.292 s。两个示例使用上述 sha2 单包选项。gen-next 按上轮 test 命令列 11、执行通过 10、需普通准入件的原条件忽略 1，制备 3.04 s、执行 3.51 s、合计 6.588 s。新增 link_receipt、parent_check、receipt 三项单独含进程启动 0.002034 / 3.381872 / 0.001968 s。新 Rust 文件 rustfmt 检查通过，gen-next 的格式差异与基面相同。保留已有依赖告警，本次入口无新告警。未单计发现与清理，仍在途。
+- `python3 -B scripts/test_aace_native_cycle.py` 原 11 项 0.104 s，补发布前拒绝 12 项 0.111 s，最终 13/13，无跳过，执行 0.025 s、总 0.121 s。按 unittest 顺序每项 0.000118736 / 0.011310863 / 0.010766652 / 0.000047808 / 0.000082992 / 0.000704980 / 0.000082497 / 0.000512147 / 0.000105216 / 0.000450115 / 0.000129985 / 0.000086768 / 0.000074736 s。
+- `python3 -B scripts/test_aace_cycle_sdk.py` 3/3，0.055076041 / 0.001749504 / 0.000181392 s，执行 0.057 s、总 0.14 s。无跳过。
+
+### 2026-12-29 · V-03 先行诊断与过渡代核查
+
+以下仅复用已验首代，T-02 仍在执行，不提前签收 T-03。按专树指南 §5，`T=$P/t03/handoff/suite`，分别预制备及执行。控制输入为 P/control-checks/one/control.json，固定 SHA-256 `f31fd56d1d748aecfc7cdda0457fd5ca7cf89021ad6d14f31206879c142a6f6b`。示例用 dev + sha2 单包选项，构建 2.612 s、补诊断 2.541 s、最终 LinuxPlatformIo 版 2.516 s。census 在首代尚未发布时 0.256 s 准确拒绝，发布后首次通过 2.479 s，最终 reader SHA 前缀 `6502532ced3e`。
+
+- `micro-build / micro / census / f14 / no-template / clean / hosted / platform` 八段依次 1.728 / 0.766 / 2.237 / 4.704 / 2.470 / 6.998 / 4.748 / 4.783 s。原 1490 七微例各执行两次 ac_rt_text_scalars。空、ASCII、中文、非 BMP 返回 0/63/46/24，各有一处结构命中。借用结束、写入、投影返回 22/21/22，各无命中。
+- 6 份 census.json 同摘要前缀 `c897cb1ef32f`。3,825 个 MIR 函数逐个核对实际链接对象摘要、ELF 符号和地址。84,088 槽、56,429 临时、75,890 块、190,264 条指令，MIR 堆估算 26,623,545 B，函数机器码 12,108,716 B。8 函数源码名未解，未猜测。206 函数中 656 处 StrLen 与 656 个实际间接调用一致。同块同视图重复 0，相邻重复 0。F14 的 use_matches_suffix 在类型工作表上的 17 次入口对应七处 17/17/17/17/17/9/9 次调用，合计 103。无模板为 0/0。后补逐点顺序检查及同总数交换负控，F14 / 无模板重放 4.803 / 2.517 s。两者均仅走类型路径。该同视图规则可消除次数上界 0，当前未向 1491 推荐变换。其他潜在开销不能由此判为零。
+- clean / hosted 均实际走 lower 与 verify，可达性两个观察点均为 0。1068 T-17 三定义的正控经裁剪实际剩 2，reachable_definitions 和 reachable_def_slot 分别 1、2 次，4 个 platform.mem 导入。首次用 CapturePlatformIo 遇 Linux 占位返回 I32(1)，3.455 s 失败。改为 LinuxPlatformIo 实测无权拒绝，给权后返回 42。对另一个编译成功的 body ABC 强制期待 42，0.002 s 准确拒绝 I32(43)。
+- 首次比较 clean 发现因样本输出路径长一字符产生 145512 与 145508 的分配差，已改用各观察臂相同路径，分开保存输出，未放宽断言。最终 clean / hosted 每臂分配与释放均各 145536 / 97735，峰 341061 / 232167 B，live 与 invalid 为零。无探针、计数、首现场、采样依次 0.957184 / 1.001814 / 1.029534 / 1.620749 s 和 0.529757 / 0.563748 / 0.576555 / 0.760607 s。每臂独立 AV 校验及与 CLI 产物比较，结果均为 42，报告、ABC 和分配同源一致。
+- 按中断 PC 互斥计数，clean 共 648（Auto 12、运行库 518、支持函数 118、未知 0），hosted 共 321（4、267、50、0）。24 帧截断分别 76 / 41，最近 Auto 未解均 0。memcpy 自身 115 / 48，含子调用 401 / 207，两个口径不相加。首个 main.main 帧 26 格共 416 B，ac_rt_own_clone 与 from_lit 首次成功各 13 B。求长采样未命中，首现场仍确认两路真实调用。未知边际耗时保留待验。
+- `python3 -B scripts/test_aace_cycle_hotspots.py` 加严后 7/7，0.001 s 执行，合计 0.118 s。按 unittest 顺序 0.000114801 / 0.000052752 / 0.000071329 / 0.000083824 / 0.000031952 / 0.000063361 / 0.000217969 s。无计划外跳过。
+
+**后代诊断。** 另在 P/dev-runtime 下登记可删除的独立 target，保持 runtime-dev、panic=abort 和 debug-assertions=on。按 `cargo --config 'profile.runtime-dev.package.ace-collections-runtime.opt-level=3' --config 'profile.runtime-dev.package.ace-text-runtime.opt-level=3' build -vv --offline --locked --profile runtime-dev -p ace-collections-runtime -p ace-text-runtime` 制备 2.005 s。只把该目录的 Collections 静态库交独立实验根，用 `--runtime "$P/dev-runtime/target/runtime-dev/libace_collections_runtime.a" --runtime-sha256 364bdc93e542aad7a4f33e8613bd1763d4e34fbfdd6fcadec439dc9c2e22555c`。未改默认库。新根 prepare 0.375 s，在 CPU 15～19 以 nice 19 跑带 execve 追踪的诊断，首代 347.841 s，编译 269696 ms、Bridge 总区间 63600 ms、链接 2283 ms、探针区间 347 ms，42 通过。与主对照 ABC 字节相同，ELF SHA-256 `e5fffc5d4373a1b56bb541d0a2c618a1b029d09375509e6ab951c327fa410c14`，未交给基线 SDK。
+
+- 另用 P/source-probe/observe.py fourth dev 4 在以上首代上重放全量源码装载起始区间。仅由 GDB 启动专用进程，在第 4 次进入 main.load_source 时开始，复用 1490 的采样与符号定位，640 个样本后结束专用进程。用时 20.825 s，未产代际结果。rchar 增量 251736 B。互斥叶 PC 中 mn_coll_frame_leave / mn_coll_share / mn_coll_frame_open 占 145 / 95 / 79，未知 0。最近 Auto 调用者另计，aace_frontend_rt.paged_get 为 210。此处只定位第 4 次装载的局部工作，不能换算全程占比或优化收益。
+- `81911fe093` 修正交接时的两处核对范围。启动后代还要显式提交前次发布时在代际目录外保存的 receipt_sha256，预检成功后再次核对冻结完成的运行库。此前已启动的两次后代诊断均不能代替新入口全链验证。对 G 的上次 stdout 和原件进行正向核对。缺失、错误父摘要和错误运行库分别在 0.163511 / 0.157042 / 0.116146 s 内被拒，无新子件。有效运行库 0.339451 s 在新根完成 prepare，含 5 组 Bash 语法、2 个文档链接核对的命令总 0.872 s。最终 `python3 -B scripts/test_aace_native_cycle.py` 15/15，0.027 s 执行、合计 0.124 s。逐项 0.000118144 / 0.000875668 / 0.011807445 / 0.010521759 / 0.000889316 / 0.000053008 / 0.000068480 / 0.000724804 / 0.000086384 / 0.000462818 / 0.000104753 / 0.000500274 / 0.000130448 / 0.000087025 / 0.000076448 s。
+
+### 2026-12-29 · 阶段验证对账
+
+- 专树 `plan-1520-dev@81911fe0930a07abd206c1ec9f76fa3b4b27ce0d` 再跑 §6 的模块依赖及 M8 隔离命令，summary 与 graph 输出在 P/control-checks。3.118 s 退出 0。仓内边 40/40，调用 37，宿主 67、AAV 7、AA2R 5、生成前端 41，违规和缺项均 0。专树 `git diff --check 741b545aaa..HEAD` 通过。
+- 另用 P/control-checks/no-trace.py 直接调用 SDK CLI，无 strace，输入与 intervals 同源，独立执行新 ELF。逐项核对判据、报告、ABC、ELF 及诊断。11 项逐个正确，串行包装总 10.350 s 超过 10 s，未作达标。按原 control 的并行方式用 parallel-no-trace.py 完整重放，单模块项目和双模块编辑链各自独立，同链顺序和断言不变。整命令 8.654 s，按 CASES 原顺序计 1.156481600 / 1.167882932 / 1.141585756 / 1.255120266 / 0.859236491 / 0.502513889 / 1.149758694 / 1.141143808 / 0.741276647 / 0.433252156 / 0.466680391 s。所有结果与追踪版相同，文本仍然只确认缺口。以上整组与单项为正确性对照，无正式计时结论。
+- 工具制备、冷建、SDK 打包和局部取样均在日常测试外。主检出仅作计划簿记，保留 time_shims.rs 原修改和原有 stash。未执行固定组并集、正式 A/A、压力或批量回归。未复审、合并、推送或清理在途材料。
+
+**隔离运行库的 Compiler-2 结果。** 在 dev-runtime/generations 以上述 Compiler-1 接力，`--number 2 --kind compiler`，不读缓存，原 900 s 上限。11:00:34 起，父编译 900.102276609 s 超时，整命令 906.254 s，退出 1。两代 76 份源码逐字节相同，父进程回收子进程，无编译报告、ABC、后端调用、子件或新 pin。PID 3859648 曾读到 rchar=3911677，11:15:11 的 `/proc/3859648/schedstat` 第三项 39754593，实测存在大量切换。进程追踪及非独占环境有扰动，不能据绝对时间估算运行库收益。此尝试保留为第二个失败样本。当前脚本版本和这次运行开始时不同，回溯行号不作证据，终态取 gen-next 子进程原始退出、系统追踪和实件。
+
+**重放入口。** `21309ad4a2` 将无追踪正确性对照纳入 `--suite replay`。使用指南 §3 完整 11 项和原工具摘要，control 位于 P/control-checks/bound/control.json，SHA-256 `776b6a20de6d5ae9050e84cce554bca77d4d981d671561ae050bf633ba469500`。要求传入独立控制摘要，检查顺序与工具输入、准确拒绝、无旧件、ABC / ELF 和独立值。control / replay / recovery 三轮分别 8.896 / 8.733 / 3.084 s，保持原输出和原缺口。逐项不列为 A/A。
+- control 按原序各 1.171321065 / 1.191350558 / 1.177023760 / 1.278736831 / 0.860368494 / 0.512531433 / 1.175750894 / 1.177300479 / 0.752112388 / 0.458697974 / 0.483658366 s。
+- replay 按原序各 1.146172264 / 1.165785068 / 1.150210765 / 1.252755287 / 0.856925615 / 0.504995365 / 1.152304661 / 1.154226294 / 0.734761764 / 0.432652944 / 0.478121472 s。
+- 驱动离线测试 17/17 通过，执行 0.027 s，总计 0.119 s。逐项 0.000151408 / 0.000978147 / 0.011663792 / 0.010538205 / 0.000863043 / 0.000054880 / 0.000070928 / 0.000704690 / 0.000092368 / 0.000450705 / 0.000102769 / 0.000518273 / 0.000130032 / 0.000087281 / 0.000074688 / 0.000169824 / 0.000149697 s。
+
 ## 10. 待澄清事项
 
 T-01 已核历史起点、入口和 hosted 样本。T-02 由实验父代负责人核完整过渡链与独立 SDK，T-04 再核独占计时窗口。缺失时保持待验。
