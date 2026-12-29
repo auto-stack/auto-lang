@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1528
-status: executing
+status: execution_done
 feature_name: m9-spark-instance-edits
 author: [Codex]
 created_at: 2026-12-28
@@ -13,7 +13,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-ac/aac-instantiation-and-cte, auto-ac/aac-incremental-driver]
-current_step: 0
+current_step: 4
 total_steps: 6
 ---
 
@@ -55,7 +55,7 @@ Spark Linux ARM64，当前 Auto 语法、Python 3 标准库、显式制备的 `m
 
 ## 6. 测试设计
 
-全部待执行。按 [SDK 指南 §3](../guides/m8-aace-cli-and-sdk.md)在本案显式制备，所有路径替换为本案绝对路径，记录源码、锁、工具和前端身份。拟由 T-02～04 提供以下命令，缺件报制备失败，测试内不构建。
+执行记录见 §9。按 [SDK 指南 §3](../guides/m8-aace-cli-and-sdk.md)在本案显式制备，所有路径替换为本案绝对路径，记录源码、锁、工具和前端身份。拟由 T-02～04 提供以下命令，缺件报制备失败，测试内不构建。
 
 ```bash
 python3 -B -m unittest discover -s tests/m9/edits -p 'test_*.py' -v
@@ -82,10 +82,10 @@ python3 -B tests/m9/edits/replay.py --sdk "$SDK" --cli "$CLI" --root "$P/replay"
 
 确认后依[隔离规则](../design/strategy/v06-m9-m13-delivery-roadmap.md#isolation)建 `~/autostack/.wt/lang-1528/auto-lang`、`plan-1528-dev`。登记 `P="$HOME/autostack/plan-artifacts/plan-1528"` 的负责人、用途和在途状态。避开 1520 独占计量及 1526 验证，不改双方工作区、冻结件或收据。
 
-- [ ] T-01 work · 核同批基面与 §4 差异，独立制备 §6 工具，冻结 `tests/m9/edits/cases.json` 和原文字节，V-01～03，AC-01。
-- [ ] T-02 work · 接 T-01。在同目录实现 `replay.py`，以 §6 第二条命令追踪表和 SDK 两路，V-01～03，AC-01。
-- [ ] T-03 work · 接 T-01 的原文及预期冻结，静态模型不依赖工具制备成功。实现 `model.py` 和 `test_model.py`，以 §6 第一条命令核重算与恢复，V-01～03，AC-02。
-- [ ] T-04 work · 接 T-02、03。补 `test_replay.py` 反控，运行 §6 两命令，核计时和交件，V-01～04，AC-01、02。
+- [✅] T-01 work · 核同批基面与 §4 差异，独立制备 §6 工具，冻结 `tests/m9/edits/cases.json` 和原文字节，V-01～03，AC-01。
+- [✅] T-02 work · 接 T-01。在同目录实现 `replay.py`，以 §6 第二条命令追踪表和 SDK 两路，V-01～03，AC-01。
+- [✅] T-03 work · 接 T-01 的原文及预期冻结，静态模型不依赖工具制备成功。实现 `model.py` 和 `test_model.py`，以 §6 第一条命令核重算与恢复，V-01～03，AC-02。
+- [✅] T-04 work · 接 T-02、03。补 `test_replay.py` 反控，运行 §6 两命令，核计时和交件，V-01～04，AC-01、02。
 - [ ] T-05 review · 接 T-04。同树冻结写入，独立核 AC-03，§9 记录结论。E 前最多到 reviewed，保留专树及登记。
 - [ ] T-06 merge · 接 T-05 通过及 E 签收。按 AC-04 核验、取舍与收尾，产品变更另案。
 
@@ -100,6 +100,45 @@ python3 -B tests/m9/edits/replay.py --sdk "$SDK" --cli "$CLI" --root "$P/replay"
 `stage: work` · PLAN-1528 r1 · executing。Codex 已从共同基面 `0bdc9c67ec848a11f94d681a83409d5ed3782581` 分出 `plan-1528-dev`，独占 `~/autostack/.wt/lang-1528/auto-lang`。组内只读 `auto-down@ec81459e1b`、`auto-parser@58dfaa8437`。无链接，材料根 `P=~/autostack/plan-artifacts/plan-1528` 已登记。三案并行，各自准备 CLI 和 SDK，按 §8 追踪。
 
 1510 SDK v1 只读核验后，复制五个工具与两个运行库到本案 `$P/prep/inputs`，七项 SHA-256 复核一致。在专树用 [共同制备步骤](../design/strategy/v06-m9-m13-delivery-roadmap.md#first)显式指定七份输入，重装 `$P/prep/sdk` 并独立验证，均退出 0，摘要 `2d33ca91844c6757880b4a3da26598b2d65101c4aa275ea4fafca555bf127bf7`。未借用 1520 或 1526 的制备件。
+
+### 2026-12-29 · Spark 专树工作交接
+
+2026-12-29 · stage work · r1 · T-01～04 / AC-01～02 取证完成 · next T-05。仅限 Spark 预研。基面 0bdc9c67ec848a11f94d681a83409d5ed3782581，与 0a8f688635 比较 docs 外零差。专树 ~/autostack/.wt/lang-1528/auto-lang · plan-1528-dev · f7331789d7440cac9eb75185ac6d713293ad0e2e，新增 tests/m9/edits/ 五文件，git diff --check 零错，状态净。兄弟 auto-parser@58dfaa8437、auto-down@ec81459e1b，Cargo.lock SHA256 95d3482696657d4b1765097b9acde232acb82606bac400c739f704a893d90cf1。原文 SHA、半开跨度见 §5。
+
+独立 P=~/autostack/plan-artifacts/plan-1528，CLI=$PWD/target/debug/examples/m8-aace-cli，SDK=$P/prep/sdk，TMPDIR=$P/tmp，AUTO_PLAN_ARTIFACTS=$P。主调度制备。dev、offline、locked，cargo build -p auto-lang-ace-host --example m8-aace-cli 初建 60.15s，单轮原 CLI 约 2.2s，同档增量 --config 'profile.dev.package.sha2.opt-level=2' 复用 Cargo.toml 日常 sha2 档 17.76s，CLI SHA256 02a04a1b9c63de6228f6b63e328a43a000efe52e701cd0074db9ae8b3cd64e1a。仅既有 Cargo 依赖告警（含 unused workspace dependency、ace-core、auto-host-runtime 等），新增 5 文件无编译告警。核 1510 冻结件，显式独立重装 Linux ARM64 离线 SDK、验证 0.50/0.09s，SDK 2d33ca91844c6757880b4a3da26598b2d65101c4aa275ea4fafca555bf127bf7，前端 4721173dc13c1efd2df0b1aea64bd333e00a701471c263273a5c24536a8c3129，AAC be0b106a54592d8f0175ae7f58c47ca3d1679d9c2d87078e1c75ff1b815a7122。五工具按清单核验。无产品、SDK 格式、Windows 候选变更。
+
+执行 §6 原两命令，无跳过或排除。单元 11/11 通过，含进程共 0.036153153s。unittest 框架正文报告 0.002s，发现和清理未单独计时。逐项计时含 setup/cleanup。
+
+- test_model.DependencyTests.test_negative_dependency_and_recovery 0.000532778s、test_original_and_shift 0.000188274s、test_signature_reader 0.000149876s、test_source_and_plain_control 0.000168803s。
+- test_replay.ReceiptTests.test_gap_is_not_success 0.000066545s、test_no_publication 0.000038994s。
+- test_replay.WorksheetTests.test_dropped_duplicate 0.000193620s、test_old_spans 0.000162643s、test_stale_sheet 0.000164707s、test_wrong_body 0.000161716s、test_wrong_instance 0.000148403s。变异确实发生且按预期被拒绝。
+
+显式集成 replay 退出 0 指重放与分栏判定完成。两路并行，路内串行。7×2 组运行、14 份 AAC 报告（12 份类型、2 份约束拒绝）、10 张有模板的实例工作表、14 次 CLI。V-01～04 同目录重开与干净逐项一致，含子进程总墙钟 2.841555849s，脚本 2.809101216s。重开/干净各轮秒数，base 0.402690/0.403244、shift 0.423463/0.424814、body 0.426139/0.433003、signature 0.450560/0.424373、missing 0.268565/0.251886、restore 0.412158/0.440090、plain 0.188263/0.193859。全程 0 RACE、0 project.rs，拒绝时 AACE 1 次，其他 AACE 2 次。P 下按案留存，不另做清理。仅本案定向，无固定组或统一回归。
+
+- 工作表按字节解析。base 2 个不同键、3 处调用，首尾同键，仅移位三处 +1 未改键，体、签名分改只改对应版本和完整键，三版共 6 键。missing 两路均准确拒绝，resolve / source.instances-bound，type argument `Beta` does not satisfy `First`，无成功表、ABC、运行值。0 0..0 是真实定位缺口。模型仅第二处失效，42/null/42，Beta as First 负依赖入读集，不发布整体值。恢复重算后与原结果相同。只读签名者仅签名改动重算，模型各步与独立重算匹配。重开不能证明编译器缓存命中。
+- **运行缺口保留**。原文首测 CLI run rc3 / AAV exit2 av.trap.unsupported，live=0，ABC 1918B。重放 base、shift、body、signature、restore 各两次仍 TRAP，步数 19、19、21、21、19，无执行值，不能记为 42/42/0/42/42 通过。plain 两路无表并正常返回 i32:42。明细 $P/replay/facts.json，SHA256 31810f26af72db496af2707fa8e2244d4f023833ea7441d8706fd461d3899e55。最小复现如下。改成 fn get(a A) 正常 i32:42。
+
+```auto
+type A { n int
+ fn value() int { return .n } }
+fn get<T>(a T) int { return a.value() }
+fn main() int { let a = A { n: 42 }
+ let x = get(a)
+ return get(a) }
+```
+
+额外独立 native 集成对照在 P/native-control.py，未纳入日常脚本。命令 CLI 与 §6 相同前缀，run 后另用 build --package app --project "$PROJ" --linker "$ACE_LINUX_ELF_LINKER" --verify-run --out "$P/native/$CASE/app.elf"。10 组逐一核两路 ABC SHA 相同、零回落，全部原生退出值与 verify_run_result 一致。总 5.72s。base 42 0.611260s、body 0 0.613884s、signature 42 0.633343s、shift 42 0.643709s、restore 42 0.639858s、最小反例 repeated_generic 42 0.440132s（AAV 第 12 步 trap）、具体参数 repeated_method 42 0.395631s、仅单次 choose(a,b) 42 0.540615s、仅单次 choose(b,a) 43 0.515132s、三处分别用新记录 fresh_all 42 0.671179s。后四项 AAV 与 native 值一致。严禁以原生结果代填 AAV。
+
+1530 取上述提交直接 git show 导出四项，按下列 SHA256 核验。实际从 P/export 提取原文及上述三文件后，在同基面 checkout 执行 python3 -B "$P/export/edits/replay.py" --repo "$P/export" --sdk "$SDK" --cli "$CLI" --root "$P/from-git"。共 2.82s，除秒数外输出逐项一致。输出 <root>/facts.json 中 cases.base、shift、body、signature、missing、restore、plain 含 module、sha256、calls、model、worksheet、sdk。calls.value 仅模型。主机依赖 cwd/scripts/m8_sdk_package.py 及其导入。无需读取上游 P。
+
+```text
+595032909dbbe2978a3da2f2c1e4f2ea680637207dcf8d263eb48cefab33bbb7  tests/m9/edits/cases.json
+8513880238dd12684a4a645f3ca5456f74ff3c5e4a6dccc2afcad8dad9edd739  tests/m9/edits/model.py
+0f641a678a5d47a85a6301f8b97041b1546d46e7e3368ac993fb79849fd9fff2  tests/m9/edits/replay.py
+be2bfd5877ed661293ec6e124f35a252fe6e071f5dbf74716f765983793f17b7  crates/auto-lang/test/cases/language/15_generics/record-templates.case.ad
+```
+
+`stage: work` · PLAN-1528 r1 · `outcome: pass`（预研取证）· `execution_done` · 冻结 `f7331789d7440cac9eb75185ac6d713293ad0e2e`。已知产品差距不计语义通过。规范增量为空，`next: review`。
 
 ## 10. 待澄清事项
 

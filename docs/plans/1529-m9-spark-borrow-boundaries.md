@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1529
-status: executing
+status: execution_done
 feature_name: m9-spark-borrow-boundaries
 author: [Codex]
 created_at: 2026-12-28
@@ -13,7 +13,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-ac/aac-mir-lowering, auto-av/language-parity]
-current_step: 0
+current_step: 4
 total_steps: 6
 ---
 
@@ -55,7 +55,7 @@ Spark Linux ARM64、Python 3 标准库、既有 Auto 语法与本案独立制备
 
 ## 6. 测试设计
 
-以下均未执行。按 [M8 指南](../guides/m8-aace-cli-and-sdk.md) 在专树显式制备并锁定工具、SDK、源码、锁文件及目标摘要。CLI 用 `cargo build --offline --locked -p auto-lang-ace-host --example m8-aace-cli`。以本案绝对路径指定 `CLI`、`SDK`，缺件退回制备。拟新增入口如下，分别使用空输出目录。
+执行记录见 §9。按 [M8 指南](../guides/m8-aace-cli-and-sdk.md) 在专树显式制备并锁定工具、SDK、源码、锁文件及目标摘要。CLI 用 `cargo build --offline --locked -p auto-lang-ace-host --example m8-aace-cli`。以本案绝对路径指定 `CLI`、`SDK`，缺件退回制备。拟新增入口如下，分别使用空输出目录。
 
 ```bash
 python3 -B tests/m9/borrows/replay.py --model --out "$P/model"
@@ -84,10 +84,10 @@ python3 -B tests/m9/borrows/replay.py --aac --cli "$CLI" --sdk "$SDK" --out "$P/
 
 确认后建 `~/autostack/.wt/lang-1529/auto-lang`、`plan-1529-dev`，登记 `P="$HOME/autostack/plan-artifacts/plan-1529"` 的负责人、用途和在途状态。禁用链接，1526 优先，与 1520 计量错峰，不读写两案材料、候选或工作区。主检出仅记计划进度。
 
-- [ ] T-01 work · 核基面后编制 `cases.json`，独立复算 §5 来源和位置，V-01～05，AC-01。
-- [ ] T-02 work · 接 T-01，建立 `model.py` 及 `replay.py --model`，跑 §6 首条和异常序列，V-01～05，AC-01、03。
-- [ ] T-03 work · 接 T-02，扩展 `replay.py --aac`，按 §6 制备并重放真实源例，V-01～04，AC-02。
-- [ ] T-04 work · 接 T-02、03，对照全部结果与反例，固化重放方法及 1530 交件，AC-01～03。
+- [✅] T-01 work · 核基面后编制 `cases.json`，独立复算 §5 来源和位置，V-01～05，AC-01。
+- [✅] T-02 work · 接 T-01，建立 `model.py` 及 `replay.py --model`，跑 §6 首条和异常序列，V-01～05，AC-01、03。
+- [✅] T-03 work · 接 T-02，扩展 `replay.py --aac`，按 §6 制备并重放真实源例，V-01～04，AC-02。
+- [✅] T-04 work · 接 T-02、03，对照全部结果与反例，固化重放方法及 1530 交件，AC-01～03。
 - [ ] T-05 review · 接 T-04，独立按 AC-04 审核，在 §9 记录，E 前止于 `reviewed`。
 - [ ] T-06 merge · 接 T-05 及 M8.5-E 签收，按 AC-05 处理，正式语言能力另立实施案。
 
@@ -102,6 +102,45 @@ python3 -B tests/m9/borrows/replay.py --aac --cli "$CLI" --sdk "$SDK" --out "$P/
 `stage: work` · PLAN-1529 r1 · executing。Codex 已从共同基面 `0bdc9c67ec848a11f94d681a83409d5ed3782581` 分出 `plan-1529-dev`，独占 `~/autostack/.wt/lang-1529/auto-lang`。组内只读 `auto-down@ec81459e1b`、`auto-parser@58dfaa8437`。无链接，材料根 `P=~/autostack/plan-artifacts/plan-1529` 已登记。三案并行，各自准备 CLI 和 SDK，按 §8 追踪。
 
 1510 SDK v1 只读核验后，复制五个工具与两个运行库到本案 `$P/prep/inputs`，七项 SHA-256 复核一致。在专树用 [共同制备步骤](../design/strategy/v06-m9-m13-delivery-roadmap.md#first)显式指定七份输入，重装 `$P/prep/sdk` 并独立验证，均退出 0，摘要 `2d33ca91844c6757880b4a3da26598b2d65101c4aa275ea4fafca555bf127bf7`。未借用 1520 或 1526 的制备件。
+
+### 2026-12-29 · Spark 专树工作交接
+
+`stage: work` · r1 · T-01～04、AC-01～03 · `outcome: pass`（预研）· `next: review`。基面与组内依赖同上，`plan-1529-dev@781252d930f20b50d4b07a6e7e0481aecb166fd8` 仅新增 `tests/m9/borrows/` 下三个文件，专树 clean，`git diff 0bdc9c67ec..HEAD --check` 通过。静态输入 `cases.json` 命中全局 `*.json` 忽略，按本案计划显式纳入，未改忽略规则。无规范增量。当前只验证手工事件与可重放差距，未向产品发布借用或纯度。T-05 独立审查待办，T-06 在 E 后另行决定。
+
+| 1530 可从上述提交读取的文件 | SHA-256 |
+|---|---|
+| `cases.json` | `01f53f97bdc739e7be255ccaf359e0cdca1955b3771be4905296bc89d8ddeec5` |
+| `model.py` | `a83efc1790b235760a5ef4dfb3ab8657769caac50662ed5ecac8121778ad0e3c` |
+| `replay.py` | `929e7c6df681bfcd9f041c4888b704939dc80d13070f177ecfaad25d4b95e50d` |
+
+制备及定向验证遵 §6。组内 CLI dev 初编 60.72 s，保留依赖已有 warning。按共同配方 `CARGO_PROFILE_DEV_DEBUG=0 CARGO_BUILD_JOBS=4 RUSTC_WRAPPER= cargo --config 'profile.dev.package.sha2.opt-level=2' build --offline --locked -p auto-lang-ace-host --example m8-aace-cli` 重编 18.14 s，SDK 组装及验证各 0.50、0.11 s，均退出 0。显式 `CLI="$PWD/target/debug/examples/m8-aace-cli"` 为 `02a04a1b9c63de6228f6b63e328a43a000efe52e701cd0074db9ae8b3cd64e1a`，源 `4dfee58734678fb35125d8401422583c1ac3f02f6a2ab8bfe0d74c75a01f5a1a`，Cargo.lock `95d3482696657d4b1765097b9acde232acb82606bac400c739f704a893d90cf1`，`SDK="$P/prep/sdk"` 同上。入口校验制备件，不隐式构建。仅定向执行，未运行统一组。运行前确认 1520 处于功能探测，避开正式计量及 1526，低优先级串行，无额外资源等待。专树运行 `export AUTO_PLAN_ARTIFACTS="$P" TMPDIR="$P/tmp"`、`ulimit -s 32768` 及 §6 两命令，复验须用新目录。
+
+| 核查 | 执行与结果 | 发现 s | 主体 s | 总墙钟 s |
+|---|---|---:|---:|---:|
+| `--model` | 22/22、反控 6/6 | .021545 | .000876 | .068930 |
+| `--aac` | 9/9 源、check/run 18/18、直接 SDK AAV 复核 5/5，零漏跑 | .022282 | 3.781556 | 3.853536 |
+| `git show <SHA>:tests/m9/borrows/<file>` 三件导出，在共同源码根用 `python3 -B <导出目录>/replay.py --model --out "$P/model-export"` | 全部结果逐条相同 | 未分计 | 未分计 | .053759 |
+| 缺 CLI、将 CLI 换成 SDK AAV | 两者均在出件前 `PREPARATION_REQUIRED`，无编译 | 未分计 | 未分计 | .081233 / .069800 |
+
+主体含输入与工具核对，墙钟另含进程起停与报告落盘。证据按在途保护，清理未执行。最初定向全样本探测所得产品差距保留如下，脚本初版两入口 0.06/3.61 s，加入严格制备件和差距识别后记录上表。P 下 `model/report.json` 与 `aac/report.json` 分列，均可按用例 `id` 读取。1364 模型 `rows[0].calls` 含 `span, args, types, expected, access, returned`，静态 `cases[0].source` 存原文，三次 42/43/42 为独立假设，AACE 无成功授权。
+
+| 源例 ID | 模型 μs | AACE 合计 s | check 与 run 原始观察 |
+|---|---:|---:|---|
+| av.parity.1364.multi-bound-alternating-instances | 251.80 | .539523 | `aac.pending-work/1` 的 CLI 位置 0..0，原始 PENDING 为 290..317。MIR 出 1918 B，AAV 19 步 TRAP `av.trap.unsupported` |
+| s1338_move_reinit | 21.62 | .428963 | clean，12，AAV 22 步 |
+| s1338_try_finally_cleanup | 15.92 | .436554 | clean，20，AAV 28 步 |
+| s1338_neg_use_after_move | 11.82 | .380175 | check clean，run MIR 路径 `mir.use-after-move`，原始无阶段，CLI 显示 semantic，44..143 宽于人工操作 132..141 |
+| s1338_neg_immutable_write | 8.02 | .321088 | 两者均 verify `verify.immutable-write`，35..36 定位左值，完整赋值 35..41 |
+| av.parity.1086.mut-reborrow | 77.17 | .470088 | `hir.mutability` 36..49，run 42 |
+| av.parity.1086.mut-alias-rejected | 46.91 | .351469 | 两者 verify `verify.mut-conflict`，首次独占 114..119，冲突于第二次 121..126 |
+| av.parity.1370.async-borrow-consumed-before-wait | 46.86 | .454217 | `bind.unresolved` 115..120，MIR 出 794 B，AAV 0 步 REJECT `abc.decode.opcode` |
+| av.parity.1370.async-borrow-capture-rejects | 30.48 | .343333 | `bind.unresolved` 119..124，run resolve `source.closure-capture-unsupported` 0..0，未命中 AV 的 verify 精确判据。未生成 ABC，无 AAV 调用或 must-not-run 输出 |
+
+18 条 CLI 收据均显式 auto，RACE/project.rs 各 0，AACE 共 23 次。5 份 ABC 按 SHA 复核后用本案 SDK `bin/aav <ABC> - 1000000` 重放各自结果和退出状态，全部 `LIVE_ALLOCS=0` 且 `MN-COLL allocs=frees`，不据此推断逐资源释放。编译拒绝时不产生 ABC、执行值或 AAV 调用。两条有 ABC 的 AV 缺口经独立执行重现，判为未支持，不计语义通过，具体缺失操作仍待产品定位。无编译器逐点借用、释放次数、纯度事实。E 后按新工具重验。
+
+V-05 各序列逐项核首冲突、后续拒绝、活帧、终态及释放，未知缺证不授权。按 `cases.json` 中 `traces` 次序单例 μs 为 ended-before-suspend 7.84，expired-on-resume 7.55，shared-blocks-move-write 11.14，exclusive-blocks-move-write 8.93，suspend-with-borrow 5.81，transfer 5.25，move-twice 5.23，wrong-thread 5.81，unknown-thread 5.31，missing-resource 2.85，cancel-wins 6.08，completion-wins 4.86，reuse-after-cancel 7.87。六个拒控 span、args、types、digest、missing-drop、double-drop 各为 55.09、40.29、36.99、30.51、49.15、53.09 μs。两入口及新增单例均低于 10 s。
+
+`stage: work` · PLAN-1529 r1 · `outcome: pass`（预研取证）· `execution_done` · 冻结 `781252d930f20b50d4b07a6e7e0481aecb166fd8`。已知产品差距不计语义通过。规范增量为空，`next: review`。
 
 ## 10. 待澄清事项
 
