@@ -4,14 +4,19 @@ version = "0.1.0"
 edition = "2021"
 license = "MIT"
 
+[features]
+# AC only needs published artifact discovery, never web code generation.
+default = ["web-generation"]
+web-generation = ["dep:ace-a2x-rust", "dep:auto-stdlib-assembly", "dep:auto-bindgen"]
+
 [dependencies]
-ace-a2x-rust = { path = "../a2x-rust" }
+ace-a2x-rust = { path = "../a2x-rust", optional = true }
 ace-foreign-contract = { path = "../foreign-contract" }
 auto-ace-config = { path = "../auto-ace-config" }
 auto-api-contract = { path = "../auto-api-contract" }
 auto-host-runtime = { path = "../auto-host-runtime" }
-auto-stdlib-assembly = { path = "../auto-stdlib-assembly" }
-auto-bindgen = { path = "../auto-bindgen" }
+auto-stdlib-assembly = { path = "../auto-stdlib-assembly", optional = true }
+auto-bindgen = { path = "../auto-bindgen", optional = true }
 auto-project-model = { path = "../auto-project-model" }
 auto-val = { path = "../auto-val" }
 lazy_static = "1.4"

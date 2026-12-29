@@ -3,7 +3,9 @@
 pub mod commit;
 pub mod generated_build;
 pub mod rust_workspace;
+#[cfg(feature = "web-generation")]
 pub mod shared_generation;
 pub mod sidecar;
 pub mod source_owner;
+#[cfg(feature = "web-generation")]
 pub mod web_provider;
