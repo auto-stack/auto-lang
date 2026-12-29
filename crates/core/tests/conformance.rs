@@ -381,3 +381,5 @@ mod plan1359_fixed_array_push_literal;
 mod plan1362_scope_return_recursion;
 #[path = "cases/decimal_1466.rs"]
 mod decimal_1466;
+#[path = "cases/static_setup.rs"]
+mod static_setup;

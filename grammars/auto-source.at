@@ -344,6 +344,7 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
         name(age-view-key-head) { spelling: "key", token: "ident", role: "key", profiles: [age-component, age-package] }
         name(age-format-prefix) { spelling: "f", token: "ident", role: "format-prefix", profiles: [age-package] }
         name(age-watch-head) { spelling: "watch", token: "ident", role: "watch", profiles: [age-component, age-package] }
+        name(age-setup-head) { spelling: "setup", token: "ident", role: "setup", profiles: [age-package] }
         name(age-handler-push) { spelling: "push", token: "ident", role: "list-push", profiles: [age-package] }
         name(age-handler-pop) { spelling: "pop", token: "ident", role: "list-pop", profiles: [age-package] }
         name(age-timer-when) { spelling: "when", token: "ident", role: "timer-guard", profiles: [age-component, age-package] }
@@ -655,6 +656,7 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
             alt(profiles: [age-component, age-package]) { age-lifecycle-member() {} }
             alt(profiles: [age-component, age-package]) { age-computed-member() {} }
             alt(profiles: [age-component, age-package]) { age-watch-member() {} }
+            alt(profiles: [age-package]) { age-setup-member() {} }
             alt(profiles: [age-component, age-package]) { age-timer-member() {} }
             alt(profiles: [age-package]) { age-scoped-style-member() {} }
             // PLAN-120：动作注册表成员（见 age-actions-member）。
@@ -1124,6 +1126,12 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
             ident(field: "name")
             fat-arrow() {}
             pratt(of: "wide-ops", field: "value")
+        }
+        age-setup-member(profiles: [age-package], expect: "a synchronous setup block") {
+            name(of: "age-setup-head", field: "head") {}
+            lbrace(same-line: true, cut: true) {}
+            many { age-on-branch-stmt() {} }
+            rbrace() {}
         }
         age-watch-member(profiles: [age-component, age-package], expect: "a `watch { .src -> { … } }` block") {
             name(of: "age-watch-head", field: "head") {}

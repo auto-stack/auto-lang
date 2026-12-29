@@ -6871,6 +6871,7 @@ impl<'a> Engine<'a> {
         let mut view_data = Vec::new();
         let mut view_data_nodes = Vec::new();
         let mut handlers = Vec::new();
+        let mut setup = None;
         let mut texts = Vec::new();
         let mut node_refs = Vec::new();
         // PLAN-981（IF-981-ORIGINAL）：场景出口里的组件实例行。
@@ -7533,6 +7534,29 @@ impl<'a> Engine<'a> {
                 "age-watch-member" => {
                     self.collect_member_rows(member, "age-watch-decl", "watch", &mut member_rows);
                 }
+                "age-setup-member" => {
+                    let span = self.cx.span_of(member);
+                    if setup.is_some() {
+                        self.cx.reject(span, move || Diagnostic::new(
+                            Stage::Text, "source.age.setup-duplicate",
+                            "a component can declare only one setup block", span,
+                        ));
+                        continue;
+                    }
+                    let nodes = self.cx.children(member).into_iter()
+                        .filter(|&n| self.rule_name_of(n) == "age-on-branch-stmt")
+                        .collect::<Vec<_>>();
+                    let mut stmts = self.project_on_stmts(&nodes);
+                    if stmts.len() != nodes.len() {
+                        self.cx.reject(span, move || Diagnostic::new(
+                            Stage::Text, "source.age.setup-statement",
+                            "setup must contain native, synchronous handler statements", span,
+                        ));
+                        continue;
+                    }
+                    Self::resolve_handler_scope(&mut stmts, &mut BTreeSet::new(), true);
+                    setup = Some((span, stmts));
+                }
                 "age-timer-member" => {
                     self.collect_member_rows(member, "age-timer-entry", "timer", &mut member_rows);
                 }
@@ -7590,6 +7614,46 @@ impl<'a> Engine<'a> {
             scene_components,
             tree,
         };
+        // A package creates its component once through Init. Place setup at
+        // the start of that event before Store expansion and type checking.
+        // A distinct lexical block prevents a local let binding in setup
+        // from shadowing a name in the authored Init body.
+        if let Some((span, then)) = setup {
+            use crate::source::age_component::ComponentStmt;
+            let preamble = ComponentStmt::If {
+                cond: Expr { kind: ExprKind::BoolLit(true), span },
+                then,
+                els: None,
+                span,
+            };
+            if let Some(init) = handlers.iter_mut().find(|h| h.msg == "Init") {
+                init.stmts.insert(0, preamble);
+                init.assigns.clear();
+                Self::flat_handler_assigns(&init.stmts, &mut init.assigns);
+            } else {
+                let stmts = vec![preamble];
+                let mut assigns = Vec::new();
+                Self::flat_handler_assigns(&stmts, &mut assigns);
+                handlers.push(ComponentHandler {
+                    msg: "Init".to_owned(),
+                    params: Vec::new(),
+                    param_annotations: Vec::new(),
+                    empty_params: false,
+                    from_widget: true,
+                    body_foreign: false,
+                    unprojected_body: false,
+                    channel_calls: Vec::new(),
+                    stmts,
+                    assigns,
+                    span,
+                });
+                if !messages.iter().any(|m| m.name == "Init") {
+                    messages.push(ComponentMsgVariant {
+                        name: "Init".to_owned(), outbound: false, payload: Vec::new(), span,
+                    });
+                }
+            }
+        }
         let inferred_records = if self.cx.profile == SourceProfile::AgePackage {
             if head_spelling != canonical_head {
                 Self::admit_legacy_widget_handlers(&fields, &handlers, &mut messages);
