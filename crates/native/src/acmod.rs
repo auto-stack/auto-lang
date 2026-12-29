@@ -20,7 +20,7 @@ use crate::emit;
 use crate::link_driver::{self, ObjectInput};
 use crate::symbols;
 use crate::MnError;
-use ace_av_core::mir::{MirInstr, MirModule};
+use ace_av_core::mir::MirModule;
 use ace_core::source::age_component::{
     compile_component_event_program_allow_stateless, compile_component_event_program_root,
 };
@@ -219,8 +219,7 @@ pub fn build(
     };
     // PLAN-1167 T-01b1: a list-cell program links the collections runtime,
     // which embeds its own text runtime copy — linking the standalone text
-    // lib too would define every `ac_rt_*` twice. A module without list
-    // cells keeps the text lib alone.
+    // lib too would define every `ac_rt_*` twice. A text-only module keeps the text lib alone.
     let libs = support_lib_plan(&program, &module, text_lib.as_ref(), support_libs)?;
     let text_lib_id = match libs.first() {
         Some(p) => Some(link_driver::file_identity(p)?),
@@ -504,7 +503,7 @@ pub fn build_root(
 #[allow(clippy::too_many_arguments)]
 /// PLAN-1167 T-01b1: which support libraries a state-root module links.
 ///
-/// The caller passes the text runtime first and (for list-cell programs) the
+/// The caller passes the text runtime first and (for collection users) the
 /// collections runtime second. The collections staticlib embeds the text
 /// runtime, so exactly one of them is linked.
 fn support_lib_plan(
@@ -513,25 +512,14 @@ fn support_lib_plan(
     text_lib: Option<&std::path::PathBuf>,
     support_libs: &[std::path::PathBuf],
 ) -> Result<Vec<std::path::PathBuf>, MnError> {
-    // A list cell needs the collections runtime; so does the in-module
-    // widget-host storage service (PLAN-1167 T-03 AC-HOST).
-    let needs_storage_service = module.host_imports.iter().any(|h| {
-        h.symbol.starts_with("auto.widget.storage.") || h.symbol.starts_with("auto.widget.console.")
-    });
-    let needs_collections = needs_storage_service
-        || program
-            .cell_names
-            .iter()
-            .enumerate()
-            .any(|(index, _)| program.list_fields.get(index).copied().unwrap_or(false))
-        // PLAN-1097 T-03b: an inlined computed expression can build/return a
-        // list without any list state cell (016's `build_month_grid`), so the
-        // lowered instructions decide too.
-        || module_needs_collections(module);
+    // Keep the selected runtime in lockstep with state.open, including
+    // JSON host results that need an arena even without any list cells.
+    let needs_collections = crate::acmod_state::needs_collections(module)
+        || program.list_fields.iter().any(|&is_list| is_list);
     if needs_collections {
         let collections = support_libs.get(1).cloned().ok_or_else(|| {
             MnError::Infra(
-                "a list-cell module needs the collections runtime lib as the second support lib"
+                "a collections module needs the collections runtime lib as the second support lib"
                     .to_string(),
             )
         })?;
@@ -661,8 +649,7 @@ fn build_root_from_program(
     };
     // PLAN-1167 T-01b1: a list-cell program links the collections runtime,
     // which embeds its own text runtime copy — linking the standalone text
-    // lib too would define every `ac_rt_*` twice. A module without list
-    // cells keeps the text lib alone.
+    // lib too would define every `ac_rt_*` twice. A text-only module keeps the text lib alone.
     let libs = support_lib_plan(&program, &module, text_lib.as_ref(), support_libs)?;
     let text_lib_id = match libs.first() {
         Some(p) => Some(link_driver::file_identity(p)?),
@@ -1999,43 +1986,4 @@ fn receipt_json(input: &ReceiptInput) -> String {
     out.push_str("  ]\n");
     out.push_str("}\n");
     out
-}
-
-/// PLAN-1097 T-03b: does the lowered module reference the collections runtime
-/// surface (list/variant/place/dyn/object instructions)?
-fn module_needs_collections(module: &MirModule) -> bool {
-    module.funcs.iter().any(|function| {
-        function.blocks.iter().any(|block| {
-            block.instrs.iter().any(|instr| {
-                matches!(
-                    instr,
-                    MirInstr::ListNew { .. }
-                        | MirInstr::ListLen { .. }
-                        | MirInstr::ListCap { .. }
-                        | MirInstr::ListGet { .. }
-                        | MirInstr::ListPush { .. }
-                        | MirInstr::ListInsert { .. }
-                        | MirInstr::ListSet { .. }
-                        | MirInstr::ListRemove { .. }
-                        | MirInstr::ListFieldGet { .. }
-                        | MirInstr::ListFieldSet { .. }
-                        | MirInstr::ListFieldView { .. }
-                        | MirInstr::ListPlace { .. }
-                        | MirInstr::PlaceGet { .. }
-                        | MirInstr::PlaceSet { .. }
-                        | MirInstr::VariantPack { .. }
-                        | MirInstr::VariantDisc { .. }
-                        | MirInstr::VariantGuard { .. }
-                        | MirInstr::VariantProject { .. }
-                        | MirInstr::VariantSwitch { .. }
-                        | MirInstr::DynPack { .. }
-                        | MirInstr::DynIs { .. }
-                        | MirInstr::DynTake { .. }
-                        | MirInstr::ObjectNew { .. }
-                        | MirInstr::ObjectGet { .. }
-                        | MirInstr::ObjectSet { .. }
-                )
-            })
-        })
-    })
 }

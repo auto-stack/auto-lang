@@ -514,8 +514,9 @@ pub fn list_elem_symbol(ordinal: u32) -> String {
     format!("acmod.list.{ordinal}.elem.v1")
 }
 
-/// Whether this module's code touches the collections runtime (list/place
-/// cells, the list-place chain or the in-module storage service).
+/// Both state initialization and support-lib selection must use the same
+/// predicate. JSON imports, including text-to-JSON host results, allocate
+/// collection handles even without a collection in the public state.
 pub(crate) fn needs_collections(module: &MirModule) -> bool {
     let list_global = module.globals.iter().any(|g| {
         matches!(
@@ -523,35 +524,49 @@ pub(crate) fn needs_collections(module: &MirModule) -> bool {
             Some(MirType::List(_) | MirType::Place(_))
         )
     });
-    let storage_host = module.host_imports.iter().any(|h| {
+    let collection_host = module.host_imports.iter().any(|h| {
         h.symbol.starts_with("auto.widget.storage.")
             || h.symbol.starts_with("auto.widget.console.")
-    })
-        // PLAN-1097 T-03c: the JSON value services live in the same runtime.
-        || module
-            .host_imports
-            .iter()
-            .any(|h| h.symbol.starts_with("auto.json."));
-    let list_instr = module.funcs.iter().any(|f| {
-        f.blocks.iter().any(|b| {
-            b.instrs.iter().any(|i| {
+            || h.symbol.starts_with("auto.json.")
+            || crate::acmod_host::service_id(&h.symbol).is_some_and(|id| {
+                crate::acmod_host::SERVICES[id as usize].shape == crate::acmod_host::Shape::TextJson
+            })
+    });
+    let collection_instr = module.funcs.iter().any(|function| {
+        function.blocks.iter().any(|block| {
+            block.instrs.iter().any(|instr| {
                 matches!(
-                    i,
+                    instr,
                     MirInstr::ListNew { .. }
                         | MirInstr::ListLen { .. }
+                        | MirInstr::ListCap { .. }
                         | MirInstr::ListGet { .. }
-                        | MirInstr::ListSet { .. }
                         | MirInstr::ListPush { .. }
                         | MirInstr::ListInsert { .. }
+                        | MirInstr::ListSet { .. }
                         | MirInstr::ListRemove { .. }
+                        | MirInstr::ListFieldGet { .. }
+                        | MirInstr::ListFieldSet { .. }
+                        | MirInstr::ListFieldView { .. }
                         | MirInstr::ListPlace { .. }
                         | MirInstr::PlaceGet { .. }
                         | MirInstr::PlaceSet { .. }
+                        | MirInstr::VariantPack { .. }
+                        | MirInstr::VariantDisc { .. }
+                        | MirInstr::VariantGuard { .. }
+                        | MirInstr::VariantProject { .. }
+                        | MirInstr::VariantSwitch { .. }
+                        | MirInstr::DynPack { .. }
+                        | MirInstr::DynIs { .. }
+                        | MirInstr::DynTake { .. }
+                        | MirInstr::ObjectNew { .. }
+                        | MirInstr::ObjectGet { .. }
+                        | MirInstr::ObjectSet { .. }
                 )
             })
         })
     });
-    list_global || storage_host || list_instr
+    list_global || collection_host || collection_instr
 }
 
 /// Compute the root layout of `module`.
@@ -3804,6 +3819,27 @@ mod tests {
         mir.types = types;
         mir.globals = globals;
         mir
+    }
+
+    #[test]
+    fn json_host_results_require_the_collections_runtime_without_list_cells() {
+        let mut module = module_with(vec![], vec![]);
+        module.host_imports.push(ace_av_core::mir::MirHostImport {
+            category: "test".into(),
+            symbol: "auto.widget.dialog.open.v1".into(),
+            sig: 0,
+            capability: "widget.host/1".into(),
+            max_call_bytes: 0,
+        });
+        assert!(!needs_collections(&module));
+        for symbol in [
+            "auto.widget.editor.parse-json.v1",
+            "auto.http.get-json.v1",
+            "auto.json.stringify.v1",
+        ] {
+            module.host_imports[0].symbol = symbol.into();
+            assert!(needs_collections(&module), "{symbol}");
+        }
     }
 
     #[test]
