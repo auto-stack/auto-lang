@@ -129,3 +129,77 @@ python3 -B scripts/aace_bridge_witness.py --text-gap --control "$C" \
 同一工程 `fn main() int { return "abc".len() + 39 }` 的 `run --project` 应返回 i32:42。保留 `build --verify-run` 原有的拒绝和无 ELF 记录。先把控制记录里的请求原样交给同一 Bridge，核对相同的 `bridge.capability` 拒绝。再独立测试仅列出 `ac.runtime.text.v1` 的请求。该项仅适用于声明这一项纯文本能力的 profile 3 样本，不能据此自动授予其他能力。
 
 重放用原 ABC，检查五个对象，再按 CLI 的链接顺序对照两次。缺少文本库时应定位到未定义符号 `ac_rt_text_scalars`。仅加同一 SDK 清单中的 `libac_text_runtime.a`，静态 ARM64 探针应返回 42。结果写入 `text-gap.json`。原 CLI 仍需由负责人验证，此探针不能用作 SDK 签收或计时样本。
+
+## 8. r2 独立制备与三代核对
+
+本节从第 1 节开始，单独在 Spark 建新根。原第 4 节仍为 900 秒基线，保留两次 Compiler-2 和一次 Boot-2 超时。不要将本节产物交给第 3、5 节或普通认证。这里的制备结果只回答能否从种子重新构建并收敛。阶段耗时受追踪、并行和系统占用影响，所有收据均标记 `timing_eligible=false`。
+
+### 8.1 冻结工具与制备入口
+
+首代由 1515 的已验种子编译，预算 900 秒。此后每一代的 Compiler、Boot 均由上一代 Compiler 从全套源码产生，只有这两条路径的父编译进程上限为 3600 秒。Bridge、链接及运行探针保持原预算。不要给 gen-next 加位置秒数。专用模式需要显式 `--preparation`、末级目录 `preparation-3600`、已核实验清单和独立摘要。普通实验与制备实验交叉使用须在创建子件前失败。
+
+```bash
+python3 -B scripts/test_aace_preparation_check.py
+cargo --config 'profile.dev.package.sha2.opt-level=2' build --offline --locked \
+    -p ace-aac-gen1-conformance --bin gen-next
+D=$(mktemp -d "$P/r2-rebuild.XXXXXXXX")
+R="$D/run1"
+G="$R/preparation-3600"
+mkdir "$R"
+printf 'owner=auto-lang PLAN-1520 Codex Spark\npath=%s\nstatus=in-flight\npurpose=disposable preparation target\n' \
+    "$D/target" > "$D/owner"
+cargo --config 'profile.runtime-dev.package.ace-collections-runtime.opt-level=3' \
+    --config 'profile.runtime-dev.package.ace-text-runtime.opt-level=3' \
+    build -vv --locked --offline --target-dir "$D/target" --profile runtime-dev \
+    -p ace-collections-runtime -p ace-text-runtime > "$D/runtime.log" 2>&1
+ARCHIVE="$D/target/runtime-dev/libace_collections_runtime.a"
+HASH=$(sha256sum "$ARCHIVE" | cut -d ' ' -f 1)
+cycle=(python3 -B scripts/aace_native_cycle.py --preparation)
+"${cycle[@]}" --suite prepare --root "$G" --seed "$SEED" \
+    --runtime "$ARCHIVE" --runtime-sha256 "$HASH" > "$R/seed.stdout"
+cmp "$R/seed.stdout" "$G/seed/experiment.json"
+```
+
+核实实际两库 rustc 参数为 opt-level=3、panic=abort、debug-assertions=on。检查来源、配置和成员后保留各轮归档的原始 SHA-256。不同目录下 Rust 归档成员的文件名可能有差异，不能忽略任意字节变化。r2 首轮与 r1 的归档差异仅在长文件名表的 36 个后缀，453 个普通成员内容全部一致。
+
+### 8.2 在同一 Bash 会话中逐代运行
+
+每对可并行，只读同一父件，分开临时目录。按本案 Spark CPU 组和 `/usr/bin/python3` 记录 execve。保留文件名、调用顺序、参数、标准输出和独立错误流，后续核验会检查这些输入。整命令时间可能超过父编译上限。任何一条指令失败都要保留当轮原始目录。
+
+```bash
+run_preparation_kind() {
+    local kind="$1" cpus="$2" tag="$1-$n" rc=0
+    mkdir "$R/tmp-$tag"
+    export TMPDIR="$R/tmp-$tag"
+    date -Is > "$R/$tag.start"
+    { time nice -n 15 taskset -c "$cpus" strace --seccomp-bpf -f -qq -s 640 \
+        -e trace=execve -o "$R/$tag.trace" "${cycle[@]}" --suite generation \
+        --root "$G" --number "$n" --kind "$kind" "${parent[@]}" \
+        > "$R/$tag.stdout" 2> "$R/$tag.stderr" || rc=$?
+    } 2> "$R/$tag.time"
+    date -Is > "$R/$tag.end"
+    echo "$rc" > "$R/$tag.exit"
+    return "$rc"
+}
+parent=()
+for n in 1 2 3; do
+    run_preparation_kind compiler 15-19 & a=$!
+    run_preparation_kind boot 5-9 & b=$!
+    rc=0
+    wait "$a" || rc=$?
+    wait "$b" || rc=$?
+    test "$rc" -eq 0
+    for kind in compiler boot; do
+        tag="$kind-$n"
+        pub=$(sed -n 's/^experiment [a-z]* .* receipt_sha256=//p' "$R/$tag.stdout")
+        test "$pub" = "$(sha256sum "$G/$tag/experiment.json" | cut -d ' ' -f 1)"
+        "${cycle[@]}" --suite inspect --root "$G" --number "$n" --kind "$kind" > "$R/$tag.inspect"
+    done
+    pin=$(sed -n 's/^experiment compiler .* receipt_sha256=//p' "$R/compiler-$n.stdout")
+    [[ "$pin" =~ ^[0-9a-f]{64}$ ]]
+    parent=(--parent-sha256 "$pin")
+done
+python3 -B scripts/aace_preparation_check.py --root "$G" > "$R/fixed-point.json"
+```
+
+核验先读独立保存的 seed.stdout、各代 stdout 与进程轨迹。每次父编译、Bridge worker、LLD 驱动和实际链接器、子镜像及探针摘要检查都应出现。对照链接收据核实完整输入顺序，追踪记录截断的长参数只能证明可见前缀。核对 Boot 的进程退出低字节 93 时，还必须验证完整结果 1123076701。Compiler 的冒烟样本须实际编译并验证 42。每类分别比较第 2、3 代 ABC 和 ELF 的完整字节、链接对象有序名称与 BLAKE3 摘要。临时对象由链接器正常清理，因此对照对象使用产出时已逐个核过的清单。不要比较含路径和父摘要的整份代际收据来判定收敛。

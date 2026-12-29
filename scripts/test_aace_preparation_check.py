@@ -25,6 +25,34 @@ def manifest(child, raw):
     return check.object_manifest(raw, child, "/ld.lld", "LLD", "d"*64, "e"*64, 0x42)
 
 
+def execution_trace(root, kind, n, pin, linker, link):
+    child = root / f"{kind}-{n}"
+    parent = root / ("seed" if n == 1 else f"compiler-{n-1}")
+    rust_lld = linker.parents[1] / "rust-lld"
+    link_args = json.loads(link.decode().splitlines()[-3].split(" argv=")[1])
+    calls = [
+        (10, ["python3", "-B", "scripts/aace_native_cycle.py", "--preparation", "--suite", "generation",
+              "--root", root, "--number", str(n), "--kind", kind, *([] if n == 1 else ["--parent-sha256", pin])]),
+        (n, [root / "gen-next", "--experiment-parent", parent / "experiment.json", "--target", "linux-arm64",
+             "--no-cache", "--experiment-preparation", *(["--compiler-entry"] if kind == "compiler" else []),
+             parent, child]),
+        (20, [parent / "compiler.elf"]), (21, [root / "seed/bridge", "--worker"]),
+        (22, [linker, "--version"]), (22, [rust_lld, "-flavor", "gnu", "--version"]),
+        (23, [linker, *link_args]), (23, [rust_lld, "-flavor", "gnu", *link_args]),
+        (24, [child / "link/aac1054-gen-next.elf"]),
+    ]
+    for i in list(range(1, n + 1 if kind == "compiler" else n)) * 2:
+        calls.append((30 + len(calls), [root / "gen-next", "--blake3", root / f"compiler-{i}/compiler-smoke/s.abc"]))
+    lines = []
+    for pid, args in calls:
+        exe = "/usr/bin/python3" if pid == 10 else args[0]
+        lines.append(f'{pid} execve("{exe}", {json.dumps(list(map(str, args)))}, 0x1 /* 7 vars */) = 0')
+    for pid in sorted({pid for pid, _ in calls} - {10}):
+        code = 93 if pid == 24 and kind == "boot" else 0
+        lines.append(f"10 --- SIGCHLD {{si_code=CLD_EXITED, si_pid={pid}, si_uid=1, si_status={code}, ok}} ---")
+    return ("\n".join(lines) + "\n").encode()
+
+
 class Controls(unittest.TestCase):
     def run(self, result=None):
         start = time.monotonic_ns()
@@ -32,6 +60,21 @@ class Controls(unittest.TestCase):
             return super().run(result)
         finally:
             print(f"{self.id()} {(time.monotonic_ns() - start)/1e9:.9f}s")
+
+    def test_trace_identity(self):
+        root = Path("/example/preparation-3600")
+        linker = Path("/tools/gcc-ld/ld.lld")
+        link = transcript(root / "boot-2", 2)
+        raw = execution_trace(root, "boot", 2, "published", linker, link)
+        args = (root, "boot", 2, "published", linker, link)
+        self.assertEqual(check.trace_processes(raw, *args)["probe_pid"], 24)
+        for before, after in [(b"--no-cache", b"--other"), (b"published", b"different"),
+                              (b"22 execve", b"23 execve"), (b"si_status=93", b"si_status=0"),
+                              (b"compiler-1/compiler.elf", b"seed/compiler.elf"), (b"22 execve", b"22 exec")]:
+            with self.subTest(before=before), self.assertRaises(ValueError):
+                check.trace_processes(raw.replace(before, after), *args)
+        with self.assertRaises(ValueError):
+            check.trace_processes(raw + raw, *args)
 
     def test_link_manifest(self):
         child = Path("/example/boot-2")
@@ -157,6 +200,7 @@ class Controls(unittest.TestCase):
                         (child / "compile-report.txt").write_text("MIR aac.base-mir/1 3\n")
                         link = transcript(child, pid=n).replace(b"/ld.lld", str(lld).encode())
                         (child / "experiment-link.txt").write_bytes(link)
+                        (base / (child.name + ".trace")).write_bytes(execution_trace(root, kind, n, parent, lld, link))
                         rec = dict(schema="aace-preparation-generation/1", parent_sha256=parent, image=image,
                                    probe=check.PROBES[kind], preparation=check.cycle.preparation_record(n),
                                    image_sha256=check.sha(child / image), abc_sha256=check.sha(child / "s.abc"),

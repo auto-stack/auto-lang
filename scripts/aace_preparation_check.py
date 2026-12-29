@@ -3,6 +3,7 @@
 
 Use --root .../preparation-3600. Keep the driver stdout outside that root
 in sibling files seed.stdout, compiler-1.stdout, boot-1.stdout, etc.
+Use the accompanying .trace files to verify the real process chain.
 No builds, generation, relinking or writes to the input directories.
 """
 import argparse
@@ -131,6 +132,58 @@ def compare_pair(root, kind, rows, manifests):
     require(rows[a.name]["object_bytes"] == rows[b.name]["object_bytes"], "different Bridge sizes")
 
 
+def trace_processes(raw, root, kind, number, parent_pin, linker, link):
+    """Check every exec and child disposition. The wide Boot value is checked separately."""
+    child = root / f"{kind}-{number}"
+    parent = root / ("seed" if number == 1 else f"compiler-{number - 1}")
+    rust_lld = linker.parents[1] / "rust-lld"
+    driver = ["python3", "-B", "scripts/aace_native_cycle.py", "--preparation", "--suite",
+              "generation", "--root", str(root), "--number", str(number), "--kind", kind]
+    if number > 1:
+        driver += ["--parent-sha256", parent_pin]
+    gen = cycle.cold_command(root, number, kind, fresh=False, preparation=True)
+    link_argv = json.loads(link.decode().splitlines()[-3].split(" argv=", 1)[1])
+    commands = [driver, gen, [parent / "compiler.elf"], [root / "seed/bridge", "--worker"],
+                [linker, "--version"], [rust_lld, "-flavor", "gnu", "--version"],
+                [linker, *link_argv], [rust_lld, "-flavor", "gnu", *link_argv],
+                [child / "link/aac1054-gen-next.elf"]]
+    # accept_generation and the following inspect each read back every ancestor probe.
+    probes = [[root / "gen-next", "--blake3", root / f"compiler-{i}/compiler-smoke/s.abc"]
+              for i in range(1, number + (kind == "compiler"))]
+    commands += probes * 2
+    pids, exits = [], {}
+    for line in raw.decode().splitlines():
+        status = re.fullmatch(r"[0-9]+ +--- SIGCHLD .*si_code=CLD_EXITED, si_pid=(\d+), .*si_status=(\d+), .*", line)
+        if status:
+            pid, code = map(int, status.groups())
+            require(pid in pids and pid not in exits, "wrong trace child")
+            exits[pid] = code
+            continue
+        call = re.fullmatch(r'(\d+) +execve\(("[^"]+"), (\[.*\]), 0x[0-9a-f]+ /\* \d+ vars \*/\) += 0', line)
+        i = len(pids)
+        require(call and i < len(commands), "missing, unexpected or unsuccessful exec")
+        args = list(map(str, commands[i]))
+        require(json.loads(call[2]) == (args[0] if i else "/usr/bin/python3"), "unexpected executable")
+        # strace -s 640 also caps the number of argv elements. The ELF receipt
+        # already binds the full order. Check exactly the prefix visible here.
+        shown = call[3]
+        if shown.endswith(", ...]"):
+            require(i in (6, 7) and len(args) > 640, "unexpected truncated command")
+            shown, args = shown[:-6] + "]", args[:640]
+        require(json.loads(shown) == args, "wrong trace command")
+        pid = int(call[1])
+        same_process = i in (5, 7)
+        require(pid > 0 and (pid == pids[-1] if same_process else pid not in pids), "wrong exec PID")
+        pids.append(pid)
+    require(len(pids) == len(commands), "incomplete exec trace")
+    expected = {p: 0 for p in pids[1:]}
+    if kind == "boot":
+        expected[pids[8]] = 1123076701 & 255
+    require(exits == expected, "wrong process exit or missing child")
+    require(Path(link_argv[5]).name == f".tmp-mn8-elf-{pids[1]}", "wrong link driver PID")
+    return dict(trace_sha256=digest(raw), exec_pids=pids, parent_pid=pids[2], probe_pid=pids[8])
+
+
 def verify(root, linker):
     require(root.name == "preparation-3600", "expected a preparation-3600 root")
     seed_pin, seed = check_seed(root, linker)
@@ -149,6 +202,8 @@ def verify(root, linker):
             require(digest(raw) == row["image"] and digest(link) == row["link"], "changed link or ELF")
             objects = object_manifest(link, child, linker, version, runtime, image,
                                       int.from_bytes(raw[24:32], "little"))
+            trace = read(root.parent / (child.name + ".trace"))
+            row.update(trace_processes(trace, root, kind, number, parent, linker, link))
             manifests[child.name] = objects
             row.update(objects=objects.count(b"\n"), inputs_sha256=digest(objects))
             rows[child.name] = row
