@@ -226,6 +226,13 @@ Spark 主检出 master 只负责本案取号与计划簿记。Windows x64 在 `D
 - P/cl9.py 本轮离线冻结 25.646s，Gen1 643.860s，均退出 0。P/cl14plus9.py 对 P/t05/cl-r9/gen1-e8wwr7zm 比对 Spark 1509，47 文件、821 行、14 字段差 0，实跑 752、复用 0，646 PASS、4 FAIL、102 named_gap、69 无配对。原 1143 的 116 项逐一映射，37 PASS、4 FAIL、75 named_gap，源与 oracle 变化 0。自动确认 11/110/23 拒控均未执行，27 个诊断分类和 67 个 Python 边界仍单列。
 - P/ntfs-deps9.json 记录 NTFS 原地压缩闲置的 P/target/debug/deps，限定单硬链接、无 reparse point 的 1379 个编译中间文件，12,176,262,107 字节。逐文件 SHA-256 复核 1379/1379，未删除。P/ntfs-cache.json 另记 P/target/debug/incremental 的 78,674 件 NTFS 压缩。自动审批拒绝删除该缓存及空的 D:/autostack/.wt/fix-1526-parser-lock 组目录，两处保留。
 
+
+### T-02、T-06、T-08 · 2026-12-29 领取 UI-298 并核验 8fdf05c4f1 的固定点
+
+- Windows 前一晚 P/bootstrap-r9/windows-bootstrap.json（SHA-256 40755540e920773c2a630766044a8bdf3a419f681132baff0ed1e9807baef5fb）普通链退出 0，6481.228s，Gen3 Compiler 编译 2992.873s、Boot 2555.657s。P/win-c1-r9/three-path-recovery.json（aef7ba768699b0147156348b8eafe7bc63a44f91df782bf6aee0ea82f63213b6）独立三路恢复 6849.676s、另以 --validate-receipt 复核 9.417s，二者退出 0。上一版 ACE、零 Auto 和冻结 RACE 的三个独立父件均按真实摘要准入。逐文件重算四路共 8 对 Gen2 / Gen3 原始 PE 与 8 对 s.abc，全部逐字节一致，摘要同上次 Gen2 记录。C-03 此版通过，保留前版失败。
+- Gen2 语料 P/t05/cl-r9/gen2-yrv7erw5 在原 25s 编译窗口整条 1165.31s 退出 1（内层 101）。实跑 752、复用 0，643 PASS、4 FAIL、102 named_gap、3 adapter_error、69 无配对。与 1509 逐行差 3，均在 1143 的 116 项内，源与 oracle 未变。av.parity.1124 的 json-dynamic-tree、json-encodable-schema、json-csv-packages 分别 25.017393 / 25.014556 / 25.010618s 超时。C-07 不放行。AV 和 A2X 的 8 项回归由 [1531](1531-windows-av-a2x-regression-repair.md) r1 设计稿承接，尚未批准实施。
+- 已核 UI-298 r2 归档及主线合入，未重复取号。语言与 Parser 分别锁 8fdf05c4f1d34649b5a01694b6c1a4d0d79da9df、ec94e23571cce8c454720160e29eb6a81109a027，1526 专树 UI 由 05c8068f5 更新至 96fa0d27b24f7e8576779241d3edcab74831af14（实现 fb2de6eb6、4dc5bf427）。核 11 个变更文件、三项规范。P/station-c/input-ui298.json 摘要 ca12a58340d4c929cdd632098a81a4372eb0485a801f2b5ddaab9bc56b95f277。UI-298 自身通过的 WM_LBUTTONDOWN/UP 模式仅作管线诊断。原生 SendInput、声明符号与生产诊断按本案分别复验。旧 A/B 交接身份不变，C-12 尚未签发。
+
 ## 10. 待澄清事项
 
 - T-01 由语言仓核对冻结版与现行 Windows 实现，确定受影响上游重验范围。涉及改变固定点判据或跨仓协议的决策，先提交设计复核，沿用现行验收条件直至确认。
