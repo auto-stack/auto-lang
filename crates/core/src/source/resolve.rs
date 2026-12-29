@@ -19025,6 +19025,17 @@ impl<'a, 's> FnResolver<'a, 's> {
     }
 
     fn check_push_value(&mut self, elem: &VT, value: &mut ResolvedExpr, span: Span) {
+        // A dynamic field pushed into a typed AGE scalar list needs the
+        // same checked DynTake as a typed local assignment. Never retag a
+        // boxed word as an integer. Text keeps its ownership path below.
+        if self.coll.age_package
+            && value.vt == VT::Dyn
+            && Self::is_age_dyn_scalar_target(*elem)
+            && !elem.is_text()
+        {
+            let old = std::mem::replace(value, instances::pending_expression(value.span));
+            *value = Self::coerce_dynamic(old, *elem);
+        }
         self.check_store_value(elem, value, span, "pushing");
     }
 

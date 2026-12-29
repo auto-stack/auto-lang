@@ -8842,6 +8842,46 @@ store Tree {
     }
 
     #[test]
+    fn dynamic_fields_pushed_to_a_typed_scalar_list_take_checked_values() {
+        let checked = |expr: &str| {
+            let source = r#"
+widget App {
+    model {
+        var ids []int = []
+    }
+    msg Msg { Update(str) }
+    on {
+        .Update(raw) -> {
+            var row = json.to_value(raw)
+            .ids.push(VALUE)
+        }
+    }
+    view { text "queue" }
+}
+"#
+            .replace("VALUE", expr);
+            let input = PackageModuleInput {
+                package: "app".to_string(),
+                version: "0.1.0".to_string(),
+                id: "app".to_string(),
+                source,
+                provider: None,
+            };
+            compile_age_package_event_program(
+                &[input],
+                "app::app",
+                LegacyWidgetAlias::Accept,
+                &caps(),
+                None,
+                true,
+            )
+        };
+        checked("row.key").unwrap_or_else(|errors| panic!("dynamic key: {errors:?}"));
+        let errors = checked("true").err().expect("bool cannot be pushed into []int");
+        assert!(errors.iter().any(|d| d.code == "source.type-mismatch"));
+    }
+
+    #[test]
     fn dynamic_model_list_length_supplies_a_computed_return_type() {
         let source = r#"
 widget App {
