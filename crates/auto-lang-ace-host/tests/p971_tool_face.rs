@@ -79,6 +79,38 @@ fn ordinary_av_discovers_and_runs_only_explicit_tests() {
 }
 
 #[test]
+fn p1526_named_imports_use_the_project_root_and_keep_member_visibility() {
+    install().expect("install the reference ACE host");
+    let caps = packages_capabilities();
+    let check = |clause: &str, library: &str| {
+        let source = format!("use {clause}\r\nfn main() int {{ return hello() }}\r\n");
+        let modules = [spec("desk", "main", &source), spec("desk", "util", library)];
+        check_ace_project(
+            AceEngineChoice::AceAV,
+            &AceCheckRequest::new(&modules, "desk::main", &caps),
+        )
+    };
+    let public = "pub fn hello() int { return 7 }";
+    for clause in ["util: hello", "pac.util: hello", "desk.util: hello"] {
+        let clean = check(clause, public);
+        assert!(matches!(clean.outcome, AceCheckOutcome::Clean), "{clause}: {clean:?}");
+        assert!(clean.declarations.iter().any(|d| d.module == "desk::util" && d.name == "hello"));
+        for library in ["fn hello() int { return 7 }", "pub fn other() int { return 7 }"] {
+            let rejected = check(clause, library);
+            let AceCheckOutcome::Diagnostics(ds) = rejected.outcome else {
+                panic!("missing or private import accepted: {clause}");
+            };
+            let error = &ds[0];
+            assert_eq!(error.module, "desk::main");
+            assert!(!error.code.starts_with("source.syntax"), "{clause}: {error:?}");
+            let span = error.span.as_ref().expect("import diagnostic must carry a span");
+            let text = format!("use {clause}");
+            assert_eq!(&text[span.start as usize..span.end as usize], "hello");
+        }
+    }
+}
+
+#[test]
 fn p971_check_face_reports_producer_declarations_and_diagnostics() {
     install().expect("install the reference ACE host");
     let caps = packages_capabilities();

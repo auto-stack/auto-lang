@@ -406,7 +406,7 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
             alt(profiles: [text-record, age-h0, age-component, age-package, config-document, aggregates, auto, auto-packages]) { use-c-item() {} }
             // PLAN-980：`use themes.themes: Auto, Solarized` 模块成员导入
             //（002-counter 等传统工程的主题包导入形；仅 age-component 面）。
-            alt(profiles: [age-component, age-package, auto-packages]) { age-use-module-item() {} }
+            alt(profiles: [packages-modules, age-component, age-package, auto-packages]) { age-use-module-item() {} }
             // PLAN-980 P3（981 回签 (a)）→ PLAN-1072 刀A：style <name> = <text> 作者面
             // 开 age-component（惰性视图数据；参数化仍包面）。
             alt(profiles: [age-component, age-package]) { style-item() {} }
@@ -420,7 +420,7 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
             alt(profiles: [packages-modules, packages-ct, packages-aggregates, packages-aggregates-ct, packages-aggregates-ct, packages-aggregates-ct, age-package]) { var-item() {} }
             alt(profiles: [auto-packages]) { auto-var-item() {} }
             alt(profiles: [age-package]) { age-let-item() {} }
-            alt(profiles: [age-package, auto-packages]) { age-use-sym-item() {} }
+            alt(profiles: [packages-modules, age-package, auto-packages]) { age-use-sym-item() {} }
             // PLAN-1188（T-03）：普通包面的相对父级导入 `use super.a[.b][: X, Y]`
             //（仅 auto-packages 裁剪；其余冻结 profile 的 grammar id 逐字节不变）。
             alt(profiles: [auto-packages]) { auto-use-super-sym-item() {} }
@@ -1175,12 +1175,12 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
         // PLAN-120（T-14）：模块路径可多于两段（041 的
         // `use bps.navigation.filetree.tree_util: toggle_id`）——点分余段沿用
         // `use-seg`，投影把首两段与其后各段按源序拼成同一条模块路径。
-        age-use-module-item(profiles: [age-component, age-package, auto-packages], expect: "a `use <module>.<name>: Item, …` import") {
+        age-use-module-item(profiles: [packages-modules, age-component, age-package, auto-packages], expect: "a `use <module>.<name>: Item, …` import") {
             r-use(field: "kw") {}
             ident(field: "module") dot(same-line: true) {} ident(field: "name") many { use-seg() {} } colon() {}
             ident(field: "import") {} many { age-use-import-tail() {} }
         }
-        age-use-import-tail(profiles: [age-component, age-package, auto-packages]) {
+        age-use-import-tail(profiles: [packages-modules, age-component, age-package, auto-packages]) {
             comma() {} ident(field: "import") {}
         }
         // PLAN-980 P3（981 回签 (a)(c)(d)）→ PLAN-1072 刀A：age-package 面
@@ -2415,8 +2415,11 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
         // `pub use a.b[.c] [as x]`（2 段=本包 mod.item；3 段=pkg.mod.item）。
         // PLAN-981（IF-981-ORIGINAL）：符号表式导入 `use <mod>: a, b, c`。
         // 与点分导入同义（逐符号绑定到 `mod.a` …），只是作者拼写不同。
-        age-use-sym-item(profiles: [age-package, auto-packages], expect: "a symbol-table import `use <mod>: a, b`") {
+        age-use-sym-item(profiles: [packages-modules, age-package, auto-packages], expect: "a symbol-table import `use <mod>: a, b`") {
             r-use(field: "kw") {}
+            // PLAN-1526: pac. denotes the current package root. Only the following
+            // module and members participate in binding on either frontend.
+            opt { r-pac() {} dot(same-line: true) {} }
             ident(field: "module") {}
             colon() {}
             ident(field: "head") {}
@@ -2447,7 +2450,7 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
             comma() {}
             ident(field: "name") {}
         }
-        age-use-sym-tail(profiles: [age-package, auto-packages]) {
+        age-use-sym-tail(profiles: [packages-modules, age-package, auto-packages]) {
             comma() {}
             ident(field: "sym") {}
         }

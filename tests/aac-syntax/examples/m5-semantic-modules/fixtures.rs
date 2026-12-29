@@ -58,7 +58,7 @@ pub const AAC_SPEC: ConfigSpec = ConfigSpec {
     grammar_name: "auto-source/aac",
     domain_map_hash: "e66c6a1ea648ccd272eed7c04dce20b1b1197cba9a3556d7d2c0972b64007766",
     n_tokens: 125,
-    n_rules: 485,
+    n_rules: 486,
     n_fields: 182,
     n_domain_roles: 11,
     overlay_count: 0,

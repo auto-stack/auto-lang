@@ -810,6 +810,7 @@ fn aac1046_symbol_list_members_follow_source_order() {
     let beta = ("beta.at", "pub fn y() int { return 2 }\npub fn z() int { return 3 }");
     for (import, expected) in [
         ("use beta: y, z", ["USE 0 -1 beta.y", "USE 0 -1 beta.z"]),
+        ("use pac.beta: y, z", ["USE 0 -1 beta.y", "USE 0 -1 beta.z"]),
         ("use app.beta: y, z", ["USE 0 -1 app.beta.y", "USE 0 -1 app.beta.z"]),
         ("use other.beta: z, y", ["USE 0 -1 other.beta.z", "USE 0 -1 other.beta.y"]),
     ] {
@@ -832,7 +833,7 @@ fn aac1046_symbol_list_imports_reject_missing_public_module_and_cycle() {
     use ace_aac_syntax_conformance::run_native_catalog;
 
     let beta = ("beta.at", "use alpha.x\npub fn y() int { return 2 }\npub fn z() int { return 3 }");
-    for import in ["use beta: y, z", "use app.beta: y, z"] {
+    for import in ["use beta: y, z", "use pac.beta: y, z", "use app.beta: y, z"] {
         let alpha = format!("{import}\npub fn x() int {{ return 1 }}");
         let entry = ("alpha.at", alpha.as_str());
         assert_eq!(
