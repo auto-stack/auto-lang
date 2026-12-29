@@ -11584,6 +11584,32 @@ impl<'a, 's> FnResolver<'a, 's> {
         }
     }
 
+    /// An untyped list or JSON member can supply a host text argument.
+    /// Perform the checked DynTake only if the full signature then matches.
+    /// A declared non-text argument must not be stringified implicitly.
+    fn widget_host_signature(name: &str, args: &mut [ResolvedExpr]) -> Vec<VT> {
+        let actual: Vec<_> = args.iter().map(|arg| arg.vt).collect();
+        if !actual.contains(&VT::Dyn)
+            || super::widget_host_ops::lookup_callee(name, &actual).is_some()
+        {
+            return actual;
+        }
+        let mut projected = actual.clone();
+        for ty in &mut projected {
+            if *ty == VT::Dyn {
+                *ty = VT::StrOwned;
+            }
+        }
+        if super::widget_host_ops::lookup_callee(name, &projected).is_none() {
+            return actual;
+        }
+        for arg in args.iter_mut().filter(|arg| arg.vt == VT::Dyn) {
+            let pending = instances::pending_expression(arg.span);
+            *arg = Self::coerce_dynamic(std::mem::replace(arg, pending), VT::StrOwned);
+        }
+        projected
+    }
+
     fn try_resolve_widget_host_dotted(&mut self, e: &ast::Expr) -> Option<ResolvedExpr> {
         if !self.admits_age_host_primitives() {
             return None;
@@ -11648,27 +11674,7 @@ impl<'a, 's> FnResolver<'a, 's> {
             };
             rargs.push(self.expr_iterative(x));
         }
-        let mut vts: Vec<VT> = rargs.iter().map(|r| r.vt).collect();
-        // PLAN-1097 T-03b（028 真语料）：`storage.set(key, nr[i])` passes an
-        // erased member of an untyped list. The AV face hands the runtime
-        // value to the host; here a declared-text parameter materializes a
-        // `Dyn` argument as owned text through the checked DynTake crossing.
-        if super::widget_host_ops::lookup_callee(&dotted, &vts).is_none() {
-            if let Some(shape) = super::widget_host_ops::WIDGET_HOST_OPS
-                .iter()
-                .find(|op| op.callee == dotted && op.params.len() == rargs.len())
-            {
-                for (arg, want) in rargs.iter_mut().zip(shape.params) {
-                    if arg.vt == VT::Dyn && want.is_text() {
-                        *arg = Self::coerce_dynamic(std::mem::replace(
-                            arg,
-                            instances::pending_expression(e.span),
-                        ), VT::StrOwned);
-                    }
-                }
-                vts = rargs.iter().map(|r| r.vt).collect();
-            }
-        }
+        let vts = Self::widget_host_signature(&dotted, &mut rargs);
         match super::widget_host_ops::lookup_callee(&dotted, &vts) {
             Some(op) => {
                 self.used_intrinsics.insert(op.symbol);
@@ -29512,8 +29518,8 @@ impl<'a, 's> FnResolver<'a, 's> {
                     kind: RExprKind::Unit,
                 };
             }
-            let vts: Vec<VT> = rargs.iter().map(|arg| arg.value.vt).collect();
-            let args: Vec<ResolvedExpr> = rargs.into_iter().map(|arg| arg.value).collect();
+            let mut args: Vec<ResolvedExpr> = rargs.into_iter().map(|arg| arg.value).collect();
+            let vts = Self::widget_host_signature(&callee.name, &mut args);
             match super::widget_host_ops::lookup_callee(&callee.name, &vts) {
                 Some(op) => {
                     self.used_intrinsics.insert(op.symbol);

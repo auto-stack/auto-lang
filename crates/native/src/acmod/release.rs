@@ -345,8 +345,46 @@ fn prepare(src: &str, theme: Option<&Theme>) -> Result<String, String> {
     for (start, end, replacement) in changes.into_iter().rev() {
         out.replace_range(start..end, &replacement);
     }
+    // This is a pure text operation. Compile it with the package so AC
+    // needs neither a file service nor a runtime callback. Keep module
+    // declarations, aliases, function parameters and imports authoritative.
+    let mut basename = false;
+    for (i, token) in ts.iter().enumerate() {
+        if token.text != "file_basename" {
+            continue;
+        }
+        let prev = i.checked_sub(1).map_or("", |k| tok(k));
+        if prev == "." {
+            continue;
+        }
+        if prev == "fn" || tok(i + 1) != "(" {
+            basename = false;
+            break;
+        }
+        basename = true;
+    }
+    if basename {
+        out.push_str(BASENAME);
+    }
     Ok(out)
 }
+
+// Same result as a2r_std::fs::basename, including an empty last
+// component after a trailing separator. Use Unicode scalar indices.
+const BASENAME: &str = r#"
+fn file_basename(path str) Str {
+    var n int = path.len()
+    var start int = n
+    while start > 0 {
+        var c Str = path.substr(start - 1, 1)
+        if c == "/" || c == "\\" {
+            return path.substr(start, n - start)
+        }
+        start = start - 1
+    }
+    return path
+}
+"#;
 
 // The legacy UI surface also accepts a statement-level literal dispatch
 // over one local variable. Restrict the lowering to simple string labels
@@ -780,6 +818,24 @@ pub fn build(args: &[String]) -> Result<AcmodProduct, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn basename_is_private_and_respects_explicit_bindings() {
+        let call = "fn leaf(p str) Str { return file_basename(p) }";
+        let lowered = prepare(call, None).unwrap();
+        assert_eq!(lowered, format!("{call}{BASENAME}"));
+        assert_eq!(prepare(&lowered, None).unwrap(), lowered);
+        for before in ["use custom: file_basename", "fn file_basename(p str) Str { return p }"] {
+            let source = format!("{before}\n{call}");
+            assert_eq!(prepare(&source, None).unwrap(), source);
+        }
+        for source in [
+            "fn f(x str) Str { return utils.file_basename(x) }",
+            "// file_basename(x)\nfn f() Str { return \"file_basename(x)\" }",
+        ] {
+            assert_eq!(prepare(source, None).unwrap(), source);
+        }
+    }
 
     #[test]
     fn lower_case_list_is_limited_to_unshadowed_list_literal_annotations() {

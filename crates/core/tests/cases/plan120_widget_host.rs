@@ -228,3 +228,22 @@ fn p035_checked_search_builtin_is_admitted_and_checked() {
         codes(&ds2)
     );
 }
+
+#[test]
+fn checked_document_keys_can_come_from_an_untyped_list() {
+    let source = app(r#"    model { var rows List = [] }
+    msg { Load }
+    view { text "test" }
+    on {
+        .Load -> {
+            var ok bool = code_editor_document_open(.rows[0].key, "{}")
+            var outline = code_editor_ape_outline(.rows[0].key)
+        }
+    }
+}
+"#);
+    compile(&source).unwrap_or_else(|ds| panic!("dynamic document keys: {ds:?}"));
+    let negative = source.replace("code_editor_document_open(.rows[0].key,", "code_editor_document_open(7,");
+    let errors = compile(&negative).expect_err("integer key is not a host text argument");
+    assert!(codes(&errors).contains(&"source.widget-host-argument"));
+}
