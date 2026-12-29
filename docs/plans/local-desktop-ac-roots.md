@@ -131,5 +131,17 @@ V-03 在两仓库的 local/desktop-ac-roots 分支验证。未改三款应用或
 
 [完整报告及复现命令](D:/autostack/plan-artifacts/desktop-ac-roots/render/验证报告.md) · [交付物摘要](D:/autostack/plan-artifacts/desktop-ac-roots/render/windows-x64/SHA256SUMS.txt)。Jade 手动保存及重开通过，Windows 盘符自动草稿仍报 err:path。仅本机验证，未合并、未上传。
 
+### 2026-12-29 文件服务、同名状态与紧凑宿主
+
+语言基线 e89ecee6a3，执行 f575dc62c5、5717b74262、9ca5e35c9c，配套 auto-ui 97c1b7b31。T-02 进行中。含自有文本的记录在模型第一项时由自动生成的读取函数返回独立值，不放宽用户函数所有权约束。Store 同名字段按类型和名称限定，歧义和错误归属拒绝。唯一字段保留原有静态 ABI。
+
+V-02 运行 [owned/core.py](D:/autostack/plan-artifacts/desktop-ac-roots/dispatch/owned/core.py) 准备前端用例，static_setup 六项、[plan111_multi_store 十项](D:/autostack/plan-artifacts/desktop-ac-roots/dispatch/owned/store_alias-timings.json)通过。实际打包由 build-ac.ps1 owned 准备，实链覆盖 384 次正常更新、384 次回滚和 288 次记录载荷更新。[验证说明](D:/autostack/plan-artifacts/desktop-ac-roots/dispatch/owned/README.md)
+
+V-03 在 local/desktop-ac-roots 分支本地验证。Calendar、Edit 和 Jade 的两条构建路径分别核对 16、12、58 份应用 Auto 文件、资源和八份共享库摘要。未修改应用或 Cranelift，应用和 Store 保持 speed，服务保持 speed_and_size。两条宿主路径保持 opt-level=s、8 个代码生成单元。运行 finalbuild.py、a2r/render.py、instrument.py、timed.py、paired.py、gui.py、edit_pairs.py、inventory.py、source_check.py。详细命令和日志见[实测报告](D:/autostack/plan-artifacts/desktop-ac-roots/dispatch/验证报告.md)。构建时存在并发负载，单次耗时只供参考。
+
+主测各取 12 次中位数。上轮 AC、本轮 AC、A2R 依次为 Calendar 周月导航六步 12.98 / 13.07 / 14.48 ms，Edit 标签切换百次 43.70 / 42.85 / 37.65 ms，Jade 查找开关百次 47.90 / 47.00 / 61.98 ms，阅读切换百次 70.18 / 68.98 / 79.22 ms。Edit 另行配对 36 组，46.60 / 46.45 / 40.73 ms，未确认整段稳定提速。正式包共 42 次启动。默认 AC 为 42.71、48.14、53.23 MiB，额外紧凑版为 42.08、47.29、52.15 MiB，分别只做一次额外窗口检查，另做 Calendar 自检。应用主构建后补了未解析字段诊断，重放三款界面逐字节相同。[正式版校验和](D:/autostack/plan-artifacts/desktop-ac-roots/dispatch/windows-x64/SHA256SUMS.txt) · [紧凑版校验和](D:/autostack/plan-artifacts/desktop-ac-roots/dispatch/compact/windows-x64/SHA256SUMS.txt)
+
+嵌套记录缺少 record_entry 时无法在宿主完整读取，通用异步调度和浏览器专属操作仍未覆盖，Jade Windows 自动草稿仍见 err:path。仅本地 Windows x64 验证，未合并、未上传。
+
 ## 10. 待澄清事项
 正式编号待 Spark 分配。未授权上传或主线合入。
