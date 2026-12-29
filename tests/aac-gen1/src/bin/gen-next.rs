@@ -33,6 +33,9 @@ use ace_aac_gen1_conformance::{
 use auto_tool_execution::{run_command_capture, ExitKind, TreeScope};
 use sha2::{Digest, Sha256};
 
+#[path = "gen-next/experiment.rs"]
+mod experiment;
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Entry {
     Boot,
@@ -119,6 +122,7 @@ fn main() {
     let mut no_cache = false;
     let mut seed = None;
     let mut seed_hash = None;
+    let mut receipt = None;
     let mut idx = 0usize;
     while idx < raw_args.len() {
         let arg = &raw_args[idx];
@@ -144,6 +148,11 @@ fn main() {
                     .unwrap_or_else(|| usage())
                     .to_owned(),
             );
+            idx += 2;
+        } else if arg == "--experiment-parent" && receipt.is_none() {
+            receipt = Some(PathBuf::from(
+                raw_args.get(idx + 1).unwrap_or_else(|| usage()),
+            ));
             idx += 2;
         } else if arg == "--target" {
             let Some(val) = raw_args.get(idx + 1).and_then(|v| v.to_str()) else {
@@ -171,8 +180,11 @@ fn main() {
         ),
         _ => usage(),
     };
+    if recovery.is_some() && receipt.is_some() {
+        usage();
+    }
     if build_generator {
-        if positional.len() < 3 || positional.len() > 4 {
+        if receipt.is_some() || positional.len() < 3 || positional.len() > 4 {
             usage();
         }
         let parent = PathBuf::from(&positional[0]);
@@ -233,6 +245,7 @@ fn main() {
         target,
         no_cache,
         recovery.as_ref(),
+        receipt.as_deref(),
     ) {
         Ok(summary) => {
             println!("{summary}");
@@ -265,6 +278,7 @@ fn run(
         entry,
         TargetFormat::host_default(),
         false,
+        None,
         None,
     )
 }
@@ -373,33 +387,10 @@ fn sha256_hex(bytes: &[u8]) -> String {
     format!("{:x}", hasher.finalize())
 }
 
-fn run_for_target(
+fn prepared_tools(
     parent: &Path,
-    child: &Path,
-    budget_secs: u64,
-    entry: Entry,
-    target: TargetFormat,
-    no_cache: bool,
     recovery: Option<&RecoverySeed>,
-) -> Result<String, (&'static str, String)> {
-    if recovery.is_some() && !no_cache {
-        return Err((
-            "gen-next.seed",
-            "recovery cannot use a generation cache".into(),
-        ));
-    }
-    let budget = Duration::from_secs(budget_secs);
-    if target != TargetFormat::host_default() {
-        return Err((
-            "gen-next.target",
-            "generation requires the matching native host for child validation".into(),
-        ));
-    }
-    let sys_target = match target {
-        TargetFormat::PeX64 => "Windows",
-        TargetFormat::ElfAarch64 => "Linux",
-    };
-
+) -> Result<(PathBuf, blake3::Hash, PathBuf, String), (&'static str, String)> {
     let bridge_exe = parent.join(ace_aac_gen1_conformance::BRIDGE_EXE);
     // Admit parent identities from the preparation manifests.
     let tools_manifest = parent.join(ace_aac_gen1_conformance::TOOLS_MANIFEST);
@@ -428,6 +419,55 @@ fn run_for_target(
         ));
     }
     let compile = admit_parent_compile(parent, bridge_digest, recovery)?;
+    Ok((bridge_exe, bridge_digest, compile, tools))
+}
+
+fn run_for_target(
+    parent: &Path,
+    child: &Path,
+    budget_secs: u64,
+    entry: Entry,
+    target: TargetFormat,
+    no_cache: bool,
+    recovery: Option<&RecoverySeed>,
+    receipt: Option<&Path>,
+) -> Result<String, (&'static str, String)> {
+    if recovery.is_some() && receipt.is_some() {
+        return Err((
+            "gen-next.experiment",
+            "experiment parent cannot be combined with recovery seed".into(),
+        ));
+    }
+    if recovery.is_some() && !no_cache {
+        return Err((
+            "gen-next.seed",
+            "recovery cannot use a generation cache".into(),
+        ));
+    }
+    let budget = Duration::from_secs(budget_secs);
+    if target != TargetFormat::host_default() {
+        return Err((
+            "gen-next.target",
+            "generation requires the matching native host for child validation".into(),
+        ));
+    }
+    let sys_target = match target {
+        TargetFormat::PeX64 => "Windows",
+        TargetFormat::ElfAarch64 => "Linux",
+    };
+
+    let experiment = receipt
+        .map(|file| experiment::Chain::admit(parent, child, file, target, no_cache, entry))
+        .transpose()?;
+    let (bridge_exe, bridge_digest, compile, tools) = match &experiment {
+        None => prepared_tools(parent, recovery)?,
+        Some(chain) => {
+            let bridge = chain.bridge();
+            let digest =
+                digest_file(&bridge).map_err(|e| ("gen-next.experiment", e.to_string()))?;
+            (bridge, digest, parent.join("compiler.elf"), String::new())
+        }
+    };
     let compile_digest = digest_file(&compile)
         .map_err(|e| ("gen-next.preparation", format!("read {compile:?}: {e}")))?;
 
@@ -790,6 +830,7 @@ fn run_for_target(
         }
         None => "none".to_owned(),
     };
+    let mut experimental_link = None;
     let (staged_exe_path, staged_receipt_path) = match target {
         TargetFormat::PeX64 => {
             let image = ace_native::link_driver::link_only_with_stack(
@@ -826,6 +867,11 @@ fn run_for_target(
                 std::fs::read(&elf_link.exe_path).map_err(|e| ("gen-next.io", e.to_string()))?;
             ace_aac_gen1_conformance::elf::verify_declared_elf_runtime(&elf_bytes)
                 .map_err(|e| ("gen-next.elf-audit", e))?;
+            if experiment.is_some() {
+                let receipt = std::fs::read(&elf_link.receipt_path)
+                    .map_err(|e| ("gen-next.experiment", e.to_string()))?;
+                experimental_link = Some((sha256_hex(&elf_bytes), sha256_hex(&receipt)));
+            }
             (elf_link.exe_path, elf_link.receipt_path)
         }
     };
@@ -855,7 +901,9 @@ fn run_for_target(
                 budget,
                 sys_target,
             )?;
-            carry_compiler_tools(parent, child, &tools)?;
+            if experiment.is_none() {
+                carry_compiler_tools(parent, child, &tools)?;
+            }
             (
                 COMPILE_EXE,
                 COMPILE_MANIFEST,
@@ -864,6 +912,24 @@ fn run_for_target(
             )
         }
     };
+    if let Some(chain) = experiment {
+        chain.publish(
+            child,
+            &staged_exe_path,
+            &staged_receipt_path,
+            &inventory_text,
+            experiment::Checked {
+                abc: &abc,
+                project: &project_inputs,
+                link: experimental_link
+                    .ok_or_else(|| ("gen-next.experiment", "missing ELF audit".into()))?,
+                validation: &validation,
+            },
+        )?;
+        return Ok(format!(
+            "experiment {entry_tag} {validation} compile_ms={compile_ms} bridge_ms={bridge_ms} link_ms={link_ms}"
+        ));
+    }
     let child_exe = child.join(target_exe);
     let child_bytes =
         std::fs::read(&staged_exe_path).map_err(|e| ("gen-next.io", e.to_string()))?;
