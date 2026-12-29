@@ -155,21 +155,75 @@ fn plan111_an_unqualified_call_reaches_the_only_store_declaring_it() {
     );
 }
 
-#[test]
-fn plan111_the_same_field_name_in_two_stores_is_refused_by_name() {
-    let feed = FEED_STORE.replace("var owner str = \"\"", "var token str = \"\"");
-    let units = [
+fn shared_tokens(app: &str, feed: &str) -> [PackageModuleInput; 3] {
+    [
         unit("auth_store", AUTH_STORE),
-        unit("feed_store", &feed),
-        unit("main", &shell("        AuthStore.Init()")),
-    ];
-    let refused = compile(&units).expect_err("two Stores cannot mirror one checked field");
-    assert!(
-        refused.iter().any(|d| d.code == "source.age.component-unsupported"
-            && d.message.contains("collides with an existing component field `st_token`")),
-        "{}",
-        text(&refused)
+        unit("feed_store", &feed.replace("owner", "token")),
+        unit("main", app),
+    ]
+}
+
+#[test]
+fn plan111_shared_tokens_copy_from_the_named_owner_in_both_import_orders() {
+    use ace_core::hir::{ExprKind, Stmt};
+    use ace_core::source::age_package::compile_static_age_package_events;
+
+    let app = shell("        FeedStore.Publish(\"abc\")").replace(".store.owner", ".store.me");
+    let reversed = app.replace(
+        "use auth_store: AuthStore\nuse feed_store: FeedStore",
+        "use feed_store: FeedStore\nuse auth_store: AuthStore",
     );
+    assert_ne!(app, reversed);
+    for source in [app, reversed] {
+        let units = shared_tokens(&source, FEED_STORE);
+        let (root, _) = compile_static_age_package_events(
+            &units, "app::main", LegacyWidgetAlias::Accept, &caps(), Some("App"),
+        ).unwrap_or_else(|d| panic!("{}", text(&d)));
+        let mut names: Vec<_> = root.fields.iter().map(|(name, _)| name.as_str()).collect();
+        names.sort();
+        assert_eq!(names, ["st_9_AuthStore_token", "st_9_FeedStore_token", "st_items", "st_me"]);
+
+        // Follow the checked data flow without assuming local indices or cell order.
+        let publish = root.handlers.iter().find(|h| h.msg == "St_FeedStore_Publish").unwrap();
+        let (module, body) = root.checked.bundle().modules.iter().find_map(|m| {
+            m.bodies.iter().find(|b| m.defs[b.owner.0 as usize].id_text == publish.def_id)
+                .map(|b| (m, b))
+        }).unwrap();
+        let local = |owner: &str| {
+            let getter = format!("d_module_global_get___age_ev_g_st_9_{owner}_token");
+            body.blocks.iter().flat_map(|b| &b.stmts).find_map(|s| {
+                let Stmt::Let { local, value } = s else { return None };
+                let ExprKind::Call { callee, .. } = body.exprs[value.0 as usize].kind else { return None };
+                (module.defs[callee.0 as usize].id_text == getter).then_some(*local)
+            }).unwrap_or_else(|| panic!("missing read of {owner}.token"))
+        };
+        let auth = local("AuthStore");
+        let feed = local("FeedStore");
+        assert_ne!(auth, feed);
+        assert!(body.blocks.iter().flat_map(|b| &b.stmts).any(|s| {
+            let Stmt::Assign { place, value } = s else { return false };
+            let ExprKind::TextClone { operand } = body.exprs[value.0 as usize].kind else { return false };
+            body.places[place.0 as usize].local == feed
+                && matches!(body.exprs[operand.0 as usize].kind, ExprKind::ReadLocal { local } if local == auth)
+        }), "Publish must copy AuthStore.token into FeedStore.token");
+    }
+}
+
+#[test]
+fn plan111_ambiguous_tokens_wrong_owners_and_actual_cell_collisions_are_refused() {
+    let app = shell("        AuthStore.Init()").replace(".store.owner", ".store.me");
+    for (source, feed, expected) in [
+        (app.replace(".store.me", ".store.token"), FEED_STORE.to_owned(), ".store.token"),
+        (app.replace("AuthStore.Init()", ".store.token = \"bad\""), FEED_STORE.to_owned(), "store.token"),
+        (app.clone(), FEED_STORE.replace("AuthStore.token", ".store.token"), ".store.token"),
+        (app.clone(), FEED_STORE.replace("AuthStore.token", "FeedStore.me"), "FeedStore.me"),
+        (app.replace("widget App {", "widget App {\n    model { var st_9_AuthStore_token str = \"\" }"),
+            FEED_STORE.to_owned(), "collides with an existing component field"),
+    ] {
+        let errors = compile(&shared_tokens(&source, &feed)).expect_err("invalid Store projection");
+        assert!(errors.iter().any(|d| d.code == "source.age.component-unsupported"
+            && d.message.contains(expected)), "expected {expected}, got {}", text(&errors));
+    }
 }
 
 #[test]
