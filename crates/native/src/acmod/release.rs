@@ -232,6 +232,15 @@ fn prepare(src: &str, theme: Option<&Theme>) -> Result<String, String> {
     let ts = tokens(src)?;
     let tok = |i: usize| ts.get(i).map_or("", |t| t.text);
     let mut changes = Vec::new();
+    // A declaration or import can introduce a user-defined type named
+    // list. Never reinterpret such a type, nor an identifier in an expression.
+    let named_list = ts.windows(2).any(|w| {
+        w[1].text == "list"
+            && matches!(
+                w[0].text,
+                "type" | "enum" | "struct" | "use" | "." | ":" | "," | "as"
+            )
+    });
     let mut scopes: Vec<BTreeMap<&str, bool>> = vec![BTreeMap::new()];
     let mut signature = false;
     for (i, t) in ts.iter().enumerate() {
@@ -303,6 +312,12 @@ fn prepare(src: &str, theme: Option<&Theme>) -> Result<String, String> {
                 if legacy {
                     let ty = &ts[i + 2];
                     changes.push((ty.start, ty.end, "Str".into()));
+                } else if !named_list && ty == "list" && tok(i + 3) == "=" && tok(i + 4) == "[" {
+                    // The legacy package spelling for a mutable list literal
+                    // is AGE's bare List. Keep the initializer and infer its
+                    // elements through the checked package front door.
+                    let ty = &ts[i + 2];
+                    changes.push((ty.start, ty.end, "List".into()));
                 }
             }
             "=" if i > 0 && (i < 2 || tok(i - 2) != ".") && identifier(tok(i + 1)) => {
@@ -765,6 +780,21 @@ pub fn build(args: &[String]) -> Result<AcmodProduct, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn lower_case_list_is_limited_to_unshadowed_list_literal_annotations() {
+        let src = "var rows list = []\nlet names list = [\"x\"]\nvar list = []\nvar value list = load()\n";
+        assert_eq!(prepare(src, None).unwrap(),
+            "var rows List = []\nlet names List = [\"x\"]\nvar list = []\nvar value list = load()\n");
+        for decl in [
+            "use other: list",
+            "type list { x int }",
+            "use other.rows as list",
+        ] {
+            let source = format!("{decl}\n{src}");
+            assert_eq!(prepare(&source, None).unwrap(), source);
+        }
+    }
 
     #[test]
     fn legacy_json_namespace_only_normalizes_bare_imports() {

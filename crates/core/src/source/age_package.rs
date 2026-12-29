@@ -1206,17 +1206,30 @@ fn rewrite_type_ann(
     let _ = std::mem::size_of::<TypeAnn>();
 }
 
+/// The AC event bodies are derived separately from the bound page helpers.
+/// Preserve the same lexical scope at imported Store call sites, without
+/// adding any provider-private symbols to the consumer's ordinary imports.
+struct DerivedSymbols<'a> {
+    names: &'a std::collections::BTreeMap<String, (String, bool)>,
+    store_calls: std::collections::BTreeMap<(usize, usize), std::collections::BTreeMap<&'a str, &'a str>>,
+}
+
 fn rewrite_expr(
     expr: &mut crate::source::ast::Expr,
-    map: &std::collections::BTreeMap<String, (String, bool)>,
+    map: &DerivedSymbols<'_>,
 ) {
     use crate::source::ast::{Arg, ExprKind};
+    let call = matches!(&expr.kind, ExprKind::Call { .. });
     match &mut expr.kind {
         ExprKind::Var(name) | ExprKind::Call { callee: name, .. } => {
             // A type name reaches the expression surface as its constructor
             // (`HiddenRecord_App_0 { … }`); mapping it is how the bare
             // synthesized name and its mangled declaration stay one type.
-            if let Some((symbol, _)) = map.get(&name.name) {
+            let helper = call.then(|| map.store_calls.get(&(name.span.start, name.span.end)))
+                .flatten().and_then(|scope| scope.get(name.name.as_str()));
+            if let Some(symbol) = helper {
+                name.name = (*symbol).to_owned();
+            } else if let Some((symbol, _)) = map.names.get(&name.name) {
                 name.name = symbol.clone();
             }
             if let ExprKind::Call { args, .. } = &mut expr.kind {
@@ -1240,7 +1253,7 @@ fn rewrite_expr(
             }
             if let ExprKind::Var(owner) = &recv.kind {
                 let qualified = format!("{}.{}", owner.name, name.name);
-                if let Some((symbol, false)) = map.get(&qualified) {
+                if let Some((symbol, false)) = map.names.get(&qualified) {
                     expr.kind = ExprKind::Call {
                         callee: super::ast::Ident { name: symbol.clone(), span: expr.span },
                         args: std::mem::take(args),
@@ -1322,7 +1335,7 @@ fn rewrite_expr(
             }
         }
         ExprKind::ConstCall { callee, args, .. } => {
-            if let Some((symbol, is_type)) = map.get(&callee.name) {
+            if let Some((symbol, is_type)) = map.names.get(&callee.name) {
                 if !*is_type {
                     callee.name = symbol.clone();
                 }
@@ -1348,11 +1361,11 @@ fn rewrite_expr(
         // constructor of the synthesized record; its type name needs the same
         // rewrite as the annotation, or bind reports the bare name as unknown.
         ExprKind::CtorNamed { ty, args, fields } => {
-            if let Some((symbol, _)) = map.get(&ty.name) {
+            if let Some((symbol, _)) = map.names.get(&ty.name) {
                 ty.name = symbol.clone();
             }
             for arg in args {
-                rewrite_type_ann(arg, map);
+                rewrite_type_ann(arg, map.names);
             }
             for field in fields {
                 rewrite_expr(&mut field.value, map);
@@ -1362,11 +1375,11 @@ fn rewrite_expr(
         // `List<Record>.new()`; the type name lives in the receiver's type
         // arguments, which the annotation rewrite alone does not reach.
         ExprKind::GenericType { name, args } => {
-            if let Some((symbol, _)) = map.get(&name.name) {
+            if let Some((symbol, _)) = map.names.get(&name.name) {
                 name.name = symbol.clone();
             }
             for arg in args {
-                rewrite_type_ann(arg, map);
+                rewrite_type_ann(arg, map.names);
             }
         }
         ExprKind::GridLit { rows, .. } => {
@@ -1382,7 +1395,7 @@ fn rewrite_expr(
 
 fn rewrite_view_item(
     item: &mut crate::source::age_component::ComponentViewItem,
-    map: &std::collections::BTreeMap<String, (String, bool)>,
+    map: &DerivedSymbols<'_>,
 ) {
     use crate::source::age_component::ComponentViewItem;
     match item {
@@ -1398,7 +1411,7 @@ fn rewrite_view_item(
 
 fn rewrite_stmt(
     stmt: &mut crate::source::ast::Stmt,
-    map: &std::collections::BTreeMap<String, (String, bool)>,
+    map: &DerivedSymbols<'_>,
 ) {
     use crate::source::ast::{Block, Stmt};
     match stmt {
@@ -1406,7 +1419,7 @@ fn rewrite_stmt(
         Stmt::Let { value, ann, .. } => {
             rewrite_expr(value, map);
             if let Some(ann) = ann {
-                rewrite_type_ann(ann, map);
+                rewrite_type_ann(ann, map.names);
             }
         }
         Stmt::Assign { value, target, .. } => {
@@ -1495,7 +1508,7 @@ fn rewrite_stmt(
 
 fn rewrite_block(
     block: &mut crate::source::ast::Block,
-    map: &std::collections::BTreeMap<String, (String, bool)>,
+    map: &DerivedSymbols<'_>,
 ) {
     for stmt in &mut block.stmts {
         rewrite_stmt(stmt, map);
@@ -1740,33 +1753,53 @@ fn rewrite_derived_items(
     for (name, symbol) in synthetic {
         map.insert(name.clone(), (symbol.clone(), true));
     }
-    apply_symbol_map(items, &map);
+    let mut symbols = DerivedSymbols { names: &map, store_calls: Default::default() };
+    if let Some(unit) = bound.units.get(entry) {
+        for (anchor, owners) in &unit.age_store_owners {
+            if owners.len() != 1 {
+                continue;
+            }
+            let Some((pkg, module)) = owners.first().and_then(|owner| owner.split_once("::")) else {
+                continue;
+            };
+            for (symbol, (owner_pkg, owner_module, name)) in &bound.origins {
+                if owner_pkg == pkg && owner_module == module {
+                    symbols.store_calls.entry(*anchor).or_default().insert(name, symbol);
+                }
+            }
+        }
+    }
+    apply_derived_symbols(items, &symbols);
 }
 
 fn apply_symbol_map(items: &mut [Item], map: &std::collections::BTreeMap<String, (String, bool)>) {
-    if map.is_empty() {
+    apply_derived_symbols(items, &DerivedSymbols { names: map, store_calls: Default::default() });
+}
+
+fn apply_derived_symbols(items: &mut [Item], map: &DerivedSymbols<'_>) {
+    if map.names.is_empty() && map.store_calls.is_empty() {
         return;
     }
     for item in items {
         match item {
             Item::Fn(function) => {
-                rewrite_type_ann(&mut function.ret, &map);
+                rewrite_type_ann(&mut function.ret, map.names);
                 for param in &mut function.params {
-                    rewrite_type_ann(&mut param.ty, &map);
+                    rewrite_type_ann(&mut param.ty, map.names);
                 }
-                rewrite_block(&mut function.body, &map);
+                rewrite_block(&mut function.body, map);
             }
             Item::Store(store) => {
-                rewrite_type_ann(&mut store.ty, &map);
-                rewrite_expr(&mut store.value, &map);
+                rewrite_type_ann(&mut store.ty, map.names);
+                rewrite_expr(&mut store.value, map);
             }
             Item::Const(constant) => {
-                rewrite_type_ann(&mut constant.ty, &map);
-                rewrite_expr(&mut constant.value, &map);
+                rewrite_type_ann(&mut constant.ty, map.names);
+                rewrite_expr(&mut constant.value, map);
             }
             Item::Type(record) => {
                 for field in &mut record.fields {
-                    rewrite_type_ann(&mut field.ty, &map);
+                    rewrite_type_ann(&mut field.ty, map.names);
                 }
             }
             _ => {}
@@ -1956,7 +1989,6 @@ fn compile_age_package_event_lane(
             apply_symbol_map(items, &map);
         }
     }
-    reanchor_items(&mut derived.items, delta);
     // PLAN-1097 T-03b: the derived bodies can come from a projected store unit
     // (`sys_store.at` calls `fmt.name_key`), so the entry's imports alone do
     // not name every callee. Map the union of all bound units' imports; the
@@ -1975,6 +2007,8 @@ fn compile_age_package_event_lane(
         own_package,
         &synthetic,
     );
+    // The lexical Store scopes above use the entry's original module spans.
+    reanchor_items(&mut derived.items, delta);
     // PLAN-1097 T-03b P-03: a store-projected model field (`st_board []BoardRow`)
     // and the injected type declaration are both source-level names. The binder
     // declared the type under its symbol, but the appended derived items were

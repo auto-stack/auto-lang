@@ -33,6 +33,47 @@ fn caps() -> Vec<String> {
     vec![PACKAGES_CAPABILITY.to_string()]
 }
 
+#[test]
+fn imported_store_keeps_its_helper_scope_without_exporting_it() {
+    let provider = r#"fn bump(n int) int { return n + 1 }
+store Meter {
+    model { var total int = 0 }
+    msg { Init }
+    on { .Init -> { .total = bump(4) } }
+}
+"#;
+    let check = |consumer: &str| {
+        compile_age_package(
+            &[input("meter", provider), input("main", consumer)],
+            "app::main",
+            LegacyWidgetAlias::Accept,
+            &caps(),
+        )
+    };
+    let view = "widget App { view { text \"meter\" {} } }\n";
+    check(&format!("use meter: Meter\n{view}")).unwrap();
+    // A same-named zero-argument helper in the consumer must not capture
+    // the one-argument call in the imported Store body.
+    check(&format!("use meter: Meter\nfn bump() int {{ return 0 }}\n{view}")).unwrap();
+    // AC derives the event program separately after ordinary package binding.
+    // Placing the provider first also exercises module-local span relocation.
+    let consumer = format!("use meter: Meter\nfn bump() int {{ return 0 }}\n{view}");
+    ace_core::source::age_package::compile_age_package_event_program_with_node(
+        &[input("meter", provider), input("main", &consumer)],
+        "app::main",
+        LegacyWidgetAlias::Accept,
+        &caps(),
+        None,
+        true,
+        None,
+    )
+    .expect("event entries must retain the Store's private function binding");
+    // That helper stays private even inside a widget using the Store.
+    let invalid = "use meter: Meter\nwidget App {\n    model { var n int = 0 }\n    msg { Go }\n    on { .Go -> { .n = bump(3) } }\n    view { text \"x\" {} }\n}\n";
+    let ds = check(invalid).err().expect("a widget cannot call a private Store helper");
+    assert!(ds.iter().any(|d| d.code == "source.module-symbol" && d.message.contains("bump")), "{ds:?}");
+}
+
 fn compile(
     helper: &str,
     main: &str,

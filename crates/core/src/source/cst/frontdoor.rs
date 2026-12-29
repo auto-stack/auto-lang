@@ -1500,6 +1500,7 @@ pub(crate) fn project_packages_front_with_widget_lists_mode(
     // PLAN-980 ④-A：导入项自身的 span（引用集要把导入拼写排除在外）。
     let mut import_spans: Vec<(usize, usize)> = Vec::new();
     let mut store_import_modules = std::collections::BTreeMap::new();
+    let mut age_store_owners = std::collections::BTreeMap::new();
     let mut inactive_hosts = Vec::new();
     // PLAN-980 P3：style 字面量表（用法投影期替换用）与待解析的 ident 复制。
     let mut style_lits: std::collections::BTreeMap<String, String> =
@@ -1769,7 +1770,9 @@ pub(crate) fn project_packages_front_with_widget_lists_mode(
                                 "an AGE unit may bind each Store at most once".into(), node_span(tree, symbol)));
                         }
                         let mut store = store.clone();
-                        anchor_imported_store(&mut store, node_span(tree, node));
+                        // A single use can select multiple Stores. Their symbol
+                        // spans are distinct and contain no consumer expressions.
+                        anchor_imported_store(&mut store, node_span(tree, symbol));
                         let (_, owner_module) = key.split_once("::").expect("qualified Store module");
                         store_import_modules.insert(tree.abs_range(symbol).0, owner_module.to_string());
                         imported.push((key, store));
@@ -1807,6 +1810,12 @@ pub(crate) fn project_packages_front_with_widget_lists_mode(
                 }
             }
             if !imported.is_empty() {
+                for (owner, store) in &imported {
+                    age_store_owners
+                        .entry((store.span.start, store.span.end))
+                        .or_insert_with(std::collections::BTreeSet::new)
+                        .insert(owner.clone());
+                }
                 for widget in &mut nodes {
                     for (module, store) in &imported {
                         widget.payload_records.extend(store.messages.iter().flat_map(|message| message.payload.iter().cloned()));
@@ -3610,6 +3619,7 @@ pub(crate) fn project_packages_front_with_widget_lists_mode(
         age_deferred_styles,
         web_imports,
         age_widget_record_types: Default::default(),
+        age_store_owners,
         grammar_id: format!("{}", cached.program.identity.grammar_id.0),
         source_hash: crate::runtime_contract::sha256_hex(src.as_bytes()),
         pieces: trees

@@ -4462,6 +4462,34 @@ impl<'a> Walker<'a> {
         &self.decls[self.key]
     }
 
+    /// Calls projected from an imported Store belong to that Store's module,
+    /// even if the consumer happens to declare a function of the same name.
+    /// A transitive import may share an anchor. Never guess its lexical owner.
+    fn store_helper(&self, callee: &Ident) -> Result<Option<String>, PackageDiagnostic> {
+        if !self.age {
+            return Ok(None);
+        }
+        let anchor = (callee.span.start, callee.span.end);
+        let Some(owners) = self.units[self.key].age_store_owners.get(&anchor) else {
+            return Ok(None);
+        };
+        let Some(owner) = owners.iter().find(|key| {
+            self.decls.get(*key).is_some_and(|unit| unit.fns.contains_key(&callee.name))
+        }) else {
+            return Ok(None);
+        };
+        if owners.len() != 1 {
+            return Err(fail(
+                self.key,
+                "source.age.store-import",
+                format!("ambiguous Store origin for helper `{}`", callee.name),
+                callee.span,
+            ));
+        }
+        let (package, module) = split_key(owner);
+        Ok(Some(fn_symbol(package, module, &callee.name, self.entry)))
+    }
+
     fn budget(&mut self, span: Span) -> Result<(), PackageDiagnostic> {
         self.work += 1;
         if self.work > WALK_WORK_BUDGET || self.depth > WALK_DEPTH_BUDGET {
@@ -5500,7 +5528,10 @@ impl<'a> Walker<'a> {
             }
             ExprKind::Call { callee, args } => {
                 if !locals.contains(&callee.name) {
-                    if self.my_decls().fns.contains_key(&callee.name) {
+                    if let Some(sym) = self.store_helper(callee)? {
+                        self.record_call(&sym);
+                        callee.name = sym;
+                    } else if self.my_decls().fns.contains_key(&callee.name) {
                         let sym = fn_symbol(self.pkg(), self.module(), &callee.name, self.entry);
                         self.record_call(&sym);
                         callee.name = sym;
@@ -8356,6 +8387,7 @@ fn assemble_unit(
         age_literal_styles: public.age_literal_styles.clone(),
         age_deferred_styles: public.age_deferred_styles.clone(),
         age_widget_record_types: public.age_widget_record_types.clone(),
+        age_store_owners: public.age_store_owners.clone(),
         grammar_id: public.grammar_id.clone(),
         source_hash,
         pieces,

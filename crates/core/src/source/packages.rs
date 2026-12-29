@@ -206,6 +206,10 @@ pub struct PackageSyntax {
     pub(crate) age_deferred_styles: BTreeMap<String, Diagnostic>,
     /// Type-only references generated for a widget's inferred caller-side record.
     pub(crate) age_widget_record_types: BTreeMap<String, (String, super::ast::Ident)>,
+    /// Imported Store bodies are anchored at their use site when inlined.
+    /// Only calls at those synthetic spans retain the provider's private
+    /// function scope. These names do not enter the consumer's imports.
+    pub(crate) age_store_owners: BTreeMap<(usize, usize), BTreeSet<String>>,
     pub grammar_id: String,
     /// 存储准入的源绑定；不是地址或授权。
     pub source_hash: String,
