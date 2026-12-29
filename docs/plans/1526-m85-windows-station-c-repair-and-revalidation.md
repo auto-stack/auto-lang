@@ -25,11 +25,13 @@ total_steps: 9
 
 ## 1. 目标
 
-让真实 Windows x64 用户在无开发目录依赖的环境中显式启用 AACE，完成自举、SDK、前端、FFI、IDE、桌面及升级回退验证。交付可由 VMware Aunix x64 领取的同版 Linux AMD64 制备清单和应用组合。C 通过后立即通知用户开启虚拟机。D 站来宾实跑和 E 站正式切换由各站另行签收。
+让真实 Windows x64 用户在无开发目录依赖的环境中显式启用 AACE，完成自举、SDK、前端、FFI、IDE、桌面及升级回退验证。交付可由 VMware Aunix x64 领取的同版 Linux AMD64 制备清单和应用组合。C 通过后立即通知用户开启虚拟机。D 站来宾实跑和 E 站四站双轨联合签收由各站另行签收。
+
+> **2026-12-29 用户裁定**：本案与 D 站保持双轨验证口径不变（`RACE` 默认、显式 `--ace-impl=auto` 对照）；下游 Station E 调整为**四站双轨联合签收（`v0.6-M8.5`）并保留 RACE 默认与 5 份盘上手写语法源码**。正式默认切换与 RACE 物理退役后置至 M9+（库级、`AA2R` 与真实应用齐平后）或 v0.6 最终收官里程碑。
 
 ## 2. 架构方案
 
-沿用 [Design 78 §5](../design/78-v06-aace-and-product-architecture.md#cutover) 与 [M8.5 路线图 §3](../design/strategy/v06-m85-delivery-roadmap.md#station-cd)。生产默认 RACE，显式 `--ace-impl=auto` 或 `AUTO_ACE_IMPL=auto` 选择 AACE。保持五份手写语法文件、原有协议身份、缓存隔离与错误拒绝行为。区分 Windows 宿主 PE、Linux AMD64 客体 ELF 和 Spark ARM64 工具。实现复用现有编译、加载、校验链，禁止通过改写目标字段、放宽校验或静默回退取得成功。
+沿用 [Design 78 §5](../design/78-v06-aace-and-product-architecture.md#cutover) 与 [M8.5 路线图 §3](../design/strategy/v06-m85-delivery-roadmap.md#station-cd)。生产默认 RACE，显式 `--ace-impl=auto` 或 `AUTO_ACE_IMPL=auto` 选择 AACE；按 2026-12-29 裁定，M8.5 收官保持双轨并行，不删 RACE 与五份手写语法文件。保持五份手写语法文件、原有协议身份、缓存隔离与错误拒绝行为。区分 Windows 宿主 PE、Linux AMD64 客体 ELF 和 Spark ARM64 工具。实现复用现有编译、加载、校验链，禁止通过改写目标字段、放宽校验或静默回退取得成功。
 
 ## 3. 技术栈
 

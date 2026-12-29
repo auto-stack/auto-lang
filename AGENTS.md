@@ -62,7 +62,7 @@ All AI coding assistants working in this repository must strictly adhere to the 
 - **AACE 专项（2026-12-25）**　先查 [M4 合流状态](docs/design/strategy/v06-m4-delivery-roadmap.md#mainline)和
   [Design 78](docs/design/78-v06-aace-and-product-architecture.md#m4-mainline)。本条覆盖 §1、§5 的默认分支规则。
   取号与簿记始终在 Spark 主检出 `master`，产品修复另案回 `master`。M4～M8 只在 Spark Linux ARM64
-  开发、测试、复审和验收。RACE 保持产品默认，AACE 显式启用，Windows 与 Aunix 验收、正式替换归 M8.5。
+  开发、测试、复审和验收。RACE 保持产品默认，AACE 显式启用，Windows 与 Aunix 验收归 M8.5。**2026-12-29 裁定**：M8.5 完成 Windows 与 Aunix 四站双轨验收后保留 RACE 默认与 RACE/AACE 双轨并行，不删 RACE 与五份手写语法源码；正式默认替换与 RACE 物理退役后置到 M9+（待库级、`auto-ui`/`auto-os`/`auto-edit` 真实应用及 `AA2R` 与 RACE 齐平）或 v0.6 最终收官阶段里程碑。
   - **合流已生效（2026-12-25，PLAN-1455 r2，`master@67eb8bdc2d`）**　[1455](docs/reports/plan-1455.md) 已将 `aace-dev@a62544e3e8` 以双父合流提交合入 `master@67eb8bdc2d`（父 `P2=1f185ec173`、`D=a62544e3e8`），**当前 M5～M8 后续 AACE 案统一从 `master` 建独立专树，复审后合回 `master`**。停止向 `aace-dev` 写入；`aace-dev` 只读保留，退役另行确认，不得按 §5 的临时分支清理步骤删除。
   - **[M5 迁移](docs/design/strategy/v06-m5-delivery-roadmap.md#migrate)**　1458、1459、1463、1464 已合回并归档。仅 1457 仍保留原树（`B=80670887db`、`W=f08b63eefe`），T-04 合入含 `67eb8bdc2d` 的最新已验主线，保留 1455 的 EOF 守卫，在包含 1464 的候选复验九模块、F/T、依赖检查与已交消费者。独立复审后仅合回 `master`。
   - **[M5 并行分工](docs/design/strategy/v06-m5-delivery-roadmap.md#order)**　1460、1461、1462 可各从 `master` 分专树。1461 接 1459，1462 接 1458。Parser-028、UI-292 可在各仓独立推进，分别由 1461、1462 按实际主线补验直读与单次 LSP 对照。外仓待交不阻塞其余工作，交付前须核实际采用结果。

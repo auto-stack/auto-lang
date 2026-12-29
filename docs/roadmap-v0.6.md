@@ -1,5 +1,7 @@
 # Auto v0.6 Roadmap · M1～M13 与并行里程碑 M3.5
 
+**2026-12-29 · M8.5 双轨并行与替换后置裁定**　当前 AACE 验证主要覆盖语言核心、自举与局部宿主会话切片（6 款代表应用为抽取的状态机模型），尚未覆盖完整标准库、`auto-ui` 示例集、`auto-edit`、应用全量源码与完整 `auto-os` 桌面，且 RACE 仍在持续演进。因此 [M8.5](design/strategy/v06-m85-delivery-roadmap.md) 调整为**四站双轨联合签收并保留 RACE 默认与 RACE/AACE 双轨并行**，不在 M8.5-E 物理删除 RACE 或 5 份盘上手写语法源码。正式默认切换与 RACE 物理退役后置到 **M9+**（待库级、`AA2R` 转 Rust 与真实应用均与 RACE 基本齐平后），或作为整个 **v0.6 最终收官阶段里程碑**。
+
 **2026-12-25 · [M4 交接](design/strategy/v06-m4-delivery-roadmap.md)**　M3、M3.5 已按有条件签收结论正式收尾，16 仓同名标签见 [`v0.6-M3.5` 清单](design/strategy/v06-m3-m35-execution.md#joint-tag)。Spark 已完成 [1454 联合签收](reports/plan-1454.md)（`aace-dev@a62544e3e8`）并经 [1455 · M4 主线合流](reports/plan-1455.md)合入 `master@67eb8bdc2d` 生效（`aace-dev` 只读保留）。
 
 **2026-12-24 · AACE 执行决议**　[M4～M8](#joint-m4-m13) 仅在 Spark Linux ARM64 开发和签收，语言仓已随 [1455 落地](design/78-v06-aace-and-product-architecture.md#m4-mainline)从 `aace-dev` 转至 `master` 分案开发。生产默认继续使用 Rust ACE，Windows 无需逐案回签。M8 交可独立重建的全能力候选，[M8.5](design/strategy/v06-m4-m13-platforms.md#m85) 集中验证双轨、正式替换并冻结 RACE。
@@ -44,8 +46,8 @@
 - **[M3](#v06-m3)**（与 M3.5 联合打标） 以 Linux 支持和 Aunix 发行交付为主，扩大应用覆盖，同期推进 ACE 语言稳定化。
 - **[v0.6-M3.5](#v06-m35)** 原生 Linux 开发、ARM64 三端、双窗口后端与跨架构交付。统一标签覆盖 M3 和 M3.5。
 - **[M4～M6](#joint-m4-m13)** 提前接入生成式前端，统一共享语义、整理工程边界，验收双向 Rust FFI。
-- **M7～M8.5** 先在 Spark 完成 AAC、AAV、AA2R 自举和独立产品候选，再逐站验证双轨并冻结手写 RACE 主体。
-- **M9～M13** 在 Auto 主体上交付类型、元编程、协程、调度和 IPC。[正式 v0.6](#v06-joint-acceptance) 在 M13 后同版联验。
+- **M7～M8.5** 先在 Spark 完成 AAC、AAV、AA2R 自举和独立产品候选，再逐站完成双轨验证与双轨并存联合签收（`v0.6-M8.5`，保留 RACE 默认与 5 份盘上手写语法源码）。
+- **M9～M13** 在 RACE/AACE 双轨并行下交付类型、元编程、协程、调度和 IPC，同步推进 AACE 的库级能力、`AA2R` 转 Rust 对齐与真实应用（`auto-ui` 示例、`auto-os` 桌面、`auto-edit`）齐平。正式默认切换与 RACE 物理退役后置至 M9+ 齐平后或 [正式 v0.6](#v06-joint-acceptance) 最终收官阶段里程碑。
 
 本页 M1～M13 及并行 M3.5 为跨仓联合里程碑，M4～M13 维持原编号。ACE、AGE、发行版等各自的阶段编号和已有标签保持原义。Aunix 指本路线的 Linux 发行版，既有计划与仓库链接沿用 Autonix 名称。
 
@@ -179,7 +181,7 @@ M3.5 的 S 25、X 5、D 8、W 5、L 2 共 **45 个交付单元**（**45/45 已�
 | [M6 Rust FFI 全面强化](design/strategy/v06-m6-delivery-roadmap.md)（✅ Spark 联合签收 `v0.6-M6`） | [互操作专项](design/strategy/ace-ffi-completion-roadmap.md#v06-m6)已完成 Auto 与 Rust 双向调用、AAPCS64、生成批量绑定、进程内反向调用、零 CRT 异步与 `CancelScope`、跨仓 UI 三宿主、四类成本对照与离线自举预演。 | **Spark** 共享层、AAPCS64 与跨仓三宿主已签收 [分工](design/strategy/v06-m4-m13-platforms.md#m6) | ✅ **19/19 已归档**（[1495 报告](reports/plan-1495.md) · [统一服务签收清单](guides/m6-service-signoff-checklist.md) · [C1 成本台账](guides/m6-workload-cost-comparison.md)），`D-1405-01` 关闭，AAC/AAV/AA2R 全部必需服务已放行 M7；未验与跨端项诚实登记留 M8.5。 |
 | **[M7 AACE 完整自举](design/strategy/v06-m7-delivery-roadmap.md)**（✅ Spark 联合签收 `v0.6-M7`） | [M7 专项路线](design/strategy/v06-m7-delivery-roadmap.md)与[统一自举签收清单](guides/m7-bootstrap-signoff-checklist.md)已完成纯 Auto 共享生成式前端（`auto-parser@216385f974`）、AAC、AAV（7 文件 7,662 行）与 AA2R（5 文件 6,726 行）三批 11 案（`PLAN-1496`～`1506`）。 | **Spark** 三组件原生自举与双路径恢复已签收 [分工](design/strategy/v06-m4-m13-platforms.md#m7) | ✅ **双路径自举与无手写干净重建通过**（[统一自举签收清单](guides/m7-bootstrap-signoff-checklist.md) · [1504](reports/plan-1504.md) · [1505](reports/plan-1505.md)）：`Gen2==Gen3` 0 字节差 + 821/821 三代 CL 0 差异；AA2R 120 文件零外依零 Auto 种子恢复四向自证；无手写 80 文件干净重建 48/48 PASS、`debug` vs `release` 实测与 `verified` 双清单完备；保持 RACE 默认、具名债务交 M8、跨端与物理删码留 M8.5。 |
 | **[M8 AACE 全能力候选](design/strategy/v06-m8-delivery-roadmap.md)**（✅ Spark 联合签收 `v0.6-M8` · [签收清单](guides/m8-candidate-signoff-checklist.md)） | [M8 专项路线](design/strategy/v06-m8-delivery-roadmap.md)与[独立构建和恢复](design/78-v06-aace-and-product-architecture.md#cutover)全三批 10/10 案（`PLAN-1507`～`1516` + `auto-parser@58dfaa8437`）完成全主体生成式切入、M7 清债、CLI/SDK、IDE/LSP、AGE/UI 与 6 款应用、安装升级回退、1338/AMP 与三路独立恢复 | **Spark** 原生脱 RACE 净仓（5 类退役 0 违例，12 项 M6 服务白名单，5 份盘上手写源码零改动） | ✅ **10/10 全部独立复审归档并签收 `v0.6-M8`**（[M8 联合签收清单](guides/m8-candidate-signoff-checklist.md) · [1516 报告](reports/plan-1516.md) · [终审](reviews/plan-1516.md)）：`Gen1==Gen2==Gen3` 纯 AAC 直编生成器 + `Gen2==Gen3` 0-diff、CL `646 PASS / 0 adapter_error`、三路恢复 0 字节收敛、`OBS-1515-01` 闭环、5 负载 `debug`/`release` 0-diff 与 10 仓 `m8.m85-migration-freeze/1` 交棒 **M8.5-A**，保持产品默认 **RACE** |
-| **[M8.5 双轨验证与正式替换](design/strategy/v06-m85-delivery-roadmap.md)**（[平台分工](design/strategy/v06-m4-m13-platforms.md#m85)） | 显式切换 RACE/AACE，核同源行为、性能、安装、恢复与全产品差额（Station A `PLAN-1517`～`1519` 已立项） | A Spark → B Aunix ARM64 KVM → C Windows x64 → D VMware Aunix x64 → E 联合切换 | B 后集中交 Windows。四站通过才切默认、验证回退、退役日常 RACE 和旧桥，保留历史恢复材料。E 通过后进入 M9 |
+| **[M8.5 双轨验证与双轨并存收官](design/strategy/v06-m85-delivery-roadmap.md)**（[平台分工](design/strategy/v06-m4-m13-platforms.md#m85)） | 显式切换 RACE/AACE，核同源行为、性能、安装、恢复与全产品差额（Station A `PLAN-1517`～`1519`、Station B `PLAN-1523`、C/D 交接包与 E 沙箱预演 `PLAN-1524` 已归档） | A Spark → B Aunix ARM64 KVM → C Windows x64 → D VMware Aunix x64 → E 四站双轨联合签收 | B 后集中交 Windows。四站通过后冻结双轨基线与恢复材料并打标 `v0.6-M8.5`，**保留 RACE 默认与双轨并行，不删 RACE 与 5 份手写语法**；正式替换与退役后置至 M9+ 齐平或 v0.6 终局收官 |
 | M9 高级类型系统 | 在 Auto 主体统一约束求解，完善泛型、所有权、借用、效果与跨挂起、跨线程边界。 | **Spark** 主办求解器。两个 AMD64 目标核平台条件和降层 [分工](design/strategy/v06-m4-m13-platforms.md#m9) | 约束冲突、借用逃逸和合法组合的诊断与三端行为符合预期。 |
 | M10 编译期执行与元编程 | 扩展可冻结复合值、反射和受控生成。 | **Spark** 主办编译期执行。切换目标验缓存，Windows 和 Aunix 验生成物 [分工](design/strategy/v06-m4-m13-platforms.md#m10) | 重放确定、超预算受控拒绝、依赖变化正确失效，编译器源码仍能逐代构建。 |
 | M11 无栈协程 | 生成可挂起、恢复的状态机，先以单线程执行器验证。 | **Spark** 主办状态机和 Linux I/O。Windows 接等待接口，Aunix 验唤醒 [分工](design/strategy/v06-m4-m13-platforms.md#m11) | 对照合法持有与跨挂起借用逃逸，核 I/O 唤醒、重复唤醒、取消及异常退出后的恰好一次清理。 |
@@ -188,7 +190,7 @@ M3.5 的 S 25、X 5、D 8、W 5、L 2 共 **45 个交付单元**（**45/45 已�
 
 M3～M5 可提前整理 FFI 使用清单、测试输入和性能基线。M2 的 Windows 承诺若仍有失败，须由原责任方解决。M6～M8 未签收时继续使用最后通过验证的实现，缺口回到对应责任方。直接 LLVM、完整 AGE Auto 化和所有原生库重写不进入本版必验范围。
 
-**2026-12-29 · [M9～M13 总体研发路线](design/strategy/v06-m9-m13-delivery-roadmap.md)**　[Design 86](design/86-v06-typed-instances-and-task-lifetimes.md)提出从具体实例到任务和消息的交接方式。Spark 上 1527～1530 预研均通过独立复审，已在[首批表](design/strategy/v06-m9-m13-delivery-roadmap.md#first)列明缺口与复验顺序。正式实施在 M8.5-E 后，预研成果须在接管版重新核验。
+**2026-12-29 · [M9～M13 总体研发路线](design/strategy/v06-m9-m13-delivery-roadmap.md)**　[Design 86](design/86-v06-typed-instances-and-task-lifetimes.md)提出从具体实例到任务和消息的交接方式。Spark 上 1527～1530 预研均通过独立复审，已在[首批表](design/strategy/v06-m9-m13-delivery-roadmap.md#first)列明缺口与复验顺序。正式实施在 M8.5-E 双轨签收后，预研成果须在 M8.5-E 双轨签收基线上重新核验；M9+ 同步推进 AACE 与 RACE 的库级、`AA2R` 与真实应用齐平。
 
 **2026-12-28 · [AACE 原生优化专项](design/strategy/v06-ace-performance-roadmap.md#order)。** 1483、1490 已归档，Spark 已启动 [1520](plans/1520-aace-native-baseline.md)。此后直接优化 AAC 和共享后端，不单独优化 RACE。按 [Design 85](design/85-aace-native-optimization.md) 拟从 1520 的真实工程与自举基线出发，筛选 [Auto 中端](design/strategy/ace-middle-end-optimization.md)规则，核 [Bridge 机器码生成](design/strategy/ace-cranelift-optimization.md#aace-bridge)，经 1492 组合复验后由 1522 验证三代固定点、隔离工程和恢复。1520 之后的专项计划待确认。保持已签 M7/M8 和 M8.5 跨平台切换的独立边界。
 
@@ -197,8 +199,8 @@ M3～M5 可提前整理 FFI 使用清单、测试输入和性能基线。M2 的 
 ### M13 后 · 正式 v0.6 联合验收
 
 1. 汇合 M1～M13、M3.5 的 ARM64 与双架构结果、ROS2 SDK R06-01..12、Linux/Aunix、AGE、AutoUI、AutoOS 与发行应用清单。按 [ACS-RC · auto-os/PLAN-116](https://github.com/auto-stack/auto-os/blob/main/docs/plans/116-acs-studio-delivery.md) 汇合本机、官网和 Studio 三路交付，逐平台核验 ACS-16～18 的同版目录、ACS Studio 安装启动、示例和拼装结果，以及升级回滚。冻结各仓提交、工具链、ABI、运行库、生成工程、安装物和恢复包身份。
-2. 同版复核 M8.5 接管后 M9～M13 的增量影响，重放适用的自举、三端、真实产品、系统安装更新与回滚、设备与恢复验证。未变输入可按原条件复用证据。Windows AMD64、Spark 原生 Linux ARM64、Aunix Linux AMD64 按冻结的宿主、输出与发行清单分别签收。缺失的目标结果不能用同架构另一系统或交叉构建记录补齐。
-3. 核所有必验结果与批准范围、独立复审和批量回归。确认发行物无旧引擎或 RACE 主体回退，恢复档可独立取得。满足条件后再按发布流程建立并回读正式标签。
+2. 同版复核 M8.5-E 双轨签收后 M9～M13 的增量影响，重放适用的自举、三端、真实产品、系统安装更新与回滚、设备与恢复验证。未变输入可按原条件复用证据。Windows AMD64、Spark 原生 Linux ARM64、Aunix Linux AMD64 按冻结的宿主、输出与发行清单分别签收。缺失的目标结果不能用同架构另一系统或交叉构建记录补齐。
+3. 核所有必验结果与批准范围、独立复审和批量回归。若 RACE→AACE 正式默认切换与 RACE 物理退役尚未在 M9+ 齐平后提前执行，则将其作为 **v0.6 最终收官阶段里程碑**（依 [Design 78 §5](design/78-v06-aace-and-product-architecture.md#cutover) 冻结恢复材料、确认库级/`AA2R`/真实应用齐平、切换默认并验证无旧引擎回退）。满足条件后再按发布流程建立并回读正式标签。
 
 ### M2～M3 基线与 ROS2 并行交付
 

@@ -2,7 +2,7 @@
 
 2026-12-28 · [M8.5 总路线图](../design/strategy/v06-m85-delivery-roadmap.md) · [M8.5 平台分工](../design/strategy/v06-m4-m13-platforms.md#m85) · [Station A 签收清单](m85-station-a-signoff-and-handoff.md) · [Station B KVM 实测报告](m85-station-b-kvm-verification.md) · [C/D 交接清单与 E 沙箱预演报告](m85-windows-cd-handoff-and-e-rehearsal.md) · [OS 仓 M8.5 交付路线](../../../auto-os/docs/design/strategy/aace-m85-delivery.md)
 
-> **本手册用途**：供您在 **Windows x64** 开发机上直接拉取 Spark 端已推送的 M8.5 冻结候选，按顺序完成 **Station C（Windows x64）** 与 **Station D（Windows 上 VMware Aunix x64）**，并产出可通过反代签门禁（[m85_cd_windows_handoff.py](../../scripts/m85_cd_windows_handoff.py)）验证的两份收据，回交后即可无风险落地 **Station E（主线默认切 AACE + 物理退役 RACE/旧桥/5 份手写语法）**。
+> **本手册用途**：供您在 **Windows x64** 开发机上直接拉取 Spark 端已推送的 M8.5 冻结候选，按顺序完成 **Station C（Windows x64）** 与 **Station D（Windows 上 VMware Aunix x64）**，并产出可通过反代签门禁（[m85_cd_windows_handoff.py](../../scripts/m85_cd_windows_handoff.py)）验证的两份收据，回交后执行 **Station E 四站双轨联合签收（`v0.6-M8.5`）**。**按 2026-12-29 用户裁定，M8.5-E 保留 RACE 默认与双轨并行，不删 RACE 及 5 份盘上手写语法源码**；`PLAN-1524` 预演的默认切换与物理退役规程后置至 M9+（库级、`AA2R` 与真实应用齐平后）或 v0.6 最终收官阶段里程碑。
 
 ---
 
@@ -186,14 +186,16 @@ python -B scripts/m85_cd_windows_handoff.py --validate-d-receipt "$P\station-d\s
 
 ---
 
-## 5. 第四步：交回主线启动 Station E（正式默认切换 + 物理退役）
+## 5. 第四步：交回主线启动 Station E（四站双轨联合签收；正式切换与退役后置）
 
 Station C 与 Station D 均通过且两份收据校验 0 违例后：
 1. 若 Windows/VMware 实测期间有源仓修复，先合入 `master` 并推送，按 `v06-m4-m13-platforms.md#m85` 仅对受影响的站次复验同版提交（确保 A、B、C、D 绑定同一候选版本）；
 2. 将验收报告（例如 `docs/reports/m85-station-c-windows.md`、`docs/reports/m85-station-d-vmware.md`）与两份已验 JSON 收据提交推送至 `origin/master`（或提交交接 PR）；
-3. 切回 Spark（或联合执行）启动 **Station E 正式切换与物理退役**（已由 `PLAN-1524` 沙箱 100% 预演验证）：
+3. 切回 Spark（或联合执行）启动 **Station E 四站双轨联合签收**：
    - 校验 A + B + C + D 四站同版收据均通过；
-   - 冻结兼容 RACE 恢复标签与种子清单；
+   - 冻结兼容 RACE 恢复标签与双轨基线校验清单；
+   - 运行主线单实例 `fixed-tests.py all` 里程碑回归 → 打标 **`v0.6-M8.5`** → **放行 M9（保持 RACE 默认、保持 RACE/AACE 双轨并行，不删 RACE 与 5 份盘上手写语法源码）**；
+4. **后置的正式切换与退役规程**（已由 `PLAN-1524` 沙箱预演验证，仅在 **M9+ AACE 库级、`AA2R` 转 Rust 与真实应用 `auto-ui`/`auto-os`/`auto-edit` 齐平后** 或 **v0.6 最终收官阶段里程碑**获批准时执行）：
    - 切换生产默认 `AceImplChoice::Rust → AceImplChoice::Auto` 并接通 `auto-man` 与 `SVC-13` `CS-34..37`；
    - 验证回退后物理删除日常构建/源码中的旧 RACE 主体、`project.rs`、`ace-frontend-autoparser` 与 5 份盘上手写语法源码（勾选 `auto-parser` `Parser-022` `[x] T-06`）；
-   - 干净重建复测 + 主线单实例 `fixed-tests.py all` 里程碑回归 → 恢复 `ACE`/`AC`/`AV`/`A2R` 产品命名 → 打标 **`v0.6-M8.5`** → 正式放行 **M9**！
+   - 干净重建复测并恢复 `ACE`/`AC`/`AV`/`A2R` 产品命名。

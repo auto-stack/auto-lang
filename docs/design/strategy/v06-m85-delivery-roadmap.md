@@ -1,8 +1,10 @@
-# 联合 M8.5 · 双轨验证、跨端交接与正式替换（`A → B → C → D → E`）
+# 联合 M8.5 · 双轨验证、跨端交接与双轨并存收官（`A → B → C → D → E`）
 
-2026-12-28 · r1 规划与 Station A 启动 · [版本路线](../../roadmap-v0.6.md#joint-m4-m13) · [Design 78 §5](../78-v06-aace-and-product-architecture.md#cutover) · [M8.5 平台分工](v06-m4-m13-platforms.md#m85) · [OS 仓 M8.5 交付路线](../../../../auto-os/docs/design/strategy/aace-m85-delivery.md) · [**M8 联合签收清单 (`v0.6-M8`)**](../../guides/m8-candidate-signoff-checklist.md) · [Parser-022](../../../../auto-parser/docs/plans/022-aace-handwritten-frontend-retirement-and-true-bootstrap.md)
+2026-12-29 · r2 双轨并行裁定（暂保留 RACE，替换与退役后置至 M9+ / v0.6 终局） · [版本路线](../../roadmap-v0.6.md#joint-m4-m13) · [Design 78 §5](../78-v06-aace-and-product-architecture.md#cutover) · [M8.5 平台分工](v06-m4-m13-platforms.md#m85) · [OS 仓 M8.5 交付路线](../../../../auto-os/docs/design/strategy/aace-m85-delivery.md) · [**M8 联合签收清单 (`v0.6-M8`)**](../../guides/m8-candidate-signoff-checklist.md) · [Parser-022](../../../../auto-parser/docs/plans/022-aace-handwritten-frontend-retirement-and-true-bootstrap.md)
 
-**M8.5 的目标是把已经在 Spark Linux ARM64 独立签收的 `v0.6-M8` AACE 脱 RACE 净仓候选，按 `A → B → C → D → E` 五站严格逐站完成双轨实测、跨端复验与安全切换，直至 AACE 正式替代 RACE 并放行 M9。**
+**M8.5 的目标是把已经在 Spark Linux ARM64 独立签收的 `v0.6-M8` AACE 脱 RACE 净仓候选，按 `A → B → C → D → E` 五站严格逐站完成双轨实测、跨端复验与双轨并存联合签收（`v0.6-M8.5`），放行 M9。**
+
+> **2026-12-29 用户裁定（保留双轨并行，替换与退役后置）**：当前 AACE 验证主要覆盖语言核心、自举固定点与局部宿主会话切片（所谓 6 款代表应用为抽取的纯 Auto 状态机微模型），尚未完成完整标准库、`auto-ui` 示例集、`auto-edit`、首发应用全量源码与完整 `auto-os` 桌面的 AACE 验证；同时其他 agent 仍在改进 RACE。因此 **M8.5-E 收官保留 RACE 为产品默认、保留 RACE/AACE 双轨并行，不物理删除 RACE 与 5 份盘上手写语法源码**。正式默认切换、命名恢复（`ACE`/`AC`/`AV`/`A2R`）与 RACE 物理退役后置到 **M9+**（待库级、`AA2R` 转 Rust 产物与真实应用均与 RACE 基本齐平后），或作为整个 **v0.6 最终收官阶段里程碑**执行。
 
 **刚性红线（绝不越界、绝不代签）**：
 1. **五站严格顺序与跨平台诚实边界**（[平台分工 §M8.5](v06-m4-m13-platforms.md#m85)）：
@@ -10,8 +12,8 @@
    - **Station B（Spark 上的 Aunix ARM64 KVM/QEMU / `auto-os`）**：KVM/QEMU 新写层冷启，核 ARM64 内核/包/ELF/解释器/动态库与真实 Wayland COSMIC 应用（Counter + 5 款首发应用），覆盖断连重连、持久化、更新保数据与恢复，逐项复核 OS-112 的 10 项 AV 排除；A、B 均通过后冻结可从 Git 实际领取的跨仓候选与复建手册集中交 **Windows（Station C）**。
    - **Station C（Windows x64 / `auto-lang` + `auto-ui`）**：**必须由真实 Windows x64 物理/宿主环境执行**（Spark 绝不代签或编造！）。保留 RACE 默认并显式双轨运行 AACE，核 MSVC/PE/COFF/DLL/Win64 ABI、原生三代与恢复、SDK/插件/IDE/真实桌面/安装与回退、`session_restore.rs:476`（OS error 32）及 M4–M8 全部 Windows 列项；通过后交付同版 Linux AMD64 目标制备清单与应用组合交 **Station D**。
    - **Station D（VMware Aunix x64 / `auto-os`）**：**必须由 Windows 上 VMware Aunix x64 实机执行**（Spark 绝不代签或编造！）。核同源 AMD64 客户端、ELF、加载器、SysV ABI、实际库、已登录 Wayland 真交互、系统服务、首发应用、升级保数据、失效与回退及 M4–M8 全部 Aunix x64 列项。
-   - **Station E（四站联合切换与物理退役 / 各产品负责人）**：**A、B、C、D 四站同版全过**（或经用户显式书面豁免）后，方可在 `master` 上冻结兼容 RACE 标签/种子/校验值、切换生产默认 `RACE → AACE`（含 `auto-host-runtime`、`auto-man`、`CS-34..37`）、验证回退，随后**物理删除**日常源码/构建/打包中的旧 RACE 主体、`project.rs`、`ace-frontend-autoparser`、Rust 生成器与 5 份盘上手写语法源码（闭环 `Parser-022` T-06），干净重建复测并恢复 `ACE`/`AC`/`AV`/`A2R` 产品命名，放行 **M9**。
-2. **默认实现与盘上手写源码守恒（A～D 阶段）**：在进入正式 Station E 切换前，`master` 默认实现保持 **RACE**（省略 `--ace-impl` 零 AACE 启动、零 SDK 探测），`aace-dev` 只读保留，盘上 5 份旧手写语法源码（`aac/syntax/syntax_{program,lexer,parse,grammar_data,frontend}.at`）保持 **0 字节改动**。
+   - **Station E（四站双轨联合签收 / 各产品负责人 · 2026-12-29 裁定修订）**：**A、B、C、D 四站同版全过**（或经用户显式书面豁免）后，在 `master` 上冻结兼容 RACE 标签/种子/校验值与跨平台双轨已验基线，执行主线里程碑 `fixed-tests.py all`，打标 `v0.6-M8.5` 并放行 **M9**。**本阶段保留 RACE 为产品默认、保留 RACE/AACE 双轨并行，不物理删除日常源码/构建/打包中的 RACE 主体、`project.rs`、`ace-frontend-autoparser`、Rust 生成器与 5 份盘上手写语法源码。** 正式切换生产默认（`AceImplChoice::Rust → Auto`、`auto-man`、`CS-34..37`）、物理退役旧代码（闭环 `Parser-022` T-06）与恢复 `ACE`/`AC`/`AV`/`A2R` 产品命名，统一后置至 **M9+ AACE 齐平门禁**或 **v0.6 最终收官阶段里程碑**。
+2. **默认实现与盘上手写源码守恒（M8.5 全期至正式替换前）**：在 M8.5 全期（含 Station E 双轨签收后）直至 M9+ / v0.6 终局正式批准切换前，`master` 默认实现保持 **RACE**（省略 `--ace-impl` 零 AACE 启动、零 SDK 探测），`aace-dev` 只读保留，盘上 5 份旧手写语法源码（`aac/syntax/syntax_{program,lexer,parse,grammar_data,frontend}.at`）保持 **0 字节改动**。
 3. **禁止静默回落或拼凑不同候选**：任一差额、排除、未验或失败必须具名如实登记；禁止靠静默回落、删例、降预算或拼接不同提交的结果换取通过。
 4. **并行工作区隔离**：严禁触碰无关未提交 WIP（`crates/auto-host-runtime/src/host_runtime/time_shims.rs`、`auto-ui` / `auto-os` 工作分支 `spark-desktop-parity`、`.wt/{lang-1483,lang-1490,os-119,os-126,os-141,_tmp_main_119_r2}`）。外仓复验一律采用只读隔离 detached worktree 并在运行结束即销毁（`leftover_worktrees = 0`）。
 
@@ -56,11 +58,15 @@ Spark Linux ARM64 **不可代签** Windows x64 或 VMware Aunix x64（`spark_sel
 
 <a id="station-e"></a>
 
-## 4. Station E · 联合切换、回退演练与物理退役（`PLAN-1524` · ✅ Spark 隔离沙箱全流程预演通过；正式切主线待 C/D 实测或用户书面豁免）
+## 4. Station E · 四站双轨联合签收与后置切换规程（2026-12-29 裁定修订 · 暂保留 RACE 双轨）
 
-1. **Spark 隔离沙箱切换与物理退役全流程预演（`PLAN-1524` · ✅ 已通过，主线零改动）**：
+1. **Spark 隔离沙箱切换与物理退役全流程预演（`PLAN-1524` · ✅ 已通过，作后置切换技术可行性储备，主线零改动）**：
    - 驱动与实证收据：`scripts/m85_e_cutover_rehearsal.py` · `$HOME/autostack/plan-artifacts/plan-1524/m85-e/station-e-rehearsal-receipt.json`（`m85.station-e-rehearsal/1`，SHA-256 `2de3f050da00…`，`passed = true`，`total_wall_seconds = 131.507s`，0 符号链接）。
    - 在独立丢弃克隆沙箱（`$P/tmp/sandbox-e-repo`）中真实完成五阶段动作：① 核验 `master` 保持 RACE 默认、5/5 盘上手写语法未改、`PLAN-1515`/`PLAN-1519`/`PLAN-1523` 上游收据有效；② 仅在沙箱将 `AceImplChoice::default()` 从 `Rust` 切至 `Auto`，离线编译并跑通 `auto-host-runtime` 单测（`ace_impl` 6/0、`aace_cli` 5/0）、省略 `--ace-impl` 默认 AACE 5 命令全通（`origin = default_omitted`、`race_invocations = 0`、`project_rs_invocations = 0`）及显式 `--ace-impl=rust` 受控回退，并只读盘点 `SVC-13` `CS-34..37` 与 `auto-man@599270eb` 5 文件切换清单；③ 仅在沙箱**物理删除全部 5 份盘上手写语法源码**（实证 `Parser-022` T-06 可行性），`aace-module-dependencies.py --check --check-m8-isolation` 依然通过，默认省略 `--ace-impl` 跑通全部 6 款代表应用（`counter=32, notes=47, explorer=53, launcher=61, autoterm=74, settings=88`，静态 ARM64 ELF64 与 Station A 逐字节一致，`LIVE_ALLOCS=0`）并验证缺失 SDK（`aace.sdk/missing-root`）与 1B 篡改 SDK（`aace.sdk/digest-mismatch`）均 fail-closed 零静默回落；④ `finally` 彻底销毁沙箱（`sandbox_cleaned_up = true`、`leftover_worktrees = 0`），复核 `master` 依然为 **RACE 默认**且 5/5 手写语法 **0 字节未变**。
-2. **正式 Station E 切换与退役（诚实门禁：`REQUIRES_A_B_C_D_PASS_OR_EXPLICIT_USER_WAIVER`）**：
-   - Spark 侧全部工程与切换风险已清零；唯一待决门禁为真实 **Station C（Windows x64）** 与 **Station D（VMware Aunix x64）** 同版通过收据（或用户显式书面豁免跨端门禁）。
-   - 满足门禁后，将经 `PLAN-1524` 沙箱预演验证的默认切换、跨仓 `SVC-13` / `auto-man` 接通、物理删码、`Parser-022` T-06 闭环与产品命名恢复（`ACE`/`AC`/`AV`/`A2R`）正式合入主线，运行主线单实例 `fixed-tests.py all` 里程碑回归，打标 `v0.6-M8.5`，正式放行 **M9**！
+2. **Station E · 四站双轨联合签收（当前目标，诚实门禁：`REQUIRES_A_B_C_D_PASS_OR_EXPLICIT_USER_WAIVER`）**：
+   - 待真实 **Station C（Windows x64）** 与 **Station D（VMware Aunix x64）** 交付同版通过收据（或用户显式书面豁免跨端门禁）后，Station E 在主线执行：校验 `A+B+C+D` 四站同版收据 → 冻结兼容 RACE 恢复标签与双轨基线校验清单 → 运行主线单实例 `fixed-tests.py all` 里程碑回归 → 打标 **`v0.6-M8.5`** → **放行 M9（保持 RACE 默认、保持 RACE/AACE 双轨并行、不删 5 份手写语法源码与 RACE crate）**。
+3. **正式默认切换与 RACE 物理退役（已从 M8.5-E 解耦，后置至 M9+ 或 v0.6 终局里程碑）**：
+   - `PLAN-1524` 预演验证的切换规程（`AceImplChoice::Rust → Auto`、`SVC-13` / `auto-man` 切换、物理删除旧 RACE 主体与 5 份手写语法源码闭环 `Parser-022` T-06、恢复 `ACE`/`AC`/`AV`/`A2R` 产品命名）**保留为后续切换剧本**，仅在以下条件全部达成并获批准后执行（或作为 **v0.6 最终收官阶段里程碑**）：
+     - AACE（含 `AA2R` 转 Rust 产物、标准库、CLI `emit-rust`）与 RACE 基本齐平；
+     - 能直接编译并跑通 **`auto-ui` 示例集**、**`auto-edit`**、**首发真实应用全量源码**（而非微模型）与完整 **`auto-os` 桌面**；
+     - 独立切换前预演、回退与三路恢复全部复验通过。
