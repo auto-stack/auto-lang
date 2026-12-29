@@ -2,7 +2,7 @@
 
 > 由 `scripts/gen_ace_stdlib_api_docs.py` 从 `stdlib/ace/{asm,sys,avc}/*.at` 确定性生成；
 > `python scripts/gen_ace_stdlib_api_docs.py --check` 强制校验零漂移（PLAN-1235）。
-> 统计：共 **175** 个模块文件、**2410** 个公开导出函数/原型。
+> 统计：共 **175** 个模块文件、**2418** 个公开导出函数/原型。
 
 
 ## 1. L0/L2/L3 纯 Auto 装配模块（`stdlib/ace/asm/`，零 OS 依赖）
@@ -243,6 +243,11 @@ pub fn scope_deadline_lo(t List<int>, scope_id int) int
 pub fn scope_deadline_hi(t List<int>, scope_id int) int
 pub fn scope_check(t List<int>, scope_id int, now_lo int, now_hi int) int
 pub fn scope_close(t List<int>, scope_id int) int
+pub fn async_scope_enter(parent_handle int, state int, reason int, remaining_ms int) int
+pub fn async_scope_exit(handle int) int
+pub fn async_scope_cancel(handle int, reason int) int
+pub fn async_scope_last_status() int
+pub fn scope_enter_async(t List<int>, scope_id int, now_lo int, now_hi int, parent_handle int) int
 ```
 
 ### `std.char` (`stdlib/ace/asm/char.at`)
@@ -627,6 +632,9 @@ pub fn DEC_ERR_DIV_ZERO() int
 pub fn DEC_ROUND_HALF_UP() int
 pub fn DEC_ROUND_HALF_EVEN() int
 pub fn DEC_ROUND_DOWN() int
+pub fn DEC_ROUND_UP() int
+pub fn DEC_ROUND_FLOOR() int
+pub fn DEC_ROUND_CEILING() int
 pub fn dec_from_int(v int) List<int>
 pub fn dec_scale(d List<int>) int
 pub fn dec_from_str(s Str, out List<int>) int

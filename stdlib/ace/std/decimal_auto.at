@@ -290,6 +290,20 @@ fn __dec_divmod_abs(a List<int>, b List<int>, out_q List<int>, out_r List<int>) 
         }
         return 0
     }
+    // One base-10000 limb. rem < d, so rem * 10000 + limb fits in int.
+    // Return both exact results without a product search at every digit.
+    if (b.len() == 1) {
+        let d = b.get(0)
+        let q = __dec_div_small_q(a, d)
+        var j = 0
+        for (j < q.len()) {
+            out_q.push(q.get(j))
+            j = j + 1
+        }
+        let r = __dec_mod_small(a, d)
+        if (r != 0) { out_r.push(r) }
+        return 0
+    }
     var q_rev = List<int>.new()
     var rem = List<int>.new()
     var i = a.len() - 1
@@ -578,15 +592,17 @@ fn __dec_div_scale_val(a Decimal, b Decimal, scale int, mode int) Decimal {
     let work_scale = scale + 1
     let shift = work_scale + b.scale - a.scale
     var num = __dec_copy_limbs(a.limbs)
-    var den = __dec_copy_limbs(b.limbs)
-    if (shift >= 0) {
+    // For a negative shift retain the low quotient digits until rounding.
+    // This keeps small divisors small. A fractional remainder below the last
+    // retained digit still contributes to the sticky bit, including at a tie.
+    var drop = 1
+    if (shift > 0) {
         num = __dec_mul_pow10(num, shift)
-    } else {
-        den = __dec_mul_pow10(den, -shift)
     }
+    if (shift < 0) { drop = 1 - shift }
     var q = List<int>.new()
     var r = List<int>.new()
-    __dec_divmod_abs(num, den, q, r)
+    __dec_divmod_abs(num, b.limbs, q, r)
     // Fold sticky bit if remainder is non-zero and guard digit is 0 or 5
     if (r.len() > 0) {
         var guard = 0
@@ -595,7 +611,7 @@ fn __dec_div_scale_val(a Decimal, b Decimal, scale int, mode int) Decimal {
             q = __dec_add_small(q, 1)
         }
     }
-    let rounded = __dec_round_limbs_pow10(qsign, q, 1, mode)
+    let rounded = __dec_round_limbs_pow10(qsign, q, drop, mode)
     return __dec_make(qsign, scale, rounded)
 }
 

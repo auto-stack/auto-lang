@@ -12,6 +12,10 @@ use ace_core::source::compile_language_source;
 use ace_lowering::lower_checked_auto_language;
 
 fn run_av(src: &str) -> (ExecOutcome, StrArena) {
+    run_av_with_steps(src, 50_000_000)
+}
+
+fn run_av_with_steps(src: &str, max_steps: u64) -> (ExecOutcome, StrArena) {
     let checked = compile_language_source(src, "p1466.at", &[])
         .unwrap_or_else(|ds| panic!("compile failed: {ds:?}"))
         .checked;
@@ -23,7 +27,7 @@ fn run_av(src: &str) -> (ExecOutcome, StrArena) {
     let loaded = verify_abc(dec, &mir.owner).expect("verify_abc");
     let arena = StrArena::new();
     let limits = ExecLimits {
-        max_steps: 50_000_000,
+        max_steps,
         ..ExecLimits::default()
     };
     let (out, _trace) = execute_with_arena(&loaded, &limits, &CancelFlag::new(false), arena.clone());
@@ -130,6 +134,32 @@ fn main() int {
 "#,
         0,
     );
+}
+
+#[test]
+fn p1531_decimal_division_retains_low_digits_and_charges_execution() {
+    let src = r#"
+fn main() int {
+    if 99999999m.div_scale(9999m, 0, DEC_ROUND_DOWN()) != 10001m { return 1 }
+    if 99999999m.div_scale(10000m, 0, DEC_ROUND_DOWN()) != 9999m { return 2 }
+    if 2.00001m.div_scale(4m, 0, DEC_ROUND_HALF_EVEN()) != 1m { return 3 }
+    if 1.99999m.div_scale(4m, 0, DEC_ROUND_HALF_EVEN()) != 0m { return 4 }
+    if 2.00000m.div_scale(4m, 0, DEC_ROUND_HALF_EVEN()) != 0m { return 5 }
+    if (-0.00001m).div_scale(3m, 0, DEC_ROUND_FLOOR()) != -1m { return 6 }
+    if (-0.00001m).div_scale(3m, 0, DEC_ROUND_CEILING()) != 0m { return 7 }
+    if 0m.div_scale(9999m, 2, DEC_ROUND_UP()) != 0m { return 8 }
+    return 0
+}
+"#;
+    assert_i32(src, 0);
+    let (out, arena) = run_av_with_steps(src, 100);
+    assert!(
+        matches!(out, ExecOutcome::Resource {
+            kind: ace_av_core::contract::ResourceKind::InstrSteps, ..
+        }),
+        "unexpected resource result: {out:?}"
+    );
+    assert_eq!(arena.live(), 0);
 }
 
 #[test]
