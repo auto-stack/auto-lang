@@ -988,7 +988,27 @@ pub(crate) fn project_program_with_caps_and_specs(
                 // 兜底会把一个 node 静默变成同名记录类型（本批实测过的静默丢弃）。
                 continue;
             } else {
-                items.push(Item::Type(eng.run_type_item_with_params(node, attribute_params)));
+                let record = eng.run_type_item_with_params(node, attribute_params);
+                // Reject at the original declaration. Once templates are removed,
+                // a name-only lookup might pick a different, concrete record.
+                if !record.type_params.is_empty() {
+                    let owner = eng.cx.span_of(node);
+                    if let Some(attr) = eng.cx.annotations.iter().find(|a| {
+                        a.owner_span == owner
+                            && matches!(a.kind, SourceAnnotationKind::CtFields { .. })
+                    }) {
+                        let span = attr.span;
+                        eng.cx.reject(span, || {
+                            Diagnostic::new(
+                                Stage::Bind,
+                                "source.cte.record",
+                                "ct_fields requires a concrete source record",
+                                span,
+                            )
+                        });
+                    }
+                }
+                items.push(Item::Type(record));
             }
         } else if kind == k.script_item.unwrap_or(u32::MAX) {
             saw_script = true;
