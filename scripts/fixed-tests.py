@@ -48,6 +48,13 @@ QUICK = {'smoke', 'daily-core'}
 # These mixed cases stay in their groups; the Windows selection skips exactly
 # these test paths (nextest `test(=path)`; 0.9.138 matches the path alone) and
 # keeps the Windows twins.
+# These Spark M7 integration targets consume ARM64 ELF executables and
+# receipts. Keep the other tests in the same Cargo packages on Windows.
+WINDOWS_SPARK_TARGETS = {
+    'ace-aac-gen1-conformance': ('m7_c1_three_gen_certification',),
+    'ace-a2x-rust': ('m7_aa2r_core_diff', 'm7_aa2r_full_diff', 'm7_aa2r_full_closure_recovery'),
+}
+
 WINDOWS_TARGET_EXCLUDES = (
     # AV: five Linux/macOS cross-target console/assembly cases (PLAN-1402 §9)
     'console_load_1041::vload_1041_in_axis_with_io_runs_on_a2py_both_targets',
@@ -149,6 +156,9 @@ def invocations(groups, test_name=None):
             expression = '(' + expression + ') and not test(=tests::aavm2_t3::test_aavm2_t3_tower_milestone)'
         if os.name == 'nt' and g['runner'] == 'nextest':
             expression += ''.join(' and not test(=' + name + ')' for name in WINDOWS_TARGET_EXCLUDES)
+            for package, binaries in WINDOWS_SPARK_TARGETS.items():
+                if package in g['args'] and '--tests' in g['args']:
+                    expression += ''.join(' and not binary(=' + b + ')' for b in binaries)
         g['expression'] = expression
     return narrow_tests(list(merged.values()), test_name)
 
