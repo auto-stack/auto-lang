@@ -1628,22 +1628,6 @@ impl<'v, 'a> PyLowerCtx<'v, 'a> {
                     .unwrap_or(Ty::I32);
                 let v = self.promote_if_owned_lit(*value, lty)?;
                 let lname = self.local_name(local.0)?.to_string();
-                if self.cell_locals.contains(&local.0) {
-                    self.emit_line(&format!("{lname} = [{v}]"));
-                } else if !self.loop_stack.is_empty()
-                    && self.owned_locals.contains_key(&local.0)
-                    && matches!(
-                        self.facts.body.exprs[value.0 as usize].kind,
-                        hir::ExprKind::RecordCtor { .. }
-                    )
-                {
-                    // A loop reuses the same Python binding on each iteration.
-                    // The final sweep can release only its last record.
-                    self.replace_owned(&lname, &v, lty);
-                } else {
-                    self.emit_line(&format!("{lname} = {v}"));
-                }
-                self.revive(local.0);
                 // A binding that merely aliases a live local or parameter
                 // holds a VIEW: the owner keeps the release duty (otherwise
                 // the sweep at this frame's exit would free the caller's
@@ -1662,6 +1646,19 @@ impl<'v, 'a> PyLowerCtx<'v, 'a> {
                 if view_kind {
                     self.owned_locals.remove(&local.0);
                 }
+                if self.cell_locals.contains(&local.0) {
+                    self.emit_line(&format!("{lname} = [{v}]"));
+                } else if !self.loop_stack.is_empty()
+                    && !view_kind
+                    && self.owned_locals.contains_key(&local.0)
+                {
+                    // A loop reuses the same Python binding on each iteration.
+                    // The final sweep can release only its last owned value.
+                    self.replace_owned(&lname, &v, lty);
+                } else {
+                    self.emit_line(&format!("{lname} = {v}"));
+                }
+                self.revive(local.0);
                 Ok(())
             }
             hir::Stmt::Assign { place, value } => {
@@ -1698,7 +1695,9 @@ impl<'v, 'a> PyLowerCtx<'v, 'a> {
                                 "field-path assignment is outside Python Scalar domain",
                             ));
                         }
-                        let access = self.field_path_expr(&base_name, place.local.0, path)?;
+                        let span = (place.span.start as u32, place.span.end as u32);
+                        let base_expr = self.read_local(place.local.0, span)?;
+                        let access = self.field_path_expr(&base_expr, place.local.0, path)?;
                         self.emit_line(&format!("{access} = {rhs}"));
                         Ok(())
                     }
@@ -1967,7 +1966,7 @@ impl<'v, 'a> PyLowerCtx<'v, 'a> {
         let expr_span = (expr.span.start as u32, expr.span.end as u32);
         match &expr.kind {
             hir::ExprKind::ReadLocal { local } => self.read_local(local.0, expr_span),
-            hir::ExprKind::BorrowMut { local } => Ok(self.local_name(local.0)?.to_string()),
+            hir::ExprKind::BorrowMut { local } => self.read_local(local.0, expr_span),
             _ => self.lower_expr(e),
         }
     }
@@ -2464,7 +2463,10 @@ impl<'v, 'a> PyLowerCtx<'v, 'a> {
                 Ok(t)
             }
             hir::ExprKind::BorrowView { base } => self.lower_expr(*base),
-            hir::ExprKind::BorrowMut { local } => Ok(self.local_name(local.0)?.to_string()),
+            hir::ExprKind::BorrowMut { local } => {
+                let expr_span = (e.span.start as u32, e.span.end as u32);
+                self.read_local(local.0, expr_span)
+            }
             hir::ExprKind::Move { inner } => {
                 let inner_e = self.lower_expr(*inner)?;
                 if let hir::ExprKind::ReadLocal { local } =
