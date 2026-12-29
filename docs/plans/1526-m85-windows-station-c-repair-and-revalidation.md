@@ -4,7 +4,7 @@ status: executing
 feature_name: m85-windows-station-c-repair-and-revalidation
 author: [Codex]
 created_at: 2026-12-28
-updated_at: 2026-12-28
+updated_at: 2026-12-29
 plan_revision: 1
 priority: P0
 milestone: v0.6-M8.5
@@ -232,6 +232,15 @@ Spark 主检出 master 只负责本案取号与计划簿记。Windows x64 在 `D
 - Windows 前一晚 P/bootstrap-r9/windows-bootstrap.json（SHA-256 40755540e920773c2a630766044a8bdf3a419f681132baff0ed1e9807baef5fb）普通链退出 0，6481.228s，Gen3 Compiler 编译 2992.873s、Boot 2555.657s。P/win-c1-r9/three-path-recovery.json（aef7ba768699b0147156348b8eafe7bc63a44f91df782bf6aee0ea82f63213b6）独立三路恢复 6849.676s、另以 --validate-receipt 复核 9.417s，二者退出 0。上一版 ACE、零 Auto 和冻结 RACE 的三个独立父件均按真实摘要准入。逐文件重算四路共 8 对 Gen2 / Gen3 原始 PE 与 8 对 s.abc，全部逐字节一致，摘要同上次 Gen2 记录。C-03 此版通过，保留前版失败。
 - Gen2 语料 P/t05/cl-r9/gen2-yrv7erw5 在原 25s 编译窗口整条 1165.31s 退出 1（内层 101）。实跑 752、复用 0，643 PASS、4 FAIL、102 named_gap、3 adapter_error、69 无配对。与 1509 逐行差 3，均在 1143 的 116 项内，源与 oracle 未变。av.parity.1124 的 json-dynamic-tree、json-encodable-schema、json-csv-packages 分别 25.017393 / 25.014556 / 25.010618s 超时。C-07 不放行。AV 和 A2X 的 8 项回归由 [1531](1531-windows-av-a2x-regression-repair.md) r1 设计稿承接，尚未批准实施。
 - 已核 UI-298 r2 归档及主线合入，未重复取号。语言与 Parser 分别锁 8fdf05c4f1d34649b5a01694b6c1a4d0d79da9df、ec94e23571cce8c454720160e29eb6a81109a027，1526 专树 UI 由 05c8068f5 更新至 96fa0d27b24f7e8576779241d3edcab74831af14（实现 fb2de6eb6、4dc5bf427）。核 11 个变更文件、三项规范。P/station-c/input-ui298.json 摘要 ca12a58340d4c929cdd632098a81a4372eb0485a801f2b5ddaab9bc56b95f277。UI-298 自身通过的 WM_LBUTTONDOWN/UP 模式仅作管线诊断。原生 SendInput、声明符号与生产诊断按本案分别复验。旧 A/B 交接身份不变，C-12 尚未签发。
+
+### T-02、T-04、T-06、T-08 · 2026-12-29 UI-298 原版复验与 M4CE 准入修复
+
+- 以语言 8fdf05c4f1、UI 96fa0d27b2 和 Parser ec94e23571 为 r9，沿用上条 P 内输入。原 UI-298 已交付，不重复取号。Windows 专树离线 locked 构建 age_renderqueue + plan169_age_renderqueue 4.394s，示例 SHA-256 e859f7bf554fc6c83282252f7b42a089e2937989b5ce77d5f9aee3fbf610c420。auto-lsp --lib 25/25（命令 27.257s，测试 0.03s）。同机 desktop-ac-roots 等编译占用使最后一轮联合制备等候约 26 分钟，不计入用例耗时。
+- P/sdkwork/c10-298/run.py 和 audit.py 核三种独立前端、工具和制备内容，cp.exe 不在 PATH，未强加替代。原 UI-290/295/291/296 各 10/8/10/8，LSP/AGE/tools/PLAN-169 各 12/61/2/3，合计 114/114（过滤 16，无早退，制备 201.984s、命令 41.775s、测试 33.08s）。原始 IDE 由 9/14 到 11/14，整轮 537.558s 退出 1。14 个独立进程均退出、未强清、未改盘。direct 和 dotted 两端均核实际悬停签名和定义 URI。flat 的 RACE 冒号仍报 source.syntax，package 的 pac 由 RACE 报 source.unsupported、M5PS 报 source.syntax.5/8/9。cross 仅能证明符号，v4 仍有同类差异。nested 是拒控。与 UI-298 SD-298-02 对照，保留原分母。audit.json SHA-256 9fc9c2382db1ada8a07d4c096790cebd60403febe512e2062d2c01e6aebab099。
+- P/sdkwork/ide298-extra-1 用 util.hello 和 desk.util.hello 验证 5 轮编辑、UTF-16、悬停及原文件跳转，RACE、M5PS 共 4/4。另行对照的 M4PC 两例均在第二次发布处 9.106/9.103s 超时，强制回收后 Job 活动数 0，快照留存，未计通过。P/sdkwork/ide298-edges-1 另核两个合法正例和七项观察。util/hello.at 与 util/hello/mod.at 共存时跳到 util.at，use util.missing 后调用 hello 仍可跳到 util.at，无导入时无跳转。需由 UI 方复核歧义及导入范围，未把观察项计入通过。
+- 真窗使用原生 SendInput，不停止 ToDesk 或其他工具。P/sdkwork/desktop298-sendinput1～3 保留前台焦点丢失等失败。第 4 轮调用 UI 原有 verify_rq.focus，复用同摘要 32d8a5e8 的 M4CE 副本，13/13 同轮通过，耗时 13.223s。两轨 direct/rq 都观测 WINIT 按下及释放、pose 和事件数 0→1，各变化 15314 像素，四组两帧比对差均为 0，hold-camera 为 0，drop-input、断连、legacy、旧 host 拒控通过。AACE 后端 aace-checked/ace-av，m4ce_witness=true。summary.json SHA-256 1fcf7ce5c4b882fd1a219cad643ed66a4627d8d2a4fb8e4ec7864d5538de981a。
+- 原包指纹负控等 11/11 通过。另将独立副本 compile.manifest 的 frontend_mode 改为 invalid，旧程序仍输出 application-0.json 和首帧，12.121s 被外层终止。M4CE prepare 逐字段准入仅 6/18。依 T-02 修复公共读取及制备收据、缓存来源的前端核验，补正例和拒控，修订 C-10 手册。提交 31482ab2fa24f12301b385a1f2fa583cefcca906 已 rebase 并推送 plan-1526-dev，未合主线。cargo check --offline --locked -p ace-aac-syntax-conformance --example m4-checked-events --lib 退出 0（98.511s），同范围 test 制备 3.940s、命令 0.692s，库 8/8、示例 10/10。新增 producer_refuses_inconsistent_frontend_before_publishing_identity 单跑 0.7123s 含 Cargo（测试报告 0.01s）。最终工具 7cf3b52856de0040b998422af450d90b1b56ca22dc0869c4a1d37164a334c1e7，P/sdkwork/m4-admit-r10-final 18/18。首次扩展相机探针的临时目录重名，在发起请求前退出。隔离输入和输出后 desktop298-neg-r10-final 13/13（2.090s），清单与收据改动都在建窗前拒绝，无子进程残留。第 5 轮真窗两条 AACE 均过，RACE 两项失焦或指针改变，未以第 4 轮代签。
+- r9 的 Gen3 语料 P/t05/cl-r9/gen3-s0xfavab 在原 25s 窗口全量运行 1009.690s 退出 1（内层 101），实跑 752、复用 0。644 PASS、4 FAIL、102 named_gap、69 无配对、2 adapter_error。逐行对照 1509 的 14 列，差异是 av.parity.1124.json-encodable-schema 25.0319905s 与 av.parity.1368.json-dup-type-and-recovery 25.0186624s，前者属于 1143，116 项源码与 oracle 无变化。C-07、C-10、同版签收仍有缺口。生产默认 RACE，C-12 未签发，未启动 D。
 
 ## 10. 待澄清事项
 
