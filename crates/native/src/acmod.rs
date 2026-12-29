@@ -221,7 +221,7 @@ pub fn build(
     // PLAN-1167 T-01b1: a list-cell program links the collections runtime,
     // which embeds its own text runtime copy — linking the standalone text
     // lib too would define every `ac_rt_*` twice. A text-only module keeps the text lib alone.
-    let libs = support_lib_plan(&program, &module, text_lib.as_ref(), support_libs)?;
+    let libs = support_lib_plan(&program, &module, text_lib.as_ref(), support_libs, false)?;
     let text_lib_id = match libs.first() {
         Some(p) => Some(link_driver::file_identity(p)?),
         None => None,
@@ -513,10 +513,12 @@ fn support_lib_plan(
     module: &MirModule,
     text_lib: Option<&std::path::PathBuf>,
     support_libs: &[std::path::PathBuf],
+    record_input: bool,
 ) -> Result<Vec<std::path::PathBuf>, MnError> {
     // Keep the selected runtime in lockstep with state.open, including
     // JSON host results that need an arena even without any list cells.
-    let needs_collections = crate::acmod_state::needs_collections(module)
+    let needs_collections = record_input
+        || crate::acmod_state::needs_collections(module)
         || program.list_fields.iter().any(|&is_list| is_list);
     if needs_collections {
         let collections = support_libs.get(1).cloned().ok_or_else(|| {
@@ -669,7 +671,23 @@ fn build_root_from_program(
     // PLAN-1167 T-01b1: a list-cell program links the collections runtime,
     // which embeds its own text runtime copy — linking the standalone text
     // lib too would define every `ac_rt_*` twice. A text-only module keeps the text lib alone.
-    let libs = support_lib_plan(&program, &module, text_lib.as_ref(), support_libs)?;
+    // The record transaction ABI imports collection helpers even for
+    // scalar-only arguments. Match the handler signatures used for the
+    // receipt; a text-only archive cannot resolve those imports.
+    let mut record_input = false;
+    if !crate::acmod_state::needs_collections(&module) {
+        let handlers: std::collections::BTreeSet<_> =
+            program.handlers.iter().map(|h| h.def_id.as_str()).collect();
+        for f in &module.funcs {
+            if handlers.contains(f.name.as_str())
+                && crate::acmod_state::record_param_spec(&module, f.sig)?.is_some()
+            {
+                record_input = true;
+                break;
+            }
+        }
+    }
+    let libs = support_lib_plan(&program, &module, text_lib.as_ref(), support_libs, record_input)?;
     let text_lib_id = match libs.first() {
         Some(p) => Some(link_driver::file_identity(p)?),
         None => None,

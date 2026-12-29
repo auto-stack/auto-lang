@@ -7,6 +7,7 @@ fn sha(data: &[u8]) -> String {
 }
 mod body;
 mod coff;
+mod routes;
 fn main() {
     let mut args = std::env::args_os().skip(1).map(PathBuf::from);
     let dir = args.next().expect("service source directory");
@@ -85,6 +86,17 @@ fn main() {
     );
     if errors > 0 {
         std::process::exit(1)
+    }
+    if let Some(flag) = args.next() {
+        assert!(flag == PathBuf::from("--routes"), "expected --routes FILE");
+        let file = args.next().expect("route list");
+        assert!(args.next().is_none(), "unexpected argument");
+        let entries = serde_json::from_slice(&fs::read(file).unwrap()).expect("route list JSON");
+        if let Err(e) = routes::retain(&mut prog, &mut lowered, entries) {
+            eprintln!("{e}");
+            std::process::exit(1);
+        }
+        println!("{} functions reachable from declared routes", lowered.len());
     }
     let code = coff::emit(&prog, &lowered).unwrap();
     fs::write(out.with_extension("obj"), &code).unwrap();
