@@ -4530,7 +4530,7 @@ impl PlanCtx<'_> {
         plan: &mut FnPlan,
         f: &ResolvedFn,
         root: &RBlock,
-        terms: &BTreeMap<usize, Option<Term>>,
+        terms: &BlockTerms,
     ) -> usize {
         struct PFrame<'a> {
             src: &'a RBlock,
@@ -6523,9 +6523,18 @@ enum Term {
     Stray,
 }
 
-fn stmt_term_memo(s: &RStmt, terms: &BTreeMap<usize, Option<Term>>) -> Term {
+#[derive(Default)]
+struct BlockTerms {
+    flows: BTreeMap<usize, Option<Term>>,
+    // A conditional break can bypass a later return in the same loop.
+    // Track its resolved target, not the innermost block containing it.
+    breaks: BTreeSet<usize>,
+}
+
+fn stmt_term_memo(s: &RStmt, terms: &BlockTerms) -> Term {
     let flow_of = |b: &RBlock| -> Option<Term> {
         terms
+            .flows
             .get(&(b as *const RBlock as usize))
             .copied()
             .unwrap_or(None)
@@ -6563,8 +6572,10 @@ fn stmt_term_memo(s: &RStmt, terms: &BTreeMap<usize, Option<Term>>) -> Term {
             }
             None => Term::No,
         },
-        RStmt::Loop { body, unwind, .. } => {
-            if unwind.is_none() && flow_of(body) == Some(Term::Ret) {
+        RStmt::Loop {
+            body, unwind, target, ..
+        } => {
+            if unwind.is_none() && !terms.breaks.contains(&target.0) && flow_of(body) == Some(Term::Ret) {
                 Term::Ret
             } else {
                 Term::No
@@ -6633,18 +6644,18 @@ fn main() int { choose(1); return 1 }
 /// block address, computed bottom-up with an explicit stack (R6: unlimited
 /// block nesting — the recursive per-level restatement was both a depth
 /// hazard and quadratic on deep chains).
-fn block_terms(root: &RBlock) -> BTreeMap<usize, Option<Term>> {
+fn block_terms(root: &RBlock) -> BlockTerms {
     enum Task<'a> {
         Enter(&'a RBlock),
         Exit(&'a RBlock),
     }
     let key = |b: &RBlock| b as *const RBlock as usize;
-    let mut memo: BTreeMap<usize, Option<Term>> = BTreeMap::new();
+    let mut memo = BlockTerms::default();
     let mut stack: Vec<Task> = vec![Task::Enter(root)];
     while let Some(task) = stack.pop() {
         match task {
             Task::Enter(b) => {
-                if memo.contains_key(&key(b)) {
+                if memo.flows.contains_key(&key(b)) {
                     continue;
                 }
                 stack.push(Task::Exit(b));
@@ -6655,6 +6666,9 @@ fn block_terms(root: &RBlock) -> BTreeMap<usize, Option<Term>> {
                             if let Some(e) = els {
                                 stack.push(Task::Enter(e));
                             }
+                        }
+                        RStmt::Break { target: Some(id), .. } => {
+                            memo.breaks.insert(id.0);
                         }
                         RStmt::While { body, .. } | RStmt::Loop { body, .. } => {
                             stack.push(Task::Enter(body));
@@ -6669,7 +6683,7 @@ fn block_terms(root: &RBlock) -> BTreeMap<usize, Option<Term>> {
                     .iter()
                     .map(|s| stmt_term_memo(s, &memo))
                     .find(|t| *t != Term::No);
-                memo.insert(key(b), flow);
+                memo.flows.insert(key(b), flow);
             }
         }
     }

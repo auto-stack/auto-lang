@@ -8620,7 +8620,9 @@ impl Verifier {
             /// Children finished; merge their results.
             Resume(WState),
         }
-        let mut loops: Vec<LoopId> = Vec::new();
+        // Preserve a break edge across branch joins, even when a later
+        // statement returns on every path still inside the loop.
+        let mut loops: Vec<(LoopId, bool)> = Vec::new();
         let mut results: Vec<Option<(Flow, Init)>> = vec![None];
         let mut frames: Vec<WFrame> = Vec::new();
         // Defensive cycle guard (QA-01): check_block_graph gates the walk on
@@ -8760,7 +8762,7 @@ impl Verifier {
                         } => {
                             let cur_in = frame.cur.clone();
                             let parent_idx = frames.len() - 1;
-                            loops.push(id);
+                            loops.push((id, false));
                             let body_slot = push_child(
                                 &mut frames,
                                 &mut results,
@@ -8808,7 +8810,9 @@ impl Verifier {
                             }
                         }
                         hir::Stmt::Break { target } => {
-                            if !loops.contains(&target) {
+                            if let Some((_, exits)) = loops.iter_mut().rev().find(|(id, _)| *id == target) {
+                                *exits = true;
+                            } else {
                                 self.error(
                                     "verify.loop-target-scope",
                                     "break target is not a loop enclosing this block".to_string(),
@@ -8818,7 +8822,7 @@ impl Verifier {
                             frame.flow = Flow::Diverged;
                         }
                         hir::Stmt::Continue { target } => {
-                            if !loops.contains(&target) {
+                            if !loops.iter().any(|(id, _)| *id == target) {
                                 self.error(
                                     "verify.loop-target-scope",
                                     "continue target is not a loop enclosing this block"
@@ -8900,7 +8904,8 @@ impl Verifier {
                             // a body that completes or diverges via
                             // break/continue hands control back to the loop /
                             // after-loop code.
-                            frame.flow = if body_f == Flow::Returned && !protected {
+                            let exits = loops.last().expect("active loop").1;
+                            frame.flow = if body_f == Flow::Returned && !protected && !exits {
                                 Flow::Returned
                             } else {
                                 Flow::Continue
