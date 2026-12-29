@@ -1426,6 +1426,17 @@ impl WebEmitter {
                     if guessed != RType::Unknown {
                         decl_ty = guessed;
                     }
+                } else if matches!(
+                    ann.as_ref().map(|a| &a.kind),
+                    Some(TypeRef::Record(id) | TypeRef::TyVar(id))
+                        if matches!(id.name.as_str(), "List" | "list")
+                ) {
+                    // A bare list may take its element type from a typed
+                    // initializer. In particular File.read_bytes returns
+                    // Vec<i64>, which File.write_bytes accepts by reference.
+                    if let typed @ RType::List(_) = self.guess_expr_type(value, &ctx.locals) {
+                        decl_ty = typed;
+                    }
                 }
                 let val_str = self.emit_expr_owned(
                     value,
@@ -2668,6 +2679,21 @@ impl WebEmitter {
         // Static stdlib / imported module receiver (`Env.get(...)`, `sqlite.open(...)`, `fs.mkdir_all(...)`, `db.create_todo(...)`)
         if let ExprKind::Var(mod_id) = &recv.kind {
             let mod_raw = mod_id.name.as_str();
+            if mod_raw == "Regex"
+                && !ctx.locals.contains_key(mod_raw)
+                && !self.globals.contains_key(mod_raw)
+                && !self.imported_items.contains(mod_raw)
+                && matches!(method, "test" | "replace")
+            {
+                let count = if method == "test" { 2 } else { 4 };
+                if args.len() != count {
+                    return Err(format!("Regex.{method} expects {count} arguments"));
+                }
+                let operands = args.iter()
+                    .map(|a| self.emit_expr_as_arg(arg_expr(a), ctx, Some(&RType::StrView)))
+                    .collect::<Result<Vec<_>, _>>()?;
+                return Ok(format!("a2r_std::re::{method}({})", operands.join(", ")));
+            }
             if matches!(mod_raw, "File" | "file")
                 && !ctx.locals.contains_key(mod_raw)
                 && !self.globals.contains_key(mod_raw)
@@ -3178,6 +3204,17 @@ impl WebEmitter {
                         if let Some(sig) = self.companion_fn_sig(&m.name, &name.name) {
                             return sig.ret.clone();
                         }
+                        if !self.imported_items.contains(&m.name) {
+                            match (m.name.as_str(), name.name.as_str()) {
+                                ("Regex", "test") => return RType::Bool,
+                                ("Regex", "replace") => return RType::StringOwned,
+                                ("File" | "file" | "fs", "read_bytes") => {
+                                    return RType::List(Box::new(RType::I64));
+                                }
+                                ("File" | "file" | "fs", "write_bytes") => return RType::I64,
+                                _ => {}
+                            }
+                        }
                     }
                     match (m.name.as_str(), name.name.as_str()) {
                         ("json", "parse") => return RType::JsonValue,
@@ -3614,6 +3651,38 @@ fn escape_rust_ident(name: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn native_backend_borrows_regex_inputs_and_preserves_file_byte_types() {
+        let source = r#"
+pub fn filtered(text str, pattern str) str {
+    var pat str = pattern
+    let hit = Regex.test(text, pat)
+    if hit {
+        return Regex.replace(text, pat, "new", "g")
+    }
+    return text
+}
+pub fn duplicate(src str, dst str) int {
+    var data list = File.read_bytes(src)
+    return File.write_bytes(dst, data)
+}
+pub fn transfer(src str, dst str) int {
+    let payload = fs.read_bytes(src)
+    return fs.write_bytes(dst, payload)
+}
+"#;
+        let code = emit_web_module(source, &WebLibOptions::default()).unwrap().rust_code;
+        for expected in [
+            "hit: bool = a2r_std::re::test(",
+            "a2r_std::re::replace(",
+            "data: Vec<i64> = a2r_std::fs::read_int_bytes(",
+            "payload: Vec<i64> = a2r_std::fs::read_int_bytes(",
+        ] {
+            assert!(code.contains(expected), "{code}");
+        }
+        assert_eq!(code.matches("a2r_std::fs::write_int_bytes(").count(), 2);
+    }
 
     #[test]
     fn accepts_legacy_auto_text_result_with_keyword_safe_json_field() {
