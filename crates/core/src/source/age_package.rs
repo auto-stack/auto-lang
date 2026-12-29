@@ -8799,6 +8799,84 @@ widget App {
 "#;
 
     #[test]
+    fn imported_store_object_list_is_dynamic_but_explicit_text_still_rejects_it() {
+        let input = |id: &str, source: String| PackageModuleInput {
+            package: "app".to_string(),
+            version: "0.1.0".to_string(),
+            id: id.to_string(),
+            source,
+            provider: None,
+        };
+        let app = r#"
+use tree: Tree
+widget App {
+    model { var n int = 1 }
+    msg Msg { Init }
+    on { .Init -> { .n = .n + 1 } }
+    view { text "ok" }
+}
+"#;
+        let store = r#"
+store Tree {
+    model { var nodes TYPE = [{id: "a", children: [{id: "b", children: []}]}] }
+    msg Msg { Refresh }
+    on { .Refresh -> { UPDATE } }
+}
+"#;
+        for statement in ["", r#".nodes = json.to_value("[]")"#] {
+            let checked = |ty: &str| {
+                let tree = store.replace("TYPE", ty).replace("UPDATE", statement);
+                compile_age_package_event_program(
+                    &[input("tree", tree), input("app", app.to_string())],
+                    "app::app",
+                    LegacyWidgetAlias::Accept,
+                    &caps(),
+                    None,
+                    true,
+                )
+            };
+            checked("List").unwrap_or_else(|ds| panic!("dynamic rows: {ds:?}"));
+            let rejected = checked("List<str>").err().expect("typed list must reject object rows");
+            assert!(rejected.iter().any(|d| d.code == "source.type-mismatch"));
+        }
+    }
+
+    #[test]
+    fn dynamic_model_list_length_supplies_a_computed_return_type() {
+        let source = r#"
+widget App {
+    model { var tags List = [] }
+    computed { tag_count => .tags.len() }
+    msg Msg { Update(str) }
+    on {
+        .Update(raw) -> {
+            var tl List = []
+            tl = json.to_value(raw)
+            .tags = tl
+        }
+    }
+    view { text "items: ${.tag_count}" }
+}
+"#;
+        let input = PackageModuleInput {
+            package: "app".to_string(),
+            version: "0.1.0".to_string(),
+            id: "app".to_string(),
+            source: source.to_string(),
+            provider: None,
+        };
+        compile_age_package_event_program(
+            &[input],
+            "app::app",
+            LegacyWidgetAlias::Accept,
+            &caps(),
+            None,
+            true,
+        )
+        .unwrap_or_else(|ds| panic!("computed dynamic list length: {ds:?}"));
+    }
+
+    #[test]
     fn an_object_literal_pushed_into_a_record_list_is_a_fresh_construction() {
         let units = vec![PackageModuleInput {
             package: "app".to_string(),

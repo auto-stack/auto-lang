@@ -1792,6 +1792,16 @@ fn estimate(
                 if let Some(t) = ctx.method_rets.get(&key) {
                     return t.clone();
                 }
+                // A bare List on the AGE package surface carries dynamic
+                // elements, but its length has the same type as List<T>.
+                // Respect a user-defined record and its methods first.
+                if r.name == "List"
+                    && !ctx.records.contains_key("List")
+                    && name.name == "len"
+                    && args.is_empty()
+                {
+                    return Ty::Concrete(TypeRef::Builtin(TypeWord::Int));
+                }
             }
             if name.name == "spawn"
                 && matches!(&recv.kind, ExprKind::Var(id) if id.name == "Task")

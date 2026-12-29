@@ -9244,6 +9244,14 @@ fn model_list_type(field: &ComponentField) -> Option<TypeRef> {
     }
 }
 
+fn bare_object_rows(field: &ComponentField) -> bool {
+    field.collection_type.is_none()
+        && matches!(field.ty.trim(), "List" | "list")
+        && matches!(&field.init.kind, ExprKind::ArrayLit(items)
+            if !items.is_empty()
+                && items.iter().all(|it| matches!(it.kind, ExprKind::ObjectLit { .. })))
+}
+
 pub(crate) fn model_type(
     field: &ComponentField,
     package_lists: bool,
@@ -9257,17 +9265,21 @@ pub(crate) fn model_type(
     // list with an explicit element annotation (`List<Todo>`) keeps it even
     // when its initializer is empty — otherwise the store's record list
     // degrades to `List<dyn>` on the root.
-    let empty_dynamic_list = package_lists
+    // A bare List initialized with object rows cannot take the legacy
+    // scalar text default. Keep the dynamic list annotation for the
+    // package Store projection, including nested arrays inside a row.
+    let package_dynamic_list = package_lists
         && field.collection_type.is_none()
         && (matches!(
             field.ty.trim().strip_prefix("[]").map(str::trim),
             Some("" | "str" | "Str")
         ) || matches!(field.ty.trim(), "List" | "list"))
-        && matches!(&field.init.kind, ExprKind::ArrayLit(items) if items.is_empty());
+        && (matches!(&field.init.kind, ExprKind::ArrayLit(items) if items.is_empty())
+            || bare_object_rows(field));
     let kind = field_type(field)
         .map(TypeRef::Builtin)
         .or_else(|| {
-            empty_dynamic_list.then(|| {
+            package_dynamic_list.then(|| {
                 TypeRef::Record(Ident {
                     name: "List".to_string(),
                     span,
@@ -11492,7 +11504,7 @@ fn infer_bare_list_fields(node: &mut ComponentNode, records: &[String]) {
         if !ambiguous {
             if let Some(elem) = inferred {
                 f.ty = format!("[]{elem}");
-            } else if dyn_assigned {
+            } else if dyn_assigned || bare_object_rows(f) {
                 // PLAN-1175: a `Dyn`-elemented state cell (`TypeRef::Record("List")`
                 // resolves to `List<Dyn>`). The host reads it back as typed JSON
                 // values via `acmod.list.<n>.elem.v1` (`ListElemKind::Dyn`).
