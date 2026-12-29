@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1530
-status: execution_done
+status: executing
 feature_name: m9-spark-fact-handoff
 author: [Codex]
 created_at: 2026-12-28
@@ -132,6 +132,12 @@ Codex 使用 `~/autostack/.wt/lang-1530/auto-lang` 的 `plan-1530-dev`，沿用�
 4. 1530 在同一基面核实例和效果来源，补纯度与权限事实，重验跨案失效。M10 再接真实反射与求值入口，复跑本案三项独立 CTE 并核新入口拒绝与清理，保留既有 AMP 边界。
 
 `stage: work` · PLAN-1530 r1 · `outcome: pass`（预研取证）· `execution_done` · 冻结 `f762c28573884dc11e171d01340cc883c4fea9e6`。已知产品差距不计语义通过。规范增量为空，`next: review`。
+
+### 2026-12-29 · 独立复审 · 37af818e0d
+
+`stage: review` · PLAN-1530 r1 · `review_scope: final` · `outcome: needs_fix`。复审人 Codex 独立上下文 `review_1530`，基面 `0bdc9c67ec`，`reviewed_commit` 为 `f762c28573884dc11e171d01340cc883c4fea9e6`。正式记录见专树文档提交 `git show 37af818e0d27489354f32341b3ebc324a1b93b73:docs/reviews/plan-1530.md`。
+
+AC-01/03 通过，AC-02 有两处阻断。单测 7/7，整案重放 5.346338321 s。F-01 由缓存将 False、0.0 与 0 比较为相同导致错误复用。F-02 在缺少签名、体或任一实参依赖时可能抛出异常。须明确阻止原因，保留合法签名查询。 暂停签收，先修复、冻结并重新独立复审。
 
 ## 10. 待澄清事项
 
