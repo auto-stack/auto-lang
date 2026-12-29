@@ -1337,39 +1337,90 @@ fn main() int { return #{ twice(21) } }";
     }
 
     #[test]
+    fn ct_pre_cancel_stops_before_av_and_preserves_the_demand_span() {
+        check_ct_cancellation(true);
+    }
+
+    #[test]
     fn ct_cancel_reaches_the_av_and_preserves_the_demand_span() {
+        check_ct_cancellation(false);
+    }
+
+    fn check_ct_cancellation(before_request: bool) {
+        use ace_av_core::frame_allocation::FrameAllocationProbe;
+        use ace_source_cte::{CtService, MemoryEnvelopeSink};
+
         let caps = vec![
             AUTO_SOURCE_ADMISSION_CAP.to_string(),
             CT_CAPABILITY.to_string(),
         ];
-        let mut service = ace_source_cte::CtService::for_auto(
-            ace_source_cte::MemoryEnvelopeSink::new(),
-            caps.clone(),
-        );
-        service.cancel().store(true, Ordering::Relaxed);
+        let mut service = CtService::for_auto(MemoryEnvelopeSink::new(), caps.clone());
+        let compile = |service: &mut CtService<MemoryEnvelopeSink>, source: &str| {
+            ace_core::source::adapter::compile_language_source_prepared(
+                source,
+                "main.at",
+                &caps,
+                |program, source, _| {
+                    ace_source_cte::product::prepare_auto_ct(
+                        service, program, source, "main.at", &caps,
+                    )
+                },
+            )
+        };
         let source = "fn count(n int) int { var i = 0; for i < n { i = i + 1 }; return i }\nfn main() int { return #{ count(100000) } }";
-        let result = ace_core::source::adapter::compile_language_source_prepared(
-            source,
-            "main.at",
-            &caps,
-            |program, source, _| {
-                ace_source_cte::product::prepare_auto_ct(
-                    &mut service,
-                    program,
-                    source,
-                    "main.at",
-                    &caps,
-                )
-            },
-        );
+        let probe = if before_request {
+            service.cancel().store(true, Ordering::Relaxed);
+            FrameAllocationProbe::new(None)
+        } else {
+            // The real entry wrapper has committed its call to count. No
+            // earlier phase or wall-clock delay can trigger this signal.
+            FrameAllocationProbe::cancelling_on_call(1)
+        };
+        let result = probe.run(|| compile(&mut service, source));
         let error = result.err().expect("cancelled compilation");
+        assert_eq!(error.len(), 1);
         assert_eq!(error[0].code, "cte.cancelled");
         assert_eq!(
             &source[error[0].span.start..error[0].span.end],
             "#{ count(100000) }"
         );
-        assert_eq!(service.counters().ct_execute, 1);
+        assert!(service.cancel().load(Ordering::Relaxed));
+        assert_eq!(service.counters().ct_rejections, 1);
+        assert_eq!(service.counters().ct_hits, 0);
         assert_eq!(service.counters().ct_freeze_publishes, 0);
+        let frames = probe.snapshot();
+        assert_eq!(frames.live_bytes, 0);
+        assert_eq!(frames.released, frames.successful);
+        if before_request {
+            assert_eq!(service.counters().ct_execute, 0);
+            assert!(service.exec_log().is_empty());
+            assert_eq!(frames.attempts, 0);
+        } else {
+            assert_eq!(service.counters().ct_execute, 1);
+            assert!(frames.successful >= 2, "wrapper and count: {frames:?}");
+            let [attempt] = service.exec_log() else {
+                panic!("expected one real AV execution: {:?}", service.exec_log());
+            };
+            assert_eq!(attempt.attempt, 1);
+            assert!(!attempt.from_cache);
+            assert_eq!(attempt.outcome, "cte.cancelled");
+        }
+
+        // A fresh, small demand on this same service still executes and
+        // publishes after cancellation. No probe is left on the thread.
+        let before = *service.counters();
+        service.cancel().store(false, Ordering::Relaxed);
+        let ordinary = source.replace("count(100000)", "count(5)");
+        compile(&mut service, &ordinary).expect("CT after cancellation");
+        assert_eq!(service.counters().ct_execute, before.ct_execute + 1);
+        assert_eq!(service.counters().ct_freeze_publishes, 1);
+        assert_eq!(service.counters().ct_hits, 0);
+        assert_eq!(service.counters().ct_rejections, 1);
+        let success = service.exec_log().last().unwrap();
+        assert_eq!(success.outcome, "ok");
+        assert!(!success.from_cache && success.steps > 0);
+        assert!(!service.cancel().load(Ordering::Relaxed));
+        assert_eq!(probe.snapshot(), frames);
     }
 
     #[test]

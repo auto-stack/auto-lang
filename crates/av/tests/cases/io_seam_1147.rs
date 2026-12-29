@@ -979,8 +979,8 @@ fn io_seam_1147_file_roundtrip_ac_partial_grant_rejected_before_first_file_op() 
 /// byte-exact. The authorized route carries the checked `PlatformCall`
 /// through the closures emitter and the shared platform shim, lays out only
 /// the types its reachable units use, and links only the units the entry can
-/// reach. The two declaration controls below pin the boundary: an unused i64
-/// declaration does not block, an actually used unsupported wide type does.
+/// reach. The controls below distinguish admitted numeric arguments from
+/// unsupported wide record fields and ungranted imports.
 #[test]
 fn io_seam_1147_file_roundtrip_ac_explicit_capabilities_roundtrip() {
     let t0 = Instant::now();
@@ -1019,44 +1019,102 @@ fn io_seam_1147_file_roundtrip_ac_explicit_capabilities_roundtrip() {
     assert_eq!(keep.get(299).copied(), Some((299u32 % 251) as u8), "payload tail byte");
 }
 
-/// Control (PLAN-1224): used `i64` arithmetic is now admitted on the AC
-/// platform lane and runs cleanly, while a genuinely unsupported used wide
-/// float (`f64`) is still refused by name before any PE exists.
+/// PLAN-1224 admits i64 arithmetic. PLAN-1448 extends authorized function
+/// signatures to f64, but not the record-field ABI. Keep the original ID
+/// for the used, unsupported wide field and check the same lane's grants.
 #[test]
 fn io_seam_1147_ac_used_wide_type_still_rejected() {
-    let dir = scratch("wide_ac_data");
-    let i64_src = "fn widen() int { return 0 }
-fn main() int { let v = 40i64 + 2i64
- return 0 }
-";
-    let i64_observed = compile_sys(i64_src, AssemblyBackend::Ac)
-        .map(|p| run_ac_detailed(&p, &ac_file_grants(), "wide_ac_i64_build"))
-        .expect("AC assemble+compile i64");
-    assert!(
-        i64_observed.result.is_ok(),
-        "PLAN-1224 admits used i64 on AC: {:?}",
-        i64_observed.result
-    );
-
-    let f64_src = "fn take_f64(x f64) int { return 0 }
-fn main() int { return take_f64(1.5f64) }
-";
-    let observed = compile_sys(f64_src, AssemblyBackend::Ac)
-        .map(|p| run_ac_detailed(&p, &ac_file_grants(), "wide_ac_build"));
-    eprintln!(
-        "[io_seam_1147] wide AC observed={:?}",
-        observed.as_ref().map(|o| &o.result)
-    );
-    let _ = std::fs::remove_dir_all(&dir);
-    let observed = observed.expect("AC assemble+compile");
-    match &observed.result {
-        Err(e) => assert!(
-            e.contains("f64") || e.contains("F64") || e.contains("float"),
-            "a used unsupported wide type is refused by name: {e}"
-        ),
-        Ok(run) => panic!("a used f64 must not build on AC: {run}"),
+    // One PE, two inputs. These literals differ in f64 and coincide in
+    // f32, so rounding the argument to f32 cannot pass both runs.
+    let source = r#"use std.process.args
+fn take_f64(x f64) int {
+    if (x == 1.5f64) { return 37 }
+    if (x == 1.50000001f64) { return 42 }
+    return 91
+}
+fn main() int {
+    let v = 40i64 + 2i64
+    if (v != 42i64) { return 92 }
+    let argv = args()
+    if (argv.len() == 1) { return take_f64(1.5f64) }
+    if (argv.len() == 2) { return take_f64(1.50000001f64) }
+    return 93
+}
+"#;
+    let package = compile_sys(source, AssemblyBackend::Ac).expect("AC assemble numeric arguments");
+    let build = |product: &PackageProduct, grants: &[String], dir: &Path| {
+        ace_native::driver::MnDriver::ephemeral().build_checked_with_capabilities(
+            &product.compiled.checked,
+            "d_main",
+            dir,
+            None,
+            None,
+            1147,
+            grants,
+        )
+    };
+    let grants = ac_file_grants();
+    let dir = scratch("wide_ac_build");
+    let built = build(&package, &grants, &dir).expect("authorized numeric AC build");
+    let pe = std::fs::read(&built.exe_path).expect("read ordinary PE");
+    ace_native::platform_io::audit_ordinary_pe_imports(&pe).expect("ordinary PE imports");
+    for (args, expected) in [(&[][..], 37), (&["second"][..], 42)] {
+        let out = std::process::Command::new(&built.exe_path)
+            .current_dir(&dir)
+            .args(args)
+            .output()
+            .expect("run numeric AC PE");
+        assert_eq!(
+            out.status.code(),
+            Some(expected),
+            "args={args:?} stderr={}",
+            String::from_utf8_lossy(&out.stderr)
+        );
     }
-    assert!(!observed.exe_emitted(), "no PE for a used unsupported wide type");
+    std::fs::remove_dir_all(dir).unwrap();
+
+    let reject = |product: &PackageProduct, grants: &[String], tag: &str, code: &str| {
+        let dir = scratch(tag);
+        let error = build(product, grants, &dir).err().expect("AC must refuse");
+        assert_eq!(error.code(), code, "{error:?}");
+        for entry in std::fs::read_dir(&dir).unwrap() {
+            let path = entry.unwrap().path();
+            assert!(
+                !path
+                    .extension()
+                    .and_then(|ext| ext.to_str())
+                    .is_some_and(|ext| ext.eq_ignore_ascii_case("exe")),
+                "unexpected PE after {code}: {path:?}"
+            );
+        }
+        std::fs::remove_dir_all(dir).unwrap();
+    };
+    // Either process grant permits argv. Deny both on the very same HIR.
+    let mut denied = grants.clone();
+    denied.retain(|g| g != "platform.process" && g != "platform.process.argv");
+    reject(
+        &package,
+        &denied,
+        "wide_ac_denied",
+        "mn.unsupported.host.unauthorized",
+    );
+    let record = compile_sys(
+        r#"type Wide { value f64 }
+fn main() int {
+    let p = Wide { value: 1.5f64 }
+    if (p.value == 1.5f64) { return 37 }
+    return 91
+}
+"#,
+        AssemblyBackend::Ac,
+    )
+    .expect("the wide record reaches native admission");
+    reject(
+        &record,
+        &grants,
+        "wide_ac_record",
+        "mn.unsupported.record-field",
+    );
 }
 
 #[cfg(feature = "test-toolchain")]
