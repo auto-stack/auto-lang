@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1528
-status: execution_done
+status: reviewed
 feature_name: m9-spark-instance-edits
 author: [Codex]
 created_at: 2026-12-28
@@ -13,7 +13,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-ac/aac-instantiation-and-cte, auto-ac/aac-incremental-driver]
-current_step: 4
+current_step: 5
 total_steps: 6
 ---
 
@@ -86,7 +86,7 @@ python3 -B tests/m9/edits/replay.py --sdk "$SDK" --cli "$CLI" --root "$P/replay"
 - [✅] T-02 work · 接 T-01。在同目录实现 `replay.py`，以 §6 第二条命令追踪表和 SDK 两路，V-01～03，AC-01。
 - [✅] T-03 work · 接 T-01 的原文及预期冻结，静态模型不依赖工具制备成功。实现 `model.py` 和 `test_model.py`，以 §6 第一条命令核重算与恢复，V-01～03，AC-02。
 - [✅] T-04 work · 接 T-02、03。补 `test_replay.py` 反控，运行 §6 两命令，核计时和交件，V-01～04，AC-01、02。
-- [ ] T-05 review · 接 T-04。同树冻结写入，独立核 AC-03，§9 记录结论。E 前最多到 reviewed，保留专树及登记。
+- [✅] T-05 review · 接 T-04。同树冻结写入，独立核 AC-03，§9 记录结论。E 前最多到 reviewed，保留专树及登记。
 - [ ] T-06 merge · 接 T-05 通过及 E 签收。按 AC-04 核验、取舍与收尾，产品变更另案。
 
 ## 9. 复审记录
@@ -139,6 +139,12 @@ be2bfd5877ed661293ec6e124f35a252fe6e071f5dbf74716f765983793f17b7  crates/auto-la
 ```
 
 `stage: work` · PLAN-1528 r1 · `outcome: pass`（预研取证）· `execution_done` · 冻结 `f7331789d7440cac9eb75185ac6d713293ad0e2e`。已知产品差距不计语义通过。规范增量为空，`next: review`。
+
+### 2026-12-29 · 独立复审 · 457af4d379
+
+`stage: review` · PLAN-1528 r1 · `review_scope: final` · `outcome: pass`。复审人 Codex 独立上下文 `review_1528`，基面 `0bdc9c67ec`，`reviewed_commit` 为 `f7331789d7440cac9eb75185ac6d713293ad0e2e`。正式记录见专树文档提交 `git show 457af4d3799f44e4ab976325ffb8be92c59f605c:docs/reviews/plan-1528.md`。
+
+AC-01～03 通过。单测 11/11 用时 0.037128341 s，7×2 重放 2.722351186 s，Git 导出四件重放 2.754464696 s。补验七个变异及缺件，泛型 12 步触发异常，具体类型得 42。零跨度及 AAV 差距保留。 规范无增量。保留分支与材料，T-06 等 M8.5-E 后的采用决定与复验。
 
 ## 10. 待澄清事项
 

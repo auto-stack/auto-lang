@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1527
-status: execution_done
+status: reviewed
 feature_name: m9-spark-constraint-prototype
 author: [Codex]
 created_at: 2026-12-28
@@ -13,7 +13,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-ac/aac-instantiation-and-cte]
-current_step: 4
+current_step: 5
 total_steps: 6
 ---
 
@@ -86,7 +86,7 @@ python3 -B tests/m9/constraints/replay.py --cli "$CLI" --sdk "$SDK" --out "$P/re
 - [✅] T-02 work · 接 T-01。实现 `solver.at` 的有界遍历与逐槽判据，V-02/03，AC-02。
 - [✅] T-03 work · 接 T-01/02。实现 `replay.py`，分开执行模型与真实样例，V-01/02，AC-01/02。
 - [✅] T-04 work · 接 T-03。完成 `test_constraints.py` 与 §6 验证，提交原型及静态语料，冻结重放方法，AC-01/02。
-- [ ] T-05 review · 接 T-04。逐项独立复审，核定提交和 §9 记录，AC-03。E 前留在独立分支。
+- [✅] T-05 review · 接 T-04。逐项独立复审，核定提交和 §9 记录，AC-03。E 前留在独立分支。
 - [ ] T-06 merge · 接 T-05 及 E 后采用决定。重验差异，执行 AC-04。
 
 ## 9. 复审记录
@@ -118,6 +118,12 @@ python3 -B tests/m9/constraints/replay.py --cli "$CLI" --sdk "$SDK" --out "$P/re
 614605eccec66d63a4d0b59d62ae9a884f1f5ce1bc1699f7c7f0ff3b74593d7b  tests/m9/constraints/replay.py
 
 `stage: work` · PLAN-1527 r1 · `outcome: pass`（预研取证）· `execution_done` · 冻结 `6a81dfe50f38f04d8866aca1fd47181844d1812d`。已知产品差距不计语义通过。规范增量为空，`next: review`。
+
+### 2026-12-29 · 独立复审 · 67013b4bfb
+
+`stage: review` · PLAN-1527 r1 · `review_scope: final` · `outcome: pass`。复审人 Codex 独立上下文 `review_1527`，基面 `0bdc9c67ec`，`reviewed_commit` 为 `6a81dfe50f38f04d8866aca1fd47181844d1812d`。正式记录见专树文档提交 `git show 67013b4bfbe0a354592823ea45e40b8ef33449d1:docs/reviews/plan-1527.md`。
+
+AC-01～03 通过。单测 9/9 用时 0.051839176 s，集成 12+7 例 6.986971064 s，Git 导出锚点 1.971810937 s。错读槽、提前接受环均被检出。保留泛型嵌套、零跨度及 AAV 异常。 规范无增量。保留分支与材料，T-06 等 M8.5-E 后的采用决定与复验。
 
 ## 10. 待澄清事项
 

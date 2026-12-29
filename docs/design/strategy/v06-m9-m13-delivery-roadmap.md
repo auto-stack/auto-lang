@@ -2,7 +2,7 @@
 
 2026-12-29 · 首批 r1 已确认 · [版本总表](../../roadmap-v0.6.md#joint-m4-m13) · [Design 86](../86-v06-typed-instances-and-task-lifetimes.md) · [各期平台责任](v06-m4-m13-platforms.md#stage)
 
-**[PLAN-1520](../../plans/1520-aace-native-baseline.md) 已在 Spark 启动。M9 首批 1527～1529 正在并行推进，1530 等待三案独立复审通过。** [M8.5-C 的 1526](../../plans/1526-m85-windows-station-c-repair-and-revalidation.md) 由 Windows 继续，按原顺序交 D 和 E。预研结果单列，不作为 M9 签收依据，也不为 M8.5 增加前置。M10～M13 尚未立项。
+**[PLAN-1520](../../plans/1520-aace-native-baseline.md) 已在 Spark 启动。1527、1528 已独立复审通过。1529 正修复拒绝调用后残留的借用，1530 等待重新复审。** [M8.5-C 的 1526](../../plans/1526-m85-windows-station-c-repair-and-revalidation.md) 由 Windows 继续，按原顺序交 D 和 E。预研结果单列，不作为 M9 签收依据，也不为 M8.5 增加前置。M10～M13 尚未立项。
 
 <a id="order"></a>
 
@@ -34,9 +34,9 @@
 
 | 计划与独占目录 | 前置与可复核结果 | 当前状态 |
 |---|---|---|
-| [1527 · 泛型约束](../../plans/1527-m9-spark-constraint-prototype.md) · `tests/m9/constraints/` | 1509、1510 已交。Auto 有限求解原型定位同源三次调用中仅第二次违反约束的原因，附原始七例 | execution_done · 4/6 |
-| [1528 · 实例和编辑](../../plans/1528-m9-spark-instance-edits.md) · `tests/m9/edits/` | 1509、1510 已交。只改体、签名、位置、撤销声明再恢复，分列工作表、实际运行和依赖失效模型 | execution_done · 4/6 |
-| [1529 · 借用与移动](../../plans/1529-m9-spark-borrow-boundaries.md) · `tests/m9/borrows/` | 1510、1514 已交。移动与恢复、冲突借用、跨挂起和线程交接，区分准确拒绝、其他拒绝与模型假设 | execution_done · 4/6 |
+| [1527 · 泛型约束](../../plans/1527-m9-spark-constraint-prototype.md) · `tests/m9/constraints/` | 1509、1510 已交。Auto 有限求解原型定位同源三次调用中仅第二次违反约束的原因，附原始七例 | reviewed · 5/6 · `6a81dfe50f` |
+| [1528 · 实例和编辑](../../plans/1528-m9-spark-instance-edits.md) · `tests/m9/edits/` | 1509、1510 已交。只改体、签名、位置、撤销声明再恢复，分列工作表、实际运行和依赖失效模型 | reviewed · 5/6 · `f7331789d7` |
+| [1529 · 借用与移动](../../plans/1529-m9-spark-borrow-boundaries.md) · `tests/m9/borrows/` | 1510、1514 已交。移动与恢复、冲突借用、跨挂起和线程交接，区分准确拒绝、其他拒绝与模型假设 | executing · 4/6 · F-01 待修 |
 | [1530 · 事实交接](../../plans/1530-m9-spark-fact-handoff.md) · `tests/m9/facts/` | 接 1527、1528、1529 各自通过复审的提交。M10 只读查询原型核缺证、错版与失效，另用 AAV 实测权限及预算 | drafting · 0/6 |
 
 **已确认的顺序**　先并行 1527、1528、1529 的独立实现与定向验证。1530 在三案达到 `reviewed` 后取定版输入。各案都在 E 前停于独立复审，合入、归档与产品采用分开决定。1530 的整十批量回归在实际交付时核对，取号不会触发该批次。

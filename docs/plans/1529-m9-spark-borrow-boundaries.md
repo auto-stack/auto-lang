@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1529
-status: execution_done
+status: executing
 feature_name: m9-spark-borrow-boundaries
 author: [Codex]
 created_at: 2026-12-28
@@ -141,6 +141,12 @@ python3 -B tests/m9/borrows/replay.py --aac --cli "$CLI" --sdk "$SDK" --out "$P/
 V-05 各序列逐项核首冲突、后续拒绝、活帧、终态及释放，未知缺证不授权。按 `cases.json` 中 `traces` 次序单例 μs 为 ended-before-suspend 7.84，expired-on-resume 7.55，shared-blocks-move-write 11.14，exclusive-blocks-move-write 8.93，suspend-with-borrow 5.81，transfer 5.25，move-twice 5.23，wrong-thread 5.81，unknown-thread 5.31，missing-resource 2.85，cancel-wins 6.08，completion-wins 4.86，reuse-after-cancel 7.87。六个拒控 span、args、types、digest、missing-drop、double-drop 各为 55.09、40.29、36.99、30.51、49.15、53.09 μs。两入口及新增单例均低于 10 s。
 
 `stage: work` · PLAN-1529 r1 · `outcome: pass`（预研取证）· `execution_done` · 冻结 `781252d930f20b50d4b07a6e7e0481aecb166fd8`。已知产品差距不计语义通过。规范增量为空，`next: review`。
+
+### 2026-12-29 · 独立复审 · 16ed0c1f3a
+
+`stage: review` · PLAN-1529 r1 · `review_scope: final` · `outcome: needs_fix`。复审人 Codex 独立上下文 `review_1529`，基面 `0bdc9c67ec`，`reviewed_commit` 为 `781252d930f20b50d4b07a6e7e0481aecb166fd8`。正式记录见专树文档提交 `git show 16ed0c1f3a6b0a19d72c36897fd0ebafb8bd49ca:docs/reviews/plan-1529.md`。
+
+AC-03/04 发现 F-01。模型 22+6 用时 0.059818155 s，9×2 CLI 及 5 次 AAV 3.718579426 s，Git 导出 0.058556311 s。追加反例在第二实参缺失时出现部分借用，后续清理被拒。拒绝须保持原有读者、独占与最后使用记录。 暂停给 1530 交件，先修复、冻结并重新独立复审。
 
 ## 10. 待澄清事项
 
