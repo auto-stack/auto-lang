@@ -1927,6 +1927,10 @@ pub unsafe extern "system" fn mn_coll_epoch_lists_begin(
     snap: *mut u8,
     count: i32,
 ) -> i32 {
+    #[cfg(all(feature = "static-host", windows))]
+    if ac_text_runtime::context::ac_rt_context_state(state as usize, -1) != 0 {
+        return ac_text_runtime::context::WRONG_OWNER;
+    }
     if count < 0 || LISTS_OPEN {
         return INVALID;
     }
@@ -1970,6 +1974,8 @@ pub unsafe extern "system" fn mn_coll_epoch_lists_begin(
             return status;
         }
     }
+    #[cfg(all(feature = "static-host", windows))]
+    ac_text_runtime::context::set_list_snapshot(state, snap, count as usize);
     LISTS_OPEN = true;
     0
 }
@@ -1983,6 +1989,10 @@ pub unsafe extern "system" fn mn_coll_epoch_lists_commit(
     count: i32,
 ) -> i32 {
     let open = LISTS_OPEN;
+    #[cfg(all(feature = "static-host", windows))]
+    if !ac_text_runtime::context::close_list_snapshot(_state, snap, count as usize) {
+        return INVALID;
+    }
     LISTS_OPEN = false;
     for index in 0..count.max(0) as usize {
         let entry = snap.add(index * SNAP_ENTRY).cast::<Cell>();
@@ -2002,6 +2012,10 @@ pub unsafe extern "system" fn mn_coll_epoch_lists_rollback(
     count: i32,
 ) -> i32 {
     let open = LISTS_OPEN;
+    #[cfg(all(feature = "static-host", windows))]
+    if !ac_text_runtime::context::close_list_snapshot(state, snap, count as usize) {
+        return INVALID;
+    }
     LISTS_OPEN = false;
     // Without an open snapshot the cells are not restored: a second call
     // after a commit would write emptied slots over live cells.

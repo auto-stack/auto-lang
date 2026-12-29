@@ -217,6 +217,11 @@ pub extern "system" fn ac_rt_epoch_rollback() -> i32 {
         }
         let cells = rd(base, H_CELLS_SIZE) as usize;
         let cells_off = rd(base, H_CELLS_OFF) as usize;
+        // Lists have a separate deep snapshot. The subsequent list rollback
+        // replaces the current owners with those clones and drops the retired
+        // owners. Restoring their old bytes here would leak the replacements.
+        #[cfg(all(feature = "static-host", windows))]
+        crate::context::preserve_list_owners(base, cells_off, cells);
         crate::memcpy(
             base.add(cells_off).cast(),
             base.add(cells_off + cells).cast(),

@@ -15,6 +15,51 @@ pub const REENTRANT: i32 = -52;
 pub const BUSY: i32 = -53;
 pub const UNAVAILABLE: i32 = -54;
 
+// The collections runtime snapshots list cells before entering the text
+// epoch. Its rollback needs the *current* owners, even though the text
+// rollback restores the surrounding byte image first. The descriptor
+// lives only between list begin and commit/rollback, under the same
+// exclusive root lease as the two runtimes' other dispatch scratch.
+#[derive(Clone, Copy)]
+struct ListSnapshot {
+    root: *mut u8,
+    entries: *const u8,
+    count: usize,
+}
+static mut LIST_SNAPSHOT: Option<ListSnapshot> = None;
+
+/// # Safety
+/// Caller owns the active root. Keep the snapshot of 24-byte entries
+/// (16-byte list cell followed by its u64 root offset) valid until clearing
+/// the registration, including across a failed or suspended dispatch.
+pub unsafe fn set_list_snapshot(root: *mut u8, entries: *const u8, count: usize) {
+    LIST_SNAPSHOT = Some(ListSnapshot { root, entries, count });
+}
+
+/// # Safety
+/// Called under the same exclusive lease as set_list_snapshot.
+pub unsafe fn close_list_snapshot(root: *mut u8, entries: *const u8, count: usize) -> bool {
+    if !matches!(LIST_SNAPSHOT, Some(s) if s.root == root && s.entries == entries && s.count == count) {
+        return false;
+    }
+    LIST_SNAPSHOT = None;
+    true
+}
+
+pub(crate) unsafe fn preserve_list_owners(root: *mut u8, start: usize, size: usize) {
+    let Some(snapshot) = LIST_SNAPSHOT else { return };
+    if snapshot.root != root {
+        return;
+    }
+    for index in 0..snapshot.count {
+        let off = snapshot.entries.add(index * 24 + 16).cast::<u64>().read_unaligned() as usize;
+        // Limit this exception to a whole list cell in the copied image.
+        if off >= start && size >= 16 && off - start <= size - 16 {
+            core::ptr::copy_nonoverlapping(root.add(off), root.add(off + size), 16);
+        }
+    }
+}
+
 /// # Safety
 /// Implementors own any raw allocations they park, may move only quiescent
 /// state across threads, and must restore the installed implementation on

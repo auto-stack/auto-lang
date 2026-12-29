@@ -97,6 +97,78 @@ mod tests {
     use super::*;
 
     #[test]
+    fn byte_and_list_rollback_keep_exactly_one_live_owner_per_root() {
+        extern "system" {
+            fn ac_rt_epoch_begin(state: *mut u8) -> i32;
+            fn ac_rt_epoch_rollback() -> i32;
+            fn ac_rt_epoch_commit() -> i32;
+        }
+        // Same byte layout as the wrapper: one list followed by a scalar,
+        // a 24-byte snapshot of the cells, then two deferred free slots.
+        let mut states = [[0u64; 18]; 2];
+        let roots = states.each_mut().map(|row| {
+            row[0] = 0x1165_aced_0001;
+            row[2] = 2;
+            row[3] = 112;
+            row[6] = 24;
+            row[7] = 64;
+            row.as_mut_ptr().cast::<u8>()
+        });
+        for root in roots {
+            assert_eq!(ac_rt_context_enter(root as usize), 0);
+            unsafe { assert_eq!(mn_coll_list_new(root.add(64).cast(), 0), 0) };
+            assert_eq!(ac_rt_context_leave(root as usize), 0);
+        }
+        for rollback in [true, false, true] {
+            for (i, root) in roots.into_iter().enumerate() {
+                let key = root as usize;
+                let other = roots[1 - i];
+                let mut snapshot = [0u64, 0, 64];
+                let snap = snapshot.as_mut_ptr().cast::<u8>();
+                assert_eq!(ac_rt_context_enter(key), 0);
+                assert_eq!(ac_rt_context_enter(other as usize), context::REENTRANT);
+                unsafe {
+                    let slot = root.add(64).cast::<Cell>();
+                    let scalar = root.add(80).cast::<u64>();
+                    let before = scalar.read();
+                    assert_eq!(mn_coll_live_nodes(), 1);
+                    assert_eq!(mn_coll_epoch_lists_begin(other, snap, 1), context::WRONG_OWNER);
+                    assert_eq!(mn_coll_epoch_lists_begin(root, snap, 1), 0);
+                    assert_eq!(ac_rt_epoch_begin(root), 0);
+                    assert_eq!(ac_rt_context_leave(key), context::BUSY);
+                    assert_ne!(mn_coll_epoch_lists_commit(other, snap, 1), 0);
+                    assert_ne!(mn_coll_epoch_lists_rollback(root, snap, 0), 0);
+                    for _ in 0..3 {
+                        mn_coll_drop_deferred(slot);
+                        assert_eq!(mn_coll_list_new(slot, 0), 0);
+                    }
+                    scalar.write(before + 1);
+                    if rollback {
+                        assert_eq!(ac_rt_epoch_rollback(), 0);
+                        assert_eq!(mn_coll_epoch_lists_rollback(root, snap, 1), 0);
+                        assert_eq!(scalar.read(), before);
+                    } else {
+                        assert_eq!(ac_rt_epoch_commit(), 0);
+                        assert_eq!(mn_coll_epoch_lists_commit(root, snap, 1), 0);
+                        assert_eq!(scalar.read(), before + 1);
+                    }
+                    assert_eq!(mn_coll_live_nodes(), 1);
+                    assert_eq!(mn_coll_list_len((*slot).bits), 0);
+                }
+                assert_eq!(ac_rt_context_leave(key), 0);
+            }
+        }
+        for root in roots {
+            assert_eq!(ac_rt_context_enter(root as usize), 0);
+            unsafe {
+                mn_coll_drop(root.add(64).cast());
+                assert_eq!(mn_coll_live_nodes(), 0);
+            }
+            assert_eq!(ac_rt_context_drop(root as usize), 0);
+        }
+    }
+
+    #[test]
     fn replaced_lists_release_one_owner_on_commit_and_rollback() {
         for rollback in [false, true] {
             let mut current = EMPTY;
