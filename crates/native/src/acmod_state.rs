@@ -1512,7 +1512,11 @@ pub(crate) fn emit_state_support_with_dirty(
                 &sig(vec![AbiParam::new(types::I64)], vec![]),
             )
             .map_err(|e| MnError::Backend(format!("declare ac_rt_own_free: {e}")))?;
-        let drop_list = if wave2 && layout.cells.iter().any(|cell| cell.is_list) {
+        // Static roots also own their list cells. They have a runtime
+        // context but need no Wave 2 checkpoint or replacement protocol.
+        let drop_list = if (wave2 || transition.is_some())
+            && layout.cells.iter().any(|cell| cell.is_list)
+        {
             Some(
                 om.declare_function(
                     "mn_coll_drop",
@@ -1520,7 +1524,7 @@ pub(crate) fn emit_state_support_with_dirty(
                     &sig(vec![AbiParam::new(types::I64)], vec![]),
                 )
                 .map_err(|error| {
-                    MnError::Backend(format!("declare Wave 2 list cleanup: {error}"))
+                    MnError::Backend(format!("declare state list cleanup: {error}"))
                 })?,
             )
         } else {
@@ -2085,6 +2089,11 @@ pub(crate) fn emit_state_support_with_dirty(
                         3,
                     ));
                 let scratch_addr = fb.ins().stack_addr(types::I64, scratch, 0);
+                // Both list_get and variant_project commit over the previous
+                // owner. This is fresh stack storage, initially empty.
+                let empty = fb.ins().iconst(types::I64, 0);
+                fb.ins().store(flags, empty, scratch_addr, 0);
+                fb.ins().store(flags, empty, scratch_addr, 8);
                 let runtime_status = if let Some(some_disc) = cell.option_some_disc {
                     // PLAN-1174: Option<T> only has element 0 (when `Some`);
                     // out-of-range index returns a negative status cleanly.
@@ -2152,6 +2161,8 @@ pub(crate) fn emit_state_support_with_dirty(
                         let copy = om.declare_func_in_func(copy_id, fb.func);
                         let call = fb.ins().call(copy, &[out, cap, node]);
                         let answer = fb.inst_results(call)[0];
+                        let drop_fn = om.declare_func_in_func(drop_id, fb.func);
+                        fb.ins().call(drop_fn, &[scratch_addr]);
                         // A short buffer already answers `-len` (status 0).
                         fb.ins().return_(&[answer]);
                     }
@@ -2227,8 +2238,11 @@ pub(crate) fn emit_state_support_with_dirty(
                                 fb.ins().store(flags, zero32, at_len, 0);
                             }
                         }
-                        macro_rules! release_lists {
+                        // Release the element owner as well as its independent
+                        // field owners on success, sizing probes and failure.
+                        macro_rules! release_record {
                             () => {
+                                fb.ins().call(drop_fn, &[scratch_addr]);
                                 if let Some(own_free_fn) = own_free_fn {
                                     for (_, ptr_slot) in lens.iter().flatten() {
                                         if let Some(ptr_slot) = ptr_slot {
@@ -2324,7 +2338,7 @@ pub(crate) fn emit_state_support_with_dirty(
                         fb.switch_to_block(short);
                         fb.seal_block(short);
                         let need = fb.ins().ineg(total);
-                        release_lists!();
+                        release_record!();
                         for (_, addr) in &cells {
                             fb.ins().call(drop_fn, &[*addr]);
                         }
@@ -2391,7 +2405,7 @@ pub(crate) fn emit_state_support_with_dirty(
                             cursor = fb.ins().iadd(cursor, len);
                             cursor = fb.ins().iadd_imm(cursor, 4);
                         }
-                        release_lists!();
+                        release_record!();
                         for (_, addr) in &cells {
                             fb.ins().call(drop_fn, &[*addr]);
                         }
@@ -2402,7 +2416,7 @@ pub(crate) fn emit_state_support_with_dirty(
                         fb.seal_block(fail);
                         let code = fb.block_params(fail)[0];
                         fb.ins().store(flags, code, status, 0);
-                        release_lists!();
+                        release_record!();
                         for (_, addr) in &cells {
                             fb.ins().call(drop_fn, &[*addr]);
                         }

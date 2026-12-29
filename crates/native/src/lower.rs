@@ -1175,6 +1175,7 @@ fn sweep_order(
             // nothing, so sweeping every such slot is safe.
             Some(MirType::List(_))
             | Some(MirType::Array(_))
+            | Some(MirType::Place(_))
             | Some(MirType::Variant(_))
             | Some(MirType::Dyn)
             | Some(MirType::Object { .. })
@@ -1195,6 +1196,7 @@ fn sweep_order(
                 | MirInstr::StrToOwned { dst, .. }
                 | MirInstr::StrFromChar { dst, .. }
                 | MirInstr::Aggregate { dst, .. }
+                | MirInstr::ListPlace { dst, .. }
                 | MirInstr::VariantPack { dst, .. }
                 | MirInstr::VariantProject { dst, .. }
                 | MirInstr::Call { dst, .. }
@@ -2488,7 +2490,10 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                     }
                     self.drop_list_paths(addr, ty)?;
                 }
+                // PlaceGet borrows a minted token. Only PlaceSet consumes
+                // it, so read-only places must join the exit sweep too.
                 Some(MirType::List(_))
+                | Some(MirType::Place(_))
                 | Some(MirType::Variant(_))
                 | Some(MirType::Dyn)
                 | Some(MirType::Object { .. })
@@ -4893,6 +4898,9 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                     &[types::I64, types::I64, types::I64, types::I64, types::I64, types::I64],
                     &[d, sp, w[0], w[1], w[2], w[3]],
                 )?;
+                // DynPack retains its payload. The lowering scratch owns
+                // a separate reference, including on a failed pack.
+                self.drop_cell(sp)?;
                 self.negative_guard_reason(r, 18)?;
             }
             MirInstr::DynIs { dst, src, ty } if self.mode == LowerMode::Stateful => {
@@ -5281,6 +5289,10 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                     ],
                     &[addr, obj_bits, key_addr, tag, w[0], w[1], w[2], w[3], allow_dyn],
                 )?;
+                // ObjectGet borrows the temporary text key.
+                if key_tag == 1 {
+                    self.drop_cell(key_addr)?;
+                }
                 self.negative_guard_reason(r, 29)?;
                 self.def_element_from_cell(*dst, addr)?;
             }
@@ -10343,6 +10355,12 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                 bits, key_addr, tag, w[0], w[1], w[2], w[3], value_addr, init,
             ],
         )?;
+        // ObjectSet retains its own owners on success. Always release the
+        // independently constructed input cells before propagating status.
+        self.drop_cell(value_addr)?;
+        if key_tag == 1 {
+            self.drop_cell(key_addr)?;
+        }
         self.negative_guard_reason(r, 30)?;
         Ok(())
     }

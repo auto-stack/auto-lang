@@ -97,6 +97,37 @@ mod tests {
     use super::*;
 
     #[test]
+    fn replaced_lists_release_one_owner_on_commit_and_rollback() {
+        for rollback in [false, true] {
+            let mut current = EMPTY;
+            let root = core::ptr::addr_of_mut!(current);
+            let key = root as usize;
+            let mut snapshot = [0u64; 3]; // One Cell and its offset (0).
+            let snap = snapshot.as_mut_ptr().cast::<u8>();
+            assert_eq!(ac_rt_context_enter(key), 0);
+            unsafe {
+                assert_eq!(mn_coll_list_new(root, 0), 0);
+                assert_eq!(mn_coll_epoch_lists_begin(root.cast(), snap, 1), 0);
+                for _ in 0..3 {
+                    mn_coll_drop_deferred(root);
+                    assert_eq!(mn_coll_list_new(root, 0), 0);
+                }
+                let status = if rollback {
+                    mn_coll_epoch_lists_rollback(root.cast(), snap, 1)
+                } else {
+                    mn_coll_epoch_lists_commit(root.cast(), snap, 1)
+                };
+                assert_eq!(status, 0);
+                assert_eq!(mn_coll_live_nodes(), 1);
+                assert_eq!(mn_coll_list_len(current.bits), 0);
+                mn_coll_drop(root);
+                assert_eq!(mn_coll_live_nodes(), 0);
+            }
+            assert_eq!(ac_rt_context_drop(key), 0);
+        }
+    }
+
+    #[test]
     fn interleaved_storage_and_wrong_owner() {
         let keys = [0u8; 2];
         let a = keys.as_ptr() as usize;

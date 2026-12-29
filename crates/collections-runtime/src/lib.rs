@@ -1893,7 +1893,10 @@ pub unsafe extern "system" fn mn_coll_drop_deferred(c: *mut Cell) {
         clear(c);
         return;
     }
-    if RETIRED_LEN >= RETIRED_CAP || retain(old).is_err() {
+    // The retired table takes the existing cell's single owner. The cell
+    // is cleared without dropping it below. Retaining here would leak one
+    // reference for every replacement on both commit and rollback.
+    if RETIRED_LEN >= RETIRED_CAP || validate(old).is_err() {
         // The restore could not keep this node: fail the attempt instead
         // of leaving the root a dangling pointer on a rollback.
         clear(c);
