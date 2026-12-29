@@ -4098,13 +4098,13 @@ enum Exit {
     Join(usize),
 }
 
-/// Where a segment starts: a concrete block, or the after-if join
-/// allocated on first need — a join both of whose arms terminated is
-/// never created, so no unreachable unwired block remains.
+/// A concrete block or a continuation created by the first incoming edge.
+/// Terminating branches and loops without breaks need no continuation.
 #[derive(Clone, Copy)]
 enum Start {
     Block(BlockId),
     JoinOnDemand(usize),
+    LoopExit(usize),
 }
 
 /// One pending HIR-block segment: lower stmts from `stmt_idx` into the
@@ -4359,8 +4359,8 @@ struct FnLower<'a, 'budget> {
     cur: BlockId,
     /// Whether the current segment already emitted its terminator.
     terminated: bool,
-    /// (header, exit) MIR blocks per HIR LoopId.
-    loop_targets: Vec<(BlockId, BlockId)>,
+    /// (header, exit) per HIR LoopId. A tail loop may have no exit edge.
+    loop_targets: Vec<(BlockId, Option<BlockId>)>,
     unwind: Option<UnwindTarget>,
     scoped_views: Vec<SlotId>,
     func_index: u32,
@@ -9129,7 +9129,7 @@ fn lower_function_with_emission(
     slot_ty_cache.extend(slots.iter().map(|s| s.ty));
     let mut loop_targets =
         emission_vec(body.loops.len(), &mut emission_bytes, &mut emission_reserve)?;
-    loop_targets.resize(body.loops.len(), (0, 0));
+    loop_targets.resize(body.loops.len(), (0, None));
 
     // R2-F08': mut record params — plain OWNED record slots (move-in);
     // their final values wrap into the t_MutRet result at Return.
@@ -9251,6 +9251,10 @@ fn lower_function_with_emission(
         // unreachable unwired block.
         let start_block = match task.mir_block {
             Start::Block(b) => b,
+            Start::LoopExit(idx) => match lower.loop_targets[idx].1 {
+                Some(b) => b,
+                None => continue,
+            },
             Start::JoinOnDemand(slot) => {
                 let has_stmts = body
                     .blocks
@@ -9715,16 +9719,25 @@ fn lower_function_with_emission(
                 } => {
                     let header = lower.new_block()?;
                     let body_b = lower.new_block()?;
-                    let exit = lower.new_block()?;
-                    let protected = unwind
-                        .map(|unwind| UnwindTarget {
-                            exit,
-                            kind: lower.slot_of_local[unwind.kind.0 as usize],
-                            message: lower.slot_of_local[unwind.message.0 as usize],
-                            enclosing_views: lower.scoped_views.len(),
-                        })
-                        .or(task.unwind);
-                    lower.loop_targets[id.0 as usize] = (header, exit);
+                    // A terminal loop such as `loop { return }` has no
+                    // continuation unless a break targets it. Unwind paths
+                    // and loops with following statements keep a concrete exit.
+                    let idx = id.0 as usize;
+                    let (exit, protected) = if unwind.is_none() && task.stmt_idx == block.stmts.len() {
+                        (None, task.unwind)
+                    } else {
+                        let exit = lower.new_block()?;
+                        let protected = unwind
+                            .map(|unwind| UnwindTarget {
+                                exit,
+                                kind: lower.slot_of_local[unwind.kind.0 as usize],
+                                message: lower.slot_of_local[unwind.message.0 as usize],
+                                enclosing_views: lower.scoped_views.len(),
+                            })
+                            .or(task.unwind);
+                        (Some(exit), protected)
+                    };
+                    lower.loop_targets[idx] = (header, exit);
                     lower.set_term(Terminator::Jump { target: header });
                     lower.cur = header;
                     lower.terminated = false;
@@ -9736,7 +9749,7 @@ fn lower_function_with_emission(
                             unwind: task.unwind,
                             scoped_views: lower.scoped_views.clone(),
                             stmt_idx: task.stmt_idx,
-                            mir_block: Start::Block(exit),
+                            mir_block: Start::LoopExit(idx),
                             exit: task.exit,
                         },
                     )?;
@@ -9754,7 +9767,15 @@ fn lower_function_with_emission(
                     break;
                 }
                 hir::Stmt::Break { target } => {
-                    let (_, exit) = lower.loop_targets[target.0 as usize];
+                    let idx = target.0 as usize;
+                    let exit = match lower.loop_targets[idx].1 {
+                        Some(b) => b,
+                        None => {
+                            let b = lower.new_block()?;
+                            lower.loop_targets[idx].1 = Some(b);
+                            b
+                        }
+                    };
                     if let Some(unwind) = lower.unwind.filter(|unwind| unwind.exit == exit) {
                         while lower.scoped_views.len() > unwind.enclosing_views {
                             let token = lower.scoped_views.pop().expect("live scoped view");
@@ -9907,7 +9928,7 @@ fn lower_function_with_emission(
         let scratch = lower.extra_slots.capacity() * std::mem::size_of::<MirSlot>()
             + lower.slot_of_local.capacity() * std::mem::size_of::<SlotId>()
             + lower.slot_ty_cache.capacity() * std::mem::size_of::<TypeIdx>()
-            + lower.loop_targets.capacity() * std::mem::size_of::<(BlockId, BlockId)>()
+            + lower.loop_targets.capacity() * std::mem::size_of::<(BlockId, Option<BlockId>)>()
             + lower.pending_joins.capacity() * std::mem::size_of::<Option<BlockId>>()
             + stack.capacity() * std::mem::size_of::<Task>();
         drop(lower.extra_slots);
