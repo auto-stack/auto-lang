@@ -5,7 +5,7 @@ feature_name: m9-generic-parameter-ownership
 author: [Codex]
 created_at: 2026-12-30
 updated_at: 2026-12-30
-plan_revision: 2
+plan_revision: 3
 priority: P1
 milestone: v0.6-M9
 depends_on: [PLAN-1532]
@@ -115,6 +115,13 @@ cargo test --offline --locked -p ace-aac-gen1-conformance --features spark-integ
 - 追至 `m8-aace-cli` 发给原生桥的能力表总为空且未链接 SDK 文本库。为完成 V-03/04 的原生入口，`a3735e3e69` 在原 CLI 仅按 ABC 表转交已有 text/aggregates 声明，文本库须登记在已验 SDK。未增加新能力或改协议，删除临时旁路。专树 CLI 重建 8.790 s，示例测试 2/2（含编译 40.861 s），`rustfmt --check` 和模块隔离（2.862 s）通过。新目录 cli-fix-01 重放 43/43（31 条正例直接走 CLI，12 条拒例，含子进程 6.041619 s、总 6.103 s），含四种断言反控。此为联合输入结果，待 1535 合回按真实主线重建。
 
 **补核默认入口。** 候选 `a3735e3e69` 在新目录省略实现选项，对不存在 SDK 运行 check，0.112 s 退出 0。origin=default_omitted，RACE 1、AACE 0、SDK 未探测。
+
+### 首波联合候选 · 两案分别验收
+
+1535 单独应用绑定检查时，1533 尚未修复的泛型展开会给 1088 的 `identity<IntBox>(v)` 误加 move，导致固定组原文被拒。不能让 1535 先以 1088 失败的状态合入，也不能放松显式移动规则。保持第一波顺序与独立专树，两案在已签收的 1537 主线上以同一产品源码验收，分别制备、复审，须两者均通过才一次快进。后续仍以各自的前置独审及主线交付为准。
+
+- `master@28cc4acaee`，1535 的 `18e1751adb` 等价重放到 `48f2b6f0ec`，再叠加 1533 的 `93c094d27a` → `e5946ff7c9`、`a3735e3e69` → `d53e7bc8d884787b946f26316d35f51ff9090870`。9 + 2 项 range-diff 全等，分段核二进制补丁逐字节未变。两树同版、缓存和 SDK 各自独立，未取用另一案的临时文件。
+- 两树再同步 `e0aca3a19ffa19bf4c265d8c4d051a31bcaf00f2`，仅加 1535 两个资源用例的 CLI 原生验证并核与 B4 同一 ABC。三代制备的源码、锁和工具输入相同。
 
 ## 10. 待澄清事项
 

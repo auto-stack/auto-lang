@@ -5,7 +5,7 @@ feature_name: m9-borrow-move-consistency
 author: [Codex]
 created_at: 2026-12-30
 updated_at: 2026-12-30
-plan_revision: 1
+plan_revision: 2
 priority: P1
 milestone: v0.6-M9
 depends_on: [PLAN-1532]
@@ -136,6 +136,15 @@ r1 获确认后从含 1532 的最新 `master` 建 `~/autostack/.wt/lang-1535/aut
 **T-02～04 修复候选。** `9a4730bab78a85245d1dcecd7bb88945f3f9788a` 按赋值完成次序记代，按已解析的参数绑定展开具名实参和括号，在改写前核原文 HIR，不再要求有 move 才检查返回借用。共用的 -232 放入既有 binding 依赖。`18e1751adb73b7c6507d2f7ef41b8a33627f898b` 加 12 个用例，脚本 SHA-256 `aca279522d614125ea3c6011186049569c164252aa10ed922cbbd7e61e368011`。it05 工具更新 5.816 s、冷 debug 31.750 s、组包和校验 0.561/0.129 s。六个原形重放 3.5727 s，copy1→RESET2→get2，三路 93..94，单参 42、双参 45。反序具名双根分别写回，结果 102。
 
 - it05-replay1 58/58（25 合、33 拒）及 controls，7.072956 s（最慢 2.756963 s），总 7.137011 s。155 份 CLI 收据，check 25/33、run 29/35、build 0/33，AACE 184 次，RACE/project.rs 0，29 个 ABC 均 AAV 零存活，72 个直读报告。it05-native1 12/12（10 CLI、2 B4）0.721775 s，总 0.785547 s。baseline-05 旧 12 × 2 共 1.015987 s，依赖/隔离和 diff 检查通过。M4 六个原生观察包在本案独立制备（生成 auto、scalar、age-h0、age-component 与手写 auto、scalar），均 8.336～12.146 s。更新 `m4-generated-replay` 2.758 s，`prepare-generated scalar` 22.976 s 通过。
+
+**第三轮制备保留。** 冷 release 69.319 s，M7 闭包 123.096 s。跨模式与形参 5/5、4/4，整命令 14.118 s。v3 正式制备独立空根，Gen1 release 96.51 s，Gen2 Compiler/Boot 283.81/294.43 s。Gen2 组包 0.556 s、校验 0.111 s，58 及 12 项重放 6.110/0.678 s。语法/前端/桥三组第二次制备 8.803 s，执行 119.523 s，语法和桥各 13/13。前端 165/167，排除 3，缺失的 generated-auto 包另用 27.815 s 制备。另一例 `m4::consumer_replay::v01_alias_and_borrow_generated_observation_and_gen1_checked_result` 报 verify.ownership-required 103..104，须联合修复。20:36:23 在 Gen3 停止已不可能独立交付的 v3，685.381 s 退出 1（本案 SIGTERM），保留原始证据，无正式认证。
+
+### 首波联合候选 · 两案分别验收
+
+1535 单独应用绑定检查时，1533 尚未修复的泛型展开会给 1088 的 `identity<IntBox>(v)` 误加 move，导致固定组原文被拒。不能让 1535 先以 1088 失败的状态合入，也不能放松显式移动规则。保持第一波顺序与独立专树，两案在已签收的 1537 主线上以同一产品源码验收，分别制备、复审，须两者均通过才一次快进。后续仍以各自的前置独审及主线交付为准。
+
+- `master@28cc4acaee`，1535 的 `18e1751adb` 等价重放到 `48f2b6f0ec`，再叠加 1533 的 `93c094d27a` → `e5946ff7c9`、`a3735e3e69` → `d53e7bc8d884787b946f26316d35f51ff9090870`。9 + 2 项 range-diff 全等，分段核二进制补丁逐字节未变。两树同版、缓存和 SDK 各自独立，未取用另一案的临时文件。
+- 两树再同步 `e0aca3a19ffa19bf4c265d8c4d051a31bcaf00f2`，仅加 1535 两个资源用例的 CLI 原生验证并核与 B4 同一 ABC。三代制备的源码、锁和工具输入相同。
 
 ## 10. 待澄清事项
 
