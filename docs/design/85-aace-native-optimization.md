@@ -4,7 +4,9 @@
 
 ## 1. 优化谁，量什么
 
-[M7 自举](../guides/m7-bootstrap-signoff-checklist.md)和 [M8 净仓候选](../guides/m8-candidate-signoff-checklist.md)已经在 Spark 签收，且与性能线独立。两次签收均未验证本批候选。以 [Design 78 的分工](78-v06-aace-and-product-architecture.md#ace-impl)为准，后续由 Auto 持有语言级决策，保留能脱离 RACE 源码前端运行的 Rust 机器后端。只在 Spark Linux ARM64 立项。跨端验收、切换和删除旧主体仍由 [M8.5](strategy/v06-m85-delivery-roadmap.md)负责。
+桌面应用的受检语义、静态装配和 AA2R 对齐见 [Design 78 §5.1](78-v06-aace-and-product-architecture.md#desktop-parity)。下表计量原生工具链，桌面首绘、事件、宿主与持久化开销按[真实应用路线](strategy/v06-m9-m13-delivery-roadmap.md#desktop-parity)单列。
+
+[M7 自举](../guides/m7-bootstrap-signoff-checklist.md)和 [M8 净仓候选](../guides/m8-candidate-signoff-checklist.md)已经在 Spark 签收，且与性能线独立。两次签收均未验证本批候选。以 [Design 78 的分工](78-v06-aace-and-product-architecture.md#ace-impl)为准，后续由 Auto 持有语言级决策，保留能脱离 RACE 源码前端运行的 Rust 机器后端。只在 Spark Linux ARM64 立项。跨端双轨验收归 [M8.5](strategy/v06-m85-delivery-roadmap.md)，正式切换和删除旧主体按 [Design 78](78-v06-aace-and-product-architecture.md#desktop-parity) 后置。
 
 | 要回答的问题 | 真实生产者和终点 | 可以认领的结果 |
 |---|---|---|

@@ -1,5 +1,7 @@
 # 共享A2X与HIR→Rust实施战略
 
+> **2026-12-30 · AA2R 桌面扩面提案。** [双轨桌面路线](v06-m9-m13-delivery-roadmap.md#desktop-parity)跟踪全量工程、表达式与服务一致性、Rust 增量编译和产物体积。[语义归属](../78-v06-aace-and-product-architecture.md#desktop-parity)区分 AA2R 发射与 AutoUI 宿主生成。
+
 > **2026-12-13 · v0.6 联合路线。** [联合 M7](aac-delivery-roadmap.md#v06-m7)将 AA2R 与 AAC、AAV 同列为必交。以受检 HIR 重建生成器和 Rust 工程，覆盖 provider、资源、独立构建及含自身的恢复包。M8 核 SDK 与发行物不依赖原 Rust 发射器。其他 A2X 可以继续使用独立的 Rust 实现。旧版次已取代。
 
 > **2026-11-02最新M2目标**：[M2合同r2](../../plans/reports/ace-replacement-first-m2-contract-2026-11-02.md)要求补全ACE并接管旧AutoVM/A2X所有现有应用、目标和入口，M2结束完成旧实现disable。C为M1第二验证目标；旧Python/JS/TS/Godot等实际目标仍须在M2由新provider接管，不能调用旧AST emitter兜底或只Rust/C绿就收口。旧M4产品迁移/退役义务并入M2，M3/M4未来新增扩展暂不规划；既有M1及在途合同保持。
