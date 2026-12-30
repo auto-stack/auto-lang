@@ -1,3 +1,19 @@
+## D-1532-01 · Spark 主检出 `fixed-tests.py all` 3 项既非 PLAN-1532 触面导致的前置失败（OPEN，2026-12-30，PLAN-1532 Station E 登记）
+
+在 `auto-lang@cb0a036d0a5a5a06720e992f0a5eacd1c185b3f2` 上执行 Spark ARM64 主检出单实例 `fixed-tests.py all`（`208.148s`）共 **32/35 组 PASS**（`infra-meter` `NOT_APPLICABLE`），下列 3 项失败均不涉及 `PLAN-1526`/`PLAN-1531`/`PLAN-1532` 改动文件，按诚实边界保留 `OPEN`、未作静默豁免或改绿：
+
+- **`a2r-std`（121/122）**：`fs::plan1413_fs_tests::file_identity_distinguishes_same_bytes_same_mtime_recreate`（`crates/a2r-std/src/fs.rs:1195`）——Linux ext4 在同一毫秒内 unlink+recreate 复用了 inode `1bc4736` 与时间戳 `6b34ab75:ebb1f32`。
+- **`auto-test-cases`（32/46）**：两处既有的过期固定 SHA-256 常量——`crates/core/src/source/mod.rs`（`aac_baseline`，9 例：期望 `A1CD2F97B0339B95`，实际 `450b2bad9d37b515...`）与 `docs/specs/ace-migration/m2-metaprogramming.md`（`obligation_ledger`，5 例：期望 `5add4013b1c982ba`，实际 `a74010ab320ef973`）。
+- **`web-delivery-controls`（18/19）**：`test_combined_migration_requires_all_current_passes`——Spark 本地 git 对象库缺少历史提交 `e45399a633a1dcf74f70943cf2d2c663791589a6`（Windows 存在）。
+
+owner：`a2r-std` / `auto-test-cases` / Spark 仓历史维护方。关闭条件：修正 ext4 同毫秒 inode 复用测试假设、在对应所属计划刷新或对齐过期摘要常量、将缺失历史提交对象同步至 Spark 后，在 Spark 复跑 `fixed-tests.py all` 达到 35/35。
+
+## D-1532-02 · `ace-abi__test_conformance` 在无 `rustc` 的 Aunix 来宾内仅 1/10 可脱机运行（OPEN，2026-12-30，PLAN-1532 Station D 登记）
+
+`3162a96650` 修复后，`ace-abi --test conformance` 的 Linux x64 交叉编译 0 错误，`ace-abi__lib_ace_abi` 在 VMware Aunix x64 实跑 **3/3 PASS**，`v02_regex_match_a2r` 通过 **1/10**；其余 9/10 在无 `rustc` 的 Aunix 来宾内无法脱机通过：2/10 需调用宿主 `rustc`，7/10 试图写入编译期固化的 `CARGO_MANIFEST_DIR/../../target/p1195_*` 并触发 `PermissionDenied`。
+
+owner：`ace-abi` 测试夹具维护方。关闭条件：将临时输出目录改为可重定位路径（`AUTO_PLAN_ARTIFACTS` / `TEMP`），并为无 `rustc` 来宾二进制清晰门控宿主 `rustc` 用例。
+
 ## D-1435-01 · `ace-syntax-grammar` 多子步 `opt`/`many` 静默截断与 `FirstSets` 忽略可空前缀（CLOSED，2026-12-23，PLAN-1436）
 
 `crates/syntax-grammar/src/lib.rs:1062-1071` 在解析多子步 `opt { a b c }` / `many { a b c }` 时仅保留最后一个子节点 `c`；`crates/syntax-runtime/src/parse/mod.rs:274-348` `FirstSets::compute` 未穿透 `opt`/`many` 可空前缀，且零子可空规则在 pending trivia 之后分配 epsilon 节点会触发 `leaf gap/overlap`。Wave VII-C 全部 7 套语法已通过单子步规则抽离、非空辅助规则与显式前缀分支干净规避。owner：`ace-syntax-grammar` / `ace-syntax-runtime`。

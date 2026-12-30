@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1532
-status: drafting
+status: archived
 feature_name: m85-final-closure-and-dual-track-signoff
 author: [Antigravity]
 created_at: 2026-12-30
@@ -13,7 +13,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-ac/aac-service-boundary, auto-ac/aac-certification, auto-ac/aac-source-frontend]
-current_step: 0
+current_step: 6
 total_steps: 6
 ---
 
@@ -115,16 +115,40 @@ total_steps: 6
 
 ## 8. 执行步骤
 
-- [ ] T-01（work，AC-01）在 Windows `lang-1532` 专树修复 `crates/av/tests/plan1398_dynamic_scalar.rs:459`、`ace-abi` conformance Linux x64 `cfg` 及 `auto-parser-auto.elf` 默认 8 MiB 栈 `SIGSEGV`；跑通 Windows 对应测试并完成 Linux x64 交叉构建。
-- [ ] T-02（work，AC-02）在 `auto-ui` 独立专树修复 `crates/autographics-auto-driver/Cargo.toml:55-59` 与 `a2r_world.rs` 的 Linux x64 依赖门控，交叉编译通过并交付明确提交 SHA。
-- [ ] T-03（work，依赖 T-01、T-02，AC-03）重打包并校验同版 `x64-app-bundle`，在 VMware Aunix x64 完成 `D-03`、`D-04` 与 `D-01` 三次重启循环，签发并校验 `station-d-vmware-receipt.json`。
-- [ ] T-04（work，依赖用户关闭 ToDesk，AC-04）在 Windows 原生桌面重跑 `C-10` `SendInput` 13/13 并记录真实收据，更新 `station-c-windows-final.json`。
-- [ ] T-05（work / review，依赖 T-01～T-04，AC-04、AC-05）在 Spark 同步最终提交，运行 ARM64 门禁，完成 `PLAN-1526`/`PLAN-1531` 独立复审与归档，重签 `windows-cd-handoff-manifest.json` 并通过 C/D 收据最终校验。
-- [ ] T-06（review / merge，依赖 T-05，AC-05、AC-06）在 Spark 主检出单实例运行 `fixed-tests.py all`，校验 A+B+C+D 四站同版收据及 RACE/手写源码守恒，打标 `v0.6-M8.5`，更新路线图与手册，归档 `PLAN-1532` 并清理专树。
+- [✅] T-01（work，AC-01）在 Windows `lang-1532` 专树修复 `crates/av/tests/plan1398_dynamic_scalar.rs:459`、`ace-abi` conformance Linux x64 `cfg` 及 `auto-parser-auto.elf` 默认 8 MiB 栈 `SIGSEGV`；跑通 Windows 对应测试并完成 Linux x64 交叉构建。
+- [✅] T-02（work，AC-02）在 `auto-ui` 独立专树修复 `crates/autographics-auto-driver/Cargo.toml:55-59` 与 `a2r_world.rs` 的 Linux x64 依赖门控，交叉编译通过并交付明确提交 SHA。
+- [✅] T-03（work，依赖 T-01、T-02，AC-03）重打包并校验同版 `x64-app-bundle`，在 VMware Aunix x64 完成 `D-03`、`D-04` 与 `D-01` 三次重启循环，签发并校验 `station-d-vmware-receipt.json`。
+- [✅] T-04（work，依赖用户关闭 ToDesk，AC-04）在 Windows 原生桌面重跑 `C-10` `SendInput` 13/13 并记录真实收据，更新 `station-c-windows-final.json`。
+- [✅] T-05（work / review，依赖 T-01～T-04，AC-04、AC-05）在 Spark 同步最终提交，运行 ARM64 门禁，完成 `PLAN-1526`/`PLAN-1531` 独立复审与归档，重签 `windows-cd-handoff-manifest.json` 并通过 C/D 收据最终校验。
+- [✅] T-06（review / merge，依赖 T-05，AC-05、AC-06）在 Spark 主检出单实例运行 `fixed-tests.py all`，校验 A+B+C+D 四站同版收据及 RACE/手写源码守恒，打标 `v0.6-M8.5`，更新路线图与手册，归档 `PLAN-1532` 并清理专树。
 
 ## 9. 复审记录
 
 - 2026-12-30 · stage: new · PLAN-1532 r1 · outcome: pass（Spark 取号起草）· 基面 `auto-lang` Spark `master@f5072afbf7`（已包含 `origin/master@21f77a3c35` 及 10 个 `PLAN-1520` 文档提交）；Spark 既有未提交 `crates/auto-host-runtime/src/host_runtime/time_shims.rs` 未触碰。待用户确认后进入 T-01～T-06 执行。
+
+- 2026-12-30 · stage: review/merge · PLAN-1532 · outcome: pass（四站 A+B+C+D 全通，已打标 `v0.6-M8.5` 并归档；诚实登记非本案前置债 `D-1532-01` 与来宾脱机限制 `D-1532-02`）
+  - **代码与跨仓落地**：
+    - `auto-lang` `master@cb0a036d0a5a5a06720e992f0a5eacd1c185b3f2`：`3162a96650`（修复 `crates/av/tests/plan1398_dynamic_scalar.rs` 现行 `AAPCS64+ViewText` 断言与 `Callback{ctx:false}` `noescape=true` 拒控、`crates/abi/tests/cases/resource_recovery.rs` 增 `#![cfg(windows)]`、`aa2r/core/rust_emit.at` `emit_main_entry_rs` 在 `entry_mode == 1` 启动 64 MiB 工作线程 `aa2r-main` 修复 Linux 默认 8 MiB 栈 `SIGSEGV`）及 `cb0a036d0a`（`scripts/m85_cd_windows_handoff.py` 改为从 Station B 收据读取冻结 `auto_os_distro_commit` `dba24061a4...`）。
+    - `auto-ui` `origin/master@9f4b22b56f20f24a7c9a2d38013f8eec62136895`（`fix-m85-linux-x64-driver`）：为 `authoring/play.rs:2` 与 `authoring/play/execution.rs:5` 的 `a2r_world` 补 `#[cfg(windows)]`，并将 `autographics-prototype/src/renderer/device.rs:102` 改为 `wgpu::Instance::new(&wgpu::InstanceDescriptor::from_env_or_default())`。
+    - 锁定外部基线：`auto-parser@ec94e23571cce8c454720160e29eb6a81109a027`、`auto-os-distro@dba24061a4...`。
+  - **Spark 交接清单重签（`spark-805f`, `192.168.68.16`）**：
+    - 重签 `windows-cd-handoff-manifest.json`（SHA-256 `6aade6e6f003815b667698ae163a899e10f6673edcd11fe467e3d50bc3ee4522`，`repos=10+1`、`C=12`、`D=9`、`symlinks=0`，验证 8 份上游 Station A/B 收据与 5/5 盘上手写语法源码未改）；`--validate-handoff` **PASS（0 违例）**。
+  - **最终交接包 `x64-app-bundle-final`（`cb0a036d0a`）**：
+    - 由两阶段 64 MiB 栈 `win-seed-final`（`0c61258a73c0431881fe528095c8002c0ddd8d75db3c2963fe8828db812db088`）制备；`bundle-manifest.json` SHA-256 `3f55d32e450143cbbc4f926ce6327f839fa37379ac806b4684a2648b702fa734`；`verify_elf_bundle.py --machine EM_X86_64` **PASS**（104 文件、17 个 `EM_X86_64` ELF、0 符号链接、0 宿主路径）。
+  - **Station C（Windows x64）— PASSED（0 违例）**：
+    - `C-10` 原生 `SendInput` `desktop298-sendinput-1532-r3` 单轮 **13/13 PASS**（14s，退出 0，`sendinput_full_pass=true`，`diagnostic_only=false`，4 组像素比对差均为 0；摘要 SHA-256 `454ec52cda16e6645ada35bd205b4d086a2a85f51076e73f882cef3f962bb286`）。
+    - `station-c-windows-final.json`（SHA-256 `1f02940d80a464e2082d244b805fad7a176b8528247785042b005f04743efe24`，`C-01..C-12` 全部 `PASSED`，`passed=true`，`station_d_authorized=true`）；Windows 与 Spark 双端 `--validate-c-receipt` **PASS（0 违例）**。
+  - **Station D（VMware Aunix x64, `visus@192.168.29.131`）— PASSED（0 违例）**：
+    - `D-01`：`cold/reopen/fresh` 三次重启循环（`15f3357e...`、`63f5b6cc...`、`3fd017c4...`），UTF-8 哨兵 `2880c2a3...` 保留，`3×18 = 54/54` `env -i` 实跑全过（`LIVE_ALLOCS=0`）。
+    - `D-02`：`104/104` SHA-256 校验与 `18/18` `env -i` 通过，`17/17` `EM_X86_64`，0 符号链接，synthetic `EM_AARCH64` 与真实 Windows MZ PE 均拒绝（`Errno 8`）。
+    - `D-03`：**默认 `ulimit -s 8192`** 下 `auto-parser-auto.elf` 8/8 配置、40/40 `.at` 与 Windows PE 100% 逐字节一致（`140.32s`）；M6 SysV FFI **37/37 PASS**；`ace-abi__lib_ace_abi` **3/3 PASS**；`ace-abi__test_conformance` Linux x64 交叉编译 0 错误（无 `rustc` 来宾内 1/10 通过 `v02_regex_match_a2r`，余 9/10 因宿主 `rustc` 或硬编码 `CARGO_MANIFEST_DIR/../../target/p1195_*` 权限拒绝，已诚实登记为 `D-1532-02`）。
+    - `D-04`：**默认 `ulimit -s 8192`** 下 live COSMIC Wayland（`WGPU_BACKEND=vulkan` + `lvp_icd.x86_64.json`）`age_renderqueue direct camera.at` 双轨实测：RACE（`race/ace-av`）与 AACE（`aace-checked/ace-av`，`m4ce_witness=true`，`CameraProbe`）均存活 `RC=124`、0 stderr、`frame-0` 逐字节一致（`scene_png_sha256=5426390b...`，`window_target_sha256=a94458da...`，`command_sha256=01e03df3...`），篡改身份建窗前拒控（`rc=1`）。
+    - `D-05..D-08`：18/18 + 3 负控（`[3,4,2]`）、Unix socket `SIGKILL` 恢复、原子升级/回退保留 UTF-8（`a89dee5c...`，0 符号链接）、无开发目录迁移与缓存故障注入全过。
+    - `station-d-vmware-receipt.json`（SHA-256 `e9d87bb746c20adfd29316a939f2c132f58b5a9e780acda2ccd6a168b820c649`）；Windows 与 Spark 双端 `--validate-d-receipt` **PASS（0 违例）**。
+  - **Station E（Spark ARM64 `cb0a036d0a`）**：
+    - 受影响 ARM64 门禁全过：`aace-module-dependencies.py --check --check-m8-isolation`（0 违例）、`test_m85_cde_readiness.py`（10/10）、`test_m85_dual_track_gate.py`（PASS）、`cargo check -p ace-abi --test conformance`（0 错误）、`cargo test -p ace-abi --lib`（PASS）、`cargo test -p ace-a2x-python --test branch_ownership_1531`（10/10）。
+    - 主检出单实例 `fixed-tests.py all`（`208.148s`）：**32/35 组 PASS**（`infra-meter` `NOT_APPLICABLE`），余 **3 项既非 PLAN-1532 触面的前置失败**已诚实登记至 `KNOWN-DEBT-AND-RISKS.md` `D-1532-01`（`a2r-std` 121/122、`auto-test-cases` 32/46、`web-delivery-controls` 18/19）。
+    - 按 2026-12-29 用户裁定保留 `default_product_impl = "RACE"`、5 份盘上手写语法源码 0 字节未改，打标 `v0.6-M8.5`；所有无关 WIP（Spark `crates/auto-host-runtime/src/host_runtime/time_shims.rs`、Spark `auto-ui` `spark-desktop-parity`、Windows `D:/autostack/auto-lang/rust/`、Windows 脏 `D:/autostack/auto-ui`）零触碰。
 
 ## 10. 待澄清事项
 

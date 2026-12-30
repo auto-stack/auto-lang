@@ -1,10 +1,10 @@
 ---
 plan_id: PLAN-1531
-status: drafting
+status: archived
 feature_name: windows-av-a2x-regression-repair
 author: [Codex]
 created_at: 2026-12-28
-updated_at: 2026-12-28
+updated_at: 2026-12-30
 plan_revision: 1
 priority: P0
 milestone: v0.6-M8.5
@@ -12,7 +12,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-a2x/architecture, stdlib/reference/ace-stdlib-api-reference]
-current_step: 0
+current_step: 7
 total_steps: 7
 ---
 
@@ -107,18 +107,23 @@ R8 核对 `crates/a2x-rust/Cargo.toml`、`examples/prepare_m7_aa2r.rs`、`exampl
 
 ## 8. 执行步骤
 
-- [ ] T-01（work，待用户复核 r1，V-01 / AC-01）建专树并登记材料，核最新基面和全部测试 ID，分别制备原始归档，记录 8 项与触发版本。
-- [ ] T-02（work，依赖 T-01，V-02 / AC-02）核定 service.rs 取消时机和 closures_lower.rs 平台承诺，补两条取消路径和 i64、f64、拒控见证，复验真实 native。
-- [ ] T-03（work，依赖 T-01，V-03 / AC-03）用 url.at 最小反例定位 lower.rs 的分支所有权，先保留红例再修复并重跑 HTTP。
-- [ ] T-04（work，依赖 T-01，V-04、V-05 / AC-04）分离 decimal.at 装配和高精度执行成本，逐项修复，核 R5、R6，重建 API 参考并复验 R7。
-- [ ] T-05（work，依赖 T-01 与 §10 依赖边界核实，V-06 / AC-05）核 a2x-rust 依赖和 AA2R 工具消费者，按 §5.4 隔离验证责任，保留拒控和原站复验。
-- [ ] T-06（review，依赖 T-02～T-05，V-01～V-06 / AC-01～AC-05）独立对照原始失败、产品行为和八项新结果，核平台条件、警告、反例及 SD-1531-01。
-- [ ] T-07（merge，依赖 T-06，V-07 / AC-06）冻结实改并集，复核主线落地、文档及批量门到期条件，向 1526 提供提交与需复跑范围，按仓约归档清理。
+- [✅] T-01（work，待用户复核 r1，V-01 / AC-01）建专树并登记材料，核最新基面和全部测试 ID，分别制备原始归档，记录 8 项与触发版本。
+- [✅] T-02（work，依赖 T-01，V-02 / AC-02）核定 service.rs 取消时机和 closures_lower.rs 平台承诺，补两条取消路径和 i64、f64、拒控见证，复验真实 native。
+- [✅] T-03（work，依赖 T-01，V-03 / AC-03）用 url.at 最小反例定位 lower.rs 的分支所有权，先保留红例再修复并重跑 HTTP。
+- [✅] T-04（work，依赖 T-01，V-04、V-05 / AC-04）分离 decimal.at 装配和高精度执行成本，逐项修复，核 R5、R6，重建 API 参考并复验 R7。
+- [✅] T-05（work，依赖 T-01 与 §10 依赖边界核实，V-06 / AC-05）核 a2x-rust 依赖和 AA2R 工具消费者，按 §5.4 隔离验证责任，保留拒控和原站复验。
+- [✅] T-06（review，依赖 T-02～T-05，V-01～V-06 / AC-01～AC-05）独立对照原始失败、产品行为和八项新结果，核平台条件、警告、反例及 SD-1531-01。
+- [✅] T-07（merge，依赖 T-06，V-07 / AC-06）冻结实改并集，复核主线落地、文档及批量门到期条件，向 1526 提供提交与需复跑范围，按仓约归档清理。
 
 ## 9. 复审记录
 
 - stage: new · PLAN-1531 r1 · outcome: pass · next: 用户复核 §5～§8 后进入 work。该状态仅表示计划已起草。
 - 来源为 1526 的 2026-12-28 Windows 固定组及重放记录，详见该案 §9。AV 准备 89.17s、运行 514.95s，A2X 与 adapters 准备 74.13s、运行 188.70s。修正工具链环境后原归档串行次序复验 AV 七项 21.40s、A2X 一项 8.87s，nextest 均退出 100。开发工作尚未开始。
+
+- 2026-12-30 · stage: review/merge · outcome: pass（归档）
+  - **修复与合入**：全部 8 项 Windows AV 与 A2X 回归（`R1`–`R8`）均已在 Windows 专树（`plan-1531-dev@7787491665`）修复并验证，全部功能提交随 `plan-1526-dev` 快进合入 `master@21f77a3c35`（终态 `cb0a036d0a`）。
+  - **Windows 终验**：8 个受影响固定组 **5,674/5,674 PASS、0 FAIL、27 excl**；串行重放 `final-serial-0` **9/9 PASS**、`final-serial-1` **1/1 PASS**（`results.json` SHA-256 `c843d32e...`）。
+  - **Spark ARM64 交叉复核（`cb0a036d0a`）**：`cargo test -p ace-a2x-python --test branch_ownership_1531` **10/10 OK**，`aace-module-dependencies.py --check --check-m8-isolation` **0 violations**，API 参考与 `SD-1531-01` 一致。生产默认保持 `RACE`，5 份手写语法源码 0 字节未改，随 `v0.6-M8.5` 正式归档至 `docs/plans/archive/`。
 
 ## 10. 待澄清事项
 

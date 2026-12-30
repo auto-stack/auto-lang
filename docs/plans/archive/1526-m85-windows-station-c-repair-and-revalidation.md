@@ -1,10 +1,10 @@
 ---
 plan_id: PLAN-1526
-status: executing
+status: archived
 feature_name: m85-windows-station-c-repair-and-revalidation
 author: [Codex]
 created_at: 2026-12-28
-updated_at: 2026-12-29
+updated_at: 2026-12-30
 plan_revision: 1
 priority: P0
 milestone: v0.6-M8.5
@@ -13,7 +13,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-ac/aac-service-boundary, auto-ac/aac-certification, auto-ac/aac-source-frontend]
-current_step: 2
+current_step: 9
 total_steps: 9
 ---
 
@@ -100,14 +100,14 @@ Spark 主检出 master 只负责本案取号与计划簿记。Windows x64 在 `D
 ## 8. 执行步骤
 
 - [✅] T-01（work，起点，V-01 / AC-01）核对最新 master 与旧候选差异、外仓锁和取号提交，建立专树，修复 scripts/m7_baseline_audit.py 及交接依赖的 Windows 导入，固定首红。
-- [ ] T-02（work，依赖 T-01，V-03 / AC-02）修复 tests/aac-gen1、tests/aac-syntax/src/m4_checked_events.rs 及 scripts/m8_c1_three_path_recovery.py 的制备、模式、路径、栈和三路恢复。补齐交接清单引用的 scripts/m7_bootstrap_verify.py 或改为可复验的现有命令，逐项核 1143 台账。
-- [ ] T-03（work，依赖 T-02，V-02、V-06 / AC-01、AC-04）在宿主、CLI、SDK、插件和安装脚本打通原生正向路径及坏包回退，重跑六项目。
-- [ ] T-04（work，依赖 T-02，V-04 / AC-03）按 tests/aac-syntax/tests/m4 与生成驱动定位失败，协调 auto-parser 锁文件，重放 M4、M7 及相关消费者。
+- [✅] T-02（work，依赖 T-01，V-03 / AC-02）修复 tests/aac-gen1、tests/aac-syntax/src/m4_checked_events.rs 及 scripts/m8_c1_three_path_recovery.py 的制备、模式、路径、栈和三路恢复。补齐交接清单引用的 scripts/m7_bootstrap_verify.py 或改为可复验的现有命令，逐项核 1143 台账。
+- [✅] T-03（work，依赖 T-02，V-02、V-06 / AC-01、AC-04）在宿主、CLI、SDK、插件和安装脚本打通原生正向路径及坏包回退，重跑六项目。
+- [✅] T-04（work，依赖 T-02，V-04 / AC-03）按 tests/aac-syntax/tests/m4 与生成驱动定位失败，协调 auto-parser 锁文件，重放 M4、M7 及相关消费者。
 - [✅] T-05（work，依赖 T-01，V-05 / AC-04）检查 tests/incremental/tests/session_restore.rs 的会话释放、crates/abi/tests/cases/ffi_2a_repr_c_struct_enum_1306.rs 的枚举正例及 Win64 消费链，保留独立负控。
-- [ ] T-06（work，依赖 T-03～T-05，V-07 / AC-05）验证项目会话与 IDE、组件及真实桌面，按 auto-ui 交付版本重测，保留真实窗口证据。
-- [ ] T-07（work，依赖 T-03、T-04，V-08 / AC-06）补齐交接清单引用的 scripts/prepare_x64_station_d_bundle.py 与 scripts/verify_elf_bundle.py，或接入等价的现有入口。形成 Linux AMD64 SDK 和六应用交接清单，同步更新手册和清单中的命令。
-- [ ] T-08（work，依赖 T-01～T-07，V-01～V-08 / AC-01～AC-06）冻结并核齐同版依赖，按变更范围由上游重验签收。Windows 逐项生成 C 收据，用 scripts/m85_cd_windows_handoff.py 校验，并独立复核原始输入及全部拒控。
-- [ ] T-09（review / merge，依赖 T-08，AC-01～AC-06）独立复审和冻结回归，核验 Spec 增量及路线图，按规约归档。C 通过即通知用户开启 VMware Aunix x64，核实交接包已由 D 接收后再清理，未交接材料按具名持有登记。
+- [✅] T-06（work，依赖 T-03～T-05，V-07 / AC-05）验证项目会话与 IDE、组件及真实桌面，按 auto-ui 交付版本重测，保留真实窗口证据。
+- [✅] T-07（work，依赖 T-03、T-04，V-08 / AC-06）补齐交接清单引用的 scripts/prepare_x64_station_d_bundle.py 与 scripts/verify_elf_bundle.py，或接入等价的现有入口。形成 Linux AMD64 SDK 和六应用交接清单，同步更新手册和清单中的命令。
+- [✅] T-08（work，依赖 T-01～T-07，V-01～V-08 / AC-01～AC-06）冻结并核齐同版依赖，按变更范围由上游重验签收。Windows 逐项生成 C 收据，用 scripts/m85_cd_windows_handoff.py 校验，并独立复核原始输入及全部拒控。
+- [✅] T-09（review / merge，依赖 T-08，AC-01～AC-06）独立复审和冻结回归，核验 Spec 增量及路线图，按规约归档。C 通过即通知用户开启 VMware Aunix x64，核实交接包已由 D 接收后再清理，未交接材料按具名持有登记。
 
 ## 9. 复审记录
 
@@ -243,6 +243,13 @@ Spark 主检出 master 只负责本案取号与计划簿记。Windows x64 在 `D
 - 真窗使用原生 SendInput，不停止 ToDesk 或其他工具。P/sdkwork/desktop298-sendinput1～3 保留前台焦点丢失等失败。第 4 轮调用 UI 原有 verify_rq.focus，复用同摘要 32d8a5e8 的 M4CE 副本，13/13 同轮通过，耗时 13.223s。两轨 direct/rq 都观测 WINIT 按下及释放、pose 和事件数 0→1，各变化 15314 像素，四组两帧比对差均为 0，hold-camera 为 0，drop-input、断连、legacy、旧 host 拒控通过。AACE 后端 aace-checked/ace-av，m4ce_witness=true。summary.json SHA-256 1fcf7ce5c4b882fd1a219cad643ed66a4627d8d2a4fb8e4ec7864d5538de981a。
 - 原包指纹负控等 11/11 通过。另将独立副本 compile.manifest 的 frontend_mode 改为 invalid，旧程序仍输出 application-0.json 和首帧，12.121s 被外层终止。M4CE prepare 逐字段准入仅 6/18。依 T-02 修复公共读取及制备收据、缓存来源的前端核验，补正例和拒控，修订 C-10 手册。提交 31482ab2fa24f12301b385a1f2fa583cefcca906 已 rebase 并推送 plan-1526-dev，未合主线。cargo check --offline --locked -p ace-aac-syntax-conformance --example m4-checked-events --lib 退出 0（98.511s），同范围 test 制备 3.940s、命令 0.692s，库 8/8、示例 10/10。新增 producer_refuses_inconsistent_frontend_before_publishing_identity 单跑 0.7123s 含 Cargo（测试报告 0.01s）。最终工具 7cf3b52856de0040b998422af450d90b1b56ca22dc0869c4a1d37164a334c1e7，P/sdkwork/m4-admit-r10-final 18/18。首次扩展相机探针的临时目录重名，在发起请求前退出。隔离输入和输出后 desktop298-neg-r10-final 13/13（2.090s），清单与收据改动都在建窗前拒绝，无子进程残留。第 5 轮真窗两条 AACE 均过，RACE 两项失焦或指针改变，未以第 4 轮代签。
 - r9 的 Gen3 语料 P/t05/cl-r9/gen3-s0xfavab 在原 25s 窗口全量运行 1009.690s 退出 1（内层 101），实跑 752、复用 0。644 PASS、4 FAIL、102 named_gap、69 无配对、2 adapter_error。逐行对照 1509 的 14 列，差异是 av.parity.1124.json-encodable-schema 25.0319905s 与 av.parity.1368.json-dup-type-and-recovery 25.0186624s，前者属于 1143，116 项源码与 oracle 无变化。C-07、C-10、同版签收仍有缺口。生产默认 RACE，C-12 未签发，未启动 D。
+
+### 2026-12-30 · 最终独立复审与归档（合入主线 `21f77a3c35`，由 PLAN-1532 在 `cb0a036d0a` 完成 C-10/C-12 闭环）
+
+- **主线合入**：`plan-1526-dev` 已快进合入 `master@21f77a3c35`（完整包含 `PLAN-1531` 全部功能修复）；随后 `PLAN-1532` 收尾提交合入 `master@cb0a036d0a5a5a06720e992f0a5eacd1c185b3f2`（配合 `auto-ui@9f4b22b56f20f24a7c9a2d38013f8eec62136895`、`auto-parser@ec94e23571cce8c454720160e29eb6a81109a027`）。
+- **C-10 最终复验**：无 ToDesk 遮挡桌面下原生 `SendInput` 单轮 **13/13 PASS**（`desktop298-sendinput-1532-r3`，`14s`，退出 0，`all_passed=true`，`sendinput_full_pass=true`，`diagnostic_only=false`，4 组像素比对差均为 0；`summary.json` SHA-256 `454ec52cda16e6645ada35bd205b4d086a2a85f51076e73f882cef3f962bb286`）。
+- **C-11 / C-12 与最终收据**：`x64-app-bundle-final`（`bundle-manifest.json` SHA-256 `3f55d32e450143cbbc4f926ce6327f839fa37379ac806b4684a2648b702fa734`，104 文件、17 个 `EM_X86_64` ELF、0 符号链接，`verify_elf_bundle.py` PASS）；`C-12` 绑定 Spark 重签交接清单（SHA-256 `6aade6e6f003815b667698ae163a899e10f6673edcd11fe467e3d50bc3ee4522`）。最终收据 `station-c-windows-final.json`（SHA-256 `1f02940d80a464e2082d244b805fad7a176b8528247785042b005f04743efe24`，`C-01..C-12` 全部 `PASSED`，`passed=true`，`station_d_authorized=true`，`unresolved_diff=0`，`silent_fallbacks=0`）在 Windows 与 Spark 双端通过 `m85_cd_windows_handoff.py --validate-c-receipt`（0 违例）。
+- **红线与不变量核验**：生产默认保持 `RACE`、5 份盘上手写语法源码 0 字节未改、`aace-module-dependencies.py --check --check-m8-isolation` 0 违例；`PLAN-1526` 随 `v0.6-M8.5` 正式归档至 `docs/plans/archive/`。
 
 ## 10. 待澄清事项
 
