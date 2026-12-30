@@ -380,6 +380,92 @@ fn record_str_offsets(module: &MirModule, ty: u32) -> Result<Vec<u32>, MnError> 
     Ok(offs)
 }
 
+/// The static record frames use absolute byte offsets and declaration
+/// order. A nested value occupies its own aligned region, but emits no
+/// pointer or length of its own. Qualify leaf names so a host can rebuild
+/// the shape without inspecting the raw pointer-bearing bytes. A dot cannot
+/// occur in a field identifier. List nodes remain single leaves.
+fn record_leaves(module: &MirModule, ty: u32) -> Result<Vec<(String, u32, u32)>, MnError> {
+    let invalid = || {
+        MnError::Unsupported(
+            "acmod.state.unsupported-carrier",
+            "record exceeds the host field path or layout limits".into(),
+        )
+    };
+    let mut layouts = std::collections::BTreeMap::new();
+    let mut leaves = Vec::new();
+    let mut pending = vec![(String::new(), ty, 0u32, 0u32)];
+    while let Some((name, index, offset, depth)) = pending.pop() {
+        if depth > 64 || leaves.len() >= 65_536 {
+            return Err(invalid());
+        }
+        let Some(MirType::Record(rec) | MirType::RecordView(rec)) =
+            module.types.get(index as usize)
+        else {
+            leaves.push((name, index, offset));
+            continue;
+        };
+        let layout = crate::layout::record_layout(module, index, rec, &mut layouts)?;
+        if rec.fields.is_empty() && depth > 0 {
+            return Err(invalid());
+        }
+        for (field, off) in rec.fields.iter().zip(layout.field_off).rev() {
+            let at = offset
+                .checked_add(u32::try_from(off).map_err(|_| invalid())?)
+                .ok_or_else(invalid)?;
+            if field.name.is_empty() || field.name.contains('.') {
+                return Err(invalid());
+            }
+            let path = if name.is_empty() {
+                field.name.clone()
+            } else {
+                format!("{name}.{}", field.name)
+            };
+            pending.push((path, field.ty, at, depth + 1));
+        }
+    }
+    Ok(leaves)
+}
+
+/// Record state uses a different read-back protocol from a collection
+/// element. Only scalar and text leaves can cross this existing ABI.
+fn state_record_meta(
+    module: &MirModule,
+    ty: u32,
+    size: u32,
+    offsets: &[u32],
+) -> Option<ListElement> {
+    let mut fields = Vec::new();
+    for (name, leaf, offset) in record_leaves(module, ty).ok()? {
+        let t = module.types.get(leaf as usize)?;
+        let (kind, width, type_name) = match t {
+            MirType::Str | MirType::StrView => (ListElemKind::Str, 0, "str"),
+            MirType::I8 | MirType::U8 | MirType::U32 | MirType::Char => {
+                (ListElemKind::Scalar, 4, "int")
+            }
+            _ => {
+                let (width, ty) = scalar_wire_spec(t)?;
+                (ListElemKind::Scalar, width, ty)
+            }
+        };
+        fields.push(ElementField {
+            name,
+            kind,
+            type_name,
+            width,
+            offset,
+        });
+    }
+    (!fields.is_empty()).then(|| ListElement {
+        kind: ListElemKind::Record,
+        type_name: "record",
+        width: size,
+        record_size: size,
+        str_offsets: offsets.to_vec(),
+        fields,
+    })
+}
+
 /// Whether a list element shape can cross the root cell and the host
 /// read-back protocol (Design 66 §3/§4): scalar, owned `str`, or a record whose
 /// leaves are those. Anything else is a named rejection.
@@ -630,14 +716,7 @@ fn root_layout(
             let l = crate::layout::record_layout(module, global.ty, r, &mut record_layouts)?;
             let size = (l.size as u32).max(1);
             let str_offsets = record_str_offsets(module, global.ty)?;
-            let record = list_element_meta(module, global.ty).ok().filter(|meta| {
-                meta.kind == ListElemKind::Record
-                    && !meta.fields.is_empty()
-                    && meta
-                        .fields
-                        .iter()
-                        .all(|f| matches!(f.kind, ListElemKind::Scalar | ListElemKind::Str))
-            });
+            let record = state_record_meta(module, global.ty, size, &str_offsets);
             cells.push(CellSlot {
                 offset: at,
                 width: size,
@@ -2663,9 +2742,11 @@ pub fn record_param_spec(
         .map_err(|e| MnError::Backend(format!("record param layout: {e:?}")))?;
     let descs = crate::collections_layout::descriptors(module)?;
     let mut fields = Vec::with_capacity(r.fields.len());
-    for (idx, field) in r.fields.iter().enumerate() {
-        let offset = rec_layout.field_off[idx] as u32;
-        let Some(ft) = module.types.get(field.ty as usize) else {
+    let Ok(leaves) = record_leaves(module, param_ty) else {
+        return Ok(None);
+    };
+    for (name, leaf, offset) in leaves {
+        let Some(ft) = module.types.get(leaf as usize) else {
             return Ok(None);
         };
         let kind = if let Some((width, type_name)) = scalar_wire_spec(ft) {
@@ -2673,7 +2754,7 @@ pub fn record_param_spec(
         } else if matches!(ft, MirType::Str | MirType::StrView) {
             RecordParamFieldKind::Str
         } else if let MirType::List(l) = ft {
-            let list_desc = descs[field.ty as usize].words();
+            let list_desc = descs[leaf as usize].words();
             let Some(et) = module.types.get(l.elem as usize) else {
                 return Ok(None);
             };
@@ -2717,7 +2798,7 @@ pub fn record_param_spec(
             return Ok(None);
         };
         fields.push(RecordParamField {
-            name: field.name.clone(),
+            name,
             offset,
             kind,
         });
@@ -3824,6 +3905,69 @@ mod tests {
         mir.types = types;
         mir.globals = globals;
         mir
+    }
+
+    #[test]
+    fn nested_state_and_message_share_aligned_leaf_offsets() {
+        let record = |name: &str, fields| {
+            MirType::Record(RecordTypeRef {
+                owner_module: "model".into(),
+                name: name.into(),
+                fields,
+            })
+        };
+        let field = |name: &str, ty| MirFieldDef {
+            name: name.into(),
+            ty,
+        };
+        let mir = module_with(
+            vec![
+                MirType::I32,
+                MirType::Str,
+                record("Row", vec![field("title", 1), field("n", 0)]),
+                record(
+                    "Page",
+                    vec![field("id", 0), field("first", 2), field("last", 2)],
+                ),
+                MirType::Fn(ace_av_core::mir::FnSig {
+                    params: vec![3],
+                    result: 0,
+                }),
+            ],
+            vec![MirGlobal {
+                name: "page".into(),
+                ty: 3,
+                mutable: true,
+            }],
+        );
+        let expected = [
+            ("id", 0),
+            ("first.title", 8),
+            ("first.n", 20),
+            ("last.title", 24),
+            ("last.n", 36),
+        ];
+        let state = layout(&mir).unwrap();
+        let cell = state.cells[0].record.as_ref().unwrap();
+        assert_eq!(cell.record_size, 40);
+        assert_eq!(cell.str_offsets, [8, 24]);
+        assert_eq!(
+            cell.fields
+                .iter()
+                .map(|f| (f.name.as_str(), f.offset))
+                .collect::<Vec<_>>(),
+            expected
+        );
+        let param = record_param_spec(&mir, 4).unwrap().unwrap();
+        assert_eq!(param.record_size, cell.record_size);
+        assert_eq!(
+            param
+                .fields
+                .iter()
+                .map(|f| (f.name.as_str(), f.offset))
+                .collect::<Vec<_>>(),
+            expected
+        );
     }
 
     #[test]
