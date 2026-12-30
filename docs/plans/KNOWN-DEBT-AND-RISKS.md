@@ -8658,3 +8658,16 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 
 - [yield-close.case.ad 的 borrow-mut-prefix](../../crates/auto-lang/test/cases/language/14_generators/yield-close.case.ad#L950) 在 [1535](1535-m9-borrow-move-consistency.md) 发现。Spark 签收 SDK 1510 与 1535 的 it08 独立编译均为 4217 B，ABC SHA-256 `813b5d1f29407e8b14b6b78a0e05e35e27de38e50188245c07ff89aa89a62eca`。同一 ABC 用语料执行器 `abc-av-run` 得 42。两个 SDK 由同一候选 CLI 执行，AAV 都在第 86 步 `av.trap.unsupported`，零存活，静态构建都在桥准入报 `bridge.capability`，未进入链接。此处单列 AAV 与原生差异，不计为产品通过。
 - 由 AAV、AAC 原生桥与 CLI 负责人分别核执行指令、声明表和类型闭包推导。关闭需同源 ABC 在 AAV、受检原生、语料执行器三端均得 42，零资源泄漏，保留实际能力不匹配、跨 yield 和借用逃逸拒绝。1535 的同步检查及生成器交接修复不改变本项验收条件。
+
+## D-1535-02 · 借用嵌套资源记录时只读标量的原生投影（OPEN，2026-12-30）
+
+- [1535](1535-m9-borrow-move-consistency.md) 扩查时在 Spark 用 1510 签收 SDK 与 it10 从新缓存分别 check、run、build --verify-run。下列四行原文加空行，check 均 clean，均生成 725 B ABC，SHA-256 `39fb8ac4474f9b889219d5d6ccf43d7c11fd77943844bfe50279f7036b5c9d2d`。AAV 均得 42，零存活。原生桥均在 `77..82` 报 `mir.ownership-required`，将读取路径的中间字段当作按值提取资源。未签原生通过。
+
+```auto
+type A { n int; s Str }
+type Boxed { item A }
+fn wrap(x Boxed) int { return x.item.n }
+fn main() int { let a = A { n: 21, s: "text".clone() }; let x = wrap(Boxed(a.move)); return x + 21 }
+```
+
+- 归 AAC MIR 投影和原生桥负责人。关闭需原操作保持只读视图、零所有权转移，两端均得 42 且零存活，同时直接返回 `x.item`、经局部转存再返回仍须在前端拒绝。后两项属于 1535 的拥有位置检查，在本案单测。
