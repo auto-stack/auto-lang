@@ -8116,7 +8116,7 @@ pub fn desugar_assemble(src List<List<int>>, lo int, hi int, edits List<List<int
     return out
 }
 
-pub fn desugar_assemble_bytes(src List<List<int>>, lo int, hi int, edits List<List<int>>, arena List<List<int>>, mod_extras List<List<int>>, extras_arena List<List<int>>, mod_id int, out List<List<int>>) bool {
+pub fn desugar_assemble_bytes(src List<List<int>>, lo int, hi int, edits List<List<int>>, arena List<List<int>>, mod_extras List<List<int>>, extras_arena List<List<int>>, mod_id int, out List<List<int>>, origins List<List<int>>) bool {
     var cursor = lo
     var i = 0
     let n = paged_len(edits) / edit_stride()
@@ -8129,6 +8129,12 @@ pub fn desugar_assemble_bytes(src List<List<int>>, lo int, hi int, edits List<Li
         if (start > hi || (start == hi && (end > hi || hi < paged_len(src)))) { break }
         if (start < cursor || end < start || end > hi) { return false }
         append_paged_slice(out, src, cursor, start)
+        // Coordinates immediately before this splice, local to this module.
+        // Undoing the splices backwards also undoes shifts from earlier rounds.
+        paged_push(origins, mod_id)
+        paged_push(origins, paged_len(out))
+        paged_push(origins, len)
+        paged_push(origins, end - start)
         if (len > 0) { append_paged_slice(out, arena, ofs, ofs + len) }
         cursor = end
         i = i + 1

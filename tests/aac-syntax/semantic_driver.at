@@ -605,7 +605,33 @@ fn cap_granted(cap Str) bool {
     return false
 }
 
-fn observe(pg List<int>, src List<List<int>>, ast List<List<int>>, bases List<List<int>>, roots List<List<int>>, modules List<List<int>>, package_source bool, steps int, ct_deadline i64, firsts List<List<int>>, nullable List<List<int>>) Str {
+// The lowered iterator handle is checked by MIR. Preserve the source
+// use, including the whole original call when its helper is generated.
+// Intervals are half-open and measured in bytes, independently per module.
+fn resource_location(ast List<List<int>>, row int, bases List<List<int>>, origins List<List<int>>) Str {
+    let id = source_id(ast, row)
+    let base = paged_get(bases, id)
+    var lo = start_of(ast, row) - base
+    var hi = end_of(ast, row) - base
+    var i = paged_len(origins)
+    for (i >= 4) {
+        i = i - 4
+        if (paged_get(origins, i) != id) { continue }
+        let at = paged_get(origins, i + 1)
+        if (hi <= at) { continue }
+        let after = at + paged_get(origins, i + 2)
+        let before = at + paged_get(origins, i + 3)
+        if (lo >= after) {
+            lo = lo + (before - after)
+        } else {
+            if (lo > at) { lo = at }
+        }
+        if (hi >= after) { hi = hi + (before - after) } else { hi = before }
+    }
+    return from_int(id) + " " + from_int(lo) + ".." + from_int(hi)
+}
+
+fn observe(pg List<int>, src List<List<int>>, ast List<List<int>>, bases List<List<int>>, roots List<List<int>>, modules List<List<int>>, package_source bool, steps int, ct_deadline i64, firsts List<List<int>>, nullable List<List<int>>, origins List<List<int>>) Str {
     let std_source = append_builtin_std(pg, src, ast, bases, roots, modules, firsts, nullable)
     if (std_source.len() > 0) { return std_source }
     var links = paged_new()
@@ -619,14 +645,14 @@ fn observe(pg List<int>, src List<List<int>>, ast List<List<int>>, bases List<Li
     // fixed 5s flat-era window refuses large sources mid-phase.
     var deadline = started + 5000i64 + paged_len(src).to(i64) * 64i64
     if (ct_deadline > 0i64 && ct_deadline < deadline) { deadline = ct_deadline }
-    return observe_bound(pg, src, ast, bases, roots, modules, links, package_source, ct_deadline, fuel, deadline, false, List<int>.new())
+    return observe_bound(pg, src, ast, bases, roots, modules, links, package_source, ct_deadline, fuel, deadline, false, List<int>.new(), origins)
 }
 
 // Before mutable writeback rewrites the module, use the original syntax
 // to check transfers. Only a resource failure is definitive at this point:
 // constructs requiring expansion must still be checked after reparsing.
 // This pass never publishes a document, globals transcript or executable.
-fn observe_bound(pg List<int>, src List<List<int>>, ast List<List<int>>, bases List<List<int>>, roots List<List<int>>, modules List<List<int>>, links List<List<int>>, package_source bool, ct_deadline i64, fuel List<int>, deadline i64, before_rewrite bool, rejected List<int>) Str {
+fn observe_bound(pg List<int>, src List<List<int>>, ast List<List<int>>, bases List<List<int>>, roots List<List<int>>, modules List<List<int>>, links List<List<int>>, package_source bool, ct_deadline i64, fuel List<int>, deadline i64, before_rewrite bool, rejected List<int>, origins List<List<int>>) Str {
     var declarations = paged_new()
     var uses = paged_new()
     var mappings = paged_new()
@@ -765,7 +791,11 @@ fn observe_bound(pg List<int>, src List<List<int>>, ast List<List<int>>, bases L
             if (document.len() == 0) {
                 let code = errors.get(1)
                 if (before_rewrite && (code == use_after_move_mir_slot() || code == ownership_required_mir() || code == resource_transfer_required() || code == mut_conflict_mir() || code == bind_budget())) { rejected.push(code) }
-                return "ERROR " + diagnostic_name(code) + " " + location(ast, errors.get(0), bases) + diagnostic_stage(code) + "\n"
+                var span = location(ast, errors.get(0), bases)
+                if (code == use_after_move_mir_slot() || code == ownership_required_mir() || code == resource_transfer_required() || code == mut_conflict_mir()) {
+                    span = resource_location(ast, errors.get(0), bases, origins)
+                }
+                return "ERROR " + diagnostic_name(code) + " " + span + diagnostic_stage(code) + "\n"
             }
             if (before_rewrite) { return "" }
             if (caps_stated()) {
@@ -1501,7 +1531,7 @@ fn project(steps int) Str {
             }
             row5 = row5 + 1
         }
-        return observe(pg, src, ast, bases, roots, names, directory.len() > 0, steps, ct_deadline, firsts, nullable)
+        return observe(pg, src, ast, bases, roots, names, directory.len() > 0, steps, ct_deadline, firsts, nullable, paged_new())
     }
     let domains_on = get("AAC1049_DOMAINS")
     if (domains_on == "1") {
@@ -1519,6 +1549,7 @@ fn project(steps int) Str {
     // the static expander understands become ordinary source first (one
     // round: the constructs it expands are not nested in each other).
     let pre_src = paged_new()
+    var origins = paged_new()
     let pre_ast = paged_new()
     let pre_bases = paged_new()
     let pre_roots = paged_new()
@@ -1539,7 +1570,7 @@ fn project(steps int) Str {
             // transfer token. Check the original body before
             // rewriting source positions and call arguments.
             var rejected = List<int>.new()
-            let checked = observe_bound(pg, src, ast, bases, roots, names, bound_links, directory.len() > 0, ct_deadline, origin_fuel, original_deadline, true, rejected)
+            let checked = observe_bound(pg, src, ast, bases, roots, names, bound_links, directory.len() > 0, ct_deadline, origin_fuel, original_deadline, true, rejected, origins)
             if (rejected.len() > 0) { return checked }
             if (!take_step(origin_fuel, original_deadline)) { return "ERROR resource.semantic\n" }
             mode = "mir"
@@ -1553,7 +1584,7 @@ fn project(steps int) Str {
                 var wr_ast = paged_new()
                 var wr_bases = paged_new()
                 var wr_roots = paged_new()
-                let rebuilt = reparse_resource_edits(pg, src, ast, bases, roots, wr_src, wr_ast, wr_bases, wr_roots, firsts, nullable, edits, arena, extras, extra_bytes)
+                let rebuilt = reparse_resource_edits(pg, src, ast, bases, roots, wr_src, wr_ast, wr_bases, wr_roots, firsts, nullable, edits, arena, extras, extra_bytes, origins)
                 if (rebuilt.len() > 0) { return rebuilt }
                 src = wr_src
                 ast = wr_ast
@@ -1570,7 +1601,7 @@ fn project(steps int) Str {
         }
     }
     if (paged_len(roots) > 0 && mode == "mir" && !no_desugar && get("AAC1048_INSTANCES").len() == 0) {
-        let pre = pre_desugar_sources(pg, src, ast, bases, roots, pre_src, pre_ast, pre_bases, pre_roots, steps, firsts, nullable)
+        let pre = pre_desugar_sources(pg, src, ast, bases, roots, pre_src, pre_ast, pre_bases, pre_roots, steps, firsts, nullable, origins)
         if (pre.len() > 0 && pre != "none") { return pre }
         if (pre.len() == 0) {
             if (paged_len(pre_roots) > 0 && caps_stated() && cap_granted("ac.source.cte.scalar/v1")) {
@@ -1581,10 +1612,10 @@ fn project(steps int) Str {
                 let expanded = expand_compile_time(pg, pre_src, pre_ast, pre_bases, pre_roots, names, ct_src, ct_ast, ct_bases, ct_roots, steps, firsts, nullable)
                 if (expanded.len() > 0 && expanded != "none") { return expanded }
                 if (expanded.len() == 0) {
-                    return project_tail(pg, ct_src, ct_ast, ct_bases, ct_roots, names, package.clone(), directory.clone(), mode.clone(), steps, ct_deadline, firsts, nullable, 0)
+                    return project_tail(pg, ct_src, ct_ast, ct_bases, ct_roots, names, package.clone(), directory.clone(), mode.clone(), steps, ct_deadline, firsts, nullable, 0, paged_new())
                 }
             }
-            return project_tail(pg, pre_src, pre_ast, pre_bases, pre_roots, names, package.clone(), directory.clone(), mode.clone(), steps, ct_deadline, firsts, nullable, 0)
+            return project_tail(pg, pre_src, pre_ast, pre_bases, pre_roots, names, package.clone(), directory.clone(), mode.clone(), steps, ct_deadline, firsts, nullable, 0, origins)
         }
     }
     var ct_src = paged_new()
@@ -1595,10 +1626,10 @@ fn project(steps int) Str {
         let expanded = expand_compile_time(pg, src, ast, bases, roots, names, ct_src, ct_ast, ct_bases, ct_roots, steps, firsts, nullable)
         if (expanded.len() > 0 && expanded != "none") { return expanded }
         if (expanded.len() == 0) {
-            return project_tail(pg, ct_src, ct_ast, ct_bases, ct_roots, names, package.clone(), directory.clone(), mode.clone(), steps, ct_deadline, firsts, nullable, 0)
+            return project_tail(pg, ct_src, ct_ast, ct_bases, ct_roots, names, package.clone(), directory.clone(), mode.clone(), steps, ct_deadline, firsts, nullable, 0, paged_new())
         }
     }
-    return project_tail(pg, src, ast, bases, roots, names, package.clone(), directory.clone(), mode.clone(), steps, ct_deadline, firsts, nullable, 0)
+    return project_tail(pg, src, ast, bases, roots, names, package.clone(), directory.clone(), mode.clone(), steps, ct_deadline, firsts, nullable, 0, origins)
 }
 
 fn contains_hash_expr(pg List<int>, ast List<List<int>>) bool {
@@ -1643,7 +1674,7 @@ fn module_has_desugar_edits(edits List<List<int>>, mod_extras List<List<int>>, l
     return false
 }
 
-fn run_desugar_once(pg List<int>, src List<List<int>>, ast List<List<int>>, bases List<List<int>>, roots List<List<int>>, new_src List<List<int>>, new_ast List<List<int>>, new_bases List<List<int>>, new_roots List<List<int>>, steps int, firsts List<List<int>>, nullable List<List<int>>, is_pre bool) Str {
+fn run_desugar_once(pg List<int>, src List<List<int>>, ast List<List<int>>, bases List<List<int>>, roots List<List<int>>, new_src List<List<int>>, new_ast List<List<int>>, new_bases List<List<int>>, new_roots List<List<int>>, steps int, firsts List<List<int>>, nullable List<List<int>>, is_pre bool, origins List<List<int>>) Str {
     var links = paged_new()
     if (!build_child_index(ast, links)) { return "ERROR resource.ast\n" }
     var fuel = List<int>.new()
@@ -1667,10 +1698,10 @@ fn run_desugar_once(pg List<int>, src List<List<int>>, ast List<List<int>>, base
     if (status == sched_singleton_error()) { return "ERROR source.sched-singleton 0 0..0 resolve ordinary task cannot be accessed statically without #[single]\n" }
     if (status == sched_capture_unsupported_error()) { return "ERROR source.closure-capture-unsupported 0 0..0 resolve borrowed parameter cannot cross async suspension\n" }
     if (status != 0) { return "ERROR " + diagnostic_name(status) + "\n" }
-    return reparse_resource_edits(pg, src, ast, bases, roots, new_src, new_ast, new_bases, new_roots, firsts, nullable, edits, arena, mod_extras, extras_arena)
+    return reparse_resource_edits(pg, src, ast, bases, roots, new_src, new_ast, new_bases, new_roots, firsts, nullable, edits, arena, mod_extras, extras_arena, origins)
 }
 
-fn reparse_resource_edits(pg List<int>, src List<List<int>>, ast List<List<int>>, bases List<List<int>>, roots List<List<int>>, new_src List<List<int>>, new_ast List<List<int>>, new_bases List<List<int>>, new_roots List<List<int>>, firsts List<List<int>>, nullable List<List<int>>, edits List<List<int>>, arena List<List<int>>, mod_extras List<List<int>>, extras_arena List<List<int>>) Str {
+fn reparse_resource_edits(pg List<int>, src List<List<int>>, ast List<List<int>>, bases List<List<int>>, roots List<List<int>>, new_src List<List<int>>, new_ast List<List<int>>, new_bases List<List<int>>, new_roots List<List<int>>, firsts List<List<int>>, nullable List<List<int>>, edits List<List<int>>, arena List<List<int>>, mod_extras List<List<int>>, extras_arena List<List<int>>, origins List<List<int>>) Str {
     if (paged_len(edits) == 0 && paged_len(mod_extras) == 0) { return "none" }
     let src_len = paged_len(src)
     var module = 0
@@ -1684,7 +1715,7 @@ fn reparse_resource_edits(pg List<int>, src List<List<int>>, ast List<List<int>>
             continue
         }
         var bytes = paged_new()
-        if (!desugar_assemble_bytes(src, lo, hi, edits, arena, mod_extras, extras_arena, module, bytes) || paged_len(bytes) == 0) { return "ERROR resource.semantic\n" }
+        if (!desugar_assemble_bytes(src, lo, hi, edits, arena, mod_extras, extras_arena, module, bytes, origins) || paged_len(bytes) == 0) { return "ERROR resource.semantic\n" }
         var rows = paged_new()
         let parse_error = source_rows(pg, bytes, module, rows, firsts, nullable)
         if (parse_error.len() > 0) { return parse_error }
@@ -1721,8 +1752,8 @@ fn has_unrewritten_mut_method(pg List<int>, ast List<List<int>>) bool {
     return false
 }
 
-fn run_desugar_rounds(pg List<int>, src List<List<int>>, ast List<List<int>>, bases List<List<int>>, roots List<List<int>>, new_src List<List<int>>, new_ast List<List<int>>, new_bases List<List<int>>, new_roots List<List<int>>, steps int, firsts List<List<int>>, nullable List<List<int>>, is_pre bool, max_rounds int) Str {
-    let first_res = run_desugar_once(pg, src, ast, bases, roots, new_src, new_ast, new_bases, new_roots, steps, firsts, nullable, is_pre)
+fn run_desugar_rounds(pg List<int>, src List<List<int>>, ast List<List<int>>, bases List<List<int>>, roots List<List<int>>, new_src List<List<int>>, new_ast List<List<int>>, new_bases List<List<int>>, new_roots List<List<int>>, steps int, firsts List<List<int>>, nullable List<List<int>>, is_pre bool, max_rounds int, origins List<List<int>>) Str {
+    let first_res = run_desugar_once(pg, src, ast, bases, roots, new_src, new_ast, new_bases, new_roots, steps, firsts, nullable, is_pre, origins)
     if (first_res.len() > 0) { return first_res }
     var round = 1
     for (round < max_rounds) {
@@ -1739,7 +1770,7 @@ fn run_desugar_rounds(pg List<int>, src List<List<int>>, ast List<List<int>>, ba
         var next_ast = paged_new()
         var next_bases = paged_new()
         var next_roots = paged_new()
-        let res = run_desugar_once(pg, cur_src, cur_ast, cur_bases, cur_roots, next_src, next_ast, next_bases, next_roots, steps, firsts, nullable, is_pre)
+        let res = run_desugar_once(pg, cur_src, cur_ast, cur_bases, cur_roots, next_src, next_ast, next_bases, next_roots, steps, firsts, nullable, is_pre, origins)
         if (res == "none") { break }
         if (res.len() > 0) { return res }
         new_src.clear()
@@ -1755,18 +1786,18 @@ fn run_desugar_rounds(pg List<int>, src List<List<int>>, ast List<List<int>>, ba
     return ""
 }
 
-fn pre_desugar_sources(pg List<int>, src List<List<int>>, ast List<List<int>>, bases List<List<int>>, roots List<List<int>>, new_src List<List<int>>, new_ast List<List<int>>, new_bases List<List<int>>, new_roots List<List<int>>, steps int, firsts List<List<int>>, nullable List<List<int>>) Str {
-    return run_desugar_rounds(pg, src, ast, bases, roots, new_src, new_ast, new_bases, new_roots, steps, firsts, nullable, true, 4)
+fn pre_desugar_sources(pg List<int>, src List<List<int>>, ast List<List<int>>, bases List<List<int>>, roots List<List<int>>, new_src List<List<int>>, new_ast List<List<int>>, new_bases List<List<int>>, new_roots List<List<int>>, steps int, firsts List<List<int>>, nullable List<List<int>>, origins List<List<int>>) Str {
+    return run_desugar_rounds(pg, src, ast, bases, roots, new_src, new_ast, new_bases, new_roots, steps, firsts, nullable, true, 4, origins)
 }
 
-fn desugar_mir_sources(pg List<int>, src List<List<int>>, ast List<List<int>>, bases List<List<int>>, roots List<List<int>>, new_src List<List<int>>, new_ast List<List<int>>, new_bases List<List<int>>, new_roots List<List<int>>, steps int, firsts List<List<int>>, nullable List<List<int>>) Str {
-    return run_desugar_rounds(pg, src, ast, bases, roots, new_src, new_ast, new_bases, new_roots, steps, firsts, nullable, false, 6)
+fn desugar_mir_sources(pg List<int>, src List<List<int>>, ast List<List<int>>, bases List<List<int>>, roots List<List<int>>, new_src List<List<int>>, new_ast List<List<int>>, new_bases List<List<int>>, new_roots List<List<int>>, steps int, firsts List<List<int>>, nullable List<List<int>>, origins List<List<int>>) Str {
+    return run_desugar_rounds(pg, src, ast, bases, roots, new_src, new_ast, new_bases, new_roots, steps, firsts, nullable, false, 6, origins)
 }
 
 // Everything after compile-time expansion: the instance pass over the
 // (possibly rewritten) modules, then the semantic passes. The stores are
 // passed by reference, so the caller keeps owning them.
-fn project_tail(pg List<int>, src List<List<int>>, ast List<List<int>>, bases List<List<int>>, roots List<List<int>>, names List<List<int>>, package Str, directory Str, mode Str, steps int, ct_deadline i64, firsts List<List<int>>, nullable List<List<int>>, round int) Str {
+fn project_tail(pg List<int>, src List<List<int>>, ast List<List<int>>, bases List<List<int>>, roots List<List<int>>, names List<List<int>>, package Str, directory Str, mode Str, steps int, ct_deadline i64, firsts List<List<int>>, nullable List<List<int>>, round int, origins List<List<int>>) Str {
     let instances_on = get("AAC1048_INSTANCES")
     let no_desugar = get("AAC1047_NO_DESUGAR") == "1"
     if (paged_len(roots) > 0 && (instances_on.len() > 0 || (mode == "mir" && !no_desugar && contains_instance_template(pg, ast)))) {
@@ -1781,17 +1812,20 @@ fn project_tail(pg List<int>, src List<List<int>>, ast List<List<int>>, bases Li
                 var d_ast = paged_new()
                 var d_bases = paged_new()
                 var d_roots = paged_new()
-                let des = desugar_mir_sources(pg, src, ast, bases, roots, d_src, d_ast, d_bases, d_roots, steps, firsts, nullable)
+                let des = desugar_mir_sources(pg, src, ast, bases, roots, d_src, d_ast, d_bases, d_roots, steps, firsts, nullable, origins)
                 if (des.len() > 0 && des != "none") { return des }
                 if (des.len() == 0) {
-                    return observe(pg, d_src, d_ast, d_bases, d_roots, names, directory.len() > 0, steps, ct_deadline, firsts, nullable)
+                    return observe(pg, d_src, d_ast, d_bases, d_roots, names, directory.len() > 0, steps, ct_deadline, firsts, nullable, origins)
                 }
             }
-            return observe(pg, src, ast, bases, roots, names, directory.len() > 0, steps, ct_deadline, firsts, nullable)
+            return observe(pg, src, ast, bases, roots, names, directory.len() > 0, steps, ct_deadline, firsts, nullable, origins)
         }
         if (expanded.len() > 0) { return expanded }
+        // Instance and compile-time expansion build a new source set.
+        // Its rows cannot index edits made before expansion.
+        var expanded_origins = paged_new()
         if (mode == "mir" && instances_on.len() == 0 && round < 5 && contains_instance_template(pg, new_ast)) {
-            return project_tail(pg, new_src, new_ast, new_bases, new_roots, names, package.clone(), directory.clone(), mode.clone(), steps, ct_deadline, firsts, nullable, round + 1)
+            return project_tail(pg, new_src, new_ast, new_bases, new_roots, names, package.clone(), directory.clone(), mode.clone(), steps, ct_deadline, firsts, nullable, round + 1, paged_new())
         }
         if (mode == "mir" && instances_on.len() == 0 && caps_stated() && cap_granted("ac.source.cte.scalar/v1") && contains_hash_expr(pg, new_ast)) {
             var ct2_src = paged_new()
@@ -1805,12 +1839,12 @@ fn project_tail(pg List<int>, src List<List<int>>, ast List<List<int>>, bases Li
                 var d2_ast = paged_new()
                 var d2_bases = paged_new()
                 var d2_roots = paged_new()
-                let des2 = desugar_mir_sources(pg, ct2_src, ct2_ast, ct2_bases, ct2_roots, d2_src, d2_ast, d2_bases, d2_roots, steps, firsts, nullable)
+                let des2 = desugar_mir_sources(pg, ct2_src, ct2_ast, ct2_bases, ct2_roots, d2_src, d2_ast, d2_bases, d2_roots, steps, firsts, nullable, expanded_origins)
                 if (des2.len() > 0 && des2 != "none") { return des2 }
                 if (des2.len() == 0) {
-                    return observe(pg, d2_src, d2_ast, d2_bases, d2_roots, names, directory.len() > 0, steps, ct_deadline, firsts, nullable)
+                    return observe(pg, d2_src, d2_ast, d2_bases, d2_roots, names, directory.len() > 0, steps, ct_deadline, firsts, nullable, expanded_origins)
                 }
-                return observe(pg, ct2_src, ct2_ast, ct2_bases, ct2_roots, names, directory.len() > 0, steps, ct_deadline, firsts, nullable)
+                return observe(pg, ct2_src, ct2_ast, ct2_bases, ct2_roots, names, directory.len() > 0, steps, ct_deadline, firsts, nullable, expanded_origins)
             }
         }
         if (mode == "mir" && instances_on.len() == 0) {
@@ -1818,26 +1852,26 @@ fn project_tail(pg List<int>, src List<List<int>>, ast List<List<int>>, bases Li
             var d_ast = paged_new()
             var d_bases = paged_new()
             var d_roots = paged_new()
-            let des = desugar_mir_sources(pg, new_src, new_ast, new_bases, new_roots, d_src, d_ast, d_bases, d_roots, steps, firsts, nullable)
+            let des = desugar_mir_sources(pg, new_src, new_ast, new_bases, new_roots, d_src, d_ast, d_bases, d_roots, steps, firsts, nullable, expanded_origins)
             if (des.len() > 0 && des != "none") { return des }
             if (des.len() == 0) {
-                return observe(pg, d_src, d_ast, d_bases, d_roots, names, directory.len() > 0, steps, ct_deadline, firsts, nullable)
+                return observe(pg, d_src, d_ast, d_bases, d_roots, names, directory.len() > 0, steps, ct_deadline, firsts, nullable, expanded_origins)
             }
         }
-        return observe(pg, new_src, new_ast, new_bases, new_roots, names, directory.len() > 0, steps, ct_deadline, firsts, nullable)
+        return observe(pg, new_src, new_ast, new_bases, new_roots, names, directory.len() > 0, steps, ct_deadline, firsts, nullable, expanded_origins)
     }
     if (paged_len(roots) > 0 && mode == "mir" && !no_desugar && instances_on.len() == 0) {
         var d_src = paged_new()
         var d_ast = paged_new()
         var d_bases = paged_new()
         var d_roots = paged_new()
-        let des = desugar_mir_sources(pg, src, ast, bases, roots, d_src, d_ast, d_bases, d_roots, steps, firsts, nullable)
+        let des = desugar_mir_sources(pg, src, ast, bases, roots, d_src, d_ast, d_bases, d_roots, steps, firsts, nullable, origins)
         if (des.len() > 0 && des != "none") { return des }
         if (des.len() == 0) {
-            return observe(pg, d_src, d_ast, d_bases, d_roots, names, directory.len() > 0, steps, ct_deadline, firsts, nullable)
+            return observe(pg, d_src, d_ast, d_bases, d_roots, names, directory.len() > 0, steps, ct_deadline, firsts, nullable, origins)
         }
     }
-    return observe(pg, src, ast, bases, roots, names, directory.len() > 0, steps, ct_deadline, firsts, nullable)
+    return observe(pg, src, ast, bases, roots, names, directory.len() > 0, steps, ct_deadline, firsts, nullable, origins)
 }
 
 // A serialized HIR document is admitted up to the capacity of its lane: the
