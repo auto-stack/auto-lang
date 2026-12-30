@@ -13,7 +13,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-ac/aac-complete-semantics, auto-ac/aac-mir-lowering]
-current_step: 1
+current_step: 4
 total_steps: 7
 ---
 
@@ -98,9 +98,9 @@ cargo test --offline --locked -p ace-aac-gen1-conformance --features spark-integ
 r1 获确认后从含 1532 的最新 `master` 建 `~/autostack/.wt/lang-1535/auto-lang`、`plan-1535-dev`。登记 §6 的 P 和依赖，主检出只做簿记。各步按 §6 同号用例执行，在 §9 记实。
 
 - [x] T-01 work · 核基线、依赖和 SDK，建 §6 驱动，复现 V-01～04、06 旧结果，锁原文和预期，AC-01～03。
-- [ ] T-02 work · 接 T-01，在 binding.at、typecheck.at、resources.at 和 core_hir.at 落实整次调用检查和写权限，核 V-01、02、06，AC-01。
-- [ ] T-03 work · 接 T-02，在 lower_base.at、verify_base.at 补代次、清理和拒绝定位，核 V-03、04、06，AC-02。
-- [ ] T-04 work · 接 T-02、03，在 semantic_driver.at 两路接入并交出 §5 的捕获入口，核 V-01～05，AC-01～03。
+- [x] T-02 work · 接 T-01，在 binding.at、typecheck.at、resources.at 和 core_hir.at 落实整次调用检查和写权限，核 V-01、02、06，AC-01。
+- [x] T-03 work · 接 T-02，在 lower_base.at、verify_base.at 补代次、清理和拒绝定位，核 V-03、04、06，AC-02。
+- [x] T-04 work · 接 T-02、03，在 semantic_driver.at 两路接入并交出 §5 的捕获入口，核 V-01～05，AC-01～03。
 - [ ] T-05 work · 接 T-04，重建候选跑 §6，提交用例与实现，记录交件和剩余边界，AC-01～03。
 - [ ] T-06 review · 接 T-05，停写独审冻结提交及证据，问题回原树修复再审，AC-04。
 - [ ] T-07 merge · 接 T-06，按 AC-05 复验、合回、更新规范和路线，归档后核对清理实况并结清。
@@ -243,6 +243,10 @@ r1 获确认后从含 1532 的最新 `master` 建 `~/autostack/.wt/lang-1535/aut
 ### r7 第三轮复审修复
 
 重开 T-02～05，保留 T-01 和所有失败。按实参是否已完成求值、借入根是否仍活跃和消费槽类型核对值、投影、构造与函数返回。按绑定把接收者和显式实参一起检查，覆盖共享与独占、不同根与同根、嵌套顺序、合法重试和原文定位。对照二审、三审原件及同源候选。T-06 需在两树用同版独立复验。
+
+**2026-12-31 · r7 T-02～04 · 第三次修复。** `cf17ad767d` 增加 `tests/m9/product/1535/receivers.py`，参数同 replay，日常和 `--native` 分开。旧 gen2-09 包首版 27 项中 23 失败、原生 17 中 4 失败（1.768 / 1.042 s）。`19380ac9c3147bed3c224a605e25af27a467b5ec` 按已解析方法把直接接收者作为隐式槽 −1 与显式参数放入同一检查组，含外层共享根与空实参调用。具名方法的合成参数沿用具名格式。非标量字段链保留绑定，已完成的计算按真实值槽暂存，保留字段读取的 MIR 视图类型和调用实参求值顺序。绑定、类型检查、资源检查与 HIR / MIR 拒绝均逆用改写区间。`view-2` 原两次共享读取连同 `a.value()` 的接收者共验三条 ACCESS、各自声明和原文。
+
+- **首败与重放。** it22 调试制备 32.281 s。旧 view-2 计数漏一条接收者，replay 7.034 s 红。空参仍有 args 节点导致 `sum(c,c.tick())` 与 `p.sum(p.tick())` 在普通检查漏拒，regression 5.902 s、新集 3.838 s 红。另 6 例对照 2.423 s，显式实参和自由函数路径均正确。改用 `no_call_args`。it23 制备 32.617 s，三集 6.809/5.448/3.877 s，原生 2.503/3.111/1.530 s 通过。近邻 12 项 4.663 s 发现原有非法 `c.s.view`、`d.s.view` 仍报改写坐标。it24 重建 5.684+34.704 s，打包和校验 0.508/0.105 s。近邻四路 4.420 s，type.member 回到 169..177、192..200。不同根普通值和字段两端 42，同根 proxy 和显式副本两端 40，仍借入的同根字段在 179..184 拒绝。replay / regression / receivers 日常 113 加反控、64、31 项 6.838/5.571/3.887 s，原生 38、47、19 项 2.484/3.064/1.432 s 均通过。31 项含 19 正、9 拒和 3 个同缓存恢复序列。保留原证据，T-05 在两树同版复验。
 
 ## 10. 待澄清事项
 
