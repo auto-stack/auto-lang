@@ -6,18 +6,31 @@ import re
 from pathlib import Path
 import subprocess
 
-from aace_app_ir import partition
+from aace_app_ir import UNARY_MATH, partition
 from aace_ui import require, digest, write_json
 
 TY = dict(str="String", int="i32", bool="bool", float="f64")
+TY.update({"List<str>": "Vec<String>", "List<int>": "Vec<i32>"})
 
 
 def encode(ty, x):
+    if ty == "List<str>":
+        return f"heap(|a| {{ let rows = {x}.into_iter().map(|v| a.put_s(v)).collect(); a.put_list(rows) }})"
+    if ty == "List<int>":
+        return f"heap(|a| a.put_list({x}))"
+    if ty == "records":
+        return f"record_encode({x})"
     return dict(int=x, bool=x + " as i32", str=f"heap(|a| a.put_s({x}))",
                 float=f"heap(|a| a.put_f({x}))")[ty]
 
 
 def decode(ty, x):
+    if ty == "List<str>":
+        return f"heap(|a| a.list({x}).iter().map(|&v| a.s(v).to_owned()).collect())"
+    if ty == "List<int>":
+        return f"heap(|a| a.list({x}).to_vec())"
+    if ty == "records":
+        return f"record_decode({x})"
     return dict(int=x, bool=x + " != 0", str=f"heap(|a| a.s({x}).to_owned())",
                 float=f"heap(|a| a.f({x}))")[ty]
 
@@ -36,9 +49,29 @@ def bindings(p, groups, backend, sources=None):
         if int(op) >= 100
     }
     lines.append("static FLOATS: &[f64] = &[" + ",".join(p.floats) + "];")
-    lines.append("""fn host(op:i32,x:i32,y:i32,z:i32) -> i32 {
-        if op < 100 { return heap(|a| a.apply(op,x,y,z)); }
-        match op - 100 {""")
+    if getattr(p, "extra_host", None):
+        lines.append(p.extra_host)
+    lines.append("fn host(op:i32,x:i32,y:i32,z:i32) -> i32 {")
+    # Keep unused libm entry points out of releases that only use arithmetic.
+    for name, op in UNARY_MATH.items():
+        if sources is None or any(f"ahost({op}," in src for src in sources):
+            method = name.split(".")[1]
+            lines.append(f"""if op == {op} {{ return heap(|a| {{
+                if a.failed {{ return 0; }}
+                a.put_f(a.f(x).{method}())
+            }}); }}""")
+    if sources is None or any("ahost(16," in src for src in sources):
+        lines.append("""if op == 16 { return heap(|a| {
+            if !a.failed { clipboard_set(a.s(x)); } 0
+        }); }""")
+    if getattr(p, "extra_host", None):
+        lines.append("""if op < 100 { return heap(|a| {
+            if a.failed && op != 51 { return 0; }
+            extra_host(a,op,x,y,z).unwrap_or_else(|| a.apply(op,x,y,z))
+        }); }""")
+    else:
+        lines.append("if op < 100 { return heap(|a| a.apply(op,x,y,z)); }")
+    lines.append("match op - 100 {")
     exported, handlers = [], []
     initializer = None
     for unit, group in enumerate(groups):
@@ -59,8 +92,7 @@ def bindings(p, groups, backend, sources=None):
             if f.initializer:
                 initializer = call([])
             elif f.handler:
-                require(len(f.params) <= 1, f"unsupported payload arity: {f.name}")
-                value = "(x0)" if f.params else ""
+                value = "(" + ", ".join(f"x{k}" for k in range(len(args))) + ")" if args else ""
                 expr = call(args)
                 # Keep the bound model unchanged during incomplete numeric edits.
                 if f.input_field and f.params[0][1] != "str":
@@ -69,13 +101,17 @@ def bindings(p, groups, backend, sources=None):
                     expr = (f"{{ let Ok(x0) = x0.parse::<{ty}>() else {{ return false; }}; "
                             f"{finite} {expr} }}")
                 handlers.append(f"AppMsg::{f.name}{value} => {expr},")
-            else:
+            elif not any(ty.startswith("List<") for _, ty in f.params):
+                # Mutating collection helpers share handles for one invocation.
+                # Do not expose a by-value Rust wrapper that loses those writes.
                 exported.append(f"pub fn {f.name}({params}) -> {TY[f.result]} {{\n"
                                 f"invoke(|| {{ let v = {call(args)}; if heap(|a| a.failed) {{ return Default::default(); }} {decode(f.result, 'v')} }})\n}}")
+    for name, types in getattr(p, "unhandled", {}).items():
+        handlers.append(f"AppMsg::{name}{'(..)' if types else ''} => return false,")
     lines.append('_ => unreachable!("bad link {op}") } }')
     lines.extend(exported)
     if initializer:
-        action = " AppMsg::__NoAction => true " if p.no_action else ""
+        action = "".join(handlers) + (" AppMsg::__NoAction => true " if p.no_action else "")
         lines.append("impl App { fn handle(&mut self, msg: AppMsg) -> bool { match msg {"
                      + action + "} } fn __init_fields(&mut self) -> bool { invoke(|| {")
     else:
@@ -171,7 +207,8 @@ def compile_app(p, backend, sdk, out, vm_src=None, jobs=3):
     with ThreadPoolExecutor(max_workers=jobs) as workers:
         results = list(workers.map(compile_unit, range(len(groups))))
     units, objects, records = zip(*results)
-    body = bindings(p, groups, backend, sources)
+    # Programs with a typed collection ABI can supply their own desktop boundary.
+    body = getattr(p, "bindings", bindings)(p, groups, backend, sources)
     body += vm_source(vm_src, objects) if backend == "aav" else "".join(units)
     library = archive(out, objects) if backend == "aac" else None
     (out / "runtime.rs").write_bytes(body.encode())

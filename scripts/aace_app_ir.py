@@ -37,6 +37,7 @@ def api(op, *args):
     return f"ahost({op}, " + ", ".join([*args, *(["0"] * (3-len(args)))]) + ")"
 
 
+UNARY_MATH = {"math.sin": 79, "math.cos": 80, "math.tan": 81, "math.sqrt": 82}
 STUB = "fn ahost(op int, x int, y int, z int) int { return 0 }\n"
 PRELUDE = STUB + "fn abit(x bool) int {\nif (x) { return 1 }\nreturn 0\n}\n"
 ENTRY = "fn main() int { return 0 }\n"
@@ -47,7 +48,15 @@ COMPARE = ("==", "!=", ">", ">=", "<", "<=")
 
 
 def scalar_type(ty):
+    if ty.startswith("[]"):
+        return f"List<{scalar_type(ty[2:])}>"
     return "float" if ty == "double" else ty
+
+
+def message_types(t):
+    return [scalar_type(group.source[c.start:c.end].decode("utf-8"))
+            for group in parts(t, "age-msg-payload")
+            for c in group.walk() if c.role == "payload"]
 
 
 def element_props(t):
@@ -60,7 +69,7 @@ def element_props(t):
 
 
 class Program:
-    def __init__(self, trees, entry, imports):
+    def __init__(self, trees, entry, imports, lower_cls=None, record_fields=False):
         self.fields = {}
         self.static_data = {}
         self.no_action = False
@@ -83,19 +92,20 @@ class Program:
                     name = role(t, "field")
                     require(name not in self.fields and name not in self.static_data,
                             f"duplicate field {name}")
-                    if parts(t, "age-view-data-lit"):
+                    data = parts(t, "age-view-data-lit")
+                    if data and not record_fields:
                         # Serialized by the view as read-only records. They are
                         # never scalar ABI slots and cannot be assigned below.
                         self.static_data[name] = t.one(role="init")
                         continue
                     model.append(t)
-                    self.fields[name] = (scalar_type(role(t, "ty")), str(len(self.fields)))
+                    ty = "records" if data else scalar_type(role(t, "ty"))
+                    self.fields[name] = ty, str(len(self.fields))
                 if t.kind == "age-msg-variant":
                     name = role(t, "name")
                     require(name not in messages and not name.startswith("__"),
                             f"duplicate or reserved message {name}")
-                    messages[name] = [scalar_type(p.text()[1:-1].strip())
-                                      for p in parts(t, "age-msg-payload")]
+                    messages[name] = message_types(t)
                 if t.kind == "fn-tail":
                     params = [(role(p, "name"), scalar_type(role(p, "ty"))) for ps in parts(t, "params")
                               for p in ps.walk() if p.kind == "param"]
@@ -103,18 +113,25 @@ class Program:
                              t.one(role="body"), False)
                 if t.kind == "age-on-widget-handler":
                     declared.append((module, t))
+        self.inferred_messages = {}
         for module, t in declared:
             name = role(t, "msg")
             params = []
-            for i, param in enumerate(parts(t, "age-on-handler-params")):
-                require(i < len(messages.get(name, ())), f"message payload mismatch: {name}")
-                ty = (scalar_type(role(param, "param_ann"))
-                      if any(x.role == "param_ann" for x in param.children)
-                      else messages[name][i])
-                params.append((role(param, "param"), ty))
+            if name not in messages:
+                require(not name.startswith("__"), f"reserved handler name: {name}")
+                self.inferred_messages[name] = []
+            for group in parts(t, "age-on-handler-params"):
+                for i, param in enumerate([group, *parts(group, "age-on-handler-param-tail")]):
+                    require(i < len(messages.get(name, ())), f"message payload mismatch: {name}")
+                    ty = (scalar_type(role(param, "param_ann"))
+                          if any(x.role == "param_ann" for x in param.children)
+                          else messages[name][i])
+                    params.append((role(param, "param"), ty))
+            require([ty for _, ty in params] == messages.get(name, []),
+                    f"message payload mismatch: {name}")
             self.add(module, name, params, "int", t, True)
-        handlers = {f.name: [ty for _, ty in f.params] for f in self.functions if f.handler}
-        require(messages == handlers, "missing handler or message payload mismatch")
+        implemented = {f.name for f in self.functions if f.handler}
+        self.unhandled = {name: args for name, args in messages.items() if name not in implemented}
         self.add_events(trees[entry])
         self.initial_fields = model
         if not any(f.handler for f in self.functions) and (self.fields or self.static_data
@@ -122,7 +139,7 @@ class Program:
             # A static widget still has executable code. Lower its real model
             # defaults through exactly the same backend as an event handler.
             self.add(entry, "__init_fields", [], "int", trees[entry], True, initializer=True)
-        self.units = [Lower(self, f).emit() for f in self.functions]
+        self.units = [(lower_cls or Lower)(self, f).emit() for f in self.functions]
         for digit in "0123456789":
             self.strings.setdefault(digit, len(self.strings))
 
@@ -221,20 +238,35 @@ class Lower:
             content = self.block(t.one(role="then") if k == "if-stmt" else t)
             result = f"if ({cond}) {{\n{content}}}"
             for c in parts(t, "else-block") + parts(t, "age-on-else"):
-                result += " else {\n" + self.block(c.one(kind="block") if k == "if-stmt" else c) + "}"
+                if k == "if-stmt" and parts(c, "if-stmt"):
+                    branch = self.stmt(c.one(kind="if-stmt"))
+                elif c.kind == "age-on-else" and parts(c, "age-on-if"):
+                    branch = self.stmt(c.one(kind="age-on-if"))
+                else:
+                    branch = self.block(c.one(kind="block") if k == "if-stmt" else c)
+                result += " else {\n" + branch + "}"
             return result + "\n"
         if k == "return-stmt":
             return "return " + typed(self.expr(t.one(role="value")), self.fn.result, t) + "\n"
         if k == "break":
             return "break\n"
+        if k == "expr-stmt":
+            return self.expr(t.one(role="value"))[1] + "\n"
         if k == "age-view-call-stmt":
             return self.expr(t.one(role="call"))[1] + "\n"
         if k == "age-on-let":
             t = next(x for x in t.walk() if x.kind == "age-on-let-tail")
             k = t.kind
         if k in ("var-stmt", "age-on-var", "age-on-let-tail"):
-            ty = scalar_type(role(t, "ann"))
-            rhs = typed(self.expr(t.one(role="value")), ty, t)
+            value = t.one(role="value")
+            ty = scalar_type(role(t, "ann")) if any(c.role == "ann" for c in t.children) else None
+            if not ty:
+                ty, rhs = self.expr(value)
+                require(ty != "unit", f"cannot use a unit initializer in {t.text()[:80]}")
+            elif ty.startswith("List<") and value.text().strip() == "[]":
+                rhs = api(70)
+            else:
+                rhs = typed(self.expr(value), ty, t)
             return f"var {self.bind(role(t, 'name'), ty)} = {rhs}\n"
         if k in ("assign-stmt", "age-on-assign", "age-view-assign-stmt"):
             plain = k == "assign-stmt"
@@ -244,10 +276,10 @@ class Lower:
                 raise t.error(f"cannot assign static data field {name}")
             ty, loc = (self.p.fields if field else self.env)[name]
             rhs = typed(self.expr(t.one(role="value" if plain else "rhs")), ty, t)
-            if field and role(t, "op") != "=":
+            if not plain and role(t, "op") != "=":
                 op = role(t, "op")
                 require(op in ("+=", "-=", "*=", "/=", "%="), f"unknown assignment {op}")
-                rhs = self.binary(ty, api(1, loc), op[0], rhs, t)[1]
+                rhs = self.binary(ty, api(1, loc) if field else loc, op[0], rhs, t)[1]
             return (api(2, loc, rhs) if field else f"{loc} = {rhs}") + "\n"
         raise t.error("unknown statement")
 
@@ -270,6 +302,13 @@ class Lower:
             return value[5:-1]
         return value + " == 1"
 
+    def string_id(self, text):
+        pool = self.p.strings
+        handle = str(-pool.setdefault(text, len(pool)))
+        if len(text) == 1 and text.isascii():
+            self.p.canonical.add(handle)
+        return handle
+
     def expr(self, t):
         k = t.kind
         c = t.children
@@ -278,12 +317,7 @@ class Lower:
         if k == "int-literal":
             return "int", str(int(t.text()))
         if k == "str-lit":
-            pool = self.p.strings
-            text = json.loads(t.text())
-            handle = str(-pool.setdefault(text, len(pool)))
-            if len(text) == 1 and text.isascii():
-                self.p.canonical.add(handle)
-            return "str", handle
+            return "str", self.string_id(json.loads(t.text()))
         if k == "affix-num":
             pool = self.p.floats
             return "float", str(-pool.setdefault(t.text(), len(pool)))
@@ -294,6 +328,8 @@ class Lower:
         if k == "leading-dot":
             ty, field = self.p.fields[role(t, "member")]
             return ty, api(1, field)
+        if k in ("condition-postfix", "postfix-expr") and len(c) > 1:
+            return self.postfix(self.expr(c[0]), c[1:])
         if len(c) == 1:
             return self.expr(c[0])
         if len(c) == 3 and c[0].kind == "lparen":
@@ -308,6 +344,16 @@ class Lower:
         ty, lhs = self.expr(c[0])
         rhs = typed(self.expr(c[2]), ty, t)
         return self.binary(ty, lhs, op, rhs, t)
+
+    def postfix(self, value, steps):
+        for step in steps:
+            ty, obj = value
+            if ty.startswith("List<") and any(c.role == "index" for c in step.children):
+                index = typed(self.expr(step.one(role="index")), "int", step)
+                value = ty[5:-1], api(74, obj, index)
+            else:
+                raise step.error(f"unsupported postfix step on {ty}")
+        return value
 
     def binary(self, ty, lhs, op, rhs, t):
         if ty == "str" and op == "+":
@@ -376,15 +422,34 @@ class Lower:
             return "float", api(10 if name == "math.floor" else 13, typed(args[0], "float", target))
         if name == "print" and len(args) == 1:
             return "unit", api(14, typed(args[0], "str", target))
+        if name in UNARY_MATH and len(args) == 1:
+            return "float", api(UNARY_MATH[name], typed(args[0], "float", target))
+        if name == "math.pow" and len(args) == 2:
+            return "float", api(15, *(typed(a, "float", target) for a in args))
+        if name == "dom.copy_text" and len(args) == 1:
+            return "unit", api(16, typed(args[0], "str", target))
         if name.startswith("storage."):
             if (name == "storage.get" and len(args) == 1 or name == "storage.set" and len(args) == 2):
                 return "str", api(10 + len(args), *(typed(x, "str", target) for x in args))
         while len(target.children) == 1:
             target = target.children[0]
-        if len(target.children) != 2:
+        if len(target.children) < 2:
             raise target.error(f"unknown call {name}")
-        ty, obj = self.expr(target.children[0])
+        ty, obj = self.postfix(self.expr(target.children[0]), target.children[1:-1])
         method = name.rsplit(".", 1)[-1]
+        if ty.startswith("List<"):
+            elem = ty[5:-1]
+            if method == "len" and not args:
+                return "int", api(73, obj)
+            if method == "push" and len(args) == 1:
+                return "unit", api(71, obj, typed(args[0], elem, target))
+            if method == "pop" and not args:
+                return elem, api(72, obj)
+        if ty == "str" and not args:
+            if method == "is_digit":
+                return "bool", api(17, obj)
+            if method == "to_float":
+                return "float", api(18, obj)
         if ty == "str" and method == "slice" and len(args) == 2:
             return "str", api(6, obj, *(typed(x, "int", target) for x in args))
         if not args:
