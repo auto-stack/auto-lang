@@ -1502,3 +1502,107 @@ fn main() int { return compute() }
         assert_eq!(cte.u64_field("LIVE_ALLOCS"), 0);
     }
 }
+
+/// The SDK integration lane supplies actual AAC bytes. The fixed group
+/// lowers the same source in-process when run without a prepared SDK.
+fn m9_wait_program() -> (Vec<u8>, OwnerScope) {
+    if let Some(path) = std::env::var_os("M9_1537_ABC") {
+        let exact = std::fs::read(path).expect("read prepared AAC 460 ABC");
+        return (
+            exact,
+            OwnerScope {
+                schema: ace_av_core::contract::MIR_CLOSURES_SCHEMA.into(),
+                module: "aac1053.gen1.worker".into(),
+            },
+        );
+    }
+    let cases = include_str!("../../auto-lang/test/cases/language/17_async/tasks-actors.case.ad");
+    let (_, case) = cases
+        .split_once("## Case: 460-async-borrow-consumed-before-wait")
+        .unwrap();
+    let (_, code) = case.split_once("```auto\n").unwrap();
+    let (source, _) = code.split_once("```").unwrap();
+    compile_to_abc(Lane::AutoLanguage, source, "d_main")
+}
+
+#[test]
+fn m9_1537_consumed_borrow_wait_matches_scheduled_av() {
+    use ace_av::console_host::ConsoleCapture;
+    use ace_av_core::av::execute_sched;
+    let (bytes, owner) = m9_wait_program();
+    let checked = verify_abc_bytes(&bytes, &owner).expect("admit original 460");
+    let mut host = ConsoleCapture::default();
+    let (result, trace) = execute_sched(
+        &checked,
+        &ExecLimits::default(),
+        &CancelFlag::new(false),
+        &mut host,
+    );
+    assert!(
+        matches!(
+            result,
+            ExecOutcome::Success {
+                value: Value::I32(42),
+                ..
+            }
+        ),
+        "{result:?}"
+    );
+    let facts = trace.scheduler.expect("expected a real scheduler");
+    assert_eq!((facts.parked_awaits, facts.woken_awaits), (1, 1));
+    assert_eq!(facts.live_text_after_cleanup, 0);
+    assert_eq!(host.dispatches, 0);
+    let aav = run_aav(&bytes, None, Some(1_000_000), "m9_wait");
+    assert_eq!(aav.exit_code, Some(0), "{aav:?}");
+    assert_eq!(aav.get("STATUS"), "OK");
+    assert_eq!(aav.get("RESULT"), "i32:42");
+    assert_eq!(aav.u64_field("LIVE_ALLOCS"), 0);
+    assert!(aav._stderr.lines().any(|l| l == "MN-COLL live=0"));
+    assert!(
+        !aav._stdout.contains("SCHED="),
+        "trace leaked into ordinary output"
+    );
+    let ct = run_aav_cte(&bytes, "-", "strict", Some(1_000_000), "m9_ct");
+    assert_eq!(ct.exit_code, Some(3), "{ct:?}");
+    assert_eq!(ct.get("STATUS"), "REJECT");
+    assert_eq!(ct.get("CODE"), "abc.decode.opcode");
+    assert_eq!(ct.get("EXTERNAL_CALLS"), "0");
+    assert_eq!(ct.get("STEPS"), "0");
+}
+
+#[test]
+fn m9_1537_invalid_future_operands_fail_before_execution() {
+    let (bytes, owner) = m9_wait_program();
+    let module = verify_abc_bytes(&bytes, &owner).expect("admit unmodified 460");
+    for (wrong_kind, expected) in [
+        (true, "abc.verify.scheduler-operand"),
+        (false, "abc.verify.slot-bounds"),
+    ] {
+        let mut bad = module.module().clone();
+        let mut changed = 0;
+        for op in bad
+            .funcs
+            .iter_mut()
+            .flat_map(|f| &mut f.blocks)
+            .flat_map(|b| &mut b.instrs)
+        {
+            if let MirInstr::SchedFuture { closure, dst } = op {
+                // The destination is an i32 port, never a closure.
+                *closure = if wrong_kind { *dst } else { 65536 };
+                changed += 1;
+            }
+        }
+        assert_eq!(changed, 1);
+        let encoded = encode_abc(&bad)
+            .expect("encode malformed operand")
+            .to_flat();
+        ace_av_core::decode_abc(&encoded).expect("malformed MIR, valid envelope");
+        assert!(verify_abc_bytes(&encoded, &owner).is_err());
+        let reject = run_aav(&encoded, None, Some(1_000_000), "m9_bad_future");
+        assert_eq!(reject.exit_code, Some(3), "{reject:?}");
+        assert_eq!(reject.get("STATUS"), "REJECT");
+        assert_eq!(reject.get("CODE"), expected, "{reject:?}");
+        assert_eq!(reject.get("STEPS"), "0");
+        assert_eq!(reject.get("LIVE_ALLOCS"), "0");
+    }
+}
