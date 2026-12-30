@@ -1,11 +1,11 @@
 ---
 plan_id: PLAN-1537
-status: execution_done
+status: executing
 feature_name: m9-aav-borrowed-task-execution
 author: [Codex]
 created_at: 2026-12-30
 updated_at: 2026-12-30
-plan_revision: 1
+plan_revision: 2
 priority: P1
 milestone: v0.6-M9
 depends_on: [PLAN-1532]
@@ -13,7 +13,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-av/language-parity]
-current_step: 5
+current_step: 3
 total_steps: 7
 ---
 
@@ -91,10 +91,10 @@ cargo t ace-av ace-spark-av
 确认后自 Spark 已验 `master` 建 `~/autostack/.wt/lang-1537/auto-lang`、`plan-1537-dev`。登记 `P="$HOME/autostack/plan-artifacts/plan-1537"` 归属、用途与在途状态。每步独立记录命令、结果和证据。
 
 - [x] T-01 · work · 接 1532。核 460 对照、首拒指令及生产归属，V-01 / AC-01。若源不再产生合法 ABC，按 §10 分流。
-- [x] T-02 · work · 接 T-01。在 `abc_decode.at` 及新增重放入口核必需指令准入与负控，V-01/02 / AC-01。
+- [ ] T-02 · work · 接 T-01。在 `abc_decode.at` 及新增重放入口核必需指令准入与负控，V-01/02 / AC-01。
 - [x] T-03 · work · 接 T-02。接入 `exec.at` 的受检等待、恢复与结果移交，V-03 / AC-02。
 - [x] T-04 · work · 接 T-03。核 `value.at` 清理、受限执行与真实调度差分，V-04/05 / AC-02/03。
-- [x] T-05 · work · 接 T-04。执行 §6 全部适用命令，列出实跑、排除和首次失败，冻结提交及 ABC 交件，AC-01～03。
+- [ ] T-05 · work · 接 T-04。执行 §6 全部适用命令，列出实跑、排除和首次失败，冻结提交及 ABC 交件，AC-01～03。
 - [ ] T-06 · review · 接 T-05。独立重放并提交 `docs/reviews/plan-1537.md`，AC-04。
 - [ ] T-07 · merge · 接 T-06 通过。核候选、合入、向 1539 给出版本与制备方式、归档和清理，AC-05。
 
@@ -121,6 +121,10 @@ cargo t ace-av ace-spark-av
 
 - 等待 1533 专测及 1535 it03，Spark 组制备后让出约 14 s。§6 经平台拆分，`cargo t ace-spark-av --prepare-only --debug-tools --out "$P/spark01-prep"` 2.393 s，`cargo t ace-spark-av --timings --run-prepared "$P/spark01-prep/prepared.json" --out "$P/spark01-run"` 41.212 s（驱动 40.663 s），实跑 4/4、零排除、无漏跑，child_validation.valid，准备与运行 source_state 均 `c72b7fdcc701bab8…`。旧例耗时未作新增用例。其余未拆相位含在整命令。
 - `cargo test --offline --locked -p ace-av --features test-case-batch --test conformance -- plan1090_tasks_actors:: sched_m2_968:: plan1086_ownership:: --test-threads=1` 42/42（含 1370），过滤 2048，编译/运行/总 8.61/0.18/8.841 s。`cargo test --offline --locked -p ace-av-core -p ace-av -p ace-session-host --lib --features ace-av/test-case-batch -- --skip '::performance::'` 74+150+1 全通过，无排除，编译 3.14 s，运行 1.09/0.07/0.00 s，总 4.369 s。仅复用身份一致的结果，若改动退回相应验证。
+
+### r1 独立复审 · needs_fix
+
+2026-12-30，独立复审人 final_review_1537 在原树对 `185d7408d5261506d7a3e088ef3b32fd26dee74f` 留下 [复审记录](../reviews/plan-1537.md)（仅复审提交 `7f4c06c40d0e9547bccf0443d07b0314a9633ecc`）。原例及 45 项 1.833620s、Rust 两例各双路径重放通过。F-01 阻断 AC-01/04。独立变更 460 的读取、操作数类型、形参角色及未启动子任务等九例，Rust Verify 均拒绝，AAV 可进入调度或返回 uninit。重开 T-02/T-05、保留 T-01/03/04 的原版本记录，T-06 待重审。r2 须在准入阶段验证使用前定义及操作数类型，补入可复跑负控，重跑受影响验收。未放行合并。
 
 ## 10. 待澄清事项
 
