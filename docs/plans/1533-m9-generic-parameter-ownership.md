@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1533
-status: executing
+status: execution_done
 feature_name: m9-generic-parameter-ownership
 author: [Codex]
 created_at: 2026-12-30
@@ -13,7 +13,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-ac/aac-instantiation-and-cte, auto-ac/aac-complete-semantics]
-current_step: 4
+current_step: 5
 total_steps: 7
 ---
 
@@ -95,7 +95,7 @@ cargo test --offline --locked -p ace-aac-gen1-conformance --features spark-integ
 - [x] T-02 work · 接 T-01。在 `tests/m9/product/1533/` 新增 `replay.py` 及所需专测，贯通展开、重解析、工作表与实际 ABC，验证 V-01/05 能检错，AC-01/02。
 - [x] T-03 work · 接 T-02。修正 `aac/semantics/instances/instances_expand.at` 的 `concrete_fn_text` 和必要的同目录判定，复验 V-01/03/04，AC-01。
 - [x] T-04 work · 接 T-03。补齐 V-02/05 编辑、恢复、同源对照与跨层交接，核 D-1528-01，AC-02。
-- [ ] T-05 work · 接 T-04。实跑 §6 及共同门禁，提交并冻结，§9 记录逐项结果和限制，AC-01/02。
+- [x] T-05 work · 接 T-04。实跑 §6 及共同门禁，提交并冻结，§9 记录逐项结果和限制，AC-01/02。
 - [ ] T-06 review · 接 T-05。停写，在原树独立复核 AC-03，核定规范影响与交接版本。
 - [ ] T-07 merge · 接 T-06。按共同门禁完成 AC-04，交 1534、1538，归档并经守卫清理专树和材料，核终态。
 
@@ -156,6 +156,10 @@ cargo test --offline --locked -p ace-aac-gen1-conformance --features spark-integ
 
 - `pair06` CLI / AAV / CLI 单测 4/4 / 隔离 0.382/10.453/0.275/3.745 s，默认入口 0.086 s。新 `trace07/trace/probe` 三阶段 2.964/41.026/26.762 s，摘要 `4f77a941a41829b475129899059479e6e43ec996d47642eb003bc9f169c5aacb`，生成 Rust 告警数同 v5。debug/release 冷备 33.306/67.662 s，debug SDK 组包/校验 0.539/0.111 s，重放总 5.102 s。
 - 第二代编译器和 Boot 283.81/294.56 s。`$P/gen2-06/sdk` 组包和校验 0.519/0.125 s，清单 SHA-256 `808eb86c831a7ca34a383bee21f099ec6625a68f66ce1fbc172e924593c6c975`，重放总 4.788 s。两包各 43/43 + 五反控，Gen2 的 31 组 CLI AAV/原生、12 组拒绝以及 check/emit-rust 的支持边界与 v5 一致。M7 六闭包 123.960 s，Spark 编译 4.42 s、5/5 7.80 s，总 12.264 s，`final06-prep` 三组 13.540 s。
+
+**T-05 完成。** Gen3 编译器/Boot 1347.83/1394.21 s，CL 三代 246.468437/341.799194/341.558150 s，制备总 2680.107 s，`m7-c1-receipt.json` SHA-256 `815c0e75af98f9081d22ff04bb18064f7f6eddcaf442f2b6523b20349dead691`。两份 ELF 和对应 ABC 分别 `cmp` Gen2/3 相同，Boot ELF SHA-256 `8b3f9f67f2d3974804865b58242b4edeb39fa235abb172a378c2210db02ca577`，Compiler/Boot ABC 分别为 `8d59d709626a206abf44e44259c8818aa14c89d211e5196d85b0497c545509f2`、`d14b93f0853d2b2ba96d34e0fb1423ad73c3b5d33443d35c05c86c9b661c65ac`。迁移 12/12。每代 821 行，752 实跑，0 复用，646 PASS、4 既有 FAIL（1084）、102 named_gap、69 无配对，三代 14 字段逐行同一。与 1509 相比只有前述四处阶段 mir → verify，1089 两处恢复 PASS。AMP 57、宏 26、1338 合计 21。Spark 142 请求中 8 源拒、133 返回、1 观察拒绝，含宽退出。已核顶层收据及 frontend、三代行表汇总、AMP 收据摘要。Gen1 日常组的 13 个原忽略为 Windows PE 11、显式 Spark 链接 1 和需已准入镜像的 gen-next 探针 1。排除项未计通过。
+
+- `cargo t ace-aac-syntax ace-aac-gen1 ace-aac-bridge` 以 final06 的 prepared.json 执行。列出 123、实跑 110、通过 110。各组 13/84/13，墙钟 2.600/15.534/1.135 s，nextest 1.693/11.001/0.189 s，驱动 19.303 s，整命令 19.809 s。驱动未单列清理时间。冻结后进入独审。
 
 ## 10. 待澄清事项
 
