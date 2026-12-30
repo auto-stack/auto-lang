@@ -1,0 +1,508 @@
+// AA2C Core: Nominal Record, Tagged-Union Variant, and Typed List<T> Type-Table Codegen.
+// Pure Auto implementation (PLAN-1544 / AA2C-04). Zero callbacks into Rust `crates/a2x-c`.
+
+use app.c_types.c_arm_field_name
+use app.c_types.c_elem_tag
+use app.c_types.c_field_name
+use app.c_types.c_free_stmt
+use app.c_types.c_list_name
+use app.c_types.c_record_name
+use app.c_types.c_value_type
+use app.c_types.c_variant_name
+use app.c_types.type_needs_free
+use app.hir_input.strtab_get
+use app.hir_input.tk_Str
+use app.hir_input.tk_list
+use app.hir_input.tk_record
+use app.hir_input.tk_variant
+use std.conv.from_int
+
+fn push_s(parts List<Str>, s Str) int {
+    parts.push(s.move)
+    return 0
+}
+
+fn c_clone_stmt_for(
+    tid int,
+    src_lval Str,
+    dst_lval Str,
+    tmp_name Str,
+    rollback_stmt Str,
+    fwd_call Str,
+    types List<int>,
+    type_items List<int>,
+    arena List<List<int>>,
+    offs List<int>,
+    parts List<Str>
+) int {
+    let tk = types.get(tid * 6)
+    if (tk == tk_Str()) {
+        let _1 = push_s(parts, "    a2x_stro_result " + tmp_name.clone() + " = a2x_str_clone(a2x_str_view_of(&(" + src_lval + ")));\n")
+        let _2 = push_s(parts, "    if (" + tmp_name.clone() + ".trap != A2X_TRAP_NONE) { " + rollback_stmt + " return " + fwd_call + "(" + tmp_name.clone() + ".trap); }\n")
+        let _3 = push_s(parts, "    " + dst_lval + " = " + tmp_name + ".value;\n")
+        return 0
+    }
+    if (type_needs_free(tid, types, type_items, 0)) {
+        var cname = ""
+        if (tk == tk_record()) { cname = c_record_name(tid, types, arena, offs) }
+        if (tk == tk_variant()) { cname = c_variant_name(tid, types, arena, offs) }
+        if (tk == tk_list()) { cname = c_list_name(tid, types, arena, offs) }
+        if (cname.len() > 0) {
+            let _1 = push_s(parts, "    a2x_res_" + cname.clone() + " " + tmp_name.clone() + " = a2x_rt_clone_" + cname + "(&(" + src_lval + "));\n")
+            let _2 = push_s(parts, "    if (" + tmp_name.clone() + ".trap != A2X_TRAP_NONE) { " + rollback_stmt + " return " + fwd_call + "(" + tmp_name.clone() + ".trap); }\n")
+            let _3 = push_s(parts, "    " + dst_lval + " = " + tmp_name + ".value;\n")
+            return 0
+        }
+    }
+    let _c = push_s(parts, "    " + dst_lval + " = " + src_lval + ";\n")
+    return 0
+}
+
+fn emit_record_helpers(
+    tid int,
+    types List<int>,
+    type_items List<int>,
+    arena List<List<int>>,
+    offs List<int>,
+    parts List<Str>
+) int {
+    let tb = tid * 6
+    let rname = c_record_name(tid, types, arena, offs)
+    let res_ty = "a2x_res_" + rname.clone()
+    let fstart = types.get(tb + 4)
+    let fcnt = types.get(tb + 5)
+
+    let _1 = push_s(parts, "static inline " + res_ty.clone() + " a2x_" + rname.clone() + "_value(" + rname.clone() + " v) {\n")
+    let _2 = push_s(parts, "    " + res_ty.clone() + " r; r.value = v; r.trap = A2X_TRAP_NONE; return r;\n}\n")
+    let _3 = push_s(parts, "static inline " + res_ty.clone() + " a2x_fwd_" + rname.clone() + "(a2x_trap_code t) {\n")
+    let _4 = push_s(parts, "    " + res_ty.clone() + " r; memset(&r.value, 0, sizeof r.value); r.trap = t; return r;\n}\n")
+
+    let _5 = push_s(parts, "static inline void a2x_rt_free_" + rname.clone() + "(" + rname.clone() + "* r) {\n")
+    let _6 = push_s(parts, "    if (r == NULL) return;\n")
+    var any_free = false
+    var rfi = fcnt - 1
+    for (rfi >= 0) {
+        let fname = c_field_name(strtab_get(arena, offs, type_items.get((fstart + rfi) * 2)))
+        let ftid = type_items.get((fstart + rfi) * 2 + 1)
+        let fstmt = c_free_stmt(ftid, "r->" + fname, types, type_items, arena, offs)
+        if (fstmt.len() > 0) {
+            let _pf = push_s(parts, "    " + fstmt + "\n")
+            any_free = true
+        }
+        rfi = rfi - 1
+    }
+    if (!any_free) { let _pu = push_s(parts, "    (void)r;\n") }
+    let _7 = push_s(parts, "}\n")
+
+    let _8 = push_s(parts, "static inline " + res_ty + " a2x_rt_clone_" + rname.clone() + "(const " + rname.clone() + "* src) {\n")
+    let _9 = push_s(parts, "    " + rname.clone() + " out; memset(&out, 0, sizeof out);\n")
+    var fi2 = 0
+    for (fi2 < fcnt) {
+        let fname = c_field_name(strtab_get(arena, offs, type_items.get((fstart + fi2) * 2)))
+        let ftid = type_items.get((fstart + fi2) * 2 + 1)
+        let _cl = c_clone_stmt_for(
+            ftid,
+            "src->" + fname.clone(),
+            "out." + fname,
+            "c" + from_int(fi2),
+            "a2x_rt_free_" + rname.clone() + "(&out);",
+            "a2x_fwd_" + rname.clone(),
+            types, type_items, arena, offs, parts
+        )
+        fi2 = fi2 + 1
+    }
+    if (fcnt == 0) { let _pu2 = push_s(parts, "    (void)src;\n") }
+    let _10 = push_s(parts, "    return a2x_" + rname + "_value(out);\n}\n\n")
+    return 0
+}
+
+fn emit_variant_helpers(
+    tid int,
+    types List<int>,
+    type_items List<int>,
+    arena List<List<int>>,
+    offs List<int>,
+    parts List<Str>
+) int {
+    let tb = tid * 6
+    let vname = c_variant_name(tid, types, arena, offs)
+    let res_ty = "a2x_res_" + vname.clone()
+    let astart = types.get(tb + 4)
+    let acnt = types.get(tb + 5)
+
+    let _1 = push_s(parts, "static inline " + res_ty.clone() + " a2x_" + vname.clone() + "_value(" + vname.clone() + " v) {\n")
+    let _2 = push_s(parts, "    " + res_ty.clone() + " r; r.value = v; r.trap = A2X_TRAP_NONE; return r;\n}\n")
+    let _3 = push_s(parts, "static inline " + res_ty.clone() + " a2x_fwd_" + vname.clone() + "(a2x_trap_code t) {\n")
+    let _4 = push_s(parts, "    " + res_ty.clone() + " r; memset(&r.value, 0, sizeof r.value); r.value.disc = -1; r.trap = t; return r;\n}\n")
+
+    // Idempotent free
+    let _5 = push_s(parts, "static inline void a2x_rt_free_" + vname.clone() + "(" + vname.clone() + "* v) {\n")
+    let _6 = push_s(parts, "    if (v == NULL || v->disc < 0) return;\n")
+    var ai = 0
+    for (ai < acnt) {
+        let aname = c_arm_field_name(strtab_get(arena, offs, type_items.get((astart + ai) * 2)))
+        let ptid = type_items.get((astart + ai) * 2 + 1)
+        if (ptid >= 0) {
+            let fs = c_free_stmt(ptid, "v->as." + aname, types, type_items, arena, offs)
+            if (fs.len() > 0) {
+                let _fa = push_s(parts, "    if (v->disc == " + from_int(ai) + ") { " + fs + " }\n")
+            }
+        }
+        ai = ai + 1
+    }
+    let _7 = push_s(parts, "    memset(&v->as, 0, sizeof v->as); v->disc = -1;\n}\n")
+
+    // Deep clone
+    let _8 = push_s(parts, "static inline " + res_ty + " a2x_rt_clone_" + vname.clone() + "(const " + vname.clone() + "* src) {\n")
+    let _9 = push_s(parts, "    " + vname.clone() + " out; memset(&out, 0, sizeof out); out.disc = src->disc;\n")
+    ai = 0
+    for (ai < acnt) {
+        let aname = c_arm_field_name(strtab_get(arena, offs, type_items.get((astart + ai) * 2)))
+        let ptid = type_items.get((astart + ai) * 2 + 1)
+        if (ptid >= 0) {
+            let _if = push_s(parts, "    if (src->disc == " + from_int(ai) + ") {\n")
+            let _cl = c_clone_stmt_for(
+                ptid,
+                "src->as." + aname.clone(),
+                "out.as." + aname,
+                "c" + from_int(ai),
+                "a2x_rt_free_" + vname.clone() + "(&out);",
+                "a2x_fwd_" + vname.clone(),
+                types, type_items, arena, offs, parts
+            )
+            let _end = push_s(parts, "    }\n")
+        }
+        ai = ai + 1
+    }
+    let _10 = push_s(parts, "    return a2x_" + vname.clone() + "_value(out);\n}\n")
+
+    // Per-arm checked take helpers
+    ai = 0
+    for (ai < acnt) {
+        let aname = c_arm_field_name(strtab_get(arena, offs, type_items.get((astart + ai) * 2)))
+        let ptid = type_items.get((astart + ai) * 2 + 1)
+        if (ptid >= 0) {
+            let pty = c_value_type(ptid, types, arena, offs)
+            let _t1 = push_s(parts, "static inline a2x_trap_code a2x_rt_take_" + vname.clone() + "_" + from_int(ai) + "(" + vname.clone() + "* v, " + pty + "* out) {\n")
+            let _t2 = push_s(parts, "    if (v->disc != " + from_int(ai) + ") return A2X_TRAP_VARIANT_BRANCH;\n")
+            let _t3 = push_s(parts, "    *out = v->as." + aname + ";\n")
+            let _t4 = push_s(parts, "    memset(&v->as, 0, sizeof v->as); v->disc = -1;\n")
+            let _t5 = push_s(parts, "    return A2X_TRAP_NONE;\n}\n")
+        }
+        ai = ai + 1
+    }
+    let _nl = push_s(parts, "\n")
+    return 0
+}
+
+fn emit_list_basic_helpers(
+    lname Str,
+    ety Str,
+    efree Str,
+    parts List<Str>
+) int {
+    let res_ty = "a2x_res_" + lname.clone()
+    let _1 = push_s(parts, "static inline " + res_ty.clone() + " a2x_" + lname.clone() + "_value(" + lname.clone() + " v) {\n")
+    let _2 = push_s(parts, "    " + res_ty.clone() + " r; r.value = v; r.trap = A2X_TRAP_NONE; return r;\n}\n")
+    let _3 = push_s(parts, "static inline " + res_ty + " a2x_fwd_" + lname.clone() + "(a2x_trap_code t) {\n")
+    let _4 = push_s(parts, "    " + res_ty.clone() + " r; memset(&r.value, 0, sizeof r.value); r.trap = t; return r;\n}\n")
+    let _5 = push_s(parts, "static inline " + lname.clone() + " a2x_rt_" + lname.clone() + "_new(void) {\n")
+    let _6 = push_s(parts, "    " + lname.clone() + " l; l.data = NULL; l.len = 0; l.cap = 0; return l;\n}\n")
+    let _7 = push_s(parts, "static inline int32_t a2x_rt_" + lname.clone() + "_len(const " + lname.clone() + "* l) { return (int32_t)l->len; }\n")
+    let _8 = push_s(parts, "static inline void a2x_rt_" + lname.clone() + "_clear(" + lname.clone() + "* l) {\n")
+    let _9 = push_s(parts, "    if (l == NULL) return;\n")
+    if (efree.len() > 0) {
+        let _10 = push_s(parts, "    for (size_t i = l->len; i > 0; i--) { " + efree + " }\n")
+    }
+    let _11 = push_s(parts, "    l->len = 0;\n}\n")
+    let _12 = push_s(parts, "static inline void a2x_rt_free_" + lname.clone() + "(" + lname.clone() + "* l) {\n")
+    let _13 = push_s(parts, "    if (l == NULL) return;\n")
+    let _14 = push_s(parts, "    a2x_rt_" + lname.clone() + "_clear(l);\n")
+    let _15 = push_s(parts, "    if (l->data != NULL) { a2x_rt_free_raw(l->data, l->cap * sizeof(" + ety + ")); l->data = NULL; l->cap = 0; }\n}\n")
+    return 0
+}
+
+fn emit_list_mutate_helpers(
+    tid int,
+    lname Str,
+    ety Str,
+    efree_val Str,
+    efree_slot Str,
+    types List<int>,
+    type_items List<int>,
+    arena List<List<int>>,
+    offs List<int>,
+    parts List<Str>
+) int {
+    let etid = types.get(tid * 6 + 3)
+    // grow helper
+    let _g1 = push_s(parts, "static inline a2x_trap_code a2x_rt_" + lname.clone() + "_grow(" + lname.clone() + "* l, size_t need) {\n")
+    let _g2 = push_s(parts, "    if (need <= l->cap) return A2X_TRAP_NONE;\n")
+    let _g3 = push_s(parts, "    size_t ncap = l->cap == 0 ? 4 : l->cap * 2;\n")
+    let _g4 = push_s(parts, "    while (ncap < need) ncap *= 2;\n")
+    let _g5 = push_s(parts, "    " + ety.clone() + "* nd = (" + ety.clone() + "*)a2x_rt_alloc(ncap * sizeof(" + ety.clone() + "));\n")
+    let _g6 = push_s(parts, "    if (nd == NULL) return A2X_TRAP_RESOURCE;\n")
+    let _g7 = push_s(parts, "    if (l->len > 0) memcpy(nd, l->data, l->len * sizeof(" + ety.clone() + "));\n")
+    let _g8 = push_s(parts, "    if (l->data != NULL) a2x_rt_free_raw(l->data, l->cap * sizeof(" + ety.clone() + "));\n")
+    let _g9 = push_s(parts, "    l->data = nd; l->cap = ncap; return A2X_TRAP_NONE;\n}\n")
+
+    // push (consumes val; frees val on trap)
+    let _p1 = push_s(parts, "static inline a2x_trap_code a2x_rt_" + lname.clone() + "_push(" + lname.clone() + "* l, " + ety.clone() + " val) {\n")
+    let _p2 = push_s(parts, "    a2x_trap_code t = a2x_rt_" + lname.clone() + "_grow(l, l->len + 1);\n")
+    let _p3 = push_s(parts, "    if (t != A2X_TRAP_NONE) { " + efree_val.clone() + " return t; }\n")
+    let _p4 = push_s(parts, "    l->data[l->len++] = val; return A2X_TRAP_NONE;\n}\n")
+
+    // insert (consumes val; frees val on trap)
+    let _i1 = push_s(parts, "static inline a2x_trap_code a2x_rt_" + lname.clone() + "_insert(" + lname.clone() + "* l, int32_t idx, " + ety.clone() + " val) {\n")
+    let _i2 = push_s(parts, "    if (idx < 0 || (size_t)idx > l->len) { " + efree_val.clone() + " return A2X_TRAP_LIST_INDEX; }\n")
+    let _i3 = push_s(parts, "    a2x_trap_code t = a2x_rt_" + lname.clone() + "_grow(l, l->len + 1);\n")
+    let _i4 = push_s(parts, "    if (t != A2X_TRAP_NONE) { " + efree_val.clone() + " return t; }\n")
+    let _i5 = push_s(parts, "    size_t pos = (size_t)idx;\n")
+    let _i6 = push_s(parts, "    if (pos < l->len) memmove(&l->data[pos + 1], &l->data[pos], (l->len - pos) * sizeof(" + ety.clone() + "));\n")
+    let _i7 = push_s(parts, "    l->data[pos] = val; l->len++; return A2X_TRAP_NONE;\n}\n")
+
+    // set (consumes val; frees val on trap; frees old slot on commit)
+    let _s1 = push_s(parts, "static inline a2x_trap_code a2x_rt_" + lname.clone() + "_set(" + lname.clone() + "* l, int32_t idx, " + ety.clone() + " val) {\n")
+    let _s2 = push_s(parts, "    if (idx < 0 || (size_t)idx >= l->len) { " + efree_val + " return A2X_TRAP_LIST_INDEX; }\n")
+    let _s3 = push_s(parts, "    size_t i = (size_t)idx + 1; (void)i;\n")
+    if (efree_slot.len() > 0) {
+        let _s4 = push_s(parts, "    " + efree_slot + "\n")
+    }
+    let _s5 = push_s(parts, "    l->data[(size_t)idx] = val; return A2X_TRAP_NONE;\n}\n")
+
+    // get (copy) & view (const ptr) & remove
+    let _gt = push_s(parts, "static inline a2x_trap_code a2x_rt_" + lname.clone() + "_get(const " + lname.clone() + "* l, int32_t idx, " + ety.clone() + "* out) {\n")
+    let _gt2 = push_s(parts, "    if (idx < 0 || (size_t)idx >= l->len) return A2X_TRAP_LIST_INDEX;\n    *out = l->data[(size_t)idx]; return A2X_TRAP_NONE;\n}\n")
+    let _vw = push_s(parts, "static inline a2x_trap_code a2x_rt_" + lname.clone() + "_view(const " + lname.clone() + "* l, int32_t idx, const " + ety.clone() + "** out) {\n")
+    let _vw2 = push_s(parts, "    if (idx < 0 || (size_t)idx >= l->len) return A2X_TRAP_LIST_INDEX;\n    *out = &l->data[(size_t)idx]; return A2X_TRAP_NONE;\n}\n")
+    let _rm = push_s(parts, "static inline a2x_trap_code a2x_rt_" + lname.clone() + "_remove(" + lname.clone() + "* l, int32_t idx, " + ety.clone() + "* out) {\n")
+    let _rm2 = push_s(parts, "    if (idx < 0 || (size_t)idx >= l->len) return A2X_TRAP_LIST_INDEX;\n    size_t pos = (size_t)idx;\n    *out = l->data[pos];\n")
+    let _rm3 = push_s(parts, "    if (pos + 1 < l->len) memmove(&l->data[pos], &l->data[pos + 1], (l->len - pos - 1) * sizeof(" + ety.clone() + "));\n")
+    let _rm4 = push_s(parts, "    l->len--; memset(&l->data[l->len], 0, sizeof(" + ety.clone() + ")); return A2X_TRAP_NONE;\n}\n")
+
+    // deep clone with mid-clone rollback
+    let res_ty = "a2x_res_" + lname.clone()
+    let _cl1 = push_s(parts, "static inline " + res_ty + " a2x_rt_clone_" + lname.clone() + "(const " + lname.clone() + "* src) {\n")
+    let _cl2 = push_s(parts, "    " + lname.clone() + " out = a2x_rt_" + lname.clone() + "_new();\n")
+    let _cl3 = push_s(parts, "    if (src->len == 0) return a2x_" + lname.clone() + "_value(out);\n")
+    let _cl4 = push_s(parts, "    a2x_trap_code gt = a2x_rt_" + lname.clone() + "_grow(&out, src->len);\n")
+    let _cl5 = push_s(parts, "    if (gt != A2X_TRAP_NONE) return a2x_fwd_" + lname.clone() + "(gt);\n")
+    let _cl6 = push_s(parts, "    for (size_t i = 0; i < src->len; i++) {\n")
+    let _cl7 = c_clone_stmt_for(
+        etid,
+        "src->data[i]",
+        "out.data[i]",
+        "ce",
+        "a2x_rt_free_" + lname.clone() + "(&out);",
+        "a2x_fwd_" + lname.clone(),
+        types, type_items, arena, offs, parts
+    )
+    let _cl8 = push_s(parts, "        out.len = i + 1;\n    }\n    return a2x_" + lname + "_value(out);\n}\n\n")
+    return 0
+}
+
+fn topo_visit_type(
+    tid int,
+    types List<int>,
+    type_items List<int>,
+    visited List<int>,
+    order List<int>
+) int {
+    if (tid < 0 || visited.get(tid) != 0) { return 0 }
+    visited.set(tid, 1)
+    let tb = tid * 6
+    let tk = types.get(tb)
+    if (tk == tk_record() || tk == tk_variant()) {
+        let start = types.get(tb + 4)
+        let cnt = types.get(tb + 5)
+        var i = 0
+        for (i < cnt) {
+            let sub = type_items.get((start + i) * 2 + 1)
+            if (sub >= 0) {
+                let stk = types.get(sub * 6)
+                if (stk == tk_record() || stk == tk_variant()) {
+                    let _v = topo_visit_type(sub, types, type_items, visited, order)
+                }
+            }
+            i = i + 1
+        }
+        order.push(tid)
+    }
+    return 0
+}
+
+fn str_contains_sub(hay Str, needle Str) bool {
+    let hlen = hay.len()
+    let nlen = needle.len()
+    if (nlen == 0 || nlen > hlen) { return false }
+    var i = 0
+    for (i + nlen <= hlen) {
+        if (hay.slice(i, i + nlen).to(Str) == needle) { return true }
+        i = i + 1
+    }
+    return false
+}
+
+pub fn emit_type_table(
+    hdr List<int>,
+    types List<int>,
+    type_items List<int>,
+    arena List<List<int>>,
+    offs List<int>
+) Str {
+    let ntypes = hdr.get(4)
+    var visited = List<int>.new()
+    var ti = 0
+    for (ti < ntypes) { visited.push(0); ti = ti + 1 }
+    var order = List<int>.new()
+    var list_tids = List<int>.new()
+    var seen_tags = "|"
+    ti = 0
+    for (ti < ntypes) {
+        let tk = types.get(ti * 6)
+        if (tk == tk_record() || tk == tk_variant()) {
+            let _v = topo_visit_type(ti, types, type_items, visited, order)
+        }
+        if (tk == tk_list()) {
+            let tag = c_elem_tag(types.get(ti * 6 + 3), types, arena, offs, 0)
+            let tok = "|" + tag + "|"
+            if (!str_contains_sub(seen_tags.clone(), tok.clone())) {
+                seen_tags = seen_tags + tag + "|"
+                list_tids.push(ti)
+            }
+        }
+        ti = ti + 1
+    }
+
+    var parts = List<Str>.new()
+
+    // 1. Forward struct declarations for records and variants
+    var oi = 0
+    for (oi < order.len()) {
+        let tid = order.get(oi)
+        if (types.get(tid * 6) == tk_record()) {
+            let rn = c_record_name(tid, types, arena, offs)
+            let _p = push_s(parts, "typedef struct " + rn.clone() + " " + rn + ";\n")
+        } else {
+            let vn = c_variant_name(tid, types, arena, offs)
+            let _p = push_s(parts, "typedef struct " + vn.clone() + " " + vn + ";\n")
+        }
+        oi = oi + 1
+    }
+
+    // 2. Typed list structs (forward decls first so nested List<List<T>> works in any order)
+    var li = 0
+    for (li < list_tids.len()) {
+        let tid = list_tids.get(li)
+        let ln = c_list_name(tid, types, arena, offs)
+        let _p = push_s(parts, "typedef struct " + ln.clone() + " " + ln + ";\n")
+        li = li + 1
+    }
+    li = 0
+    for (li < list_tids.len()) {
+        let tid = list_tids.get(li)
+        let ln = c_list_name(tid, types, arena, offs)
+        let ety = c_value_type(types.get(tid * 6 + 3), types, arena, offs)
+        let _p = push_s(parts, "struct " + ln + " { " + ety + "* data; size_t len; size_t cap; };\n")
+        li = li + 1
+    }
+    if (order.len() > 0 || list_tids.len() > 0) {
+        let _nl = push_s(parts, "\n")
+    }
+
+    // 3. Dependency-ordered record & variant struct definitions
+    oi = 0
+    for (oi < order.len()) {
+        let tid = order.get(oi)
+        let tb = tid * 6
+        let start = types.get(tb + 4)
+        let cnt = types.get(tb + 5)
+        if (types.get(tb) == tk_record()) {
+            let rn = c_record_name(tid, types, arena, offs)
+            let _1 = push_s(parts, "struct " + rn + " {\n")
+            if (cnt == 0) {
+                let _e = push_s(parts, "    int32_t _empty;\n")
+            } else {
+                var fi = 0
+                for (fi < cnt) {
+                    let fnm = c_field_name(strtab_get(arena, offs, type_items.get((start + fi) * 2)))
+                    let ftid = type_items.get((start + fi) * 2 + 1)
+                    let _f = push_s(parts, "    " + c_value_type(ftid, types, arena, offs) + " " + fnm + ";\n")
+                    fi = fi + 1
+                }
+            }
+            let _2 = push_s(parts, "};\n\n")
+        } else {
+            let vn = c_variant_name(tid, types, arena, offs)
+            let _1 = push_s(parts, "struct " + vn + " {\n    int32_t disc;\n    union {\n")
+            var has_pay = false
+            var ai = 0
+            for (ai < cnt) {
+                let anm = c_arm_field_name(strtab_get(arena, offs, type_items.get((start + ai) * 2)))
+                let ptid = type_items.get((start + ai) * 2 + 1)
+                if (ptid >= 0) {
+                    let _a = push_s(parts, "        " + c_value_type(ptid, types, arena, offs) + " " + anm + ";\n")
+                    has_pay = true
+                }
+                ai = ai + 1
+            }
+            if (!has_pay) { let _e = push_s(parts, "        int32_t _unit;\n") }
+            let _2 = push_s(parts, "    } as;\n};\n\n")
+        }
+        oi = oi + 1
+    }
+
+    // 4. Result wrappers + forward prototypes for mutually nested free/clone helpers
+    oi = 0
+    for (oi < order.len()) {
+        let tid = order.get(oi)
+        var nm = c_variant_name(tid, types, arena, offs)
+        if (types.get(tid * 6) == tk_record()) { nm = c_record_name(tid, types, arena, offs) }
+        let _1 = push_s(parts, "typedef struct { " + nm.clone() + " value; a2x_trap_code trap; } a2x_res_" + nm.clone() + ";\n")
+        let _2 = push_s(parts, "static inline void a2x_rt_free_" + nm.clone() + "(" + nm.clone() + "* x);\n")
+        let _3 = push_s(parts, "static inline a2x_res_" + nm.clone() + " a2x_rt_clone_" + nm.clone() + "(const " + nm + "* x);\n")
+        oi = oi + 1
+    }
+    li = 0
+    for (li < list_tids.len()) {
+        let tid = list_tids.get(li)
+        let ln = c_list_name(tid, types, arena, offs)
+        let _1 = push_s(parts, "typedef struct { " + ln.clone() + " value; a2x_trap_code trap; } a2x_res_" + ln.clone() + ";\n")
+        let _2 = push_s(parts, "static inline void a2x_rt_free_" + ln.clone() + "(" + ln.clone() + "* l);\n")
+        let _3 = push_s(parts, "static inline a2x_res_" + ln.clone() + " a2x_rt_clone_" + ln.clone() + "(const " + ln + "* l);\n")
+        li = li + 1
+    }
+    if (order.len() > 0 || list_tids.len() > 0) {
+        let _nl2 = push_s(parts, "\n")
+    }
+
+    // 5. Inline helper definitions
+    oi = 0
+    for (oi < order.len()) {
+        let tid = order.get(oi)
+        if (types.get(tid * 6) == tk_record()) {
+            let _er = emit_record_helpers(tid, types, type_items, arena, offs, parts)
+        } else {
+            let _ev = emit_variant_helpers(tid, types, type_items, arena, offs, parts)
+        }
+        oi = oi + 1
+    }
+    li = 0
+    for (li < list_tids.len()) {
+        let tid = list_tids.get(li)
+        let ln = c_list_name(tid, types, arena, offs)
+        let etid = types.get(tid * 6 + 3)
+        let ety = c_value_type(etid, types, arena, offs)
+        let efree_slot = c_free_stmt(etid, "l->data[i - 1]", types, type_items, arena, offs)
+        let efree_val = c_free_stmt(etid, "val", types, type_items, arena, offs)
+        let _eb = emit_list_basic_helpers(ln.clone(), ety.clone(), efree_slot.clone(), parts)
+        let _em = emit_list_mutate_helpers(tid, ln, ety, efree_val, efree_slot, types, type_items, arena, offs, parts)
+        li = li + 1
+    }
+
+    var out = ""
+    for (parts.len() > 0) {
+        out = out + parts.remove(0)
+    }
+    return out
+}

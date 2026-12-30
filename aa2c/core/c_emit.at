@@ -7,16 +7,20 @@
 //                      `view`/`mut`/`move`/`clone`, static & instance methods, `st_drop`,
 //                      statement temp cleanup & full-path LIFO local cleanup (fault-alloc safe).
 
+use app.c_types.c_arm_field_name
 use app.c_types.c_field_name
 use app.c_types.c_free_stmt
 use app.c_types.c_fwd_fn
+use app.c_types.c_list_name
 use app.c_types.c_param_type
 use app.c_types.c_record_name
 use app.c_types.c_ret_type
 use app.c_types.c_value_ctor
 use app.c_types.c_value_type
+use app.c_types.c_variant_name
 use app.c_types.c_zero_stmt
-use app.c_types.is_supported_phase3_tk
+use app.c_types.is_supported_phase4_tk
+use app.c_types.param_is_ptr_list
 use app.c_types.param_is_ptr_record
 use app.c_types.param_is_str_view
 use app.c_types.sanitize_c_ident
@@ -34,6 +38,7 @@ use app.hir_input.op_binary
 use app.hir_input.op_borrow_mut
 use app.hir_input.op_borrow_view
 use app.hir_input.op_call
+use app.hir_input.op_cast
 use app.hir_input.op_char_from_cp
 use app.hir_input.op_char_to_cp
 use app.hir_input.op_const_bool
@@ -43,6 +48,14 @@ use app.hir_input.op_const_num
 use app.hir_input.op_const_unit
 use app.hir_input.op_ffi_call
 use app.hir_input.op_field_get
+use app.hir_input.op_list_clear
+use app.hir_input.op_list_get
+use app.hir_input.op_list_insert
+use app.hir_input.op_list_len
+use app.hir_input.op_list_new
+use app.hir_input.op_list_push
+use app.hir_input.op_list_remove
+use app.hir_input.op_list_set
 use app.hir_input.op_logical
 use app.hir_input.op_move
 use app.hir_input.op_owned_clone
@@ -61,6 +74,9 @@ use app.hir_input.op_text_slice
 use app.hir_input.op_text_to_borrowed
 use app.hir_input.op_text_to_owned
 use app.hir_input.op_unary
+use app.hir_input.op_variant_ctor
+use app.hir_input.op_variant_guard
+use app.hir_input.op_variant_project
 use app.hir_input.st_assign
 use app.hir_input.st_break
 use app.hir_input.st_continue
@@ -75,9 +91,11 @@ use app.hir_input.tk_Str
 use app.hir_input.tk_bool
 use app.hir_input.tk_char
 use app.hir_input.tk_f32
+use app.hir_input.tk_list
 use app.hir_input.tk_record
 use app.hir_input.tk_str
 use app.hir_input.tk_unit
+use app.hir_input.tk_variant
 use std.conv.from_int
 use std.conv.to_int
 
@@ -368,8 +386,8 @@ pub fn validate_scalar_top_level(
     var ti = 0
     for (ti < ntypes) {
         let tk = types.get(ti * 6)
-        if (!is_supported_phase3_tk(tk)) {
-            return "AA2C_REJECT:UNSUPPORTED:type kind=" + from_int(tk) + " at tid=" + from_int(ti) + " requires Phase 4+"
+        if (!is_supported_phase4_tk(tk)) {
+            return "AA2C_REJECT:UNSUPPORTED:type kind=" + from_int(tk) + " at tid=" + from_int(ti) + " is not admitted"
         }
         ti = ti + 1
     }
@@ -407,9 +425,9 @@ pub fn validate_scalar_body(
     var ei = 0
     for (ei < nexp) {
         let eop = expr_op(exprs, ei)
-        let ok = eop == op_const_i32() || eop == op_const_bool() || eop == op_const_unit() || eop == op_const_char() || eop == op_const_num() || eop == op_str_lit() || eop == op_read_local() || eop == op_binary() || eop == op_unary() || eop == op_logical() || eop == op_call() || eop == op_ffi_call() || eop == op_text_len() || eop == op_text_len_bytes() || eop == op_text_char_at() || eop == op_text_slice() || eop == op_text_concat() || eop == op_text_clone() || eop == op_text_to_owned() || eop == op_text_to_borrowed() || eop == op_text_display() || eop == op_text_from_char() || eop == op_char_to_cp() || eop == op_char_from_cp() || eop == op_record_ctor() || eop == op_field_get() || eop == op_borrow_view() || eop == op_borrow_mut() || eop == op_record_clone() || eop == op_owned_clone() || eop == op_move()
+        let ok = eop == op_const_i32() || eop == op_const_bool() || eop == op_const_unit() || eop == op_const_char() || eop == op_const_num() || eop == op_str_lit() || eop == op_read_local() || eop == op_binary() || eop == op_unary() || eop == op_logical() || eop == op_cast() || eop == op_call() || eop == op_ffi_call() || (eop >= op_text_len() && eop <= op_variant_project())
         if (!ok) {
-            return "AA2C_REJECT:UNSUPPORTED:unsupported expr op=" + from_int(eop) + " in Phase 3"
+            return "AA2C_REJECT:UNSUPPORTED:unsupported expr op=" + from_int(eop) + " in Phase 4"
         }
         ei = ei + 1
     }
@@ -717,6 +735,67 @@ fn emit_trap_check(
     return 0
 }
 
+fn emit_trap_code_check(
+    ind Str,
+    trap_var Str,
+    ret_tid int,
+    nloc int,
+    code_parts List<Str>,
+    temp_tids List<int>,
+    temp_ids List<int>,
+    types List<int>,
+    type_items List<int>,
+    locals List<int>,
+    arena List<List<int>>,
+    offs List<int>
+) int {
+    let _p1 = emit_push(code_parts, ind.clone() + "if (" + trap_var.clone() + " != A2X_TRAP_NONE) {\n")
+    let inner = ind.clone() + "    "
+    let _dt = emit_drain_temps(inner.clone(), code_parts, temp_tids, temp_ids, types, type_items, arena, offs, false)
+    let _fl = emit_free_all_locals(inner.clone(), code_parts, nloc, locals, types, type_items, arena, offs)
+    let fwd = c_fwd_fn(ret_tid, types, arena, offs)
+    let _p2 = emit_push(code_parts, inner + "return " + fwd + "(" + trap_var + ");\n")
+    let _p3 = emit_push(code_parts, ind + "}\n")
+    return 0
+}
+
+fn expr_is_view_ptr(eid int, types List<int>, type_items List<int>, exprs List<int>) bool {
+    if (expr_op(exprs, eid) != op_list_get()) { return false }
+    return type_needs_free(expr_tid(exprs, eid), types, type_items, 0)
+}
+
+fn promote_str_if_needed(
+    target_tid int,
+    src_eid int,
+    src_val Str,
+    depth int,
+    rt_mode bool,
+    ret_tid int,
+    nloc int,
+    tmp_seq List<int>,
+    temp_tids List<int>,
+    temp_ids List<int>,
+    code_parts List<Str>,
+    types List<int>,
+    type_items List<int>,
+    locals List<int>,
+    exprs List<int>,
+    arena List<List<int>>,
+    offs List<int>
+) Str {
+    if (types.get(target_tid * 6) != tk_Str()) { return src_val }
+    if (types.get(expr_tid(exprs, src_eid) * 6) != tk_str()) { return src_val }
+    let ind = indent_str(depth)
+    let tr = next_tmp(tmp_seq)
+    let tv_id = next_tmp_id(tmp_seq)
+    let tv = "t" + from_int(tv_id)
+    let _p1 = emit_push(code_parts, ind.clone() + "a2x_stro_result " + tr.clone() + " = a2x_str_from_lit(" + src_val + ");\n")
+    let _tc = emit_trap_check(ind.clone(), tr.clone(), rt_mode, ret_tid, nloc, code_parts, temp_tids, temp_ids, types, type_items, locals, arena, offs)
+    let _p2 = emit_push(code_parts, ind + "a2x_str " + tv.clone() + " = " + tr + ".value;\n")
+    let _rg = register_owned_temp(target_tid, tv_id, temp_tids, temp_ids, types, type_items)
+    return tv
+}
+
 // Check if expression `eid` produces an `a2x_str_view` directly (vs owned `a2x_str`).
 fn expr_is_str_view_val(eid int, types List<int>, locals List<int>, exprs List<int>, expr_a1 List<int>) bool {
     let etid = expr_tid(exprs, eid)
@@ -736,6 +815,9 @@ fn expr_is_str_view_val(eid int, types List<int>, locals List<int>, exprs List<i
 }
 
 fn as_str_view_expr(eid int, val_c Str, types List<int>, locals List<int>, exprs List<int>, expr_a1 List<int>) Str {
+    if (expr_op(exprs, eid) == op_list_get() && types.get(expr_tid(exprs, eid) * 6) == tk_Str()) {
+        return "a2x_str_view_of(" + val_c + ")"
+    }
     if (expr_is_str_view_val(eid, types, locals, exprs, expr_a1)) {
         return val_c
     }
@@ -1071,8 +1153,14 @@ fn lower_record_expr(
         let lname = c_local_name(lid, locals, arena, offs)
         let role = locals.get(lid * 5 + 1)
         let flags = locals.get(lid * 5 + 3)
-        if (ltk == tk_record()) {
+        if (ltk == tk_record() || ltk == tk_variant()) {
             if (role == lr_param() && param_is_ptr_record(ltid, flags, types)) {
+                return lname
+            }
+            return "&(" + lname + ")"
+        }
+        if (ltk == tk_list()) {
+            if (role == lr_param() && param_is_ptr_list(ltid, flags, types)) {
                 return lname
             }
             return "&(" + lname + ")"
@@ -1088,18 +1176,19 @@ fn lower_record_expr(
     if (eop == op_borrow_view()) {
         let inner_tid = expr_tid(exprs, a1)
         let inner_tk = types.get(inner_tid * 6)
-        if (inner_tk == tk_record()) {
+        if (inner_tk == tk_record() || inner_tk == tk_variant() || inner_tk == tk_list()) {
             if (expr_op(exprs, a1) == op_read_local()) {
                 let lid = expr_a1.get(a1)
                 let lname = c_local_name(lid, locals, arena, offs)
                 let role = locals.get(lid * 5 + 1)
                 let flags = locals.get(lid * 5 + 3)
-                if (role == lr_param() && param_is_ptr_record(inner_tid, flags, types)) {
+                if (role == lr_param() && (param_is_ptr_record(inner_tid, flags, types) || param_is_ptr_list(inner_tid, flags, types))) {
                     return lname
                 }
                 return "&(" + lname + ")"
             }
             let sub = lower_expr(a1, depth, rt_mode, ret_tid, nloc, tmp_seq, temp_tids, temp_ids, code_parts, types, type_items, defs, def_pflags, exts, locals, exprs, expr_a1, expr_a2, expr_a3, expr_psid, arena, offs)
+            if (expr_is_view_ptr(a1, types, type_items, exprs)) { return sub }
             return "&(" + sub + ")"
         }
         let sub = lower_expr(a1, depth, rt_mode, ret_tid, nloc, tmp_seq, temp_tids, temp_ids, code_parts, types, type_items, defs, def_pflags, exts, locals, exprs, expr_a1, expr_a2, expr_a3, expr_psid, arena, offs)
@@ -1123,14 +1212,16 @@ fn lower_record_expr(
             let _rg = register_owned_temp(etid, tv_id, temp_tids, temp_ids, types, type_items)
             return tv
         }
-        if (etk == tk_record()) {
-            let rname = c_record_name(etid, types, arena, offs)
+        if (etk == tk_record() || etk == tk_variant() || etk == tk_list()) {
+            let cname = c_value_type(etid, types, arena, offs)
+            var ptr_arg = "&(" + sub.clone() + ")"
+            if (expr_is_view_ptr(src_eid, types, type_items, exprs)) { ptr_arg = sub }
             let tr = next_tmp(tmp_seq)
             let tv_id = next_tmp_id(tmp_seq)
             let tv = "t" + from_int(tv_id)
-            let _p1 = emit_push(code_parts, ind.clone() + "a2x_res_" + rname.clone() + " " + tr.clone() + " = a2x_rt_clone_" + rname.clone() + "(&(" + sub + "));\n")
+            let _p1 = emit_push(code_parts, ind.clone() + "a2x_res_" + cname.clone() + " " + tr.clone() + " = a2x_rt_clone_" + cname.clone() + "(" + ptr_arg + ");\n")
             let _tc = emit_trap_check(ind.clone(), tr.clone(), rt_mode, ret_tid, nloc, code_parts, temp_tids, temp_ids, types, type_items, locals, arena, offs)
-            let _p2 = emit_push(code_parts, ind + rname + " " + tv.clone() + " = " + tr + ".value;\n")
+            let _p2 = emit_push(code_parts, ind + cname + " " + tv.clone() + " = " + tr + ".value;\n")
             let _rg = register_owned_temp(etid, tv_id, temp_tids, temp_ids, types, type_items)
             return tv
         }
@@ -1153,13 +1244,20 @@ fn lower_record_expr(
         var i = 0
         for (i < eval_ids.len()) {
             let aeid = eval_ids.get(i)
-            let aval = lower_expr(aeid, depth, rt_mode, ret_tid, nloc, tmp_seq, temp_tids, temp_ids, code_parts, types, type_items, defs, def_pflags, exts, locals, exprs, expr_a1, expr_a2, expr_a3, expr_psid, arena, offs)
-            let atid = expr_tid(exprs, aeid)
+            var fslot = i
+            var bsi = 0
+            for (bsi < slots.len()) {
+                if (arg_idxs.get(bsi) == i) { fslot = slots.get(bsi); break }
+                bsi = bsi + 1
+            }
+            let ftid = type_items.get((fstart + fslot) * 2 + 1)
+            let aval_raw = lower_expr(aeid, depth, rt_mode, ret_tid, nloc, tmp_seq, temp_tids, temp_ids, code_parts, types, type_items, defs, def_pflags, exts, locals, exprs, expr_a1, expr_a2, expr_a3, expr_psid, arena, offs)
+            let aval = promote_str_if_needed(ftid, aeid, aval_raw, depth, rt_mode, ret_tid, nloc, tmp_seq, temp_tids, temp_ids, code_parts, types, type_items, locals, exprs, arena, offs)
             let tid_num = next_tmp_id(tmp_seq)
             let ta = "t" + from_int(tid_num)
-            let _p = emit_push(code_parts, ind.clone() + c_value_type(atid, types, arena, offs) + " " + ta.clone() + " = " + aval.clone() + ";\n")
+            let _p = emit_push(code_parts, ind.clone() + c_value_type(ftid, types, arena, offs) + " " + ta.clone() + " = " + aval.clone() + ";\n")
             let _cons = consume_owned_temp_name(aval, temp_ids)
-            let _rg = register_owned_temp(atid, tid_num, temp_tids, temp_ids, types, type_items)
+            let _rg = register_owned_temp(ftid, tid_num, temp_tids, temp_ids, types, type_items)
             arg_tids.push(tid_num)
             i = i + 1
         }
@@ -1186,7 +1284,11 @@ fn lower_record_expr(
         let _rg = register_owned_temp(rtid, rec_id, temp_tids, temp_ids, types, type_items)
         return rec_t
     }
-    let base_e = lower_expr(a1, depth, rt_mode, ret_tid, nloc, tmp_seq, temp_tids, temp_ids, code_parts, types, type_items, defs, def_pflags, exts, locals, exprs, expr_a1, expr_a2, expr_a3, expr_psid, arena, offs)
+    let base_raw = lower_expr(a1, depth, rt_mode, ret_tid, nloc, tmp_seq, temp_tids, temp_ids, code_parts, types, type_items, defs, def_pflags, exts, locals, exprs, expr_a1, expr_a2, expr_a3, expr_psid, arena, offs)
+    var base_e = base_raw
+    if (expr_is_view_ptr(a1, types, type_items, exprs)) {
+        base_e = "*(" + base_e + ")"
+    }
     let base_tid = expr_tid(exprs, a1)
     let path_csv = strtab_get(arena, offs, psid)
     let chain = field_chain_c(base_tid, path_csv.clone(), types, type_items, arena, offs)
@@ -1195,6 +1297,246 @@ fn lower_record_expr(
         return "a2x_str_view_of(&((" + base_e + ")" + chain + "))"
     }
     return "(" + base_e + ")" + chain
+}
+
+fn lower_list_place(
+    list_eid int,
+    depth int,
+    rt_mode bool,
+    ret_tid int,
+    nloc int,
+    tmp_seq List<int>,
+    temp_tids List<int>,
+    temp_ids List<int>,
+    code_parts List<Str>,
+    types List<int>,
+    type_items List<int>,
+    defs List<int>,
+    def_pflags List<int>,
+    exts List<int>,
+    locals List<int>,
+    exprs List<int>,
+    expr_a1 List<int>,
+    expr_a2 List<int>,
+    expr_a3 List<int>,
+    expr_psid List<int>,
+    arena List<List<int>>,
+    offs List<int>
+) Str {
+    let lop = expr_op(exprs, list_eid)
+    if (lop == op_borrow_mut() || lop == op_borrow_view()) {
+        return lower_expr(list_eid, depth, rt_mode, ret_tid, nloc, tmp_seq, temp_tids, temp_ids, code_parts, types, type_items, defs, def_pflags, exts, locals, exprs, expr_a1, expr_a2, expr_a3, expr_psid, arena, offs)
+    }
+    if (lop == op_read_local()) {
+        let lid = expr_a1.get(list_eid)
+        let ltid = locals.get(lid * 5)
+        let lname = c_local_name(lid, locals, arena, offs)
+        if (locals.get(lid * 5 + 1) == lr_param() && param_is_ptr_list(ltid, locals.get(lid * 5 + 3), types)) {
+            return lname
+        }
+        return "&(" + lname + ")"
+    }
+    let sub = lower_expr(list_eid, depth, rt_mode, ret_tid, nloc, tmp_seq, temp_tids, temp_ids, code_parts, types, type_items, defs, def_pflags, exts, locals, exprs, expr_a1, expr_a2, expr_a3, expr_psid, arena, offs)
+    if (expr_is_view_ptr(list_eid, types, type_items, exprs)) { return sub }
+    return "&(" + sub + ")"
+}
+
+fn lower_list_expr(
+    eid int,
+    depth int,
+    rt_mode bool,
+    ret_tid int,
+    nloc int,
+    tmp_seq List<int>,
+    temp_tids List<int>,
+    temp_ids List<int>,
+    code_parts List<Str>,
+    types List<int>,
+    type_items List<int>,
+    defs List<int>,
+    def_pflags List<int>,
+    exts List<int>,
+    locals List<int>,
+    exprs List<int>,
+    expr_a1 List<int>,
+    expr_a2 List<int>,
+    expr_a3 List<int>,
+    expr_psid List<int>,
+    arena List<List<int>>,
+    offs List<int>
+) Str {
+    let ind = indent_str(depth)
+    let eop = expr_op(exprs, eid)
+    let a1 = expr_a1.get(eid)
+    let a2 = expr_a2.get(eid)
+    let a3 = expr_a3.get(eid)
+
+    if (eop == op_list_new()) {
+        let ln = c_list_name(a1, types, arena, offs)
+        let tv_id = next_tmp_id(tmp_seq)
+        let tv = "t" + from_int(tv_id)
+        let _p = emit_push(code_parts, ind + ln.clone() + " " + tv.clone() + " = a2x_rt_" + ln + "_new();\n")
+        let _rg = register_owned_temp(a1, tv_id, temp_tids, temp_ids, types, type_items)
+        return tv
+    }
+    let lp = lower_list_place(a1, depth, rt_mode, ret_tid, nloc, tmp_seq, temp_tids, temp_ids, code_parts, types, type_items, defs, def_pflags, exts, locals, exprs, expr_a1, expr_a2, expr_a3, expr_psid, arena, offs)
+    let ltid = expr_tid(exprs, a1)
+    let etid_e = types.get(ltid * 6 + 3)
+    let ln = c_list_name(ltid, types, arena, offs)
+    let ety = c_value_type(etid_e, types, arena, offs)
+
+    if (eop == op_list_len()) {
+        return "a2x_rt_" + ln + "_len(" + lp + ")"
+    }
+    if (eop == op_list_clear()) {
+        let _p = emit_push(code_parts, ind + "a2x_rt_" + ln + "_clear(" + lp + ");\n")
+        return "(int32_t)0"
+    }
+    if (eop == op_list_push()) {
+        let v_raw = lower_expr(a2, depth, rt_mode, ret_tid, nloc, tmp_seq, temp_tids, temp_ids, code_parts, types, type_items, defs, def_pflags, exts, locals, exprs, expr_a1, expr_a2, expr_a3, expr_psid, arena, offs)
+        let v = promote_str_if_needed(etid_e, a2, v_raw, depth, rt_mode, ret_tid, nloc, tmp_seq, temp_tids, temp_ids, code_parts, types, type_items, locals, exprs, arena, offs)
+        let _cons = consume_owned_temp_name(v.clone(), temp_ids)
+        let tt = next_tmp(tmp_seq)
+        let _p1 = emit_push(code_parts, ind.clone() + "a2x_trap_code " + tt.clone() + " = a2x_rt_" + ln + "_push(" + lp + ", " + v + ");\n")
+        let _tc = emit_trap_code_check(ind, tt, ret_tid, nloc, code_parts, temp_tids, temp_ids, types, type_items, locals, arena, offs)
+        return "(int32_t)0"
+    }
+    let idx = lower_expr(a2, depth, rt_mode, ret_tid, nloc, tmp_seq, temp_tids, temp_ids, code_parts, types, type_items, defs, def_pflags, exts, locals, exprs, expr_a1, expr_a2, expr_a3, expr_psid, arena, offs)
+    if (eop == op_list_insert() || eop == op_list_set()) {
+        let v_raw = lower_expr(a3, depth, rt_mode, ret_tid, nloc, tmp_seq, temp_tids, temp_ids, code_parts, types, type_items, defs, def_pflags, exts, locals, exprs, expr_a1, expr_a2, expr_a3, expr_psid, arena, offs)
+        let v = promote_str_if_needed(etid_e, a3, v_raw, depth, rt_mode, ret_tid, nloc, tmp_seq, temp_tids, temp_ids, code_parts, types, type_items, locals, exprs, arena, offs)
+        let _cons = consume_owned_temp_name(v.clone(), temp_ids)
+        let tt = next_tmp(tmp_seq)
+        var op_fn = "_set"
+        if (eop == op_list_insert()) { op_fn = "_insert" }
+        let _p1 = emit_push(code_parts, ind.clone() + "a2x_trap_code " + tt.clone() + " = a2x_rt_" + ln + op_fn + "(" + lp + ", " + idx + ", " + v + ");\n")
+        let _tc = emit_trap_code_check(ind, tt, ret_tid, nloc, code_parts, temp_tids, temp_ids, types, type_items, locals, arena, offs)
+        return "(int32_t)0"
+    }
+    if (eop == op_list_get()) {
+        let tt = next_tmp(tmp_seq)
+        let tv = next_tmp(tmp_seq)
+        if (type_needs_free(etid_e, types, type_items, 0)) {
+            let _p1 = emit_push(code_parts, ind.clone() + "const " + ety + "* " + tv.clone() + " = NULL;\n")
+            let _p2 = emit_push(code_parts, ind.clone() + "a2x_trap_code " + tt.clone() + " = a2x_rt_" + ln + "_view(" + lp + ", " + idx + ", &" + tv.clone() + ");\n")
+            let _tc = emit_trap_code_check(ind, tt, ret_tid, nloc, code_parts, temp_tids, temp_ids, types, type_items, locals, arena, offs)
+            return tv
+        }
+        let _p1 = emit_push(code_parts, ind.clone() + ety + " " + tv.clone() + " = 0;\n")
+        let _p2 = emit_push(code_parts, ind.clone() + "a2x_trap_code " + tt.clone() + " = a2x_rt_" + ln + "_get(" + lp + ", " + idx + ", &" + tv.clone() + ");\n")
+        let _tc = emit_trap_code_check(ind, tt, ret_tid, nloc, code_parts, temp_tids, temp_ids, types, type_items, locals, arena, offs)
+        return tv
+    }
+    // op_list_remove
+    let tv_id = next_tmp_id(tmp_seq)
+    let tv = "t" + from_int(tv_id)
+    let tt = next_tmp(tmp_seq)
+    let _p1 = emit_push(code_parts, ind.clone() + ety + " " + tv.clone() + "; memset(&" + tv.clone() + ", 0, sizeof " + tv.clone() + ");\n")
+    let _p2 = emit_push(code_parts, ind.clone() + "a2x_trap_code " + tt.clone() + " = a2x_rt_" + ln + "_remove(" + lp + ", " + idx + ", &" + tv.clone() + ");\n")
+    let _tc = emit_trap_code_check(ind, tt, ret_tid, nloc, code_parts, temp_tids, temp_ids, types, type_items, locals, arena, offs)
+    let _rg = register_owned_temp(etid_e, tv_id, temp_tids, temp_ids, types, type_items)
+    return tv
+}
+
+fn lower_variant_expr(
+    eid int,
+    depth int,
+    rt_mode bool,
+    ret_tid int,
+    nloc int,
+    tmp_seq List<int>,
+    temp_tids List<int>,
+    temp_ids List<int>,
+    code_parts List<Str>,
+    types List<int>,
+    type_items List<int>,
+    defs List<int>,
+    def_pflags List<int>,
+    exts List<int>,
+    locals List<int>,
+    exprs List<int>,
+    expr_a1 List<int>,
+    expr_a2 List<int>,
+    expr_a3 List<int>,
+    expr_psid List<int>,
+    arena List<List<int>>,
+    offs List<int>
+) Str {
+    let ind = indent_str(depth)
+    let eop = expr_op(exprs, eid)
+    let a1 = expr_a1.get(eid)
+    let a2 = expr_a2.get(eid)
+    let a3 = expr_a3.get(eid)
+
+    if (eop == op_variant_ctor()) {
+        let vtid = a1
+        let disc = a2
+        let peid = a3
+        let vname = c_variant_name(vtid, types, arena, offs)
+        let astart = types.get(vtid * 6 + 4)
+        let aname = c_arm_field_name(strtab_get(arena, offs, type_items.get((astart + disc) * 2)))
+        let ptid = type_items.get((astart + disc) * 2 + 1)
+        var pv = ""
+        if (peid >= 0 && ptid >= 0) {
+            let pv_raw = lower_expr(peid, depth, rt_mode, ret_tid, nloc, tmp_seq, temp_tids, temp_ids, code_parts, types, type_items, defs, def_pflags, exts, locals, exprs, expr_a1, expr_a2, expr_a3, expr_psid, arena, offs)
+            pv = promote_str_if_needed(ptid, peid, pv_raw, depth, rt_mode, ret_tid, nloc, tmp_seq, temp_tids, temp_ids, code_parts, types, type_items, locals, exprs, arena, offs)
+        }
+        let tv_id = next_tmp_id(tmp_seq)
+        let tv = "t" + from_int(tv_id)
+        let _p1 = emit_push(code_parts, ind.clone() + vname + " " + tv.clone() + "; memset(&" + tv.clone() + ", 0, sizeof " + tv.clone() + "); " + tv.clone() + ".disc = " + from_int(disc) + ";\n")
+        if (peid >= 0 && ptid >= 0) {
+            let _cons = consume_owned_temp_name(pv.clone(), temp_ids)
+            let _p2 = emit_push(code_parts, ind.clone() + tv.clone() + ".as." + aname + " = " + pv + ";\n")
+            if (type_needs_free(ptid, types, type_items, 0) && expr_op(exprs, peid) == op_read_local()) {
+                let lid = expr_a1.get(peid)
+                let zs = c_zero_stmt(ptid, c_local_name(lid, locals, arena, offs), types)
+                if (zs.len() > 0) { let _pz = emit_push(code_parts, ind + zs + "\n") }
+            }
+        }
+        let _rg = register_owned_temp(vtid, tv_id, temp_tids, temp_ids, types, type_items)
+        return tv
+    }
+    if (eop == op_variant_guard()) {
+        let sub = lower_expr(a1, depth, rt_mode, ret_tid, nloc, tmp_seq, temp_tids, temp_ids, code_parts, types, type_items, defs, def_pflags, exts, locals, exprs, expr_a1, expr_a2, expr_a3, expr_psid, arena, offs)
+        if (expr_is_view_ptr(a1, types, type_items, exprs)) {
+            return "((*(" + sub + ")).disc == " + from_int(a2) + ")"
+        }
+        return "((" + sub + ").disc == " + from_int(a2) + ")"
+    }
+    // op_variant_project
+    let vtid = expr_tid(exprs, a1)
+    let disc = a2
+    let vname = c_variant_name(vtid, types, arena, offs)
+    let astart = types.get(vtid * 6 + 4)
+    let ptid = type_items.get((astart + disc) * 2 + 1)
+    let pty = c_value_type(ptid, types, arena, offs)
+    var root_ptr = ""
+    if (expr_op(exprs, a1) == op_read_local()) {
+        let lid = expr_a1.get(a1)
+        let lname = c_local_name(lid, locals, arena, offs)
+        let role = locals.get(lid * 5 + 1)
+        let flags = locals.get(lid * 5 + 3)
+        if (role == lr_param() && param_is_ptr_record(vtid, flags, types)) {
+            if ((flags / 2) % 2 == 1) {
+                root_ptr = lname
+            } else {
+                root_ptr = "(" + vname.clone() + "*)(void*)" + lname
+            }
+        } else {
+            root_ptr = "&(" + lname + ")"
+        }
+    } else {
+        let sub = lower_expr(a1, depth, rt_mode, ret_tid, nloc, tmp_seq, temp_tids, temp_ids, code_parts, types, type_items, defs, def_pflags, exts, locals, exprs, expr_a1, expr_a2, expr_a3, expr_psid, arena, offs)
+        root_ptr = "&(" + sub + ")"
+    }
+    let tv_id = next_tmp_id(tmp_seq)
+    let tv = "t" + from_int(tv_id)
+    let tt = next_tmp(tmp_seq)
+    let _p1 = emit_push(code_parts, ind.clone() + pty + " " + tv.clone() + "; memset(&" + tv.clone() + ", 0, sizeof " + tv.clone() + ");\n")
+    let _p2 = emit_push(code_parts, ind.clone() + "a2x_trap_code " + tt.clone() + " = a2x_rt_take_" + vname + "_" + from_int(disc) + "(" + root_ptr + ", &" + tv.clone() + ");\n")
+    let _tc = emit_trap_code_check(ind, tt, ret_tid, nloc, code_parts, temp_tids, temp_ids, types, type_items, locals, arena, offs)
+    let _rg = register_owned_temp(ptid, tv_id, temp_tids, temp_ids, types, type_items)
+    return tv
 }
 
 fn lower_call_expr(
@@ -1325,9 +1667,9 @@ fn lower_call_expr(
         let tid_num = next_tmp_id(tmp_seq)
         let ta = "t" + from_int(tid_num)
 
-        if (param_is_ptr_record(atid, pflags, types)) {
+        if (param_is_ptr_record(atid, pflags, types) || param_is_ptr_list(atid, pflags, types)) {
             let pty = c_param_type(atid, pflags, types, arena, offs)
-            if (aeop == op_borrow_view() || aeop == op_borrow_mut()) {
+            if (aeop == op_borrow_view() || aeop == op_borrow_mut() || expr_is_view_ptr(aeid, types, type_items, exprs)) {
                 let _p = emit_push(code_parts, ind.clone() + pty + " " + ta + " = " + aval + ";\n")
             } else {
                 let _p = emit_push(code_parts, ind.clone() + pty + " " + ta + " = &(" + aval + ");\n")
@@ -1474,6 +1816,11 @@ fn lower_bin_expr(
     if (op_s == "mul" || op_s == "mul_i32") { helper = "a2x_mul" }
     if (op_s == "div" || op_s == "div_i32") { helper = "a2x_div" }
     if (op_s == "rem" || op_s == "rem_i32") { helper = "a2x_rem" }
+    if (op_s == "and" || op_s == "bit_and" || op_s == "and_i32") { helper = "a2x_and_i32" }
+    if (op_s == "or" || op_s == "bit_or" || op_s == "or_i32") { helper = "a2x_or_i32" }
+    if (op_s == "xor" || op_s == "bit_xor" || op_s == "xor_i32") { helper = "a2x_xor_i32" }
+    if (op_s == "shl" || op_s == "shl_i32") { helper = "a2x_shl_i32" }
+    if (op_s == "shr" || op_s == "shr_i32") { helper = "a2x_shr_i32" }
     if (helper.len() > 0) {
         let tres = next_tmp(tmp_seq)
         let _p3 = emit_push(code_parts, ind.clone() + "a2x_result " + tres.clone() + " = " + helper + "(" + tl + ", " + tr_rhs + ");\n")
@@ -1547,6 +1894,16 @@ fn lower_expr(
     }
     if (eop >= op_record_ctor() && eop <= op_move()) {
         return lower_record_expr(eid, depth, rt_mode, ret_tid, nloc, tmp_seq, temp_tids, temp_ids, code_parts, types, type_items, defs, def_pflags, exts, locals, exprs, expr_a1, expr_a2, expr_a3, expr_psid, arena, offs)
+    }
+    if (eop >= op_list_new() && eop <= op_list_clear()) {
+        return lower_list_expr(eid, depth, rt_mode, ret_tid, nloc, tmp_seq, temp_tids, temp_ids, code_parts, types, type_items, defs, def_pflags, exts, locals, exprs, expr_a1, expr_a2, expr_a3, expr_psid, arena, offs)
+    }
+    if (eop >= op_variant_ctor() && eop <= op_variant_project()) {
+        return lower_variant_expr(eid, depth, rt_mode, ret_tid, nloc, tmp_seq, temp_tids, temp_ids, code_parts, types, type_items, defs, def_pflags, exts, locals, exprs, expr_a1, expr_a2, expr_a3, expr_psid, arena, offs)
+    }
+    if (eop == op_cast()) {
+        let sub = lower_expr(a1, depth, rt_mode, ret_tid, nloc, tmp_seq, temp_tids, temp_ids, code_parts, types, type_items, defs, def_pflags, exts, locals, exprs, expr_a1, expr_a2, expr_a3, expr_psid, arena, offs)
+        return "(" + c_value_type(etid, types, arena, offs) + ")(" + sub + ")"
     }
     if (eop == op_call() || eop == op_ffi_call()) {
         return lower_call_expr(eid, depth, rt_mode, ret_tid, nloc, tmp_seq, temp_tids, temp_ids, code_parts, types, type_items, defs, def_pflags, exts, locals, exprs, expr_a1, expr_a2, expr_a3, expr_psid, arena, offs)
@@ -1636,7 +1993,8 @@ fn lower_block(
         let a3 = stmts.get(sb + 3)
         if (sop == st_let()) {
             let ltid = locals.get(a1 * 5)
-            let val = lower_expr(a2, depth, rt_mode, ret_tid, nloc, tmp_seq, temp_tids, temp_ids, code_parts, types, type_items, defs, def_pflags, exts, locals, exprs, expr_a1, expr_a2, expr_a3, expr_psid, arena, offs)
+            let val_raw = lower_expr(a2, depth, rt_mode, ret_tid, nloc, tmp_seq, temp_tids, temp_ids, code_parts, types, type_items, defs, def_pflags, exts, locals, exprs, expr_a1, expr_a2, expr_a3, expr_psid, arena, offs)
+            let val = promote_str_if_needed(ltid, a2, val_raw, depth, rt_mode, ret_tid, nloc, tmp_seq, temp_tids, temp_ids, code_parts, types, type_items, locals, exprs, arena, offs)
             let lname = c_local_name(a1, locals, arena, offs)
             let _cons = consume_owned_temp_name(val.clone(), temp_ids)
             if (type_needs_free(ltid, types, type_items, 0)) {
@@ -1646,6 +2004,13 @@ fn lower_block(
                 }
             }
             let _p = emit_push(code_parts, ind.clone() + lname + " = " + val + ";\n")
+            if (type_needs_free(ltid, types, type_items, 0) && expr_op(exprs, a2) == op_read_local()) {
+                let src_lid = expr_a1.get(a2)
+                if (src_lid != a1) {
+                    let zs = c_zero_stmt(ltid, c_local_name(src_lid, locals, arena, offs), types)
+                    if (zs.len() > 0) { let _pz = emit_push(code_parts, ind.clone() + zs + "\n") }
+                }
+            }
             let _dt = emit_drain_temps(ind.clone(), code_parts, temp_tids, temp_ids, types, type_items, arena, offs, true)
         } else {
             if (sop == st_assign()) {
@@ -1658,7 +2023,8 @@ fn lower_block(
                     let pcsv = strtab_get(arena, offs, psid_p)
                     lhs = lhs + field_chain_c(ltid_base, pcsv, types, type_items, arena, offs)
                 }
-                let val = lower_expr(a2, depth, rt_mode, ret_tid, nloc, tmp_seq, temp_tids, temp_ids, code_parts, types, type_items, defs, def_pflags, exts, locals, exprs, expr_a1, expr_a2, expr_a3, expr_psid, arena, offs)
+                let val_raw = lower_expr(a2, depth, rt_mode, ret_tid, nloc, tmp_seq, temp_tids, temp_ids, code_parts, types, type_items, defs, def_pflags, exts, locals, exprs, expr_a1, expr_a2, expr_a3, expr_psid, arena, offs)
+                let val = promote_str_if_needed(ptid, a2, val_raw, depth, rt_mode, ret_tid, nloc, tmp_seq, temp_tids, temp_ids, code_parts, types, type_items, locals, exprs, arena, offs)
                 if (type_needs_free(ptid, types, type_items, 0)) {
                     let trhs = next_tmp(tmp_seq)
                     let _pr = emit_push(code_parts, ind.clone() + c_value_type(ptid, types, arena, offs) + " " + trhs.clone() + " = " + val.clone() + ";\n")
@@ -1688,8 +2054,9 @@ fn lower_block(
                     } else {
                         if (sop == st_return()) {
                             if (a1 >= 0) {
-                                let val = lower_expr(a1, depth, rt_mode, ret_tid, nloc, tmp_seq, temp_tids, temp_ids, code_parts, types, type_items, defs, def_pflags, exts, locals, exprs, expr_a1, expr_a2, expr_a3, expr_psid, arena, offs)
-                                let rtid = expr_tid(exprs, a1)
+                                let val_raw = lower_expr(a1, depth, rt_mode, ret_tid, nloc, tmp_seq, temp_tids, temp_ids, code_parts, types, type_items, defs, def_pflags, exts, locals, exprs, expr_a1, expr_a2, expr_a3, expr_psid, arena, offs)
+                                let val = promote_str_if_needed(ret_tid, a1, val_raw, depth, rt_mode, ret_tid, nloc, tmp_seq, temp_tids, temp_ids, code_parts, types, type_items, locals, exprs, arena, offs)
+                                let rtid = ret_tid
                                 let rtk = types.get(rtid * 6)
                                 if (rt_mode) {
                                     let rtmp = next_tmp(tmp_seq)
@@ -1850,7 +2217,15 @@ pub fn emit_c_function(
                         if (ltk == tk_record()) {
                             let _pd = emit_push(parts, "    " + c_record_name(ltid, types, arena, offs) + " " + lname.clone() + "; memset(&" + lname.clone() + ", 0, sizeof " + lname.clone() + ");\n")
                         } else {
-                            let _pd = emit_push(parts, "    " + c_value_type(ltid, types, arena, offs) + " " + lname.clone() + " = 0;\n")
+                            if (ltk == tk_variant()) {
+                                let _pd = emit_push(parts, "    " + c_variant_name(ltid, types, arena, offs) + " " + lname.clone() + "; memset(&" + lname.clone() + ", 0, sizeof " + lname.clone() + "); " + lname.clone() + ".disc = -1;\n")
+                            } else {
+                                if (ltk == tk_list()) {
+                                    let _pd = emit_push(parts, "    " + c_list_name(ltid, types, arena, offs) + " " + lname.clone() + " = { NULL, 0, 0 };\n")
+                                } else {
+                                    let _pd = emit_push(parts, "    " + c_value_type(ltid, types, arena, offs) + " " + lname.clone() + " = 0;\n")
+                                }
+                            }
                         }
                     }
                 }

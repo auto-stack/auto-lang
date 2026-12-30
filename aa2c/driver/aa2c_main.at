@@ -137,7 +137,7 @@ fn main() int {
     }
 
     if (cmd == "version" || cmd == "--version") {
-        print("aa2c/3 pure-auto-record-text")
+        print("aa2c/4 pure-auto-collections")
         return 0
     }
     if (cmd == "emit") {
