@@ -592,6 +592,7 @@ fn invoke_sdk_bridge(
     sdk: &ValidatedAaceSdk,
     abc: &[u8],
     package: &str,
+    aace_invocations: &mut u64,
 ) -> Result<(Vec<(String, Vec<u8>)>, Vec<u8>, String, String), AaceCliError> {
     let (mir_schema, mode, abi, execution) = route_abc_header(abc)?;
     let abc_hash = blake3_hash_bytes(abc);
@@ -652,6 +653,8 @@ fn invoke_sdk_bridge(
                 format!("spawn SDK bridge {}: {e}", sdk.bridge_path.display()),
             )
         })?;
+    // Count the worker even if it later rejects the request or fails to reply.
+    *aace_invocations += 1;
     if let Some(mut stdin) = child.stdin.take() {
         stdin
             .write_all(&frame)
@@ -2047,9 +2050,9 @@ fn run_aace_clean(
             rec.abc_bytes = Some(abc_bytes.len());
             rec.abc_sha256 = Some(sha256_bytes_hex(&abc_bytes));
 
-            rec.aace_invocations += 1;
             let (units, wrapper, wrapper_symbol, runtime_kind) =
-                match invoke_sdk_bridge(&sdk, &abc_bytes, &opts.package) {
+                match invoke_sdk_bridge(&sdk, &abc_bytes, &opts.package, &mut rec.aace_invocations)
+                {
                     Ok(v) => v,
                     Err(e) => {
                         rec.error = Some(ErrorRecord {
@@ -2735,6 +2738,36 @@ fn main() {
 mod record_capability_tests {
     use super::*;
 
+    // These unit tests start after manifest validation. No tool is installed,
+    // so a missed local rejection produces a distinct spawn error.
+    fn sdk_without_tools(root: &Path) -> ValidatedAaceSdk {
+        let tool = serde_json::json!({"rel_path": "bin/missing", "sha256": "", "size_bytes": 0});
+        let collections = "lib/runtime-dev/libace_collections_runtime.a";
+        let manifest = serde_json::from_value(serde_json::json!({
+            "schema": "m8.aace-sdk/1", "sdk_version": "test", "sdk_digest": "",
+            "target_triple": AACE_HOST_TARGET, "frontend_mode": "generated-auto-av",
+            "frontend_profile": "aac", "frontend_digest": "", "stdlib_digest": "",
+            "handwritten_syntax_files": 0, "race_crates_count": 0, "default_product_impl": "RACE",
+            "tools": {"aac": tool, "aav": tool, "aa2r": tool,
+                      "ace_aac_bridge": tool, "auto_parser_auto": tool},
+            "frontend_files": [], "stdlib_files": [],
+            "runtime_archives": [{"rel_path": collections, "sha256": "", "size_bytes": 0}],
+            "cache_isolation": {"ace_impl": "auto", "shared_with_race": false,
+                                "aace_cache_namespace_prefix": "auto", "race_cache_namespace": "rust"}
+        })).unwrap();
+        let missing = root.join("bin/missing");
+        ValidatedAaceSdk {
+            sdk_root: root.to_owned(),
+            manifest,
+            aac_path: missing.clone(),
+            bridge_path: missing.clone(),
+            aav_path: missing.clone(),
+            aa2r_path: missing.clone(),
+            auto_parser_auto_path: missing,
+            collections_runtime_path: root.join(collections),
+        }
+    }
+
     fn header(version: u16, profile: u16, names: &[&str]) -> Vec<u8> {
         let mut bytes = b"AVAD".to_vec();
         bytes.extend(version.to_le_bytes());
@@ -2777,5 +2810,50 @@ mod record_capability_tests {
         assert!(record_capabilities(&header(5, 6, &["av.aggregates/1"]))
             .unwrap()
             .is_empty());
+    }
+
+    #[test]
+    fn bridge_count_stays_at_one_when_only_aac_ran() {
+        let root = tempfile::tempdir().unwrap();
+        let sdk = sdk_without_tools(root.path());
+        let mut invocations = 1;
+        let text = "ac.runtime.text.v1";
+        let mut truncated = header(2, 3, &[text]);
+        truncated.truncate(truncated.len() - 1);
+        for (abc, code) in [
+            (truncated, "aace.abc/capabilities"),
+            (header(2, 3, &[text, text]), "aace.abc/capabilities"),
+            (header(2, 3, &["foreign.scalar"]), "aace.abc/capabilities"),
+            (header(2, 3, &[text]), "aace.bridge/spawn"),
+        ] {
+            let err = invoke_sdk_bridge(&sdk, &abc, "app", &mut invocations).unwrap_err();
+            assert_eq!(err.code, code);
+            assert_eq!(invocations, 1);
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn native_link_rejects_an_unlisted_text_archive_even_when_present() {
+        let root = tempfile::tempdir().unwrap();
+        let sdk = sdk_without_tools(root.path());
+        let archive = root.path().join("lib/runtime-dev/libac_text_runtime.a");
+        fs::create_dir_all(archive.parent().unwrap()).unwrap();
+        fs::write(&archive, b"!<arch>\n").unwrap();
+        let out = root.path().join("app.elf");
+        let err = link_native(
+            &root.path().join("missing-lld"),
+            root.path(),
+            &[],
+            &[],
+            "_start",
+            "text",
+            &sdk,
+            &out,
+        )
+        .unwrap_err();
+        assert_eq!(err.code, "aace.sdk/missing-file");
+        assert!(err.message.contains("lib/runtime-dev/libac_text_runtime.a"));
+        assert!(archive.is_file() && !out.exists());
     }
 }
