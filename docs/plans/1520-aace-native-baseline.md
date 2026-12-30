@@ -4,7 +4,7 @@ status: executing
 feature_name: aace-native-baseline
 author: [Codex]
 created_at: 2026-12-28
-updated_at: 2026-12-30
+updated_at: 2026-12-31
 plan_revision: 2
 priority: P0
 depends_on: [PLAN-1483, PLAN-1490]
@@ -403,6 +403,10 @@ SDK 成功行 AAC 的相同口径上界 1035675 µs。arity 与 missing 止于 A
 ### 2026-12-30 · 中端 1540 同期的独占预检
 
 `stage: work` · r2 · T-04 / AC-03 · 正式计量 skipped。只在本案原树 `f993ad1461` 无修改时按原锁执行 `taskset -c 15-18 python3 -B "$P/t04/check_long_window.py"`。本地 +08:00 22:55:11（0.019582039 s）、23:13:27（0.020216750 s）、23:33:05（0.022517771 s） 三次均首样本退出 75，预检记录在 P/t04/readiness1540{a,b,c}。首轮 auto-ui-tool 3438112、3468905，末轮 3438112、3548688 和 M9 的 gen-next 3556609、3556610、3561227、3561228。没有终止其他进程，无新轮次、无新排除对。continuation.json 仍为 `33808721653c28e7ab28d111f390c47abae597a766adc6e4a75989fa49edf7e1`，仍需同开机和冻结身份核验。下一对 Boot01-004，D 10 对、Boot 0/1、B 0/6 每臂。未改变认证条件或资源上限。
+
+### 2026-12-31 · M9 首波第四轮复审后的独占预检
+
+`stage: work` · r2 · T-04 / AC-03 · 正式计量 skipped。03:16:45 +08:00 在未修改的原树 `f993ad1461` 执行 `taskset -c 15-18 python3 -B "$P/t04/check_long_window.py"`。首样本发现 auto-ui-tool（PID 3823001），0.024624271 s 退出 75，未打断该进程。预检文件 `P/t04/m9-review4-availability-20261231-031645.json` SHA-256 `9f860b4177e13d396d18a4f107d2e12eaa4e50139e4cd61a942e1a9d48c3727d`。continuation.json 仍为 `33808721653c28e7ab28d111f390c47abae597a766adc6e4a75989fa49edf7e1`，未启动正式配对、未新增排除，续跑点 Boot01-004。
 
 ## 10. 待澄清事项
 
