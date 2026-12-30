@@ -124,6 +124,11 @@ r1 获确认后从含 1532 的最新 `master` 建 `~/autostack/.wt/lang-1535/aut
 - 双路径共用检查，先核整组绑定冲突、读取和转移再写回。需要拥有普通记录时按字段复制。解码前独立核 MIR 的已初始化槽，读取错误映回原表达式。专树冷制备 it04/debug 36.539 s，SDK 构建/校验 0.551/0.109 s，清单 SHA-256 `fb51fe5411b92f74afdc065e82cd22ffe9e571fd1846eab7696312b6e76e60b3`，AAC `e9e5d131c6ef2ac85428d3cf7582c3dc3d8775b15833b90ac45721bd67030905`。三代制备中的 Gen1 宿主 release 是含 PT_INTERP 和 PT_DYNAMIC 的种子，尝试打包已被校验器拒绝，未用于 SDK 验收。
 - V-01～06 · §6 驱动 `--baseline` 12 × 2 次复现旧行为（1.284 s），it04-replay1 46/46（18 合、28 拒）加 controls，6.774936 s，总 6.841861 s，单项最长 2.690588 s。check 合/拒 18/28、run 22/30、build 拒 28，RACE 与 project.rs 均为 0。仅合法运行有 ABC，AAV 零存活。60 个直读报告，原先 255..264、443..452 映回 213..222、269..278，后者位于模块 1。MIR 独立负例拒于 72..73，事务 -231/-116/-116/-13 均保持原状并能重试。另 `--native` 9/9 共 0.730 s，其中 7 例 CLI、2 例在同一 ABC 上用 B4 具名能力桥，后者不计作 CLI build 通过。模块依赖与 M8 隔离 3.099 s、CRLF 感知的 diff 检查通过。
 
+**T-05 分项。** Parser 同组 `ec94e23571` 离线制备 plan022-gen-bin 41.825 s，随后回到 C1 锁定的 `58dfaa8437`。首轮 m7-closures 135.258 s，因改写路径有变化另制备。独立 `prepare-gen1 --mode release --cold` 67.761 s，`it04/{debug,release}` 同级，按 §6 跑 spark_gen1 5/5（7.69 s）、spec_param_hir 4/4（1.41 s），编译 6.82 s，总 15.977 s。另核省略实现选项且指向不存在 SDK 的 check，RACE 1、AACE 0、SDK 未探测，0.098 s。
+
+- 新空根 `$P/v2/m7-c1` 中 release Gen1 96.48 s、Gen2 Compiler/Boot 并行各 283.52/292.20 s。用静态 Gen2 Compiler SHA-256 `ae03dff4311f57698f8b8b325048e311a3faf10347a66be74bc6e34fb400cb23` 重建独立包 `$P/gen2-01/sdk` 0.573 s、校验 0.105 s。同组 46 例及 controls 总 6.022 s，另 9 原生总 0.659 s，均退出 0。
+- `it04/sdk` 的 B4 原入口 291.854 s、报告 `--validate-report` 0.055 s，无回落。AA2R 用与 SDK 同字节的 `plan-1510/prep/aa2r/aa2r`，以同目录恢复件执行恢复测试。外部工程输出在本案 B4 内。AV 1338 8、M6 6、CTE 57、AAV 9、ForeignView 7、AA2R 10 实跑通过。Windows PE 1338 七例在当前主机早退，不把包装报告的 7 计为实跑，Spark 原生以独立 1338 入口为准。
+
 ## 10. 待澄清事项
 
 T-01 由 1535 与 [1533](1533-m9-generic-parameter-ownership.md) 执行人核裸实参传 `move` 形参的既有语义，按具体声明、所有权合同和真实调用指令锁定 V-06。若不足以裁决，交语言负责人确认最小差异，暂缓依赖该结论的实现。运行值或中止本身均不能决定合法性。
