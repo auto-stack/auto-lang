@@ -52,6 +52,9 @@ pub fn err_callee_kind() int { return 30 }
 pub fn err_arity() int { return 31 }
 pub fn err_sidecar_trailing() int { return 32 }
 
+pub fn err_sched_operand() int { return 33 }
+pub fn err_sched_capture() int { return 34 }
+
 pub fn reject_code_str(code int) Str {
     if (code == 1) { return "av.resource.input-size" }
     if (code == 2) { return "abc.decode.truncated" }
@@ -85,6 +88,8 @@ pub fn reject_code_str(code int) Str {
     if (code == 30) { return "abc.decode.callee-kind" }
     if (code == 31) { return "abc.decode.arity" }
     if (code == 32) { return "abc.decode.sidecar-trailing-bytes" }
+    if (code == 33) { return "abc.verify.scheduler-operand" }
+    if (code == 34) { return "abc.verify.scheduler-capture" }
     return "abc.decode.unknown"
 }
 
@@ -191,6 +196,9 @@ pub fn op_platform_call() int { return 60 }
 pub fn op_object_new() int { return 61 }
 pub fn op_object_get() int { return 62 }
 pub fn op_text_display() int { return 63 }
+pub fn op_sched_sleep() int { return 70 }
+pub fn op_sched_await() int { return 71 }
+pub fn op_sched_future() int { return 84 }
 pub fn op_str_from_char() int { return 76 }
 pub fn op_global_take() int { return 77 }
 pub fn op_str_find() int { return 78 }
@@ -435,18 +443,20 @@ fn push_instr(instrs List<int>, op int, a int, b int, c int, d int, e int, f int
     return 0
 }
 
-fn skip_env_decl(bytes List<int>, cur List<int>) int {
+fn read_env_decl(bytes List<int>, cur List<int>, aux List<int>) int {
     let flag = read_u8(bytes, cur)
     if (!cur_ok(cur)) { return 0 }
-    if (flag == 0) { return 0 }
+    if (flag == 0) { return -1 }
     if (flag == 1) {
         let n = read_u8(bytes, cur)
+        let off = aux.len()
+        aux.push(n)
         var i = 0
         for (i < n && cur_ok(cur)) {
-            let _t = read_u32_idx(bytes, cur)
+            aux.push(read_u32_idx(bytes, cur))
             i = i + 1
         }
-        return 0
+        return off
     }
     cur_fail(cur, err_arity())
     return 0
@@ -531,6 +541,17 @@ pub fn decode_abc_bytes(
     instrs List<int>,
     aux List<int>
 ) int {
+    // AGE and strict CT continue to reject scheduler opcodes during decode.
+    return decode_for_lane(bytes, meta, types, consts, str_pool, funcs, slots, blocks, instrs, aux, false)
+}
+
+pub fn decode_for_lane(
+    bytes List<int>, meta List<int>, types List<int>, consts List<int>,
+    str_pool List<int>, funcs List<int>, slots List<int>, blocks List<int>,
+    instrs List<int>, aux List<int>, allow_sched bool
+) int {
+    var envs = List<int>.new()
+    var scheduled = false
     var mk = 0
     for (mk < 11) {
         meta.push(0)
@@ -945,7 +966,7 @@ pub fn decode_abc_bytes(
         if (eff != 0 && eff != 1) { return set_meta_err(meta, err_effect()) }
         let _sig = read_u32_idx(bytes, cur)
         if (fam == fam_closures()) {
-            skip_env_decl(bytes, cur)
+            read_env_decl(bytes, cur, aux)
         }
         ii = ii + 1
     }
@@ -1000,6 +1021,10 @@ pub fn decode_abc_bytes(
             for (ki2 < n_instrs && cur_ok(cur)) {
                 let op = read_u8(bytes, cur)
                 if (!cur_ok(cur)) { break }
+                if (op == op_sched_future() || op == op_sched_sleep() || op == op_sched_await()) {
+                    if (!allow_sched || !allows_closures(fam)) { return set_meta_err(meta, err_opcode()) }
+                    scheduled = true
+                }
                 let rc = decode_one_instr(bytes, cur, fam, arrays_gen, elem_view_owned, elem_view_coll, has_host_section, op, instrs, aux)
                 if (rc != 0) { return set_meta_err(meta, rc) }
                 ki2 = ki2 + 1
@@ -1063,7 +1088,7 @@ pub fn decode_abc_bytes(
         }
         if (!cur_ok(cur)) { break }
         if (fam == fam_closures()) {
-            skip_env_decl(bytes, cur)
+            envs.push(read_env_decl(bytes, cur, aux))
         }
         funcs.push(sig)
         funcs.push(name_off)
@@ -1120,6 +1145,10 @@ pub fn decode_abc_bytes(
     let vrc = validate_structure(meta, types, consts, funcs, slots, blocks, instrs, aux)
     if (vrc != 0) {
         return set_meta_err(meta, vrc)
+    }
+    if (scheduled) {
+        let src = validate_tasks(types, funcs, slots, blocks, instrs, aux, envs)
+        if (src != 0) { return set_meta_err(meta, src) }
     }
     return 0
 }
@@ -1398,6 +1427,18 @@ fn decode_one_instr(
         return 0
     }
     // ---- Closures ----
+    if (op == op_sched_sleep() && allows_closures(fam)) {
+        let ms = read_u32_idx(bytes, cur)
+        push_instr(instrs, op, ms, 0, 0, 0, 0, 0, 0)
+        return cur.get(2)
+    }
+    if ((op == op_sched_future() || op == op_sched_await()) && allows_closures(fam)) {
+        // Wire order for both opcodes is source, then destination.
+        let src = read_u32_idx(bytes, cur)
+        let dst = read_u32_idx(bytes, cur)
+        push_instr(instrs, op, src, dst, 0, 0, 0, 0, 0)
+        return cur.get(2)
+    }
     if (op == op_create_closure() && allows_closures(fam)) {
         let dst = read_u32_idx(bytes, cur)
         let ck = read_u8(bytes, cur)
@@ -1601,6 +1642,10 @@ fn validate_one_instr(
     n_slots int,
     aux List<int>
 ) int {
+    if (op == op_sched_sleep() || op == op_sched_future() || op == op_sched_await()) {
+        if (a < 0 || a >= n_slots || b < 0 || b >= n_slots) { return err_slot_bounds() }
+        return 0
+    }
     if (op == op_const()) {
         if (a < 0 || a >= n_slots) { return err_slot_bounds() }
         if (b < 0 || b >= n_consts) { return err_const_bounds() }
@@ -1735,6 +1780,112 @@ fn validate_one_instr(
             pai = pai + 1
         }
         return 0
+    }
+    return 0
+}
+
+// Structural bounds for every function and instruction were checked above.
+// This lane admits deferred, zero-argument i32 closures with owned scalar
+// captures. Do not infer that a raw integer names a Future. Track the local
+// producer through slot transfers, conservatively rejecting unknown joins.
+fn task_closure(
+    producer int, slot_off int, types List<int>, funcs List<int>,
+    slots List<int>, instrs List<int>, aux List<int>, envs List<int>
+) int {
+    if (producer < 0 || instrs.get(producer) != op_create_closure()) { return err_sched_operand() }
+    let callee = instrs.get(producer + 2)
+    if (instrs.get(producer + 3) != 0) { return err_callee_kind() }
+    let sig = funcs.get(callee * 8) * 4
+    let result = types.get(sig + 2)
+    if (types.get(sig) != ty_fn() || types.get(sig + 1) != 0) { return err_sched_operand() }
+    if (result < 0 || result >= types.len() / 4 || types.get(result * 4) != ty_i32()) { return err_sched_operand() }
+    let output = slots.get((slot_off + instrs.get(producer + 1)) * 2 + 1) * 4
+    if (types.get(output) != ty_closure() || types.get(output + 1) != 0 || types.get(output + 2) != result) {
+        return err_sched_operand()
+    }
+    let count = instrs.get(producer + 4)
+    let offset = instrs.get(producer + 5)
+    let decl = envs.get(callee)
+    if (decl < 0 || aux.get(decl) != count) { return err_sched_capture() }
+    var i = 0
+    for (i < count) {
+        let kind = aux.get(offset + i * 2)
+        let src = aux.get(offset + i * 2 + 1)
+        // In particular, never transfer a synchronous borrow into a task.
+        if (kind != 0 && kind != 1) { return err_sched_capture() }
+        let ty = slots.get((slot_off + src) * 2 + 1)
+        if (aux.get(decl + 1 + i) != ty || types.get(ty * 4) != ty_i32()) { return err_sched_capture() }
+        i = i + 1
+    }
+    return 0
+}
+
+fn validate_tasks(
+    types List<int>, funcs List<int>, slots List<int>, blocks List<int>,
+    instrs List<int>, aux List<int>, envs List<int>
+) int {
+    var fi = 0
+    for (fi < funcs.len() / 8) {
+        let slot_off = funcs.get(fi * 8 + 3)
+        let nslots = funcs.get(fi * 8 + 4)
+        let first = funcs.get(fi * 8 + 6)
+        let count = funcs.get(fi * 8 + 7)
+        var origin = List<int>.new()
+        for (origin.len() < nslots) { origin.push(-1) }
+        var bi = first
+        for (bi < first + count) {
+            let start = blocks.get(bi * 8) * 8
+            let end = start + blocks.get(bi * 8 + 1) * 8
+            var ix = start
+            for (ix < end) {
+                let op = instrs.get(ix)
+                let a = instrs.get(ix + 1)
+                let b = instrs.get(ix + 2)
+                if (op == op_sched_sleep() || op == op_sched_future() || op == op_sched_await()) {
+                    let ta = slots.get((slot_off + a) * 2 + 1) * 4
+                    let tb = slots.get((slot_off + b) * 2 + 1) * 4
+                    if (op != op_sched_sleep() && types.get(tb) != ty_i32()) { return err_sched_operand() }
+                    let src = origin.get(a)
+                    if (op == op_sched_future()) {
+                        if (types.get(ta) != ty_closure() || types.get(ta + 1) != 0 || src < start) { return err_sched_operand() }
+                        let res = types.get(ta + 2)
+                        if (res < 0 || res >= types.len() / 4 || types.get(res * 4) != ty_i32()) { return err_sched_operand() }
+                        let rc = task_closure(src, slot_off, types, funcs, slots, instrs, aux, envs)
+                        if (rc != 0) { return rc }
+                        // Internal marker on this verified producer only, never
+                        // on another closure in a mixed module or on the wire.
+                        instrs.set(src + 6, 1)
+                        origin.set(b, ix)
+                    } else {
+                        if (types.get(ta) != ty_i32()) { return err_sched_operand() }
+                        if (op == op_sched_await()) {
+                            if (src < start || instrs.get(src) != op_sched_future()) { return err_sched_operand() }
+                            origin.set(b, -1)
+                        }
+                    }
+                } else {
+                    if (op == op_env_get()) {
+                        let decl = envs.get(fi)
+                        if (decl < 0 || b >= aux.get(decl)) { return err_sched_capture() }
+                        if (aux.get(decl + 1 + b) != slots.get((slot_off + a) * 2 + 1)) { return err_sched_capture() }
+                    }
+                    if (op == op_create_closure()) {
+                        origin.set(a, ix)
+                    } else {
+                        if (op == op_copy() || op == op_move() || op == op_clone()) {
+                            let source = origin.get(b)
+                            if (op == op_move()) { origin.set(b, -1) }
+                            origin.set(a, source)
+                        } else {
+                            if (a >= 0 && a < nslots) { origin.set(a, -1) }
+                        }
+                    }
+                }
+                ix = ix + 8
+            }
+            bi = bi + 1
+        }
+        fi = fi + 1
     }
     return 0
 }

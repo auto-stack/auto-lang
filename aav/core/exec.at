@@ -90,6 +90,9 @@ use app.abc_decode.op_conv
 use app.abc_decode.op_create_closure
 use app.abc_decode.op_call_closure
 use app.abc_decode.op_env_get
+use app.abc_decode.op_sched_future
+use app.abc_decode.op_sched_await
+use app.abc_decode.op_sched_sleep
 use app.abc_decode.op_global_get
 use app.abc_decode.op_global_set
 use app.abc_decode.op_global_take
@@ -194,6 +197,7 @@ pub fn trap_dyn_type() int { return 19 }
 pub fn trap_global_moved() int { return 20 }
 pub fn trap_invalid_handle() int { return 21 }
 pub fn trap_cte_foreign_forbidden() int { return 22 }
+pub fn trap_table_entries() int { return 23 }
 
 pub fn trap_code_str(code int) Str {
     if (code == 1) { return "av.trap.int-overflow" }
@@ -218,7 +222,45 @@ pub fn trap_code_str(code int) Str {
     if (code == 20) { return "av.trap.global-moved" }
     if (code == 21) { return "av.trap.invalid-handle" }
     if (code == 22) { return "cte.foreign-forbidden" }
+    if (code == 23) { return "av.resource.table-entries" }
     return "ok"
+}
+
+// Only the explicit trace-schedule command observes transitions. The default
+// host, AGE and AR01 paths never write trace records.
+fn sched_event(trace bool, event Str, id int, value int, steps int) int {
+    if (!trace) { return 0 }
+    let line = "SCHED=" + event + "," + from_int(id) + "," + from_int(value) + "," + from_int(steps) + "\n"
+    let out = io_stdout()
+    var off = 0
+    for (off < line.len_bytes()) {
+        let w = io_write_some_slice(out, line, off, line.len_bytes() - off)
+        if (w <= 0) { return -1 }
+        off = off + w
+    }
+    return 0
+}
+
+// A task retains one independent reference from Future creation until
+// publication, cancellation or failure. A dispatched activation additionally
+// owns its frame's normal closure reference. Both use the common heap release.
+fn release_capture(
+    ports List<int>, id int, trace bool, steps int, h_stats List<int>,
+    h_strs List<int>, h_views List<int>, h_recs List<int>, h_rec_fields List<int>,
+    h_lists List<int>, h_list_elems List<int>, h_vars List<int>, h_clos List<int>,
+    h_clos_fields List<int>, h_objs List<int>, h_obj_entries List<int>, h_dyns List<int>
+) int {
+    let off = (id - 1) * 5
+    let cid = ports.get(off + 1)
+    if (cid < 0 || cid >= h_clos.len() / 4) { return trap_invalid_handle() }
+    let rc = h_clos.get(cid * 4)
+    if (rc <= 0) { return trap_invalid_handle() }
+    ports.set(off + 1, -1)
+    val_release(v_closure(), cid, h_stats, h_strs, h_views, h_recs, h_rec_fields,
+        h_lists, h_list_elems, h_vars, h_clos, h_clos_fields, h_objs, h_obj_entries, h_dyns)
+    if (h_clos.get(cid * 4) != rc - 1) { return trap_invalid_handle() }
+    sched_event(trace, "release", id, cid, steps)
+    return 0
 }
 
 fn i64_max() i64 { return 9223372036854775807i64 }
@@ -995,6 +1037,9 @@ fn unwind_to_invoke(
     var found = -1
     var d = start_depth
     for (d >= 0) {
+        // A task owns a separate continuation. Never unwind into a parked
+        // parent as if the task had been an ordinary closure call.
+        if (d + 1 < nframes && frames.get((d + 1) * 8 + 5) < -1) { break }
         let fb = d * 8
         let fi = frames.get(fb)
         let bi = frames.get(fb + 1)
@@ -1141,6 +1186,22 @@ pub fn exec_core_with_state(
     h_dyns List<int>,
     run_out List<int>
 ) Str {
+    // Future ports are local to one execution and never recycled. A port's
+    // one-based index is also its chain generation. The root has index 0.
+    // [phase: deferred/queued/running/published/taken, capture, waiter frame,
+    //  parent chain, published i32]. This lane has no detach or spawn: a
+    // deferred child is queued only by an await, with its parent parked.
+    // Thus at most one runnable chain or virtual timer exists at a time.
+    var ports = List<int>.new()
+    var active = 0
+    var queued = 0
+    var waking = 0
+    var timer = -1
+    var timer_frame = -1
+    var timer_ip = -1
+    var clock_ms = 0i64
+    var deadline = 0i64
+    let trace = ct_mode == 2
     let max_frames = 1024
     var frames = List<int>.new()
     var f_slots = List<int>.new()
@@ -1184,6 +1245,48 @@ pub fn exec_core_with_state(
             trapped = trap_fuel_exhausted()
             break
         }
+        // Process pending events before selecting the next instruction.
+        // Fuel exhaustion above can cancel parked timers or undelivered results.
+        if (queued > 0) {
+            let po = (queued - 1) * 5
+            if (ports.get(po) != 1 || ports.get(po + 2) != frames.len() - 8 || ports.get(po + 3) != active) {
+                trapped = trap_invalid_handle()
+                break
+            }
+            let cid = ports.get(po + 1)
+            let callee = h_clos.get(cid * 4 + 1)
+            if (frames.len() / 8 >= max_frames) {
+                trapped = trap_frames()
+                break
+            }
+            val_retain(v_closure(), cid, h_strs, h_views, h_recs, h_lists, h_vars, h_clos, h_objs, h_dyns)
+            frame_push(frames, f_slots, callee, funcs.get(callee * 8 + 5), funcs.get(callee * 8 + 4), -1 - queued, cid, -1)
+            ports.set(po, 2)
+            active = queued
+            queued = 0
+            sched_event(trace, "start", active, callee, steps)
+        }
+        if (timer >= 0) {
+            if (timer != active || timer_frame != frames.len() - 8 || frames.get(timer_frame + 2) != timer_ip) {
+                trapped = trap_invalid_handle()
+                break
+            }
+            // No other runnable chain: jump to the sole pending deadline.
+            clock_ms = deadline
+            timer = -1
+            sched_event(trace, "fire", active, pack_i64_lo(clock_ms), steps)
+            sched_event(trace, "resume", active, timer_ip, steps)
+        }
+        if (waking > 0) {
+            let po = (waking - 1) * 5
+            if (ports.get(po) != 3 || ports.get(po + 2) != frames.len() - 8 || ports.get(po + 3) != active) {
+                trapped = trap_invalid_handle()
+                break
+            }
+            ports.set(po + 2, -1)
+            sched_event(trace, "wake", waking, active, steps)
+            waking = 0
+        }
         let ftop = frames.len() - 8
         let fidx = frames.get(ftop)
         let bidx = frames.get(ftop + 1)
@@ -1209,6 +1312,80 @@ pub fn exec_core_with_state(
             let e = instrs.get(ibase + 5)
             let f = instrs.get(ibase + 6)
 
+            if (op == op_sched_future() || op == op_sched_sleep() || op == op_sched_await()) {
+                if (ct_mode == 1) {
+                    trapped = trap_cte_foreign_forbidden()
+                    break
+                }
+                let src = (sbase + a) * 3
+                let tag = f_slots.get(src)
+                let val = f_slots.get(src + 1)
+                if (op == op_sched_future()) {
+                    if (tag != v_closure() || val < 0 || val >= h_clos.len() / 4 || h_clos.get(val * 4) <= 0) {
+                        trapped = trap_invalid_handle()
+                        break
+                    }
+                    if (ports.len() / 5 >= 65536) {
+                        trapped = trap_table_entries()
+                        break
+                    }
+                    let id = ports.len() / 5 + 1
+                    val_retain(v_closure(), val, h_strs, h_views, h_recs, h_lists, h_vars, h_clos, h_objs, h_dyns)
+                    ports.push(0)
+                    ports.push(val)
+                    ports.push(-1)
+                    ports.push(-1)
+                    ports.push(0)
+                    sched_event(trace, "retain", id, val, steps)
+                    // Keep the runtime generation in p1. Copy/move preserve it;
+                    // an arbitrary integer with the same bits is not a handle.
+                    slot_set(f_slots, sbase, b, v_i32(), id, id, h_stats, h_strs, h_views, h_recs, h_rec_fields,
+                        h_lists, h_list_elems, h_vars, h_clos, h_clos_fields, h_objs, h_obj_entries, h_dyns)
+                    continue
+                }
+                if (tag != v_i32()) {
+                    trapped = trap_invalid_handle()
+                    break
+                }
+                if (op == op_sched_sleep()) {
+                    deadline = clock_ms
+                    if (val > 0) { deadline = deadline + val.to(i64) }
+                    timer = active
+                    timer_frame = ftop
+                    timer_ip = ip + 1
+                    sched_event(trace, "sleep", active, val, steps)
+                    continue
+                }
+                if (val <= 0 || val > ports.len() / 5 || f_slots.get(src + 2) != val) {
+                    trapped = trap_invalid_handle()
+                    break
+                }
+                let po = (val - 1) * 5
+                let phase = ports.get(po)
+                if (phase == 0) {
+                    // Park at the await itself. The next dispatch owns the task
+                    // activation. No result is written before publication.
+                    ports.set(po, 1)
+                    ports.set(po + 2, ftop)
+                    ports.set(po + 3, active)
+                    frames.set(ftop + 2, ip)
+                    queued = val
+                    sched_event(trace, "park", val, active, steps)
+                    continue
+                }
+                // Ready-before-poll: take exactly once, without parking again.
+                if (phase != 3 || ports.get(po + 2) != -1 || ports.get(po + 3) != active) {
+                    trapped = trap_invalid_handle()
+                    break
+                }
+                let result = ports.get(po + 4)
+                ports.set(po, 4)
+                ports.set(po + 4, 0)
+                slot_set(f_slots, sbase, b, v_i32(), result, 0, h_stats, h_strs, h_views, h_recs, h_rec_fields,
+                    h_lists, h_list_elems, h_vars, h_clos, h_clos_fields, h_objs, h_obj_entries, h_dyns)
+                sched_event(trace, "take", val, result, steps)
+                continue
+            }
             if (op == op_const()) {
                 let cbase = b * 4
                 let ctag = consts.get(cbase)
@@ -1560,7 +1737,7 @@ pub fn exec_core_with_state(
                                                             } else {
                                                                 if (op != op_trace()) {
                                                                     let tr2 = exec_ext_instr(
-                                                                        op, a, b, c, d, e,
+                                                                        op, a, b, c, d, e, f,
                                                                         types, consts, str_pool, slots, aux,
                                                                         f_slot_off, sbase, clos_env, f_slots, g_vals,
                                                                         h_stats, h_strs, h_str_bytes, h_views,
@@ -1656,6 +1833,27 @@ pub fn exec_core_with_state(
                                     h_lists, h_list_elems, h_vars, h_clos, h_clos_fields,
                                     h_objs, h_obj_entries, h_dyns
                                 )
+                                if (ret_dst < -1) {
+                                    // A task frame publishes to its port, never into
+                                    // the caller's slot. The scheduler wakes the waiter.
+                                    let id = -1 - ret_dst
+                                    let po = (id - 1) * 5
+                                    if (rt != v_i32() || id != active || ports.get(po) != 2) {
+                                        val_release(rt, rp0, h_stats, h_strs, h_views, h_recs, h_rec_fields,
+                                            h_lists, h_list_elems, h_vars, h_clos, h_clos_fields, h_objs, h_obj_entries, h_dyns)
+                                        trapped = trap_invalid_handle()
+                                        break
+                                    }
+                                    ports.set(po + 4, rp0)
+                                    ports.set(po, 3)
+                                    sched_event(trace, "publish", id, rp0, steps)
+                                    trapped = release_capture(ports, id, trace, steps, h_stats, h_strs, h_views,
+                                        h_recs, h_rec_fields, h_lists, h_list_elems, h_vars, h_clos, h_clos_fields,
+                                        h_objs, h_obj_entries, h_dyns)
+                                    waking = id
+                                    active = ports.get(po + 3)
+                                    continue
+                                }
                                 if (frames.len() == 0) {
                                     if (rt == v_uninit() && meta.get(10) == 1) {
                                         ret_str = "unit"
@@ -1721,6 +1919,32 @@ pub fn exec_core_with_state(
         h_lists, h_list_elems, h_vars, h_clos, h_clos_fields,
         h_objs, h_obj_entries, h_dyns
     )
+
+    if (timer >= 0) {
+        sched_event(trace, "cancel-timer", timer, timer_ip, steps)
+        timer = -1
+    }
+    var pi = 0
+    for (pi < ports.len()) {
+        let id = pi / 5 + 1
+        let phase = ports.get(pi)
+        if (ports.get(pi + 2) >= 0) {
+            sched_event(trace, "cancel-wait", id, ports.get(pi + 3), steps)
+            ports.set(pi + 2, -1)
+        }
+        if (phase == 3) {
+            sched_event(trace, "discard", id, ports.get(pi + 4), steps)
+            ports.set(pi + 4, 0)
+        }
+        if (ports.get(pi + 1) >= 0) {
+            let rc = release_capture(ports, id, trace, steps, h_stats, h_strs, h_views,
+                h_recs, h_rec_fields, h_lists, h_list_elems, h_vars, h_clos, h_clos_fields,
+                h_objs, h_obj_entries, h_dyns)
+            if (rc != 0) { trapped = rc }
+        }
+        sched_event(trace, "close", id, phase, steps)
+        pi = pi + 5
+    }
 
     if (trapped != 0) {
         run_out.push(1)
@@ -1818,6 +2042,7 @@ fn exec_ext_instr(
     c int,
     d int,
     e int,
+    task_capture int,
     types List<int>,
     consts List<int>,
     str_pool List<int>,
@@ -1847,6 +2072,15 @@ fn exec_ext_instr(
     // ---- Closures (CreateClosure / EnvGet) ----
     if (op == op_create_closure()) {
         if (c != 0) { return trap_unsupported() }
+        if (task_capture == 1) {
+            // Check every actual scalar before transferring any field.
+            var field = 0
+            for (field < d) {
+                let source = (sbase + aux.get(e + field * 2 + 1)) * 3
+                if (f_slots.get(source) != v_i32()) { return trap_invalid_handle() }
+                field = field + 1
+            }
+        }
         var cvals = List<int>.new()
         var ci = 0
         for (ci < d) {
@@ -1873,8 +2107,11 @@ fn exec_ext_instr(
                 let sp0 = f_slots.get(sidx + 1)
                 let sp1 = f_slots.get(sidx + 2)
                 if (ck == 0) {
-                    // Move: take ownership and zero source slot
-                    f_slots.set(sidx, 0)
+                    // Scheduled i32 capture follows AV's typed zero_of after
+                    // transfer. Ordinary closure moves still invalidate the slot.
+                    var cleared = 0
+                    if (task_capture == 1) { cleared = v_i32() }
+                    f_slots.set(sidx, cleared)
                     f_slots.set(sidx + 1, 0)
                     f_slots.set(sidx + 2, 0)
                     cvals.push(st)
