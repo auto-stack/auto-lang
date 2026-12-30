@@ -1,0 +1,296 @@
+"""Lower generated AGE function trees and AutoUI events to the AACE scalar ABI."""
+from dataclasses import dataclass
+import json
+from aace_ui import require
+
+
+def parts(t, kind):
+    return [c for c in t.children if c.kind == kind]
+
+
+def role(t, name):
+    return t.one(role=name).text()
+
+
+def typed(value, expected, node):
+    if value[0] != expected:
+        raise node.error(f"expected {expected}, found {value[0]} in {node.text()[:100]}")
+    return value[1]
+
+
+@dataclass
+class Function:
+    module: str
+    name: str
+    params: list
+    result: str
+    body: object
+    symbol: str
+    handler: bool
+
+
+def api(op, *args):
+    require(len(args) <= 3, "too many host arguments")
+    return f"ahost({op}, " + ", ".join([*args, *(["0"] * (3-len(args)))]) + ")"
+
+
+STUB = "fn ahost(op int, x int, y int, z int) int { return 0 }\n"
+PRELUDE = STUB + "fn abit(x bool) int {\nif (x) { return 1 }\nreturn 0\n}\n"
+ENTRY = "fn main() int { return 0 }\n"
+OPS = {"plus": "+", "minus": "-", "star": "*", "slash": "/", "percent": "%",
+       "eq": "==", "ne": "!=", "gt": ">", "ge": ">=", "lt": "<", "le": "<=",
+       "andand": "&&", "oror": "||"}
+COMPARE = ("==", "!=", ">", ">=", "<", "<=")
+
+
+class Program:
+    def __init__(self, trees, entry, imports):
+        self.fields = {}
+        self.signatures = {}
+        self.functions = []
+        self.strings = {}
+        self.floats = {}
+        self.imports = imports
+        self.entry = entry
+        messages = {}
+        for module, tree in trees.items():
+            for t in tree.walk():
+                if t.kind == "age-model-field":
+                    name = role(t, "field")
+                    require(name not in self.fields, f"duplicate field {name}")
+                    self.fields[name] = (role(t, "ty"), str(len(self.fields)))
+                if t.kind == "age-msg-variant":
+                    messages[role(t, "name")] = [p.text()[1:-1].strip()
+                                                for p in parts(t, "age-msg-payload")]
+                if t.kind == "fn-tail":
+                    params = [(role(p, "name"), role(p, "ty")) for ps in parts(t, "params")
+                              for p in ps.walk() if p.kind == "param"]
+                    self.add(module, role(t, "name"), params, role(t, "ty"), t.one(role="body"), False)
+                if t.kind == "age-on-widget-handler":
+                    params = [(role(p, "param"), role(p, "param_ann"))
+                              for p in parts(t, "age-on-handler-params")]
+                    self.add(module, role(t, "msg"), params, "int", t, True)
+        handlers = {f.name: [ty for _, ty in f.params] for f in self.functions if f.handler}
+        require(messages == handlers, "missing handler or message payload mismatch")
+        self.units = [Lower(self, f).emit() for f in self.functions]
+
+    def add(self, module, name, params, result, body, handler):
+        require(name not in self.signatures, f"ambiguous function or handler {name}")
+        f = Function(module, name, params, result, body, f"au{len(self.functions)}", handler)
+        self.functions.append(f)
+        self.signatures[name] = f
+
+
+class Lower:
+    def __init__(self, program, fn):
+        self.p, self.fn = program, fn
+        self.env = {}
+        self.count = 0
+
+    def bind(self, name, ty):
+        label = f"v{self.count}"
+        self.count += 1
+        self.env[name] = (ty, label)
+        return label
+
+    def emit(self):
+        params = ", ".join(self.bind(n, t) + " int" for n, t in self.fn.params)
+        body = "if (ahost(51, 0, 0, 0) != 0) { return 0 }\n" + self.block(self.fn.body)
+        end = "return 0\n" if self.fn.handler else ""
+        return f"fn {self.fn.symbol}({params}) int {{\n{body}{end}}}\n"
+
+    def block(self, t):
+        outer = self.env.copy()
+        result = []
+        for node in t.children:
+            if node.kind in ("stmt", "age-on-widget-stmt", "age-on-branch-stmt"):
+                result.append(self.stmt(node.children[0]))
+            elif node.kind not in ("lbrace", "rbrace", "semi", "age-on-else", "if", "if-cond",
+                                   "else", "dot", "ident", "age-on-handler-params", "arrow"):
+                raise node.error("unexpected block element")
+        self.env = outer
+        return "".join(result)
+
+    def stmt(self, t):
+        k = t.kind
+        if k in ("if-stmt", "age-on-if", "while-stmt"):
+            cond = self.condition(t.one(role="cond"))
+            if k == "while-stmt":
+                return f"for (ahost(51, 0, 0, 0) == 0 && ({cond})) {{\n{self.block(t.one(role='body'))}}}\n"
+            content = self.block(t.one(role="then") if k == "if-stmt" else t)
+            result = f"if ({cond}) {{\n{content}}}"
+            for c in parts(t, "else-block") + parts(t, "age-on-else"):
+                result += " else {\n" + self.block(c.one(kind="block") if k == "if-stmt" else c) + "}"
+            return result + "\n"
+        if k == "return-stmt":
+            return "return " + typed(self.expr(t.one(role="value")), self.fn.result, t) + "\n"
+        if k == "break":
+            return "break\n"
+        if k == "age-view-call-stmt":
+            return self.expr(t.one(role="call"))[1] + "\n"
+        if k == "age-on-let":
+            t = next(x for x in t.walk() if x.kind == "age-on-let-tail")
+            k = t.kind
+        if k in ("var-stmt", "age-on-var", "age-on-let-tail"):
+            ty = role(t, "ann")
+            rhs = typed(self.expr(t.one(role="value")), ty, t)
+            return f"var {self.bind(role(t, 'name'), ty)} = {rhs}\n"
+        if k in ("assign-stmt", "age-on-assign", "age-view-assign-stmt"):
+            plain = k == "assign-stmt"
+            field = k == "age-view-assign-stmt"
+            name = role(t, "name" if plain else "field")
+            ty, loc = (self.p.fields if field else self.env)[name]
+            rhs = typed(self.expr(t.one(role="value" if plain else "rhs")), ty, t)
+            return (api(2, loc, rhs) if field else f"{loc} = {rhs}") + "\n"
+        raise t.error("unknown statement")
+
+    def condition(self, t, parent=None):
+        if t.kind in ("if-cond", "condition-expr", "expr"):
+            return self.condition(t.children[0], parent)
+        if t.kind in ("oror", "andand"):
+            left, _, right = t.children
+            op = OPS[t.kind]
+            value = f"{self.condition(left, op)} {op} {self.condition(right, op)}"
+            return f"({value})" if parent and parent != op else value
+        return typed(self.expr(t), "bool", t) + " == 1"
+
+    def expr(self, t):
+        k = t.kind
+        c = t.children
+        if k == "call":
+            return self.call(t)
+        if k == "int-literal":
+            return "int", str(int(t.text()))
+        if k == "str-lit":
+            pool = self.p.strings
+            return "str", api(3, str(pool.setdefault(json.loads(t.text()), len(pool))))
+        if k == "affix-num":
+            pool = self.p.floats
+            return "float", api(4, str(pool.setdefault(t.text(), len(pool))))
+        if k in ("true-kw", "false-kw"):
+            return "bool", "1" if k == "true-kw" else "0"
+        if k == "ident":
+            return self.env[t.text()]
+        if k == "leading-dot":
+            ty, field = self.p.fields[role(t, "member")]
+            return ty, api(1, field)
+        if len(c) == 1:
+            return self.expr(c[0])
+        if len(c) == 3 and c[0].kind == "lparen":
+            return self.expr(c[1])
+        if len(c) == 2 and c[0].kind in ("bang", "minus"):
+            return self.neg(c[0].kind, self.expr(c[1]), t)
+        if k not in OPS or len(c) != 3:
+            raise t.error("unknown expression")
+        if k in ("andand", "oror"):
+            return "bool", f"abit({self.condition(t)})"
+        op = OPS[k]
+        ty, lhs = self.expr(c[0])
+        rhs = typed(self.expr(c[2]), ty, t)
+        if ty == "str" and op == "+":
+            return "str", api(5, lhs, rhs)
+        if op in COMPARE:
+            if ty in ("str", "float"):
+                return "bool", api((20 if ty == "str" else 30) + COMPARE.index(op), lhs, rhs)
+            return "bool", f"abit({lhs} {op} {rhs})"
+        if ty == "float":
+            return ty, api(40 + "+-*/%".index(op), lhs, rhs)
+        if ty == "int":
+            return ty, self.int_op(op, lhs, rhs)
+        raise t.error("invalid operator")
+
+    def int_op(self, op, lhs, rhs):
+        # Both operands are evaluated once. The host checks the domain before
+        # entering an SDK operation whose trap would otherwise end the process.
+        index = len(self.p.functions) + "+-*/%".index(op)
+        return f"au{index}({lhs}, {rhs})"
+
+    def neg(self, op, value, t):
+        ty, x = value
+        if op == "bang" and ty == "bool":
+            return ty, f"(1 - {x})"
+        if op == "minus" and ty == "float":
+            return ty, api(45, x)
+        if op == "minus" and ty == "int":
+            return ty, self.int_op("-", "0", x)
+        raise t.error("invalid prefix")
+
+    def call(self, t):
+        target = t.children[0]
+        prefix = []
+        while len(target.children) == 2 and target.children[0].kind in ("bang", "minus"):
+            prefix.append(target.children[0].kind)
+            target = target.children[1]
+        args = []
+        for group in parts(t, "args"):
+            for arg in group.children:
+                if arg.kind == "arg-tail":
+                    arg = arg.one(kind="arg")
+                args.append(self.expr(arg))
+        value = self.invoke(target, args)
+        for p in reversed(prefix):
+            value = self.neg(p, value, t)
+        return value
+
+    def invoke(self, target, args):
+        name = target.text()
+        if name in self.p.signatures:
+            f = self.p.signatures[name]
+            if f.module != self.fn.module:
+                require(name in self.p.imports[self.fn.module].get(f.module, []),
+                        f"missing import {f.module}.{name} in {self.fn.module}")
+            require(not f.handler and len(f.params) == len(args), f"invalid call {name}")
+            xs = [typed(a, param[1], target) for a, param in zip(args, f.params)]
+            return f.result, f.symbol + "(" + ", ".join(xs) + ")"
+        if name == "math.floor" and len(args) == 1:
+            return "float", api(10, typed(args[0], "float", target))
+        if name.startswith("storage."):
+            if (name == "storage.get" and len(args) == 1 or name == "storage.set" and len(args) == 2):
+                return "str", api(10 + len(args), *(typed(x, "str", target) for x in args))
+        while len(target.children) == 1:
+            target = target.children[0]
+        if len(target.children) != 2:
+            raise target.error(f"unknown call {name}")
+        ty, obj = self.expr(target.children[0])
+        method = name.rsplit(".", 1)[-1]
+        if ty == "str" and method == "slice" and len(args) == 2:
+            return "str", api(6, obj, *(typed(x, "int", target) for x in args))
+        if not args:
+            if method == "len" and ty == "str":
+                return "int", api(7, obj)
+            if method == "to_string" and ty in ("int", "float"):
+                return "str", api(8 if ty == "int" else 9, obj)
+            if method == "floor" and ty == "float":
+                return ty, api(10, obj)
+        raise target.error(f"unknown method {name}")
+
+
+def partition(p, limit=24000):
+    """Bound each SDK arena. Cross-unit calls use typed, generated import veneers."""
+    import re
+    groups = []
+    start, length = 0, 0
+    for i, body in enumerate(p.units):
+        if length and length + len(body) > limit:
+            groups.append(range(start, i))
+            start, length = i, 0
+        length += len(body)
+    groups.append(range(start, len(p.units)))
+    for group in groups:
+        bodies = "".join(p.units[i] for i in group)
+        used = {int(s) for s in re.findall(r"\bau(\d+)\(", bodies)}
+        for offset, op in enumerate("+-*/%"):
+            index = len(p.functions) + offset
+            if index in used:
+                used.remove(index)
+                bodies += (f"fn au{index}(a int, b int) int {{\n"
+                           f"if (ahost({60+offset}, a, b, 0) == 0) {{ return 0 }}\n"
+                           f"return a {op} b\n}}\n")
+        for index in sorted(used.difference(group)):
+            f = p.functions[index]
+            args = [f"x{j}" for j in range(len(f.params))]
+            bodies += f"fn {f.symbol}(" + ", ".join(a + " int" for a in args) + ") int {\n"
+            for j, a in enumerate(args[3:]):
+                bodies += api(50, str(j), a) + "\n"
+            bodies += "return " + api(100 + index, *args[:3]) + "\n}\n"
+        yield group, PRELUDE + bodies + ENTRY

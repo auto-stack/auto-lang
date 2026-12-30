@@ -286,6 +286,39 @@ class TestM8B4SafetyAmpVerify(unittest.TestCase):
         self.assertIn("STMT\tfail\t2\t0\t0\n", projected)
         self.assertIn("EXPR\t1\t4\tstr_lit\t0\t0\t0\thandled\n", projected)
 
+    def test_project_short_circuit_expressions(self) -> None:
+        hir = '''hir(schema: "auto.hir.scalar.draft", revision: 1u32, profile: "scalar-i32-draft") {
+ module m {
+ types {
+ type t1 i32 {}
+ type t2 bool {}
+ type s4 function { params: []; result: "t1" }
+ }
+ declarations {
+ function d4 s4 { name: "main"; body: "b4" }
+ }
+ bodies {
+ body b4 { owner: "d4"; entry: "k10"
+ expressions {
+ expr e1 constant { type: "t2"; value: true }
+ expr e2 constant { type: "t2"; value: false }
+ expr e3 logical { type: "t2"; op: and; lhs: "e1"; rhs: "e2" }
+ expr e4 logical { type: "t2"; op: or; lhs: "e3"; rhs: "e1" }
+ expr e5 constant { type: "t1"; value: 0i32 }
+ expr e6 constant { type: "t1"; value: 1i32 }
+ }
+ blocks {
+ block k10 { if(cond: "e4", then: "k11") {} return(value: "e5") {} }
+ block k11 { return(value: "e6") {} }
+ }
+ }
+ }
+ }
+}'''
+        projected = b4.project_aac_hir_to_aa2r(hir)
+        self.assertIn("EXPR\t2\t1\tlogical\t0\t1\t0\tand\n", projected)
+        self.assertIn("EXPR\t3\t1\tlogical\t2\t0\t0\tor\n", projected)
+
     def test_03_valid_full_and_replay_only_reports_pass(self) -> None:
         for mode in ("full", "replay-only"):
             doc = _make_valid_report(mode=mode)
