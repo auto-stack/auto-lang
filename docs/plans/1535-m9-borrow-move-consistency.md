@@ -1,19 +1,19 @@
 ---
 plan_id: PLAN-1535
-status: execution_done
+status: executing
 feature_name: m9-borrow-move-consistency
 author: [Codex]
 created_at: 2026-12-30
 updated_at: 2026-12-31
-plan_revision: 7
+plan_revision: 8
 priority: P1
 milestone: v0.6-M9
 depends_on: [PLAN-1532]
-supersedes_spec_components: []
+supersedes_spec_components: [docs/specs/auto-ac/aac-complete-semantics.md, docs/specs/auto-ac/aac-mir-lowering.md]
 new_spec_components: []
 touched_goals: []
 affects: [auto-ac/aac-complete-semantics, auto-ac/aac-mir-lowering]
-current_step: 5
+current_step: 1
 total_steps: 7
 ---
 
@@ -98,10 +98,10 @@ cargo test --offline --locked -p ace-aac-gen1-conformance --features spark-integ
 r1 获确认后从含 1532 的最新 `master` 建 `~/autostack/.wt/lang-1535/auto-lang`、`plan-1535-dev`。登记 §6 的 P 和依赖，主检出只做簿记。各步按 §6 同号用例执行，在 §9 记实。
 
 - [x] T-01 work · 核基线、依赖和 SDK，建 §6 驱动，复现 V-01～04、06 旧结果，锁原文和预期，AC-01～03。
-- [x] T-02 work · 接 T-01，在 binding.at、typecheck.at、resources.at 和 core_hir.at 落实整次调用检查和写权限，核 V-01、02、06，AC-01。
-- [x] T-03 work · 接 T-02，在 lower_base.at、verify_base.at 补代次、清理和拒绝定位，核 V-03、04、06，AC-02。
-- [x] T-04 work · 接 T-02、03，在 semantic_driver.at 两路接入并交出 §5 的捕获入口，核 V-01～05，AC-01～03。
-- [x] T-05 work · 接 T-04，重建候选跑 §6，提交用例与实现，记录交件和剩余边界，AC-01～03。
+- [ ] T-02 work · 接 T-01，在 binding.at、typecheck.at、resources.at 和 core_hir.at 落实整次调用检查和写权限，核 V-01、02、06，AC-01。
+- [ ] T-03 work · 接 T-02，在 lower_base.at、verify_base.at 补代次、清理和拒绝定位，核 V-03、04、06，AC-02。
+- [ ] T-04 work · 接 T-02、03，在 semantic_driver.at 两路接入并交出 §5 的捕获入口，核 V-01～05，AC-01～03。
+- [ ] T-05 work · 接 T-04，重建候选跑 §6，提交用例与实现，记录交件和剩余边界，AC-01～03。
 - [ ] T-06 review · 接 T-05，停写独审冻结提交及证据，问题回原树修复再审，AC-04。
 - [ ] T-07 merge · 接 T-06，按 AC-05 复验、合回、更新规范和路线，归档后核对清理实况并结清。
 
@@ -251,6 +251,12 @@ r1 获确认后从含 1532 的最新 `master` 建 `~/autostack/.wt/lang-1535/aut
 - **T-05 进行中。** `19380ac9c3` 的 pair10 debug 与 release 38.633/69.213 s，AAV `960613f0b7`，CLI `8e6820ca49` 4/4，依赖检查 2.841 s，RACE 默认 0.073 s。调试与 Gen2 清单 SHA-256 `60411708459f…`、`b22b3db74c45…`，Gen2 编译器 `b56016579575a4c99084983fafe832995470deea060e9c930477745acf840a2d`，与 1533 一致。两案桥和调试静态库独立制备，各用自身清单。两版按 §6 跑 replay（含反控）日常 7.899/6.421 s、原生 2.583/2.126 s，regression 日常 6.294/4.767 s、原生 3.247/2.618 s，receivers 日常 4.233/3.319 s、原生 1.462/1.250 s，全部通过。B4 full 和复核 27.061/0.066 s，报告 `b35b73383bd0ae1f942d986f91387f0dd69392709bf0eedaf85fa383f6d3418c`，三段均过，错放行、RACE、旧 project.rs 均 0。M4 制备 2.727/23.437/28.016 s，六原生入口各 0.084～0.194 s。M7 闭包 125.451 s，Spark 5/5、4/4（内测 7.69/1.39 s，整命令 13.842 s）。固定组制备 18.357 s。三代和固定组执行另记。
 
 **2026-12-31 · stage: work · T-05 冻结。** r7，`plan-1535-dev@19380ac9c3147bed3c224a605e25af27a467b5ec`，专树和依赖同上轮。三代制备整命令 2627.997 s，Gen3 编译器和 Boot 1380.13/1424.56 s，`$P/v12/m7-c1/m7-c1-receipt.json` SHA-256 `69ab2e33840511b993548df4826682fbeaf126516d85dd22b0726160069af9ea`。三代逐行对齐 821 行 14 字段，每代实跑 752、复用 0，646 通过、102 具名缺口、1084 原有 4 失败，另 69 未配对。对照 1509 仅 1346、1086、1145 两项合计四条诊断从 mir 提前到 verify。12 探针、AMP 57+26、1338 8+7+6 均通过。编译器、Boot 的 ELF 及各自 ABC 均 Gen2/3 逐字相同，跨树一致，Boot SHA-256 `f6651d944cc7e9a11c64407ddaefb247479b1471d1e43ef305b39573218720e5`。固定组复用本树制备，`$P/final10-run.log` 未拆分 build/list 与清理，语法、Gen1、前端、桥 13/84/167/13，293 项中 277 通过、16 条件排除。驱动 113.618 s、整命令 114.185 s。既有告警同上轮，范围 diff 空白检查通过。AC-01～03 转第四轮独审。合入复验待 T-06 通过。
+
+**2026-12-31 · r7 T-06 · stage: review · needs_fix。** [第四轮独审](../reviews/plan-1535.md#round4) 单独提交在 `plan-1535-dev@f7bcbfbe411833b22f034a6dbf72904d66ad2a79`，核 `19380ac9c3147bed3c224a605e25af27a467b5ec`，基面 `7dbd22d6c6`。合入前可用 `git show f7bcbfbe41:docs/reviews/plan-1535.md` 查全文。AC-02 的指定条目通过，AC-01、03、04 受阻。replay、regression、receivers 日常与原生六批重放通过。F-04 续和 F-06 续见 [D-1535-06](KNOWN-DEBT-AND-RISKS.md#L8710)。上一轮覆盖了完整实参加括号和按值返回，未覆盖基底加括号、字段接收者及返回值继续借入原根。F-07 见 [D-1533-02](KNOWN-DEBT-AND-RISKS.md#L8716)，连未调用模板都可能让改写前检查缺失，单独重放具体方法不足以验证实例路径。
+
+### r8 · 退回联合修复
+
+保留 T-01 和各轮实测。重开 T-02～05，T-06 须按同版重新独立复审。下一轮须对照普通源码、仅增加模板、真实实例及展开后原文，覆盖接收者、借入返回、异根与写回顺序。验收阈值不变。当前未合入、未发布规范、未交下游。前三次自动修复已用完，继续修复等待用户裁定。专树与本案材料保持在途。
 
 ## 10. 待澄清事项
 

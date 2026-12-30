@@ -8706,3 +8706,23 @@ fn main() int { var c = C(0); let x = Some(5); let y = x ?? tick(c.mut); return 
 ```
 
 1510 原包与 [1535](1535-m9-borrow-move-consistency.md) 二审版的资源查询都报 `type.unresolved 157..173`。it21 的 check clean，AAV 与原生从 7 修正为 5，资源查询仍拒绝。由 AAC 原文类型与查询负责人核 `Some` 推断和回传。在当前及嵌套形式分别核左右分支、检查成功的原始绑定与代次、改写后失败不签发成功事实后关闭。
+
+## D-1535-06 · 隐式接收者与投影的借用来源丢失（OPEN，2026-12-31，阻断 1535）
+
+[1535](1535-m9-borrow-move-consistency.md) 第四轮复审的联合候选 `19380ac9c3`。对 `tests/m9/product/1535/receivers.py` 的 nested-alias、field-alias，仅把基底改为 `(p).sum(p.tick())`、`sum((c).s, tick(c.mut))`，原应冲突的同一绑定变成只记录独占，生成 ABC，两端均返回 42。对整项加括号的 `(c.s)` 仍会拒绝。无括号的 `p.item.sum(tick(p.mut))` 同样漏掉外层共享。另把返回 `str` 的借入函数 `proxy` 用于 `sum(proxy(c.s), tick(c.mut))`，AAV 返回 41，原生桥拒绝 `mir.mut-conflict`。返回拥有副本 `Str` 的同源对照两端均为 41。套两次借入调用或先存入局部也能复现。静态文本返回和已完成的 `.len()` 读取在原生桥仍会报冲突，须另核借用结束位置。
+
+由 AAC 资源检查负责人在本案处理。关闭须按类型与声明追踪仍存续的视图来源，原位拒绝同根冲突，保留不同根、标量读、普通记录按值返回与显式克隆，并核对原文资源事实、两端执行及拒绝后恢复。
+
+## D-1533-02 · 泛型展开后的同步借用检查与多参数写回不一致（OPEN，2026-12-31，阻断 1533、1535）
+
+[1533](1533-m9-generic-parameter-ownership.md) 与 [1535](1535-m9-borrow-move-consistency.md) 第四轮复审在调试、Gen2 包分别复现。下例 AAV 返回 21，原生桥报 `mn.backend.lowering`，两路同一份 681 B ABC，SHA-256 `43f295d9d3dd326d8677aae0a182661fb5ac692b66d97db5881ae21c860ba37d`。将展开结果逐字作为新工程输入时两端均为 42。
+
+```auto
+type P { n int }
+fn bump<T>(mut a T,b T) { a.n = a.n + b.n }
+fn main() int { var p=P(21); let q=P(21); bump<P>(p.mut,q); return p.n }
+```
+
+另给 1535 的 alias-plain、alias-named、nested-alias、field-alias 末尾增加未调用的 `fn proxy<T>(x T) T { return x }`，四项都从准确拒绝变为放行，两端均返回 42。换成普通函数时恢复原拒绝。真实实例体内 `p.bump(p)` 也误放行。
+
+由 AAC 实例展开与资源检查负责人共同处理。关闭须核展开后、接收者改写前的绑定和整组写回，验证真实实例、无关模板及展开后原文三种输入，覆盖换槽、具名顺序、合法不同根与同根拒绝。以原文诊断、不发布失败产物和两端结果为准。

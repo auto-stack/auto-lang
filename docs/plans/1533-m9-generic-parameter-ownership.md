@@ -1,11 +1,11 @@
 ---
 plan_id: PLAN-1533
-status: execution_done
+status: executing
 feature_name: m9-generic-parameter-ownership
 author: [Codex]
 created_at: 2026-12-30
 updated_at: 2026-12-31
-plan_revision: 6
+plan_revision: 7
 priority: P1
 milestone: v0.6-M9
 depends_on: [PLAN-1532]
@@ -13,7 +13,7 @@ supersedes_spec_components: [docs/specs/auto-ac/aac-instantiation-and-cte.md]
 new_spec_components: []
 touched_goals: []
 affects: [auto-ac/aac-instantiation-and-cte, auto-ac/aac-complete-semantics]
-current_step: 5
+current_step: 1
 total_steps: 7
 ---
 
@@ -92,10 +92,10 @@ cargo test --offline --locked -p ace-aac-gen1-conformance --features spark-integ
 确认后从最新已核 `master` 建 `~/autostack/.wt/lang-1533/auto-lang`，分支 `plan-1533-dev`，登记 P 的 owner、用途与在途状态。专树不建链接，主检出仅簿记。
 
 - [x] T-01 work · 接 1532。核基面、1528 冻结输入和工具，按 §6 复现 V-01/02 的改前差异并核 §10，AC-01。
-- [x] T-02 work · 接 T-01。在 `tests/m9/product/1533/` 新增 `replay.py` 及所需专测，贯通展开、重解析、工作表与实际 ABC，验证 V-01/05 能检错，AC-01/02。
-- [x] T-03 work · 接 T-02。修正 `aac/semantics/instances/instances_expand.at` 的 `concrete_fn_text` 和必要的同目录判定，复验 V-01/03/04，AC-01。
-- [x] T-04 work · 接 T-03。补齐 V-02/05 编辑、恢复、同源对照与跨层交接，核 D-1528-01，AC-02。
-- [x] T-05 work · 接 T-04。实跑 §6 及共同门禁，提交并冻结，§9 记录逐项结果和限制，AC-01/02。
+- [ ] T-02 work · 接 T-01。在 `tests/m9/product/1533/` 新增 `replay.py` 及所需专测，贯通展开、重解析、工作表与实际 ABC，验证 V-01/05 能检错，AC-01/02。
+- [ ] T-03 work · 接 T-02。修正 `aac/semantics/instances/instances_expand.at` 的 `concrete_fn_text` 和必要的同目录判定，复验 V-01/03/04，AC-01。
+- [ ] T-04 work · 接 T-03。补齐 V-02/05 编辑、恢复、同源对照与跨层交接，核 D-1528-01，AC-02。
+- [ ] T-05 work · 接 T-04。实跑 §6 及共同门禁，提交并冻结，§9 记录逐项结果和限制，AC-01/02。
 - [ ] T-06 review · 接 T-05。停写，在原树独立复核 AC-03，核定规范影响与交接版本。
 - [ ] T-07 merge · 接 T-06。按共同门禁完成 AC-04，交 1534、1538，归档并经守卫清理专树和材料，核终态。
 
@@ -210,6 +210,12 @@ cargo test --offline --locked -p ace-aac-gen1-conformance --features spark-integ
 - **T-05 进行中。** `19380ac9c3147bed3c224a605e25af27a467b5ec`。CLI 4/4，AAV `960613f0b7`，CLI `8e6820ca49`，依赖检查 3.637 s。追踪器编译、制备和执行 3.025/41.234/27.387 s。pair10 debug 与 release 39.162/69.578 s。调试与 Gen2 清单 `997361c678…`、`645332b784…`。两版分别跑 replay 55 项和 5 个反控 6.616/6.350 s、变体 44 项 7.724/7.486 s，均通过。默认 RACE 0.081 s。Gen2 编译器 `b56016579575a4c99084983fafe832995470deea060e9c930477745acf840a2d`。M7 闭包 124.815 s，Spark 5/5（内测 7.79 s，整命令 12.437 s）。固定组制备 14.181 s。三代和固定组执行另记。
 
 **2026-12-31 · stage: work · T-05 冻结。** r6，`plan-1533-dev@19380ac9c3147bed3c224a605e25af27a467b5ec`，专树和依赖同上轮。三代制备整命令 2630.106 s，Gen3 编译器和 Boot 1378.06/1422.87 s，`$P/v12/m7-c1/m7-c1-receipt.json` SHA-256 `bfb8c1a8e32a8baa7d3dc31d9e3b3fad9ae196807d5fc0c2f6f2c88ac69a80da`。三代逐行对齐 821 行 14 字段，每代实跑 752、复用 0，646 通过、102 具名缺口、1084 原有 4 失败，另 69 未配对。对照 1509 仅 1346、1086、1145 两项合计四条诊断从 mir 提前到 verify。12 探针、AMP 57+26、1338 8+7+6 均通过。编译器、Boot 的 ELF 及各自 ABC 均 Gen2/3 逐字相同，跨树一致，Boot SHA-256 `f6651d944cc7e9a11c64407ddaefb247479b1471d1e43ef305b39573218720e5`。固定组复用本树制备，`$P/final10-run.log` 未拆分 build/list 与清理，语法、Gen1、桥 13/84/13，123 项中 110 通过、13 条件排除。驱动 19.523 s、整命令 20.035 s。既有告警同上轮，范围 diff 空白检查通过。AC-01～02 转第四轮独审。合入复验待 T-06 通过。
+
+**2026-12-31 · r6 T-06 · stage: review · needs_fix。** [第四轮独审](../reviews/plan-1533.md#round4) 单独提交在 `plan-1533-dev@e584a95a8b3110dc4a7a8d1ec9ccf70daf51b9a8`，核 `19380ac9c3147bed3c224a605e25af27a467b5ec`，基面 `7dbd22d6c6`。合入前可用 `git show e584a95a8b:docs/reviews/plan-1533.md` 查全文。AC-01～03 未通过。原 55 项、5 反控、44 变体通过，F-01/02 维持此前结论。F-03 的泛型多参写回丢失，具体版两端 42，泛型版 AAV 21、原生拒绝。F-04 的实例内同根访问冲突被错误放行。把展开源码逐字作为新工程输入则写回和拒绝均恢复。既有覆盖检查了重解析的形参模式，没有在实例调用路径同时核对整组写回及隐式接收者。原 r5 通过仅绑定旧候选。[D-1533-02](KNOWN-DEBT-AND-RISKS.md#L8716) 阻断交付，D-1528-01 暂不关闭。
+
+### r7 · 退回联合修复
+
+保留 T-01 和各轮实测。重开 T-02～05，T-06 须按同版重新独立复审。下一轮须对照普通源码、仅增加模板、真实实例及展开后原文，覆盖接收者、借入返回、异根与写回顺序。验收阈值不变。当前未合入、未发布规范、未交下游。前三次自动修复已用完，继续修复等待用户裁定。专树与本案材料保持在途。
 
 ## 10. 待澄清事项
 
