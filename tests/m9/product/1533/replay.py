@@ -164,6 +164,17 @@ def observe(args, case, lane):
             require(traced_abc.read_bytes() == abc, "trace does not match shipped ABC")
         else:
             require(not traced_abc.exists() and report.startswith(f"ERROR {case.expected} "), report)
+            if case.name.startswith("resource-rhs-"):
+                # The diagnostic currently uses byte positions in the expanded
+                # module. It must blame the borrowed RHS, even with y.move later.
+                expanded = (trace / "expanded").read_bytes()
+                require(expanded.count(b"= x;") == 1, "expected a single borrowed RHS")
+                start = expanded.index(b"= x;") + 2
+                span = f"{start}..{start + 1}"
+                require(report.startswith(f"ERROR {case.expected} 0 {span} verify "), report)
+                for method in ("run", "build"):
+                    diagnostic, = json.loads((out / f"{method}.out").read_bytes())["diagnostics"]
+                    require(diagnostic["location"] == f"module=0 span={span}", diagnostic)
     if (lane, case.name) in (("modes", "generic-unmarked-2"), ("clean", "base"),
                              ("clean", "missing"), ("clean", "plain")):
         # Record any preexisting diagnostic or unsupported AA2R type separately.

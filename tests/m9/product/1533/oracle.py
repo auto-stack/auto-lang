@@ -163,14 +163,25 @@ def argument_modes(case, data):
     elif case.name.startswith("mixed"):
         call, = calls
         check_call(call, ["record" if move else "view" for _, move in case.params])
-    elif case.name.startswith("1346.move-resource-record-ok"):
+    elif case.name.startswith("1346.move-resource-record-ok") or case.name == "move-parameter-local":
         call, = calls
         check_call(call, ["record"])
     elif case.name == "nominal-param":
         require(len(calls) == 2 and calls[0][2][0] == calls[1][2][0], "nominal record slot")
         for call in calls:
             check_call(call, ["view"])
-    elif case.name in ("local-generic-alias-explicit", "retained-copy", "generic-record-owner"):
+    elif case.name.startswith("retained-"):
+        call, = calls
+        target = check_call(call, ["view"])
+        pos, _, (slot,) = call
+        require(not any(op[0] == "move" and op[2] == slot for op in entry["ops"]),
+                "caller lost its borrowed record")
+        require(not any(op[0] != "other" and op[1] == slot for op in entry["ops"][pos:]),
+                "caller record overwritten after borrowing")
+        require(not any(op[0] in ("copy", "move") and op[2] == 0 and
+                        types[target["slots"][op[1]]][0] == "record" for op in target["ops"]),
+                "record view transferred directly into an owning slot")
+    elif case.name in ("local-generic-alias-explicit", "generic-record-owner"):
         call, = calls
         check_call(call, ["view"])
     elif case.name == "generic-record-nested-from-parameter":

@@ -88,8 +88,10 @@ def boundaries():
                         ("generic-enum-owned-payload", 4)):
         yield Case(name, fixture(METHODS, "1088." + name), value)
     src = fixture(RECORDS, "1088.local-generic-alias-explicit")
-    yield Case("retained-copy", src.replace("value: 42", "value: 21")
-               .replace("return b.value", "return v.value + b.value"), 42)
+    retained = src.replace("value: 42", "value: 21").replace(
+        "return b.value", "return v.value + b.value")
+    yield Case("retained-copy", retained, 42)
+    yield from parameter_writes(retained)
     yield Case("nominal-param", """type A { n int }
 fn same<T>(a A, x T) int { return a.n + x }
 fn main() int { let a = A { n: 40 }
@@ -120,6 +122,57 @@ fn main() int {{
 """
         name = "mixed-shadow" if shadow else "mixed-reverse" if reverse else "mixed"
         yield Case(name, source, 5, names)
+
+
+def parameter_writes(retained):
+    """F-01: the RHS of a write may be a borrowed record parameter."""
+    # Keep the IntBox alias from 1088. The caller reads both the original
+    # record and the returned copy, including after a branch-local binding.
+    require(retained.count("T { return x }") == 1 and "v.value + b.value" in retained,
+            "expected 1088 identity and a caller-side read after the call")
+    for kind in ("let", "var"):
+        yield Case(f"retained-{kind}", retained.replace("return x", f"{kind} y = x; return y"), 42)
+    yield Case("retained-branch", retained.replace(
+        "return x", "if x.value == 21 { let y = x; return y }; return x"), 42)
+    yield Case("retained-read", retained.replace("T { return x }", "int { let y = x; return y.value }")
+               .replace("v.value + b.value", "v.value + b"), 42)
+
+    # In both assignment cases y starts with a different value.
+    borrowed = (("x", False),)
+    yield Case("retained-assign", """type A { n int }
+fn identity<T>(x T) T { var y = A { n: 0 }; y = x; return y }
+fn main() int { let v = A { n: 21 }; let b = identity<A>(v); return v.n + b.n }
+""", 42, borrowed)
+    yield Case("retained-field", """type A { n int }
+type B { a A }
+fn identity<T>(x T) T { var y = B { a: A { n: 0 } }; y.a = x; return y.a }
+fn main() int { let v = A { n: 21 }; let b = identity<A>(v); return v.n + b.n }
+""", 42, borrowed)
+
+    reject = "verify.ownership-required"
+    resource_alias = """type A { tags []int }
+fn identity<T>(x T) T { let y = x; return y.move }
+fn main() int { let v = A { tags: [42] }; let b = identity<A>(v); return b.tags[0] }
+"""
+    yield Case("resource-rhs-let", resource_alias, reject, borrowed)
+    yield Case("resource-rhs-var", resource_alias.replace("let y", "var y"), reject, borrowed)
+    yield Case("resource-rhs-read", """type A { tags []int }
+fn identity<T>(x T) int { let y = x; return y.tags.len() }
+fn main() int { let v = A { tags: [42] }; let b = identity<A>(v); return b + v.tags.len() }
+""", reject, borrowed)
+    yield Case("resource-rhs-assign", """type A { tags []int }
+fn identity<T>(x T) int { var y = A { tags: [2] }; y = x; return y.tags.len() }
+fn main() int { let v = A { tags: [1, 2] }; let b = identity<A>(v); return v.tags.len() + b }
+""", reject, borrowed)
+    yield Case("resource-rhs-field", """type A { tags []int }
+type B { a A }
+fn identity<T>(x T) int { var y = B { a: A { tags: [2] } }; y.a = x; return 42 }
+fn main() int { let v = A { tags: [1, 2] }; return identity<A>(v) }
+""", reject, borrowed)
+    yield Case("move-parameter-local", """type A { tags []int }
+fn identity<T>(move x T) T { let y = x.move; return y.move }
+fn main() int { let v = A { tags: [42] }; let b = identity<A>(v.move); return b.tags[0] }
+""", 42, (("x", True),))
 
 
 def transfers():
