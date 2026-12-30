@@ -2,6 +2,7 @@
 
 - **归属**　Rust AV 验证器。PLAN-1537 仅改纯 Auto AAV 受检等待，未更改既有 Rust 判据。
 - **复现**　在 Spark aarch64 的原例 460（ABC SHA-256 `ecd40164fc30f0682dc59394898d7873fbeadb3ed68eff72c0b37d5631c02ba3`）上逐项改写小端 u32，按原格式重算帧。偏移 383 置 0/1/3/4，390 置 0/1/2/4，404 或 408 置 1/4。前两组使任务体原操作数失去定义，后两组直接改变二元运算的源槽。Rust Verify 仍接受全部 12 项，执行返回 36 或 6。例见 `tests/m9/product/1537/replay.py` 的 `task.bin-uninitialized`。AAV 在执行前以 `abc.verify.scheduler-uninitialized` 拒绝，保持严格检查。
+- **补充差异**　原 460 在偏移 260 即 BorrowEnd 后插入 StrLen（目标 5、视图 6）并对齐指令数及帧，Rust 仍能返回 42。另一形态为源码重降到 986 B 的同步 Borrow 闭包，覆盖其 Str 来源时 Rust 仅在执行期报告 InvalidHandle。AAV 均提前拒绝。由 Rust AV 负责人同时核定视图末用和捕获期间写入。
 - **关闭条件**　Rust AV 独立补齐二元运算的定义使用检查，复验上述 12 例与 460 合法原例、同步借用及分支控制，确认无过度拒绝。禁止将上述实测返回值作为成功期望。
 
 ## D-1532-01 · Spark 主检出 `fixed-tests.py all` 3 项既非 PLAN-1532 触面导致的前置失败（OPEN，2026-12-30，PLAN-1532 Station E 登记）
