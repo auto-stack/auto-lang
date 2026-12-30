@@ -129,6 +129,12 @@ cargo test --offline --locked -p ace-aac-gen1-conformance --features spark-integ
 
 - 自举 `$P/v4/m7-c1`，Gen1 release 105.97 s，Gen2 Compiler/Boot 289.86/297.21 s。新制备的静态 Gen2 SHA-256 `b4685fdcda9083350b7a39569c828f71bae3bf2ee56cb1fed800963dfff94260` 与 1535 同字节。SDK `$P/gen2-04/sdk` 组装/校验 0.526/0.119 s，清单 SHA-256 `4fe912a2f8b73b9429ed1213ea878f01ffb4a36483543b1b74c19343489d863c`。用新探针及此 SDK，43/43（31 CLI、12 拒绝）和五反控，4.638397 s，整命令 4.716 s。D-1528-01 保留至合入。
 
+**联合验收三。** M7 六闭包制备 138.519 s，Spark Gen1 编译 46.55 s，5/5 运行 7.86 s，总 54.456 s。三组 `final04-prep` 11.892 s。
+
+- 宿主 `syntax04-prep` 33.420 s 退出 2，固定入口在 `scripts/test-governance/toolchains.json` 要求 Windows `.lib`。按 PLAN-1394 平台分工，取此次 `ace-facade` 的第 2 号 nextest 归档和原筛选式，指定实际 `target/runtime-dev/libace_collections_runtime.a`。`facade04` 16.656 s 退出 100，137/142，原跳过 5。四个 `p982_sys_text_entry` 缺 Win32 通路，一个 `p982_python_driver` 缺命令 `python`。将系统 Python 3 的真实二进制复制到本案临时 PATH 并逐字节核准，只排除上述 Win32 二进制。`facade05` 51 个二进制，138/138，含 Python 0.155 s，nextest 10.760 s，总 16.507 s。原跳过 5 与 Win32 4 均未计通过。
+- `rustfmt --edition 2021 --check` 核 CLI 与追踪例，Python 逐件编译，`git -c core.whitespace=cr-at-eol diff --check 28cc4acaee HEAD` 通过。`core_hir.at` 与 `lower_base.at` 沿用原 CRLF。构建日志未见两处手写 Rust 文件的告警。`trace05` 生成 Rust 的 21537 项告警含 83 项可变静态引用，均在既有 `a2x_runtime.rs`，其余为生成代码命名、括号、未使用项等。
+- **撤回候选。** 1535 补查复现混合借用、隐式转移两个缺陷，另核 CLI 在拒绝能力表时会提前计一次桥接。未进 T-06。主动终止本案 `v4` 旧候选 Gen3（SIGTERM，896.07 s），不计三代通过。新候选全套重制。
+
 ## 10. 待澄清事项
 
 T-01 由本案与 1535 负责人用具体声明、既有所有权合同和实际调用指令核定裸实参传 `move` 形参的消费及再用规则。原生返回 42 或 AAV 中止均不能证明合法。若现有语义不能裁决，列出最小差异交语言负责人裁定，再实施依赖该决定的路径。

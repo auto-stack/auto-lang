@@ -154,6 +154,10 @@ r1 获确认后从含 1532 的最新 `master` 建 `~/autostack/.wt/lang-1535/aut
 
 - 以静态 Gen2 SDK、新 AAV 及 CLI 重跑 B4，16.812 s，`--validate-report` 0.073 s，摘要 `f4f5cd0a8e40dc55975c1f5d21f661f916635428ffc84e481571c9ddf6a34407`。AV 1338 8、M6 6、CTE 57、AAV 11、ForeignView 7、AA2R 10，均无失败或忽略。包中 AA2R 与签收制备件逐字节一致，仍按同目录恢复件运行。Windows PE 1338 七例不计 Spark 实跑。
 
+**联合验收三。** `syntax03` 预制备 8.961 s，执行总 41.401 s，驱动 41.050 s。`ace-aac-syntax` 13/13（2.634 s）、`ace-aac-frontend` 167/167（37.268 s，原忽略 3）、`ace-aac-bridge` 13/13（1.112 s），1088 回归通过。原忽略为 M4 的 `v03_handwritten_delimiter_records_native`、`v01_handwritten_control_native_parity_two_file`、`v03_generated_project_native_prepared_driver`。含 Gen1 的 `final04-prep` 制备 13.231 s。`git -c core.whitespace=cr-at-eol diff --check 28cc4acaee HEAD` 通过，`core_hir.at` 与 `lower_base.at` 保留原始 CRLF。
+
+**撤回候选。** 补查 `$P/mixed06`、`mixed07` 发现不同根的可写与只读记录同传时 `104..118` 错拒 `verify.resource-unknown`。`let x = "abc".clone(); let y = x; return x.len()` 无显式 move，check clean，run 报 `mir.use-after-move 57..64`。三组逻辑表达式的非 void 写回变体两路均报 `hir.unsupported`，没有运行值，未证明短路行为。主动终止本案 `v4` 旧候选 Gen3（SIGTERM，1063.63 s），未进独审，不计三代通过。新候选全套重制。
+
 ## 10. 待澄清事项
 
 T-01 由 1535 与 [1533](1533-m9-generic-parameter-ownership.md) 执行人核裸实参传 `move` 形参的既有语义，按具体声明、所有权合同和真实调用指令锁定 V-06。若不足以裁决，交语言负责人确认最小差异，暂缓依赖该结论的实现。运行值或中止本身均不能决定合法性。
