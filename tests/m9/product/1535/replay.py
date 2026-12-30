@@ -94,6 +94,17 @@ def run_cli(args, base, project, cmd, manifest, shared=None):
     return proc.returncode, rec, report.read_text(), abc
 
 
+def stored_records(key, plain, resource, body, resource_body=None, original='return x'):
+    # Both callers read the source after wrap. A borrowed resource must
+    # fail on the RHS that would create an owner, before the return.
+    copy = plain.replace(original, body, 1)
+    escape = resource.replace(original, resource_body or body, 1)
+    require(copy != plain and escape != resource, key)
+    at = escape.encode().index(b'= x;') + 2
+    yield 'store-' + key, copy, 42
+    yield 'escape-store-' + key, escape, ('verify.ownership-required', at, at + 1)
+
+
 def oracle_cases(seed):
     # Numeric values and diagnostic positions are independent of the compiler.
     # All offsets are UTF-8 byte offsets in the original module.
@@ -127,7 +138,14 @@ def oracle_cases(seed):
     mixed = ('type P { n int }\nfn bump(mut p P, b P) { p.n = p.n + b.n }\n'
              'fn main() int { var p = P(40); let q = P(2); bump(p.mut, q); return p.n }\n')
     yield 'mixed', mixed, 42
+    collision = mixed.replace('b P', '__in_0 P').replace('b.n', '__in_0.n')
+    yield 'mixed-in-0', collision, 42
+    yield 'mixed-in-1', collision.replace('__in_0', '__in_1'), 42
+    yield 'mixed-in-alias', collision.replace('p.mut, q', 'p.mut, p'), ('verify.mut-conflict', 126, 127)
     readback = mixed.replace('return p.n', 'return p.n + 10 * q.n')
+    # The original mixed call and declaration are rows 113 and 16.
+    # User bindings with both generated spellings must remain distinct.
+    yield 'mixed-result-names', readback.replace('q', '__mut_result_113') + 'type __MutResult_16 { n int }\n', 62
     first = readback.replace('mut p P, b P', 'b P, mut p P')
     yield 'mixed-read-first', first.replace('p.mut, q', 'q, p.mut'), 62
     yield 'mixed-named', readback.replace('p.mut, q', 'b: (q), p: (p.mut)'), 62
@@ -198,6 +216,9 @@ def oracle_cases(seed):
     yield 'resource-bare', transfer.replace('p.move', 'p'), ('verify.ownership-required', 147, 148)
     yield 'resource-twice', transfer.replace('return consume(p.move)',
         'let prev = consume(p.move); return consume(p.move)'), ('mir.use-after-move', 176, 181)
+    yield 'escape-local-transfer', transfer.replace('fn main',
+        'fn take(x P) int { let y = x; return consume(y.move) }\nfn main').replace(
+        'return consume(p.move)', 'let x = take(p); return p.text.len()'), ('verify.ownership-required', 118, 119)
     borrowed = ('type P { text Str }\nfn eat(move p P) int { return p.text.len() }\n'
                 'fn forward(x P) int { return eat(x.move) }\n'
                 'fn main() int { let p = P("hi".clone()); return forward(p) }\n')
@@ -214,9 +235,20 @@ def oracle_cases(seed):
         escape = src.replace('n int', 'n int; s Str').replace('n: 21', 'n: 21, s: "text".clone()')
         at = 88 if op == 'aggregate' else 70
         yield 'escape-' + op, escape, ('verify.ownership-required', at, at + 1)
-        escape = nested.replace('n int', 'n int; s Str').replace('Child(21)', 'Child(21, "text".clone())')
+        nested_escape = nested.replace('n int', 'n int; s Str').replace('Child(21)', 'Child(21, "text".clone())')
         at = 126 if op == 'aggregate' else 108
-        yield 'nested-escape-' + op, escape, ('verify.ownership-required', at, at + 1)
+        yield 'nested-escape-' + op, nested_escape, ('verify.ownership-required', at, at + 1)
+        if op == 'aggregate':
+            yield from stored_records('aggregate', src, escape, 'let y = x; return Boxed { item: y }',
+                                      original='return Boxed { item: x }')
+            continue
+        yield from stored_records('let', src, escape, 'let y = x; return y')
+        yield from stored_records('var', src, escape, 'var y = x; return y')
+        yield from stored_records('nested', nested, nested_escape, 'let y = x; return y')
+        yield from stored_records('assign', src, escape, 'var y = A(1); y = x; return y',
+                                  'var y = A(1, "abc".clone()); y = x; return y')
+        yield from stored_records('field', src, escape, 'var b = Boxed(A(0)); b.item = x; return b.item',
+                                  'var b = Boxed(A(0, "s".clone())); b.item = x; return b.item')
 
 
 def raw_probe(args, project, lane, mode, steps=200000000, inventory='main', expect_abc=False):
@@ -264,9 +296,10 @@ def check_trace(key, trace, text):
             expected.extend([('ACCESS', copy, '2'), ('RESET', '', '3')])
         expected.append(('ACCESS', get, '2' if key == 'copy-before-reset' else '3'))
         require(events == expected and trace.count(' shared ') == len(expected) // 2 + 1, trace)
-    if key in ('mixed', 'mixed-read-first', 'mixed-named', 'mixed-named-mut-first'):
+    if key.startswith('mixed'):
         p = re.search(r'^DECL (\d+) 4 p ', trace, re.M)[1]
-        q = re.search(r'^DECL (\d+) 3 q ', trace, re.M)[1]
+        name = '__mut_result_113' if key == 'mixed-result-names' else 'q'
+        q = re.search(rf'^DECL (\d+) 3 {name} ', trace, re.M)[1]
         actual = re.findall(r'^ACCESS .*?slot=(\d+) .*?root=(\d+) gen=1 (shared|exclusive) ', trace, re.M)
         slot = 1 if key in ('mixed-read-first', 'mixed-named-mut-first') else 0
         ordered = [(str(slot), p, 'exclusive'), (str(1 - slot), q, 'shared')]
@@ -289,6 +322,11 @@ def check_trace(key, trace, text):
     if key in ('view-2', 'shared-pair'):
         roots = re.findall(r'root=(\d+) gen=1 shared', trace)
         require(len(roots) == 2 and len(set(roots)) == 1, trace)
+    if key.startswith('store-'):
+        wrap = re.search(r'^DECL (\d+) 1 wrap ', trace, re.M)[1]
+        root = re.search(r'^DECL (\d+) 3 a ', trace, re.M)[1]
+        require(re.search(rf'^ACCESS .* def={wrap} slot=0 arg=0 \d+\.\.\d+ root={root} gen=1 shared ',
+                          trace, re.M), trace)
 
 
 def check_baseline(key, cmd, rc, rec, expected):
@@ -338,6 +376,17 @@ def generator_cases():
         'verify.immutable-write', 242, 251)
     yield 'without-transfer', texts['branch-forwarded-iterator'].replace('first.move', 'first'), (
         'verify.ownership-required', 264, 269)
+    forwarded = texts['branch-forwarded-iterator']
+    yield 'iter-twice', forwarded.replace('return var_it.next()',
+        'var z = choose(first.move, true)\n    return z.next()'), ('mir.use-after-move', 301, 311)
+    read = forwarded.replace('let first', 'var first').replace('return var_it.next()', 'return first.next()')
+    yield 'iter-read', read, ('mir.use-after-move', 293, 305)
+    yield 'iter-reset', read.replace('return first', 'first = seq(19)\n    return first'), 19
+    # Only the true branch runs. Static admission still requires both
+    # predecessors to have initialized the binding after the transfer.
+    branch = read.replace('return first', 'if (var_it.next() ?? 0) > 0 { first = seq(19) }\n    return first')
+    yield 'iter-reset-one', branch, ('mir.use-after-move', 345, 357)
+    yield 'iter-reset-both', branch.replace(' }\n    return first', ' } else { first = seq(7) }\n    return first'), 19
     yield 'borrow-crosses-yield', texts['borrow-crosses-yield'], ('source.generator-borrow-param', 0, 0)
     yield 'borrow-escapes-frame', texts['borrow-escapes-frame'], ('source.generator-borrow-escape', 0, 0)
 
@@ -546,11 +595,14 @@ def main():
                 'expected M8.5-E reference package')
         cases = [x for x in cases if x[0] in seed]
     if args.native:
-        cases = [x for x in cases if x[0] in {'aggregate', 'identity', 'nested-aggregate',
-                                              'nested-identity', 'distinct', 'named', 'retry',
-                                              'resource-move', 'resource-fresh', 'copy-before-reset',
-                                              'single-named-group', 'paired-named-group',
-                                              'mixed', 'mixed-read-first', 'mixed-named', 'mixed-named-mut-first'}]
+        native = {'aggregate', 'identity', 'nested-aggregate', 'nested-identity', 'distinct', 'named', 'retry',
+                  'resource-move', 'resource-fresh', 'copy-before-reset', 'single-named-group', 'paired-named-group',
+                  'mixed', 'mixed-read-first', 'mixed-named', 'mixed-named-mut-first',
+                  'mixed-in-0', 'mixed-in-1', 'mixed-result-names',
+                  'store-aggregate', 'store-let', 'store-var', 'store-nested', 'store-assign', 'store-field',
+                  'branch-forwarded-iterator', 'iter-reset', 'iter-reset-both'}
+        cases = [x for x in cases + list(generator_cases()) if x[0] in native]
+        require({key for key, _, _ in cases} == native, 'missing native case')
     generators = [] if args.native or args.baseline else list(generator_cases())
     keys = [key for key, _, _ in cases + generators]
     require(len(set(keys)) == len(keys), 'duplicate case')
