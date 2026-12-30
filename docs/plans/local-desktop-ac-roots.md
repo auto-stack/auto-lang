@@ -165,5 +165,9 @@ V-03 与 AC-03 由此次独立发布构建复查。使用 finalbuild.py、matche
 
 标准 AC 与 A2R 对比，Calendar 六步 14.16 / 16.15 ms，Edit 切换百次带一次保存 21.96 / 25.32 ms，Jade 查找百次 53.74 / 70.14 ms。构建时有外部并发负载，耗时只供参考。编译、链接与交互分阶段执行。命令、原始记录与已知限制见[本机报告](D:/autostack/plan-artifacts/desktop-ac-roots/pulse/验证报告.md)及[校验和](D:/autostack/plan-artifacts/desktop-ac-roots/pulse/latest/windows-x64/SHA256SUMS.txt)。未发布、未合入，独立复审、合并门禁及主线回归尚未执行。
 
+### 2026-12-30 · 交给 AACE 的材料
+
+以上实测使用 RACE。后续的[语言与工具链设计](D:/autostack/.wt/fix-desktop-aace-roadmap/auto-lang/docs/design/78-v06-aace-and-product-architecture.md#desktop-parity)和[迁移与优化顺序](D:/autostack/.wt/fix-desktop-aace-roadmap/auto-lang/docs/design/strategy/v06-m9-m13-delivery-roadmap.md#desktop-parity)在本仓独立文档分支 `fix-desktop-aace-roadmap`，提交 `66b953f4c6`。按最小反例、Calc 实窗、三应用全量源码的顺序，分别核 AAC 和 AA2R 的实际调用和业务结果。当前仅完成文档交接，AACE 真实应用复验仍待执行。
+
 ## 10. 待澄清事项
 正式编号待 Spark 分配。未授权上传或主线合入。
