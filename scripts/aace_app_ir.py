@@ -28,6 +28,8 @@ class Function:
     body: object
     symbol: str
     handler: bool
+    input_field: str | None = None
+    initializer: bool = False
 
 
 def api(op, *args):
@@ -44,9 +46,24 @@ OPS = {"plus": "+", "minus": "-", "star": "*", "slash": "/", "percent": "%",
 COMPARE = ("==", "!=", ">", ">=", "<", "<=")
 
 
+def scalar_type(ty):
+    return "float" if ty == "double" else ty
+
+
+def element_props(t):
+    """Collect only this control's attributes, never a nested widget's."""
+    for child in t.children:
+        if child.kind == "age-view-entry":
+            yield role(child, "key"), child.one(role="value")
+        elif child.kind not in ("age-view-element", "age-view-compound-element"):
+            yield from element_props(child)
+
+
 class Program:
     def __init__(self, trees, entry, imports):
         self.fields = {}
+        self.static_data = {}
+        self.no_action = False
         self.signatures = {}
         self.functions = []
         # String handles <= 0 reference the immutable pool. All producers,
@@ -58,32 +75,96 @@ class Program:
         self.imports = imports
         self.entry = entry
         messages = {}
+        model = []
+        declared = []
         for module, tree in trees.items():
             for t in tree.walk():
                 if t.kind == "age-model-field":
                     name = role(t, "field")
-                    require(name not in self.fields, f"duplicate field {name}")
-                    self.fields[name] = (role(t, "ty"), str(len(self.fields)))
+                    require(name not in self.fields and name not in self.static_data,
+                            f"duplicate field {name}")
+                    if parts(t, "age-view-data-lit"):
+                        # Serialized by the view as read-only records. They are
+                        # never scalar ABI slots and cannot be assigned below.
+                        self.static_data[name] = t.one(role="init")
+                        continue
+                    model.append(t)
+                    self.fields[name] = (scalar_type(role(t, "ty")), str(len(self.fields)))
                 if t.kind == "age-msg-variant":
-                    messages[role(t, "name")] = [p.text()[1:-1].strip()
-                                                for p in parts(t, "age-msg-payload")]
+                    name = role(t, "name")
+                    require(name not in messages and not name.startswith("__"),
+                            f"duplicate or reserved message {name}")
+                    messages[name] = [scalar_type(p.text()[1:-1].strip())
+                                      for p in parts(t, "age-msg-payload")]
                 if t.kind == "fn-tail":
-                    params = [(role(p, "name"), role(p, "ty")) for ps in parts(t, "params")
+                    params = [(role(p, "name"), scalar_type(role(p, "ty"))) for ps in parts(t, "params")
                               for p in ps.walk() if p.kind == "param"]
-                    self.add(module, role(t, "name"), params, role(t, "ty"), t.one(role="body"), False)
+                    self.add(module, role(t, "name"), params, scalar_type(role(t, "ty")),
+                             t.one(role="body"), False)
                 if t.kind == "age-on-widget-handler":
-                    params = [(role(p, "param"), role(p, "param_ann"))
-                              for p in parts(t, "age-on-handler-params")]
-                    self.add(module, role(t, "msg"), params, "int", t, True)
+                    declared.append((module, t))
+        for module, t in declared:
+            name = role(t, "msg")
+            params = []
+            for i, param in enumerate(parts(t, "age-on-handler-params")):
+                require(i < len(messages.get(name, ())), f"message payload mismatch: {name}")
+                ty = (scalar_type(role(param, "param_ann"))
+                      if any(x.role == "param_ann" for x in param.children)
+                      else messages[name][i])
+                params.append((role(param, "param"), ty))
+            self.add(module, name, params, "int", t, True)
         handlers = {f.name: [ty for _, ty in f.params] for f in self.functions if f.handler}
         require(messages == handlers, "missing handler or message payload mismatch")
+        self.add_events(trees[entry])
+        self.initial_fields = model
+        if not any(f.handler for f in self.functions) and (self.fields or self.static_data
+                                                           or not self.functions):
+            # A static widget still has executable code. Lower its real model
+            # defaults through exactly the same backend as an event handler.
+            self.add(entry, "__init_fields", [], "int", trees[entry], True, initializer=True)
         self.units = [Lower(self, f).emit() for f in self.functions]
         for digit in "0123456789":
             self.strings.setdefault(digit, len(self.strings))
 
-    def add(self, module, name, params, result, body, handler):
+    def add_events(self, tree):
+        clicks = 0
+        for t in tree.walk():
+            if t.kind != "age-view-element":
+                continue
+            tag = role(t.children[0], "tag")
+            if tag not in ("input", "textarea", "button"):
+                continue
+            props = dict(element_props(t))
+            key = "onclick" if tag == "button" else "oninput"
+            callback = props.get(key)
+            if callback is not None:
+                if not parts(callback, "age-inline-lambda"):
+                    continue  # Named event is explicitly bound by the view.
+                callback = callback.one(kind="age-inline-lambda")
+                require([n.kind for n in callback.children[:3]] == ["lparen", "rparen", "fat-arrow"],
+                        "expected parameterless event closure")
+            if tag == "button":
+                if callback is None:
+                    self.no_action = True
+                else:
+                    self.add(self.entry, f"__Click{clicks}", [], "int", callback, True)
+                    clicks += 1
+                continue
+            value = props.get("value")
+            require(value is not None, "missing input binding")
+            while len(value.children) == 1:
+                value = value.children[0]
+            require(value.kind == "leading-dot", "input must bind a model field")
+            field = role(value, "member")
+            require(field in self.fields, f"expected writable scalar field {field}")
+            ty = self.fields[field][0]
+            require(ty in ("str", "float", "int"), f"unsupported input type {ty}")
+            self.add(self.entry, "__Input_" + field, [("", ty)], "int", callback or t,
+                     True, input_field=field)
+
+    def add(self, module, name, params, result, body, handler, **options):
         require(name not in self.signatures, f"ambiguous function or handler {name}")
-        f = Function(module, name, params, result, body, f"au{len(self.functions)}", handler)
+        f = Function(module, name, params, result, body, f"au{len(self.functions)}", handler, **options)
         self.functions.append(f)
         self.signatures[name] = f
 
@@ -102,7 +183,19 @@ class Lower:
 
     def emit(self):
         params = ", ".join(self.bind(n, t) + " int" for n, t in self.fn.params)
-        body = "if (ahost(51, 0, 0, 0) != 0) { return 0 }\n" + self.block(self.fn.body)
+        body = "if (ahost(51, 0, 0, 0) != 0) { return 0 }\n"
+        if self.fn.initializer:
+            for field in self.p.initial_fields:
+                ty, slot = self.p.fields[role(field, "field")]
+                initial = typed(self.expr(field.one(role="init")), ty, field)
+                body += api(2, slot, initial) + "\n"
+        elif self.fn.input_field:
+            # Update the bound value before evaluating the source closure.
+            body += api(2, self.p.fields[self.fn.input_field][1], "v0") + "\n"
+            if self.fn.body.kind == "age-inline-lambda":
+                body += self.block(self.fn.body)
+        else:
+            body += self.block(self.fn.body)
         end = "return 0\n" if self.fn.handler else ""
         return f"fn {self.fn.symbol}({params}) int {{\n{body}{end}}}\n"
 
@@ -110,17 +203,18 @@ class Lower:
         outer = self.env.copy()
         result = []
         for node in t.children:
-            if node.kind in ("stmt", "age-on-widget-stmt", "age-on-branch-stmt"):
+            if node.kind in ("stmt", "age-on-widget-stmt", "age-on-branch-stmt", "age-view-stmt"):
                 result.append(self.stmt(node.children[0]))
             elif node.kind not in ("lbrace", "rbrace", "semi", "age-on-else", "if", "if-cond",
-                                   "else", "dot", "ident", "age-on-handler-params", "arrow"):
+                                   "else", "dot", "ident", "age-on-handler-params", "arrow",
+                                   "lparen", "rparen", "fat-arrow"):
                 raise node.error("unexpected block element")
         self.env = outer
         return "".join(result)
 
     def stmt(self, t):
         k = t.kind
-        if k in ("if-stmt", "age-on-if", "while-stmt"):
+        if k in ("if-stmt", "age-on-if", "age-view-if-stmt", "while-stmt"):
             cond = self.condition(t.one(role="cond"))
             if k == "while-stmt":
                 return f"for (ahost(51, 0, 0, 0) == 0 && ({cond})) {{\n{self.block(t.one(role='body'))}}}\n"
@@ -139,15 +233,21 @@ class Lower:
             t = next(x for x in t.walk() if x.kind == "age-on-let-tail")
             k = t.kind
         if k in ("var-stmt", "age-on-var", "age-on-let-tail"):
-            ty = role(t, "ann")
+            ty = scalar_type(role(t, "ann"))
             rhs = typed(self.expr(t.one(role="value")), ty, t)
             return f"var {self.bind(role(t, 'name'), ty)} = {rhs}\n"
         if k in ("assign-stmt", "age-on-assign", "age-view-assign-stmt"):
             plain = k == "assign-stmt"
             field = k == "age-view-assign-stmt"
             name = role(t, "name" if plain else "field")
+            if field and name in self.p.static_data:
+                raise t.error(f"cannot assign static data field {name}")
             ty, loc = (self.p.fields if field else self.env)[name]
             rhs = typed(self.expr(t.one(role="value" if plain else "rhs")), ty, t)
+            if field and role(t, "op") != "=":
+                op = role(t, "op")
+                require(op in ("+=", "-=", "*=", "/=", "%="), f"unknown assignment {op}")
+                rhs = self.binary(ty, api(1, loc), op[0], rhs, t)[1]
             return (api(2, loc, rhs) if field else f"{loc} = {rhs}") + "\n"
         raise t.error("unknown statement")
 
@@ -207,6 +307,9 @@ class Lower:
         op = OPS[k]
         ty, lhs = self.expr(c[0])
         rhs = typed(self.expr(c[2]), ty, t)
+        return self.binary(ty, lhs, op, rhs, t)
+
+    def binary(self, ty, lhs, op, rhs, t):
         if ty == "str" and op == "+":
             return "str", api(5, lhs, rhs)
         if op in COMPARE:
@@ -269,8 +372,10 @@ class Lower:
             require(not f.handler and len(f.params) == len(args), f"invalid call {name}")
             xs = [typed(a, param[1], target) for a, param in zip(args, f.params)]
             return f.result, f.symbol + "(" + ", ".join(xs) + ")"
-        if name == "math.floor" and len(args) == 1:
-            return "float", api(10, typed(args[0], "float", target))
+        if name in ("math.floor", "math.round") and len(args) == 1:
+            return "float", api(10 if name == "math.floor" else 13, typed(args[0], "float", target))
+        if name == "print" and len(args) == 1:
+            return "unit", api(14, typed(args[0], "str", target))
         if name.startswith("storage."):
             if (name == "storage.get" and len(args) == 1 or name == "storage.set" and len(args) == 2):
                 return "str", api(10 + len(args), *(typed(x, "str", target) for x in args))

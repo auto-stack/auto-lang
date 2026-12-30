@@ -106,6 +106,11 @@ impl Arena {
                 storage_set(self.s(x), self.s(y));
                 0
             }
+            13 => self.put_f(self.f(x).round()),
+            14 => {
+                println!("{}", self.s(x));
+                0
+            }
             20 | 21 if x == y || (x <= 0 && y <= 0) => compare(op - 20, x, y),
             20..=25 => compare(op - 20, self.s(x), self.s(y)),
             30..=35 => compare(op - 30, self.f(x), self.f(y)),
