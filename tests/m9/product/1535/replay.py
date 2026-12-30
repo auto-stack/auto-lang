@@ -1,0 +1,457 @@
+"""Exercise the bound resource gate and its independent MIR consumer.
+
+Only accepts a prepared CLI/SDK. --baseline checks and records
+the historical failures using the signed 1510 SDK. Use --native for the
+separate, explicit positive native build/execute integration checks.
+"""
+import argparse
+import ast
+import hashlib
+import json
+import re
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+import subprocess
+import sys
+from time import perf_counter
+
+ROOT = Path(__file__).resolve().parents[4]
+sys.path.insert(0, str(ROOT / "scripts"))
+import m8_b4_safety_amp_verify as b4
+import m8_sdk_package as package
+
+SAFETY = ROOT / "scripts/m8_b4_safety_amp_verify.py"
+BORROWS = ROOT / "crates/auto-lang/test/cases/language/12_ownership/borrows-moves.case.ad"
+LOCK = {
+    "s1338_move_reinit": "16de2cc5a6fb190b0a58573271adef00bf9bf2d5b0ba876e5f6a1e4522e6194d",
+    "s1338_try_finally_cleanup": "a6141dff52cf958c54f5ab926012eb025660f6db963f15ef20886e0e6bb13431",
+    "s1338_neg_use_after_move": "f575d8dd39ebecd803dbc5b92e282d4276b2a12cc12e10459e5137946a25124c",
+    "s1338_neg_immutable_write": "2f73c70ef2be831fa99f5c838003a8d4cd01219d14d508603ddb6b4d2e238135",
+    "mut-reborrow": "d6a1703e6f9e136f53197b3c4a5c036cf1630a3bd343a9a69ec624effbadf7de",
+    "mut-alias-rejected": "daeb99a19701c68c91d86da8edf5d16e423da5a56bb614a4e25be168255d0f7e",
+}
+CONCRETE = """type A { n int
+ fn value() int { return .n } }
+fn get(a A) int { return a.value() }
+fn main() int { let a = A { n: 42 }
+ let x = get(a)
+ return get(a) }
+"""
+
+
+def require(ok, msg):
+    if not ok:
+        raise ValueError(msg)
+
+
+def sha(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def sources():
+    node, = [x for x in ast.parse(SAFETY.read_bytes()).body
+             if isinstance(x, ast.AnnAssign) and x.target.id == 'FROZEN_SOURCES']
+    cases = {k: v['main.at'] for k, v in ast.literal_eval(node.value).items() if k in LOCK}
+    for key in ('mut-reborrow', 'mut-alias-rejected'):
+        _, tail = BORROWS.read_bytes().split(f'id: "av.parity.1086.{key}"\n'.encode())
+        cases[key] = tail.split(b'```auto\n', 1)[1].split(b'```', 1)[0].decode()
+    require({k: sha(v.encode()) for k, v in cases.items()} == LOCK, 'source drift')
+    for mode in ('view', 'move'):
+        text = CONCRETE if mode == 'view' else CONCRETE.replace('get(a A)', 'get(move a A)')
+        for n in (1, 2):
+            body = text if n == 2 else text.replace(' let x = get(a)\n', '')
+            cases[f'{mode}-{n}'] = body
+            if mode == 'move':
+                cases[f'explicit-{n}'] = body.replace('get(a)', 'get(a.move)')
+    return cases
+
+
+def run_cli(args, base, project, cmd, manifest, shared=None):
+    lane = base / cmd
+    lane.mkdir()
+    cache = shared or lane / 'cache'
+    existing = set(cache.rglob('*'))
+    output = lane / 'must-not-exist.elf'
+    argv = [args.cli, '--ace-impl=auto', '--sdk-root', args.sdk, '--cache-dir',
+            cache, cmd, '--project', project]
+    if cmd == 'build':
+        argv += ['--out', output]
+    proc = subprocess.run(argv, cwd=lane, capture_output=True, timeout=10)
+    (lane / 'receipt.json').write_bytes(proc.stdout)
+    (lane / 'stderr').write_bytes(proc.stderr)
+    rec = json.loads(proc.stdout)
+    require(rec['schema'] == 'm8.aace-cli-receipt/1' and rec['command'] == cmd and
+            rec['ace_impl'] == 'auto' and rec['origin'] == 'cli_flag' and rec['sdk_probed']
+            and rec['target_triple'] == manifest['target_triple']
+            and rec['sdk_digest'] == manifest['sdk_digest']
+            and rec['tool_sha256'] == {k: v['sha256'] for k, v in manifest['tools'].items()}
+            and rec['race_invocations'] == rec['project_rs_invocations'] == 0, 'CLI identity')
+    require(not output.exists(), f'unexpected output in {lane}')
+    report_name = {'check': 'check-report.txt', 'run': 'run-compile.txt', 'build': 'build-compile.txt'}[cmd]
+    report, = set(cache.rglob(report_name)) - existing
+    abc = set(cache.rglob('*.abc')) - existing
+    return proc.returncode, rec, report.read_text(), abc
+
+
+def oracle_cases(seed):
+    # Numeric values and diagnostic positions are independent of the compiler.
+    # All offsets are UTF-8 byte offsets in the original module.
+    expected = {
+        'mut-reborrow': 42, 'mut-alias-rejected': ('verify.mut-conflict', 121, 126),
+        's1338_move_reinit': 12, 's1338_try_finally_cleanup': 20,
+        's1338_neg_use_after_move': ('mir.use-after-move', 132, 141),
+        's1338_neg_immutable_write': ('verify.immutable-write', 35, 36),
+        'view-1': 42, 'view-2': 42,
+        'move-1': ('verify.ownership-required', 137, 138),
+        'move-2': ('verify.ownership-required', 138, 139),
+        'explicit-1': ('mir.ownership-required', 138, 143),
+        'explicit-2': ('mir.ownership-required', 139, 144),
+    }
+    for key in seed:
+        yield key, seed[key], expected[key]
+    mut = seed['mut-reborrow']
+    alias = seed['mut-alias-rejected']
+    yield 'immutable-parameter', mut.replace('mut p P', 'p P').replace('p.mut', 'p'), (
+        'verify.immutable-write', 32, 33)
+    yield 'immutable-argument', mut.replace('var p', 'let p'), ('verify.immutable-write', 88, 93)
+    yield 'missing-mut', mut.replace('p.mut', 'p'), ('verify.resource-unknown', 88, 89)
+    yield 'shared-while-exclusive', alias.replace('mut b P', 'b P').replace(
+        '; b.n = b.n + 2', '').replace('p.mut, p.mut', 'p.mut, p'), ('verify.mut-conflict', 102, 103)
+    yield 'named-conflict', alias.replace('p.mut, p.mut', 'b: p.mut, a: p.mut'), (
+        'verify.mut-conflict', 127, 132)
+    distinct = alias.replace('bump(p.mut, p.mut)', 'var q = P(1); bump(p.mut, q.mut)').replace(
+        'return p.n', 'return p.n + q.n')
+    yield 'distinct', distinct, 45
+    yield 'named', distinct.replace('p.mut, q.mut', 'b: q.mut, a: p.mut'), 45
+    yield 'retry', distinct.replace('; return p.n', '; bump(q.mut, p.mut); return p.n'), 49
+    after_move = seed['s1338_neg_use_after_move']
+    # The writeback pass changes the size of the function and call. A later
+    # transfer diagnostic still belongs to the original source.
+    single = mut.split("fn main()", 1)[0] + after_move.replace(
+        'fn main() int {', 'fn main() int { var p = P(40); bump(p.mut); ')
+    yield 'mut-then-move', single, ('mir.use-after-move', 213, 222)
+    yield 'mut-then-reset', single.replace('return a + msg.len()',
+        'msg = "ok".clone()\n    return a + msg.len() + p.n'), 49
+    group = '// 中文\n' + distinct.split("fn main()", 1)[0] + after_move.replace(
+        'fn main() int {', 'fn main() int { var p = P(40); var q = P(1); bump(p.mut, q.mut);')
+    yield 'utf8-group-then-move', group, ('mir.use-after-move', 269, 278)
+    yield 'utf8-group-then-reset', group.replace('return a + msg.len()',
+        'msg = "ok".clone()\n    return a + msg.len() + p.n + q.n'), 52
+    branch = after_move.replace('return a', 'if a > 0 { msg = "hello".clone() }\n    return a')
+    yield 'reset-one', branch, ('mir.use-after-move', 171, 180)
+    yield 'reset-both', branch.replace(' }\n    return a', ' } else { msg = "abcd".clone() }\n    return a'), 10
+    for key in ('mut-alias-rejected', 's1338_neg_use_after_move', 's1338_neg_immutable_write'):
+        prefix = '// 中文\n'
+        shift = len(prefix.encode())
+        code, lo, hi = expected[key]
+        yield 'utf8-' + key, prefix + seed[key], (code, lo + shift, hi + shift)
+    yield 'wrapped', seed['move-2'].replace('get(a)', 'get((a))'), ('verify.ownership-required', 138, 141)
+    same = ('type A { n int }\nfn sum(a A, b A) int { return a.n + b.n }\n'
+            'fn main() int { let x = A(21); return sum(x, x) }\n')
+    yield 'shared-pair', same, 42
+    pair = ('type A { s Str }\nfn duplicate(a A, move b A) int { return a.s.len() + b.s.len() }\n'
+            'fn main() int { let x = A("abc".clone()); return duplicate(x, x.move) }\n')
+    yield 'share-then-transfer', pair, ('verify.mut-conflict', 144, 150)
+    yield 'transfer-then-share', pair.replace('a A, move b A', 'move a A, b A').replace(
+        'x, x.move', 'x.move, x'), ('verify.mut-conflict', 149, 150)
+    transfer = ('type P { text Str }\nfn consume(move p P) int { if p.text == "ok" { return 42 }; return 0 }\n'
+                'fn main() int { let p = P("ok".clone()); return consume(p.move) }\n')
+    yield 'resource-move', transfer, 42
+    yield 'resource-fresh', transfer.replace('p.move', 'P("ok".clone())'), 42
+    yield 'resource-bare', transfer.replace('p.move', 'p'), ('verify.ownership-required', 147, 148)
+    yield 'resource-twice', transfer.replace('return consume(p.move)',
+        'let prev = consume(p.move); return consume(p.move)'), ('mir.use-after-move', 176, 181)
+    borrowed = ('type P { text Str }\nfn eat(move p P) int { return p.text.len() }\n'
+                'fn forward(x P) int { return eat(x.move) }\n'
+                'fn main() int { let p = P("hi".clone()); return forward(p) }\n')
+    yield 'moved-parameter', borrowed, ('verify.ownership-required', 99, 104)
+    for op, decl, result in [('aggregate', 'Boxed { return Boxed { item: x } }', 'x.item'),
+                             ('identity', 'A { return x }', 'x')]:
+        src = ('type A { n int }\ntype Boxed { item A }\nfn wrap(x A) ' + decl + '\n'
+               'fn main() int { let a = A { n: 21 }; let x = wrap(a); return ' + result + '.n + a.n }\n')
+        yield op, src, 42
+        nested = src.replace('type A { n int }',
+            'type Child { n int }\ntype A { child Child; extra int }').replace(
+            'A { n: 21 }', 'A { child: Child(21), extra: 4 }').replace('.n + a.n', '.child.n + a.child.n')
+        yield 'nested-' + op, nested, 42
+        escape = src.replace('n int', 'n int; s Str').replace('n: 21', 'n: 21, s: "text".clone()')
+        at = 88 if op == 'aggregate' else 70
+        yield 'escape-' + op, escape, ('verify.ownership-required', at, at + 1)
+        escape = nested.replace('n int', 'n int; s Str').replace('Child(21)', 'Child(21, "text".clone())')
+        at = 126 if op == 'aggregate' else 108
+        yield 'nested-escape-' + op, escape, ('verify.ownership-required', at, at + 1)
+
+
+def raw_probe(args, project, lane, mode, steps=200000000, inventory='main'):
+    lane.mkdir()
+    report, abc = lane / 'report.txt', lane / 'program.abc'
+    env = dict(A2X_RT_BUDGET='2199023255552', AAC1047_STEPS=str(steps),
+               AAC1047_PROJECT=str(project), AAC1047_PACKAGE='main',
+               AAC1047_SYS_TARGET='Linux', AAC1047_INVENTORY=inventory,
+               AAC1047_OUTPUT=str(report), AAC1047_TYPED='1', AAC1047_HIR=mode,
+               AAC1055_ABC=str(abc))
+    proc = subprocess.run([args.sdk / 'bin/aac1053-compile.exe'], cwd=lane,
+                          capture_output=True, env=env, timeout=10)
+    require(proc.returncode == 0 and not abc.exists(), (lane, proc.stderr[:200]))
+    return report.read_text()
+
+
+def check_trace(key, trace, text):
+    require(trace.startswith('aac.semantic-facts/1\n') and
+            f'SOURCE {len(text.encode())} {b4.blake3_hash(text.encode()).hex()}\n' in trace and
+            f'MODULE 0 main.main 0..{len(text.encode())}\n' in trace and
+            'CHECKED-RESOURCES ' in trace and 'aac.binding-report/1' in trace, (key, trace))
+    if key == 'mut-reborrow':
+        root = re.search(r'DECL (\d+) 4 p 0 72\.\.73', trace)[1]
+        require(re.search(rf'ACCESS 0 83\.\.94 def=\d+ slot=0 arg=0 88\.\.93 root={root} '
+                          r'gen=1 exclusive last=\d+ owner=\d+', trace)
+                and f'USE {root} p 0 103..104' in trace, trace)
+    if key == 's1338_move_reinit':
+        root = re.search(r'DECL (\d+) 4 msg 0 65\.\.68', trace)[1]
+        require('CHECKED-RESOURCES 14' in trace and
+                f'arg=0 107..115 root={root} gen=1 move ' in trace and
+                f'RESET 0 121..124 root={root} gen=2' in trace and
+                f'arg=0 165..173 root={root} gen=2 move ' in trace, trace)
+    if key == 's1338_try_finally_cleanup':
+        for name, span, edge in [('g', '55..56', 'try'), ('e', '158..159', 'catch'),
+                                 ('tail', '218..222', 'finally')]:
+            root = re.search(rf'DECL (\d+) 3 {name} 0 {re.escape(span)}', trace)[1]
+            require(re.search(rf'CLEANUP 0 {re.escape(span)} root={root} scope=\d+ edge={edge}', trace), trace)
+    if key in ('distinct', 'named'):
+        roots = re.findall(r'^DECL (\d+) 4 [pq] ', trace, re.M)
+        require(len(set(roots)) == 2, trace)
+        assignments = re.findall(r'^ACCESS .*?slot=(\d+) arg=0 .*?root=(\d+) gen=1 exclusive ', trace, re.M)
+        ordered = [('0', roots[0]), ('1', roots[1])]
+        require(assignments == (ordered if key == 'distinct' else ordered[::-1]), trace)
+    if key == 'utf8-group-then-reset':
+        root = re.search(r'DECL (\d+) 4 msg 0 202\.\.205', trace)[1]
+        require('CHECKED-RESOURCES 14' in trace and
+                trace.count('ACCESS 0 174..192 ') == 2 and
+                f'arg=0 244..252 root={root} gen=1 move ' in trace and
+                f'RESET 0 258..261 root={root} gen=2' in trace, trace)
+    if key in ('view-2', 'shared-pair'):
+        roots = re.findall(r'root=(\d+) gen=1 shared', trace)
+        require(len(roots) == 2 and len(set(roots)) == 1, trace)
+
+
+def check_baseline(key, cmd, rc, rec, expected):
+    # Keep evidence of historical divergence separate from the candidate gate.
+    if key == 'move-2' and cmd == 'run':
+        require(rc == 3 and rec['error']['code'] == 'aace.aav/exec-failed' and
+                'av.trap.unsupported' in rec['error']['message'], rec)
+        return
+    old = {
+        ('mut-reborrow', 'check'): ('semantic', 'hir.mutability', 36, 49),
+        ('s1338_neg_use_after_move', 'run'): ('semantic', 'mir.use-after-move', 44, 143),
+        ('explicit-1', 'run'): ('semantic', 'mir.ownership-required', 0, 58),
+        ('explicit-2', 'run'): ('semantic', 'mir.ownership-required', 0, 79),
+    }
+    if key in ('mut-alias-rejected', 's1338_neg_immutable_write'):
+        old[key, cmd] = ('verify', *expected)
+    if (key, cmd) in old:
+        stage, code, lo, hi = old[key, cmd]
+        diag, = rec['diagnostics']
+        require(rc == 1 and (diag['stage'], diag['code'], diag['location']) ==
+                (stage, code, f'module=0 span={lo}..{hi}'), rec)
+    elif cmd == 'check':
+        require(rc == 0 and rec['verdict'] == 'clean', rec)
+    else:
+        value = 42 if key == 'move-1' else expected
+        require(rc == 0 and rec['aav_result'] == f'i32:{value}' and rec['aav_live_allocs'] == 0, rec)
+
+
+def candidate(args, item, manifest):
+    start = perf_counter()
+    key, text, expected = item
+    base = args.out / key
+    project = base / 'project'
+    project.mkdir(parents=True)
+    (project / 'main.at').write_bytes(text.encode())
+    commands = ['check', 'run']
+    if not args.baseline and isinstance(expected, tuple):
+        commands.append('build')
+    for cmd in commands:
+        rc, rec, raw, abc = run_cli(args, base, project, cmd, manifest)
+        if args.baseline:
+            check_baseline(key, cmd, rc, rec, expected)
+            print(key, cmd, rc, rec.get('verdict'), rec.get('aav_result'),
+                  rec.get('diagnostics') or rec.get('error') or '')
+        elif isinstance(expected, tuple):
+            code, lo, hi = expected
+            diag, = rec['diagnostics']
+            require(rc == 1 and rec['verdict'] == 'diagnostics' and not rec['ok']
+                    and not abc and rec['aace_invocations'] == 1
+                    and not any(k.startswith(('abc_', 'aav_')) for k in rec)
+                    and (diag['stage'], diag['code'], diag['location']) ==
+                    ('verify', code, f'module=0 span={lo}..{hi}')
+                    and raw.startswith(f'ERROR {code} 0 {lo}..{hi} verify '), (key, cmd, rec, raw))
+        elif cmd == 'check':
+            require(rc == 0 and rec['verdict'] == 'clean' and rec['ok'] and not abc
+                    and rec['aace_invocations'] == 1 and raw.startswith('hir('), (key, rec))
+        else:
+            artifact, = abc
+            require(rc == 0 and rec['verdict'] == 'ok' and rec['ok']
+                    and rec['aace_invocations'] == 2 and rec['aav_status'] == 'OK'
+                    and rec['aav_steps'] > 0 and rec['aav_result'] == f'i32:{expected}'
+                    and rec['aav_live_allocs'] == 0 and raw.startswith('MIR ')
+                    and rec['abc_bytes'] == artifact.stat().st_size
+                    and rec['abc_sha256'] == sha(artifact.read_bytes()), (key, rec))
+    if not args.baseline:
+        trace = raw_probe(args, project, base / 'trace', 'resources')
+        if isinstance(expected, tuple):
+            code, lo, hi = expected
+            require(trace.startswith(f'ERROR {code} 0 {lo}..{hi} verify ')
+                    and 'ACCESS ' not in trace and 'CHECKED-RESOURCES' not in trace, (key, trace))
+        else:
+            check_trace(key, trace, text)
+    return key, perf_counter() - start
+
+
+def controls(args, seed, manifest):
+    start = perf_counter()
+    base = args.out / 'controls'
+    project = base / 'project'
+    project.mkdir(parents=True)
+    original = seed['mut-reborrow']
+    (project / 'main.at').write_text(original)
+    results = raw_probe(args, project, base / 'atomic', 'resource-controls')
+    require(results == ''.join(f'REJECT {code} UNCHANGED RETRY\n' for code in (-231, -116, -116, -13)),
+            results)
+    low = raw_probe(args, project, base / 'low', 'resources', 1)
+    require(low.startswith('ERROR resource.semantic ') and 'ACCESS ' not in low, low)
+    # PLAN-1050 V02. This mutation follows HIR verification and synthesizes
+    # a read from a slot initialized only in a sibling block.
+    (project / 'main.at').write_text(
+        'fn f(value int, enabled bool) int { if enabled { return value }\n return 0 }\n'
+        'fn main() int { return f(enabled: true, value: 7) }')
+    invalid = raw_probe(args, project, base / 'mutation', 'mir-uninitialized')
+    require(invalid.startswith('ERROR mir.uninitialized 0 '), invalid)
+    # A library without main can be checked but must not acquire an entry point.
+    (project / 'main.at').write_text('type P { text Str }\nfn size(move p P) int { return p.text.len() }\n')
+    require(raw_probe(args, project, base / 'lib', 'verify').startswith('hir('), 'library check')
+    require(raw_probe(args, project, base / 'no-entry', 'mir').startswith('ERROR mir.base-profile '),
+            'library MIR admission')
+    # Same path and cache namespace. Never treat retained artifacts as newly
+    # authorized. A rejected edit cannot alter the previous good artifact.
+    examples = {k: (text, expected) for k, text, expected in oracle_cases(seed)}
+    pairs = [('mut-reborrow', 'mut-alias-rejected'),
+             ('utf8-group-then-reset', 'utf8-group-then-move')]
+    for good, bad in pairs:
+        replay_edit(args, base, project, manifest, examples, good, bad)
+    # A transfer in a non-entry module has its own byte coordinates, even
+    # with non-ASCII comments in both files and multiple writebacks.
+    (project / 'extra.at').write_text('// 中文\nfn main() int { return 30 }\n')
+    mixed = examples['utf8-group-then-move'][0].replace('fn main(', 'fn step(')
+    (project / 'main.at').write_bytes(mixed.encode())
+    for mode in ('verify', 'mir', 'resources'):
+        trace = raw_probe(args, project, base / ('second-' + mode), mode, inventory='extra\nmain')
+        require(trace.startswith('ERROR mir.use-after-move 1 269..278 verify '), trace)
+    return 'controls', perf_counter() - start
+
+
+def replay_edit(args, base, project, manifest, examples, good, bad):
+    prior = None
+    for index, key in enumerate((good, bad, good)):
+        text, expected = examples[key]
+        (project / 'main.at').write_bytes(text.encode())
+        lane = base / f'{good}-{index}'
+        lane.mkdir()
+        rc, rec, _, abc = run_cli(args, lane, project, 'run', manifest, base / 'cache')
+        trace = raw_probe(args, project, lane / 'facts', 'resources')
+        if index == 1:
+            code, lo, hi = expected
+            diag, = rec['diagnostics']
+            require(rc == 1 and not abc and rec['aace_invocations'] == 1 and
+                    (diag['stage'], diag['code'], diag['location']) ==
+                    ('verify', code, f'module=0 span={lo}..{hi}') and
+                    trace.startswith(f'ERROR {code} 0 {lo}..{hi} verify ') and
+                    'ACCESS ' not in trace and 'aav_status' not in rec, rec)
+        else:
+            artifact, = abc
+            current = (sha(artifact.read_bytes()), trace)
+            check_trace(key, trace, text)
+            require(rc == 0 and rec['aav_result'] == f'i32:{expected}' and rec['aav_live_allocs'] == 0
+                    and rec['aace_invocations'] == 2 and current[0] == rec['abc_sha256'], rec)
+            if prior is None:
+                prior, first = current, artifact
+            else:
+                require(prior == current and sha(first.read_bytes()) == prior[0], 'restore mismatch')
+
+
+def native_case(args, item, manifest):
+    start = perf_counter()
+    key, text, expected = item
+    base = args.out / key
+    project = base / 'project'
+    project.mkdir(parents=True)
+    (project / 'main.at').write_bytes(text.encode())
+    if key in ('resource-move', 'resource-fresh'):
+        # The M8 CLI sends an empty capabilities vector on build. Use the
+        # capability-aware SDK bridge with the exact CLI run artifact.
+        rc, rec, _, binaries = run_cli(args, base, project, 'run', manifest)
+        abc, = binaries
+        data = abc.read_bytes()
+        require(rc == 0 and rec['aav_result'] == f'i32:{expected}' and rec['aav_live_allocs'] == 0
+                and sha(data) == rec['abc_sha256'], rec)
+        result = b4.build_and_run_aac_static_elf(args.sdk, manifest, data, base / 'native')
+        (base / 'native.json').write_text(json.dumps(result, indent=2))
+        require(result['passed'] and result['value'] == result['exit_code'] == expected and
+                result['live_allocs'] == 0 and result['capabilities'] == ['ac.runtime.text.v1']
+                and result['elf_static_aarch64'], result)
+        return key, perf_counter() - start
+    artifact = base / 'app.elf'
+    argv = [args.cli, '--ace-impl=auto', '--sdk-root', args.sdk, '--cache-dir', base / 'cache',
+            'build', '--project', project, '--out', artifact, '--verify-run']
+    proc = subprocess.run(argv, cwd=base, capture_output=True, timeout=10)
+    (base / 'receipt.json').write_bytes(proc.stdout)
+    rec = json.loads(proc.stdout)
+    require(proc.returncode == 0 and artifact.is_file() and rec['ok'] and rec['ace_impl'] == 'auto'
+            and rec['sdk_digest'] == manifest['sdk_digest'] and rec['aace_invocations'] > 0
+            and rec['race_invocations'] == rec['project_rs_invocations'] == 0
+            and rec['elf_static_aarch64'] and rec['elf_sha256'] == sha(artifact.read_bytes())
+            and rec['verify_run_result'] == rec['verify_run_exit_code'] == expected, (key, rec))
+    return key, perf_counter() - start
+
+
+def main():
+    start = perf_counter()
+    parser = argparse.ArgumentParser()
+    for option in ('cli', 'sdk', 'out'):
+        parser.add_argument('--' + option, type=Path, required=True)
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument('--baseline', action='store_true')
+    mode.add_argument('--native', action='store_true')
+    args = parser.parse_args()
+    require(all(x.is_absolute() for x in (args.cli, args.sdk, args.out)), 'absolute paths')
+    manifest = json.loads((args.sdk / 'sdk-manifest.json').read_bytes())
+    require(manifest['schema'] == 'm8.aace-sdk/1' and manifest['frontend_mode'] == 'generated-auto-av'
+            and manifest['handwritten_syntax_files'] == manifest['race_crates_count'] == 0, manifest)
+    identity = package.validate_sdk_dir(args.sdk)
+    require(identity['valid'], identity)
+    args.out.mkdir()
+    seed = sources()
+    cases = list(oracle_cases(seed))
+    if args.baseline:
+        require(manifest['sdk_digest'] == '2d33ca91844c6757880b4a3da26598b2d65101c4aa275ea4fafca555bf127bf7',
+                'expected M8.5-E reference package')
+        cases = [x for x in cases if x[0] in seed]
+    if args.native:
+        cases = [x for x in cases if x[0] in {'aggregate', 'identity', 'nested-aggregate',
+                                              'nested-identity', 'distinct', 'named', 'retry',
+                                              'resource-move', 'resource-fresh'}]
+    require(len({key for key, _, _ in cases}) == len(cases), 'duplicate case')
+    with ThreadPoolExecutor(max_workers=5) as pool:
+        futures = []
+        if not args.native and not args.baseline:
+            futures.append(pool.submit(controls, args, seed, manifest))
+        action = native_case if args.native else candidate
+        futures.extend(pool.submit(action, args, item, manifest) for item in cases)
+        times = dict(future.result() for future in futures)
+    times['total'] = perf_counter() - start
+    (args.out / 'times.json').write_text(json.dumps(times, indent=2))
+    print(json.dumps(times))
+    require(max(times.values()) <= 10, 'time budget exceeded')
+
+
+if __name__ == '__main__':
+    main()
