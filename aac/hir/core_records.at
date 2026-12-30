@@ -1,5 +1,7 @@
 use app.paged.paged_get
 use app.paged.paged_len
+use app.paged.paged_map_get
+use app.paged.paged_map_max_key
 use app.paged.paged_new
 use app.paged.paged_push
 use app.paged.paged_set
@@ -8,13 +10,20 @@ use app.binding.decl_category
 use app.binding.direct_callee
 use app.binding.function_decl
 use app.binding.record_fields
+use app.binding.resource_transfer_required
 use app.binding.take_step
 use app.binding.type_decl
+use app.core_ops.append_expression
+use app.core_ops.clone_op
+use app.core_ops.read_op
+use app.core_ops.record_field_op
 use app.specs.declaration_claims
 use app.semantic_tree.child_with_kind
 use app.semantic_tree.child_with_role
 use app.semantic_tree.first_child
 use app.semantic_tree.kind
+use app.semantic_tree.kind_is
+use app.semantic_tree.role_is
 use app.semantic_tree.next_sibling
 use app.semantic_tree.parent
 use app.semantic_tree.row_count
@@ -567,4 +576,44 @@ pub fn verify_record_shapes(records List<List<int>>, fuel List<int>, deadline i6
         }
     }
     return 0
+}
+
+pub fn param_is_move(pg List<int>, ast List<List<int>>, links List<List<int>>, param int) bool {
+    var mode_row = child_with_role(pg, ast, links, param, "mode")
+    for (mode_row >= 0) {
+        if (role_is(pg, ast, mode_row, "mode") && kind_is(pg, ast, mode_row, "r-move")) { return true }
+        mode_row = next_sibling(links, mode_row)
+    }
+    return false
+}
+
+// At an owning position a borrowed record parameter needs a plain copy.
+// FIELD_GET already copies plain data but cannot transfer a resource out
+// of its enclosing record. Leave projections used only for reading alone.
+pub fn materialize_record_value(pg List<int>, ast List<List<int>>, links List<List<int>>, records List<List<int>>, exprs List<List<int>>, expr_pos List<List<int>>, args List<List<int>>, value int, owner int, source int, fuel List<int>, deadline i64) int {
+    if (value < 0) { return value }
+    let at = paged_map_get(expr_pos, value)
+    if (at < 0) { return value }
+    let op = paged_get(exprs, at + 2)
+    if (op == read_op()) {
+        let local = paged_get(exprs, at + 4)
+        if (local < 0 || local >= row_count(ast) || !kind_is(pg, ast, local, "param") || param_is_move(pg, ast, links, local)) { return value }
+    } else {
+        if (op != record_field_op()) { return value }
+    }
+    let lane = paged_get(exprs, at + 3)
+    if (record_shape_at(records, lane) < 0) { return value }
+    let owned = record_owns_resources(records, lane, fuel, deadline)
+    if (owned < 0) { return owned }
+    if (owned != 0) { return resource_transfer_required() }
+    if (op == record_field_op()) { return value }
+    var copied = row_count(ast) * 583 + source
+    // A duplicated match arm may have a synthetic read, after all source
+    // rows have been lowered. Its materialization must also be unique.
+    if (source >= row_count(ast)) { copied = paged_map_max_key(expr_pos) + 1 }
+    append_expression(exprs, expr_pos, copied, owner, clone_op(), lane, value)
+    paged_push(args, copied)
+    paged_push(args, value)
+    paged_push(args, 0)
+    return copied
 }
