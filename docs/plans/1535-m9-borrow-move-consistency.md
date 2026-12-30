@@ -1,53 +1,114 @@
 ---
 plan_id: PLAN-1535
-status: drafting               # drafting → executing → execution_done → reviewed → archived
+status: drafting
 feature_name: m9-borrow-move-consistency
-author: []
+author: [Codex]
 created_at: 2026-12-30
 updated_at: 2026-12-30
-
-# /auto-plan:review 逐项核过 §5 的 SD-* 后定稿（无契约变化则保持为空）：
+plan_revision: 1
+priority: P1
+milestone: v0.6-M9
+depends_on: [PLAN-1532]
 supersedes_spec_components: []
 new_spec_components: []
-touched_goals: []             # 引用 docs/specs/goals.md 的 GOAL-NNN
-
-affects: []                   # 受影响的 specs 路径，如 [auto-lang/vm]
+touched_goals: []
+affects: [auto-ac/aac-complete-semantics, auto-ac/aac-mir-lowering]
 current_step: 0
-total_steps: 0
+total_steps: 7
 ---
 
-# [PLAN-1535] m9-borrow-move-consistency
+# [PLAN-1535] M9 · 统一同步借用与移动检查
 
 ## 0. 变更摘要
 
+沿用 1086 的可变实参检查、1338 的移动与异常清理、1514 的 SDK 重放。补齐 AAC 在检查和运行两条路径上对同一绑定的判断、精确诊断和受检资源事实，给 1536 留出跨挂起检查入口。
+
 ## 1. 目标
+
+`mut` 形参可在调用内合法写回，返回后原值可读。独占冲突和移动后读在发布前准确拒绝。重置建立新代，异常退出保留清理义务。失败调用不留下部分借用或移动。
 
 ## 2. 架构方案
 
+由 Auto 语义层按原调用、声明槽和绑定检查整次访问。检查与 MIR 降低共用结论，MIR 仍独立验证槽位及控制流。保留原始位置，供后续按具体实例读取。不增公开协议，不改 ABC 布局或 RACE 默认。
+
 ## 3. 技术栈
 
+Spark Linux ARM64，Auto AAC、生成式前端、离线 SDK 和纯 Auto AAV。Python 3 只驱动用例及核对实测。执行与制备按[共同门禁](../design/strategy/v06-m9-m13-delivery-roadmap.md#m9-gates)。
+
 ## 4. 需求分析与背景调查
-（承接哪条路线或已接受 Design；调用方今天能依赖什么：引用 docs/specs/overview.md 与相关 module Spec；
-缺 Spec 时记明并核源码、测试与调用者）
+
+依据[规范总览](../specs/overview.md)、[Design 86 §2.1](../design/86-v06-typed-instances-and-task-lifetimes.md#m9-product)和[产品批次](../design/strategy/v06-m9-m13-delivery-roadmap.md#m9-product)。[1532](archive/1532-m85-final-closure-and-dual-track-signoff.md) 已签收 `v0.6-M8.5@8fa5460e5f`。本案与 1533 的实例展开、1537 的 AAV 执行并行，仅写语言仓。
+
+**已有实现与可复用项**
+
+- [1086 原文](../../crates/auto-lang/test/cases/language/12_ownership/borrows-moves.case.ad) 与 [1338 四例](../../scripts/m8_b4_safety_amp_verify.py) 的 `FROZEN_SOURCES` 为判据。[语义规范 §2、§5](../specs/auto-ac/aac-complete-semantics.md) 已区分早期文本审计和按绑定查重。[MIR 规范](../specs/auto-ac/aac-mir-lowering.md) 要求独立校验后才发 ABC。
+- [1529 §9](1529-m9-spark-borrow-boundaries.md) 专树 `~/autostack/.wt/lang-1529/auto-lang`，`plan-1529-dev@763ed5ec93` 复审通过，核定实现 `c65faf209c`，汇总 `f1279a9a8f`。可用 `git show c65faf209c:tests/m9/borrows/cases.json` 核原文、摘要与跨度。沿用 `model.py` 的 F-01 拒绝不留状态反例及 `replay.py` 的逐件核对方法。22 例、9 反控只说明模型。预研未合入，不改原树，不沿用其成功判定或工具摘要。
+- [CLI](../../crates/auto-lang-ace-host/examples/m8-aace-cli.rs) 的 `run_aac_compile` 分送 `verify` 与 `mir`。[驱动](../../tests/aac-syntax/semantic_driver.at) 的 `project/project_tail` 仅在 MIR 路径执行部分改写。`mut-reborrow` 检查报 `hir.mutability 36..49`，运行却得 42。移动后读检查漏报，运行由 `verify_base_with_blame` 归到函数 `44..143`，原报告缺阶段。旧 SDK 重包仅作对照。
 
 ## 5. 详细设计
 
+1. [binding.at](../../aac/semantics/binding.at) 的 `bind_source/map_argument_slots/param_is_mut` 提供声明及实参映射。衔接 [typecheck.at](../../aac/semantics/typecheck.at) 的 `validate`，在 [resources.at](../../aac/semantics/resources/resources.at) 增加按绑定的受检访问。保留 `AAC1049_RESOURCES` 的旧审计入口，不以文本匹配代替绑定。实参按源码顺序求值，按声明槽检查。全组成功后提交资源变化，缺证、重复独占、冲突或燃料耗尽均不得部分提交。
+2. [core_hir.at](../../aac/hir/core_hir.at) 的 `lower_place_write` 区分普通参数、可变参数和局部变量。[lower_base.at](../../aac/mir/lower_base.at) 的 `lower_call_instruction/release_borrow/emit_invoke_if_guarded` 保留调用及异常路径的借用结束和清理。[verify_base.at](../../aac/mir/verify_base.at) 的 `verify_initialization/verify_base_with_blame` 将失败操作追到原文，合流时仅所有可达前驱均已初始化才准读。保留独立 MIR 拒绝。
+3. 本波独写 `tests/aac-syntax/semantic_driver.at`。在 `project/project_tail/observe` 衔接原文、重解析后的绑定与 HIR 两路检查。按模块、源版本、原文 UTF-8 半开区间、所选声明和有序实参记录绑定、代次、所有者、共享或独占、最后使用、移动、重置和清理义务。已决、冲突、未知、耗尽分列。失败工程无新成功事实、缓存或产物。
+4. 给 1536 留出改写前捕获检查、位置回传、挂起事实接入点，允许在既有资源和改写模块内扩展，无需再改驱动。交接时给 1534 标出驱动调用点。泛型展开归 1533，异步检查归 1536，跨实例消费归 1538。此案只签同步静态义务及实跑结果，分配平衡不证明逐资源实际释放。
+
+合入更新路线本案状态及 [D-1529-01](KNOWN-DEBT-AND-RISKS.md#L8644) 的同步部分。跨挂起与执行义务保留，1539 以同一候选合验。
+
 ### 规范增量
-（每项已交付的契约变化一行，用稳定 SD-* ID；无契约变化时在此写明原因，表中不留占位行。
-Design/Roadmap 状态更新单列在上方正文，不要求合成 Spec 增量）
 
 | delta_id | add/modify/retire | target | before/after | rationale | acceptance IDs |
 |---|---|---|---|---|---|
+| SD-01 | modify | `docs/specs/auto-ac/aac-complete-semantics.md` §2、§5 | 从有界审计和局部查重补到按绑定、代次检查整次调用，失败不提交 | 同步检查与运行一致 | AC-01、AC-03 |
+| SD-02 | modify | `docs/specs/auto-ac/aac-mir-lowering.md` §1 | 从槽位拒绝补到原操作定位、重置与异常清理义务 | 保留独立 MIR 拒绝和原始位置 | AC-02、AC-03 |
 
 ## 6. 测试设计
 
+以下待执行。T-01 拟建 `tests/m9/product/1535/replay.py`。按共同门禁由本案源码重建候选，显式设绝对路径 `CLI`、`SDK`、`AAC1053_GEN1_DIR`，每轮新建输出目录。逐例运行 `"$CLI" --ace-impl=auto --sdk-root "$SDK" --cache-dir "$CACHE" check --project "$PROJ"`，再用独立缓存跑 `run`，拒例另跑 `build --project "$PROJ" --out "$OUT"`。在实际 Auto 检查函数和 HIR 消费处取证，逐例核对原报告、CLI 收据、受检记录与 ABC 摘要。测试驱动不得自行推导事实。
+
+```bash
+P="$HOME/autostack/plan-artifacts/plan-1535"
+python3 -B tests/m9/product/1535/replay.py --cli "$CLI" --sdk "$SDK" --out "$P/candidate"
+python3 -B scripts/m8_b4_safety_amp_verify.py --run --cli "$CLI" --sdk "$SDK" --aav-bin "$SDK/bin/aav" --aa2r-bin "$SDK/bin/aa2r" --out "$P/b4"
+python3 -B scripts/aace-module-dependencies.py --check --check-m8-isolation
+cargo t ace-aac-syntax ace-aac-gen1 ace-aac-frontend ace-aac-bridge
+cargo test --offline --locked -p ace-aac-gen1-conformance --features spark-integration --test spark_gen1 --test spec_param_hir -- --test-threads=1
+```
+
+| 用例 | 实际判据与反控 | 验收 |
+|---|---|---|
+| V-01 | 1086 `mut-reborrow` 检查 clean，调用 `83..94` 对 `88..93` 独占、结束后回读，AAV 得 42。普通只读参数和不可变局部不能因此获写权 | AC-01 |
+| V-02 | `mut-alias-rejected` 首参 `114..119`，第二参 `121..126` 报 verify / `verify.mut-conflict`。对照两个不同绑定。用同一 Auto 检查函数注入第二参缺失、已有独占、重复借用，核拒前后所有者、读者、独占和末用完全一致，解除冲突后可重试 | AC-01、AC-03 |
+| V-03 | `s1338_move_reinit` 两代分别消费后得 12。`s1338_try_finally_cleanup` 得 20，核 try 失败、catch、finally 的 g、e、tail 清理归属。三条合法原例均核 AAV 零存活 | AC-02 |
+| V-04 | `s1338_neg_use_after_move` 的 `msg.len()` 报 verify / `mir.use-after-move 132..141`，`s1338_neg_immutable_write` 保持 verify / `verify.immutable-write 35..36`。再核分支仅一路重置仍拒、两路重置可读。独立 MIR 反控须实际进入槽位检查 | AC-02、AC-03 |
+| V-05 | 在拒例前加入多字节注释，核模块和字节位置随动。合法后改错再恢复，核无旧事实冒用。降低检查预算至确实耗尽，未知及耗尽不获授权。验证 1536 可取得改写前节点及映回位置 | AC-03 |
+| V-06 | [1528 §9](1528-m9-spark-instance-edits.md) 具体版 `get(a A)` 连续取同一槽，保留视图并得 42。对照 `get(move a A)`，区分裸实参与显式移动、一次与两次消费，依 §10 核准规则验收。消费后非法再用不得到 AAV 才中止 | AC-01、AC-02 |
+
+固定组覆盖 AAC 装配、Gen1、可移植前端和桥接消费。先制备组内所需工具，Windows 专属腿及未启用特性单列。Spark 以候选 CLI 和 1514 实跑补足，组内未选用例不计通过。按共同门禁记录源码、工具和依赖身份、实跑与排除数、分段耗时、首败和复验。新日常单例及包装各不超过 10 秒，制备及真实集成单列。
+
 ## 7. 验收标准
-（每条用稳定 AC-* ID，并标明由 work、review 还是 merge 核验）
+
+- AC-01 work · V-01、02、06 通过，合法写回、非法别名及拒绝后重试均有绑定级证据。
+- AC-02 work · V-03、04、06 与 1514 的既有四项合同成立，诊断阶段和原操作一致，重置不复活旧代。
+- AC-03 work · V-02、04、05 与 §6 适用检查通过。编译拒绝时无新 ABC、ELF、执行值或 AAV 调用。显式路径 RACE、旧 project.rs 调用为零。1536 能独立接入。
+- AC-04 review · 在同一专树冻结提交独立追查 V-01～06 和 SD-01～02，核固定组、支持边界、遗漏和绕过，定稿规范影响字段。
+- AC-05 merge · 冻结候选复核适用组并集及定向集成，核周期批量是否到期，按共同门禁合回、沉淀、归档及守卫清理，核实交件可由 Git 重建。
 
 ## 8. 执行步骤
-（原子任务：精确文件路径 + 确切操作 + 验证命令；每步完成后追加 [✅ 已完成] 一行证据）
+
+r1 获确认后从含 1532 的最新 `master` 建 `~/autostack/.wt/lang-1535/auto-lang`、`plan-1535-dev`。登记 §6 的 P 和依赖，主检出只做簿记。各步按 §6 同号用例执行，在 §9 记实。
+
+- [ ] T-01 work · 核基线、依赖和 SDK，建 §6 驱动，复现 V-01～04、06 旧结果，锁原文和预期，AC-01～03。
+- [ ] T-02 work · 接 T-01，在 binding.at、typecheck.at、resources.at 和 core_hir.at 落实整次调用检查和写权限，核 V-01、02、06，AC-01。
+- [ ] T-03 work · 接 T-02，在 lower_base.at、verify_base.at 补代次、清理和拒绝定位，核 V-03、04、06，AC-02。
+- [ ] T-04 work · 接 T-02、03，在 semantic_driver.at 两路接入并交出 §5 的捕获入口，核 V-01～05，AC-01～03。
+- [ ] T-05 work · 接 T-04，重建候选跑 §6，提交用例与实现，记录交件和剩余边界，AC-01～03。
+- [ ] T-06 review · 接 T-05，停写独审冻结提交及证据，问题回原树修复再审，AC-04。
+- [ ] T-07 merge · 接 T-06，按 AC-05 复验、合回、更新规范和路线，归档后核对清理实况并结清。
 
 ## 9. 复审记录
-（本次计划的结果、数字、限制与来源写在这里，不写入 current-state Spec）
+
+2026-12-30 · `stage: new` · PLAN-1535 r1 · `outcome: pass`（仅计划制订）· `next: work` 待确认。用户已同意首批立项。未建实施树、制备或运行产品验证。
 
 ## 10. 待澄清事项
+
+T-01 由 1535 与 [1533](1533-m9-generic-parameter-ownership.md) 执行人核裸实参传 `move` 形参的既有语义，按具体声明、所有权合同和真实调用指令锁定 V-06。若不足以裁决，交语言负责人确认最小差异，暂缓依赖该结论的实现。运行值或中止本身均不能决定合法性。

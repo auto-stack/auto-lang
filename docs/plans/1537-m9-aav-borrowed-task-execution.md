@@ -1,53 +1,107 @@
 ---
 plan_id: PLAN-1537
-status: drafting               # drafting → executing → execution_done → reviewed → archived
+status: drafting
 feature_name: m9-aav-borrowed-task-execution
-author: []
+author: [Codex]
 created_at: 2026-12-30
 updated_at: 2026-12-30
-
-# /auto-plan:review 逐项核过 §5 的 SD-* 后定稿（无契约变化则保持为空）：
+plan_revision: 1
+priority: P1
+milestone: v0.6-M9
+depends_on: [PLAN-1532]
 supersedes_spec_components: []
 new_spec_components: []
-touched_goals: []             # 引用 docs/specs/goals.md 的 GOAL-NNN
-
-affects: []                   # 受影响的 specs 路径，如 [auto-lang/vm]
+touched_goals: []
+affects: [auto-av/language-parity]
 current_step: 0
-total_steps: 0
+total_steps: 7
 ---
 
-# [PLAN-1537] m9-aav-borrowed-task-execution
+# [PLAN-1537] M9 · AAV 执行挂起前已结束借用的合法程序
 
 ## 0. 变更摘要
 
+[1370](archive/1370-m3-async-task-cancellation.md) 已给出合法程序与非法捕获的对照。[1529 §9](1529-m9-spark-borrow-boundaries.md) 复验发现，合法程序已经能产出 ABC，纯 Auto AAV 在执行前拒绝。沿用原程序和现有线格式，补足从 ABC 到运行值及清理见证的这一段。与 [1536](1536-m9-suspension-borrow-checks.md) 的源码检查分开实施，在 [1539](1539-m9-query-and-cte-handoff.md) 用同一候选复核。
+
 ## 1. 目标
+
+在 Spark Linux ARM64 上，原例 460 先读取字符串长度，再将整数送入任务，等待完成得 42。用调度事件和资源记录证明等待、恢复及释放。错误字节码在执行前拒绝，禁止切回 Rust AV、硬编码返回值或把等待改为同步直调。
 
 ## 2. 架构方案
 
+沿用 [Design 86 §2.1](../design/86-v06-typed-instances-and-task-lifetimes.md#m9-product) 与 [1370 运行约定](../specs/auto-av/language-parity.md)。先以同一 ABC 对照生产端、Rust AV 验证器与 AAV 解码，再修复被证明缺失的校验和执行。仅支持此路径必要的现有闭包、Future、计时及等待语义。保留既有普通执行、AGE、严格 CT 的限制。M11 帧变换、M12 任务树、Actor、跨线程调度及新增线格式均不在本案。
+
 ## 3. 技术栈
 
+纯 Auto `aav/`，Rust `ace-av` 仅用于显式制备、结构校验和独立对照。以 [M8 离线 SDK](../guides/m8-aace-cli-and-sdk.md) 的 AAV 入口实跑。测试限定 Spark AArch64，保留 Windows 与 Aunix 的后续实跑责任。
+
 ## 4. 需求分析与背景调查
-（承接哪条路线或已接受 Design；调用方今天能依赖什么：引用 docs/specs/overview.md 与相关 module Spec；
-缺 Spec 时记明并核源码、测试与调用者）
+
+- 依据[规范总览](../specs/overview.md)、[首批分工](../design/strategy/v06-m9-m13-delivery-roadmap.md#m9-product)和[平台边界](../design/strategy/v06-m4-m13-platforms.md#m9)。已验输入为 `v0.6-M8.5@8fa5460e5f`。在 `f1279a9a8f` 记录的 1529 实现 `c65faf209c`、复审 `763ed5ec93` 中，460 的 SDK MIR 产出 794 B，AAV 第 0 步 `abc.decode.opcode`，470 则未产出 ABC。794 B 仅为历史观察。用[原始 460/470](../../crates/auto-lang/test/cases/language/17_async/tasks-actors.case.ad#L3153) 重建输入，不读取预研材料目录。
+- [1498](archive/1498-m7-aav-core-interpreter-foundation.md) 和 [1502](archive/1502-m7-aav-full-semantics-age-and-cte-takeover.md) 已有独立解码、闭包、资源、AGE 和 CTE 路径。沿用 [AAC 指令定义](../../aac/mir/base_ir.at#L128)和[编码](../../aac/mir/base_abc.at#L668)。Rust [闭包族解码](../../crates/av-core/src/abc.rs#L3875)已有 `0x46`、`0x47`、`0x54`，对应 sleep、await、future。[执行器](../../crates/av-core/src/av.rs#L11156)挂起并由调度器唤醒。不能从错误码直接认定 460 首个不支持的字节。
+- 本案独写 `aav/core/{abc_decode,exec,value}.at`、必要的 `aav/driver/aav_main.at` 和专属差分测试。复用既有七文件制备清单。若需要调整 AAV 制备器，仅本案写 `crates/av/examples/prepare_m7_aav.rs`。不改 AAC、Rust AV 语义、旧用例预期或 1536 的源检查。1533、1535 可并行。无 1520 或预研分支合入依赖。
 
 ## 5. 详细设计
 
-### 规范增量
-（每项已交付的契约变化一行，用稳定 SD-* ID；无契约变化时在此写明原因，表中不留占位行。
-Design/Roadmap 状态更新单列在上方正文，不要求合成 Spec 增量）
+1. 用 460 原文复现，核对源码、工具与 ABC 摘要。由现有 Rust 解码/验证和 AAV 首次失败偏移、指令及所属函数交叉定位。验证器不可接受的输入先按生产者问题处理。正确实现已随新候选具备时，以真实差分、回归测试和复审证明，不重复开发。
+2. 在 [decode_one_instr](../../aav/core/abc_decode.at#L1127) 和 `validate_one_instr` 同步核 opcode、族、操作数宽度、槽、类型、目标和边界。无效分支也必须在执行前受检。不扩大 CT 和事件入口。不给不支持的操作赋空语义。
+3. 在 [exec_core_with_state](../../aav/core/exec.at#L1112) 及其扩展指令执行路径上实现本例实际所需的调度状态。Future 持有捕获值至完成或失败，等待者只恢复一次；sleep 恢复后继续下一条指令。记录就绪、挂起、唤醒、结果交付和终态。对已经完成的 Future 不制造伪挂起。计时语义按参考调度器，验收依据事件顺序，不靠墙钟阈值。
+4. 复用 [val_release](../../aav/core/value.at#L376) 等现有资源路径，按运行实例和代次核捕获、等待者、结果、定时器的所有者与清理。正常、运行错误、预算中止均不能遗留挂起链或重复释放。差分测试读取真实事件或专用受控观测点，常规输出、SDK 格式、AR01 不变。strict CT 在出现不允许的效果前拒绝，不能通过新路径绕过。
+5. 收尾仅更新[首批路线](../design/strategy/v06-m9-m13-delivery-roadmap.md#m9-product)的运行列。D-1529-01 的源检查和联合验证继续由 1536/1539 核实。
 
-| delta_id | add/modify/retire | target | before/after | rationale | acceptance IDs |
-|---|---|---|---|---|---|
+### 规范增量
+
+| delta_id | 操作 | 目标 | 交付前后与理由 | 验收 |
+|---|---|---|---|---|
+| SD-01 | modify | `docs/specs/auto-av/language-parity.md` §PLAN-1370 | 在已有 Rust AV 等待与恢复合同旁注明纯 Auto AAV 实际支持的受检指令、闭包族限制、等待和清理证据，保留未支持面 | AC-01～03 |
 
 ## 6. 测试设计
 
+下列均待执行。按[共用制备与门禁](../design/strategy/v06-m9-m13-delivery-roadmap.md#m9-gates)建立本案 `P`。T-01 取 E 版参照工具与原文，复用 `scripts/m8_b4_safety_amp_verify.py::run_sdk_aac` 的 `mir` 路径，产出本案 `$ABC`。参照与新工具目录分离。T-02 新增 `tests/m9/product/1537/replay.py`，T-04 在 `crates/av/tests/m7_aav_full_diff.rs` 加入命名差分与负控。未制备时显式报缺件，不自动编译。
+
+```bash
+cargo run --offline --locked -p ace-av --example prepare_m7_aav -- "$P/prep/aav"
+export M7_AAV_BIN="$P/prep/aav/aav"
+"$M7_AAV_BIN" "$ABC" - 1000000
+python3 -B tests/m9/product/1537/replay.py --cli "$CLI" --sdk "$SDK" --abc "$ABC" --out "$P/replay-01"
+cargo test --offline --locked -p ace-av --test m7_aav_core_diff --test m7_aav_full_diff -- --test-threads=1
+cargo t ace-av ace-spark-av
+```
+
+`$SDK` 须以 `--aav "$M7_AAV_BIN"` 实际重装并校验，直跑与 CLI 收据的二进制和 ABC 摘要逐项核对。`ace-spark-av` 管 Rust AV 同源对照，`ace-av` 覆盖解码及消费差分。新增自动用例及其包装逐项计时，含子进程与清理各 ≤10 s，显式制备和原集成分列。
+
+| 编号 | 输入、断言及失败对照 | 验收 |
+|---|---|---|
+| V-01 | 460 源码中 `size()` 已经算出 6，任务只读 n。核 ABC 真实指令和捕获表。Rust AV 独立准入，与新 AAV 跑同一 ABC。旧工具拒绝单列。 | AC-01 |
+| V-02 | 在实际指令序列构造错族、截断、越界源/目标槽、错操作数类型、未知 opcode；按原格式重新封装并验证变异确实到达目标校验。逐项受控拒绝、0 步、无外部副作用。未改原件仍成功。 | AC-01 |
+| V-03 | 原例 460 为 `OK / i32:42`。另改加数为 37 得 43，加入已就绪和必须等待的顺序对照。未就绪路径真实 park → wake → 恢复各一次，正确恢复程序点，禁止总是同步完成、重复执行和提前读结果。 | AC-02 |
+| V-04 | 在挂起后注入步数耗尽、任务失败，再用全新执行上下文恢复。核各分配释放与移交、待唤醒项清空、零重复释放、`LIVE_ALLOCS=0` 与 `MN-COLL live=0`。绕过唤醒或多释放一次的反控须被观测器识别。 | AC-02 |
+| V-05 | 原 core/full 差分及 strict CT 的纯值、外调拒绝、预算耗尽保持原约定。对调度样本单独核 CT 不受理实际等待、无执行外调。重组包 CLI run 得 42，默认 RACE 仍不探测 SDK。保留 460 原生 `D-1144-01` 与 A2R `a2x.unsupported-op` 的原边界。 | AC-03 |
+
 ## 7. 验收标准
-（每条用稳定 AC-* ID，并标明由 work、review 还是 merge 核验）
+
+- AC-01 · work　V-01/02 有逐指令证据，错误输入在任何执行前准确拒绝。不能以校验和失败代替操作数验证。
+- AC-02 · work　V-03/04 同源实跑、完成值及生命期逐项可核，零借用泄漏、零失效唤醒。总存活数只作补证。
+- AC-03 · work　V-05 在独立 CLI/SDK、受影响固定组和差分实测均通过，原排除、首败、重放与新增用例耗时列明。
+- AC-04 · review　独立复审核冻结提交、V-01～05、错误对照、调度及资源所有者、执行隔离与 SD-01。无未处置警告、遗漏、伪造或新回落。
+- AC-05 · merge　在最新已验主线候选复核受影响组并集和 V-01～05，核同批改动，交 1539 同版复验。沉淀 SD-01、归档、守卫清理。不能凭 AAV 通过关闭 470 或 M9 全期。
 
 ## 8. 执行步骤
-（原子任务：精确文件路径 + 确切操作 + 验证命令；每步完成后追加 [✅ 已完成] 一行证据）
+
+确认后自 Spark 已验 `master` 建 `~/autostack/.wt/lang-1537/auto-lang`、`plan-1537-dev`。登记 `P="$HOME/autostack/plan-artifacts/plan-1537"` 归属、用途与在途状态。每步独立记录命令、结果和证据。
+
+- [ ] T-01 · work · 接 1532。核 460 对照、首拒指令及生产归属，V-01 / AC-01。若源不再产生合法 ABC，按 §10 分流。
+- [ ] T-02 · work · 接 T-01。在 `abc_decode.at` 及新增重放入口核必需指令准入与负控，V-01/02 / AC-01。
+- [ ] T-03 · work · 接 T-02。接入 `exec.at` 的受检等待、恢复与结果移交，V-03 / AC-02。
+- [ ] T-04 · work · 接 T-03。核 `value.at` 清理、受限执行与真实调度差分，V-04/05 / AC-02/03。
+- [ ] T-05 · work · 接 T-04。执行 §6 全部适用命令，列出实跑、排除和首次失败，冻结提交及 ABC 交件，AC-01～03。
+- [ ] T-06 · review · 接 T-05。独立重放并提交 `docs/reviews/plan-1537.md`，AC-04。
+- [ ] T-07 · merge · 接 T-06 通过。核候选、合入、向 1539 给出版本与制备方式、归档和清理，AC-05。
 
 ## 9. 复审记录
-（本次计划的结果、数字、限制与来源写在这里，不写入 current-state Spec）
+
+2026-12-30 · `stage: new` · PLAN-1537 r1 · `outcome: pass`（仅计划起草）。用户同意首批产品立项，执行方案待确认。未建树、未实施、未运行上述测试。`next: work` 须在用户确认本版后启动 T-01。
 
 ## 10. 待澄清事项
+
+T-01 由 AAV 负责人定位首个不兼容字段。若 Rust 基准也拒同一 ABC，先保留失败样本，以同一版本有效的最小闭包 ABC 并行验证独立运行时，不对非法输入放宽。生产者缺陷交 1536 及其上游处理，取得合法原例后才能完成 V-01/03。若需要新线格式、改变语言行为或扩大调度能力，先提交影响和修订方案供确认。
