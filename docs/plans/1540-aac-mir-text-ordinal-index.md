@@ -127,6 +127,15 @@ cargo t ace-aac-gen1 ace-aac-frontend ace-aac-bridge --out "$P/frozen"
 - 源码集成 `scripts/aac_text_index_controls.py --case <case> --original <old> --candidate <old> --av <abc-av-run> --root <fresh>` 原版双路冷进程 19/19，按 scalar/single/empty/escaped/unicode/duplicate/before/at/after/raw/collection/wrong-ordinal/wrong-type/missing/edit/text-edit/recover/fuel-low/fuel 顺序，整命令毫秒 128/129/138/137/134/136/256/230/234/217/150/140/128/126/279/217/180/160/358。观察版 31/32/33 键各耗 32741/33770/34801 步。普通及 mir-raw 的 32 键 ABC 相同，后者耗 31941 步。33 键 34801 通过、34800 拒绝 resource.semantic 0 0..451，错类型 mir.type 0 0..75，未解析 bind.unresolved 1 29..42，错误无 ABC。双模块 42→43→42。--swap-text 1 0 及 Python 单字节变更重算校验，AV 仍通过，值 3→4，独立判断可检出。
 - `aac_text_index_limits.py` 先从生产函数提取原始循环、扣费、截止和容量守卫。以种子编译、hosted 链接小探针，扩充版分别准备 0.090 / 2.175 / 0.519 s，单独执行 0.193 s，返回 42，74 次分配均释放。含重复、稀疏、乱序、负行、缺行 −61、页边界、总量 65536/65537。8 MiB 仅验证实际守卫与输入长度值，未生成整张 8 MiB ABC。取消后原路径重开、AV 核值一致 0.375 s。发现/清理在各包装内。23:13:27 +08:00 空档另查 1520，live-preview 3438112 与 M9 gen-next 3548644/3548645 等在途，预检 75，未开样本。
 
+### 2026-12-30 · T-03 候选与真实工程，功能验证
+
+专树 `e5da9578544c77e92e8d12d57b304f8b7feeea80` 仅改 aac/mir/base_abc.at。沿用逐行输出和原扣费，长度不足或关时不填索引。负行计序不入表，遇逆序将首键置 −1 整表退回。二分取降序左界，未命中仍经旧查找。手工核对 account、校验、位置、verify_base、截止、权限、运行库均未变。List 参数传递使用句柄（crates/native/src/closures_lower.rs、collections_lower.rs），探针中 callee push 修改在 caller 可见。不能忽略两条空列表及增长期的运行库成本。
+
+- 核相同主体闭包，关闭 `a0d292ad65014d49d3ecbf65756b4435f2f19d898bd088d72d8f376904b1a207` 与开启 `7237e4a8a1c466add01364ebda359413de494cae70dc718f0aff8bcbbff649f5` 的源仅 text_index_enabled 的字面量不同。分别经 T-01 原路线冷建，父编译 254.555 / 255.940 s，编译器自身 ABC 各 7142631 B，SHA-256 前缀 c5c18ff00fae / b976e8797005，对象各 3834 件 22185440 B，静态 ELF 13759952 / 13759968 B，`478fa53f47707b28affa7f5728a8fe258ea56a79bf7a481312adda3a6341ea86` / `426d241605e0bb09b9a17fa8218898987c62ea01be93702165a09090a47d018b`，两个冒烟均为 42。编译器本身因源码变化而不同。
+- 生成器工程原版、关闭、开启 ABC 均与 T-01 的 776043 B 相同。观察版前后行表、请求键和余量逐字节相同。独立走同配置 hosted Bridge 和链接，三次核对 420 个对象的名字、长度、内容摘要，清单 `c3be7f0eed35352d6adde768466661196d436e50012f54a9092485085a1027ec`。三份静态 ELF 逐字节同 T-01，经各自执行分别核前端 5/5。未宣称三代认证。
+- 用 gen1-cycle/meter.py 对真实生成器独立跑一次资源诊断，各臂路径等长。顺序为原版、关闭、开启，墙时 59.404 / 59.986 / 58.034 s，用户 CPU 56.053 / 56.735 / 54.873 s，系统 CPU 3.152 / 3.170 / 3.142 s。读块 13936/312/0，写块各 1536。单进程，采样 RSS 与内核峰各为 164284/164472/164592 KiB。MN peak 138054846/138055310/138153614 B，managed_commit_peak 均 157881600 B，分配分别 189947323/189947325/189947325，释放逐项相等，live、guest、invalid 等均为零。三臂均完整执行，无缓存跳过。只说明资源数量级，非独占，读块、CPU 调度有差，不作为 M 或 D/B 样本。
+- 定向开发 profile 复测 direct AC 开启件。重建制备器 9.029 s，冷建 294.051 s，生成编译器 `0e01d48784c7f59ea414aa052b83858788b5867d17ae9317e079d3ca2e455a5d`。42 通过，原生成器 27.448 s 同样退出 70、code=22、13911 次分配全部释放、peak=8665541，均未到文本编码成功。保留两次失败，未将 hosted 成功移记到 debug。
+
 ## 10. 待澄清事项
 
 - 实施负责人于 T-01 核真实文本顺序、长表阈值、List 上限与额外开销。无法支持单一因素或维持资源等价时，先停止候选并交具名证据。
