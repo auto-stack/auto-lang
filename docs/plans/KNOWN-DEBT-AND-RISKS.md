@@ -8653,3 +8653,8 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 - [1529 §9](1529-m9-spark-borrow-boundaries.md) 记录了 1510 SDK 的真实分支。1086 合法再借用在检查时报 `hir.mutability`，运行得 42。1370 先消费再等待的样本进入 AAV 即报 `abc.decode.opcode`，捕获反例报 `source.closure-capture-unsupported`，未证明目标阶段已正确处理借用。
 - 2026-12-30 · E 源重组包复现。五份 ABC 与旧观测一致，18 次 CLI 未发现回落。路径长度影响内存计数，相同长度时已重核，不能据汇总零存活推断逐资源释放。
 - **跟进与关闭**　M9 借用与后端负责人按原始合同复验合法运行、两次独占的位置、跨挂起反例、拒绝无执行与清理。涉及帧生命周期的事实交 M11 接续。模型级拒绝回滚已单独修复，不替代产品验收。
+
+## D-1535-01 · 1089 生成器前缀在 AAV 中止，SDK 原生桥拒绝（OPEN，2026-12-30）
+
+- [yield-close.case.ad 的 borrow-mut-prefix](../../crates/auto-lang/test/cases/language/14_generators/yield-close.case.ad#L950) 在 [1535](1535-m9-borrow-move-consistency.md) 发现。Spark 签收 SDK 1510 与 1535 的 it08 独立编译均为 4217 B，ABC SHA-256 `813b5d1f29407e8b14b6b78a0e05e35e27de38e50188245c07ff89aa89a62eca`。同一 ABC 用语料执行器 `abc-av-run` 得 42。两个 SDK 由同一候选 CLI 执行，AAV 都在第 86 步 `av.trap.unsupported`，零存活，静态构建都在桥准入报 `bridge.capability`，未进入链接。此处单列 AAV 与原生差异，不计为产品通过。
+- 由 AAV、AAC 原生桥与 CLI 负责人分别核执行指令、声明表和类型闭包推导。关闭需同源 ABC 在 AAV、受检原生、语料执行器三端均得 42，零资源泄漏，保留实际能力不匹配、跨 yield 和借用逃逸拒绝。1535 的同步检查及生成器交接修复不改变本项验收条件。
