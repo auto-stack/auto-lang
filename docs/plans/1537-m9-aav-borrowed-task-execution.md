@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1537
-status: executing
+status: execution_done
 feature_name: m9-aav-borrowed-task-execution
 author: [Codex]
 created_at: 2026-12-30
@@ -13,7 +13,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-av/language-parity]
-current_step: 4
+current_step: 5
 total_steps: 7
 ---
 
@@ -94,7 +94,7 @@ cargo t ace-av ace-spark-av
 - [x] T-02 · work · 接 T-01。在 `abc_decode.at` 及新增重放入口核必需指令准入与负控，V-01/02 / AC-01。
 - [x] T-03 · work · 接 T-02。接入 `exec.at` 的受检等待、恢复与结果移交，V-03 / AC-02。
 - [x] T-04 · work · 接 T-03。核 `value.at` 清理、受限执行与真实调度差分，V-04/05 / AC-02/03。
-- [ ] T-05 · work · 接 T-04。执行 §6 全部适用命令，列出实跑、排除和首次失败，冻结提交及 ABC 交件，AC-01～03。
+- [x] T-05 · work · 接 T-04。执行 §6 全部适用命令，列出实跑、排除和首次失败，冻结提交及 ABC 交件，AC-01～03。
 - [ ] T-06 · review · 接 T-05。独立重放并提交 `docs/reviews/plan-1537.md`，AC-04。
 - [ ] T-07 · merge · 接 T-06 通过。核候选、合入、向 1539 给出版本与制备方式、归档和清理，AC-05。
 
@@ -116,6 +116,11 @@ cargo t ace-av ace-spark-av
 - 各例秒数（含子进程，首次 43 例版本 1.58 s 另存）。unknown 0.006753、future.src 0.008449、future.dst 0.008284、wait.src 0.008367、wait.dst 0.008231、sleep.src 0.008491、future.not-closure 0.008744、future.not-int 0.008839、wait.not-int 0.009053、wait.not-port 0.008886、wait.dst-not-int 0.005453、sleep.type 0.009011、closure.borrow 0.009144、closure.capture-type 0.009077、closure.field 0.005690、closure.callee 0.008518、dead.sleep 0.005396、future.short 0.005727、wait.short 0.005819、sleep.short 0.004126、data.valid 0.003629、data.84 0.002112、data.71 0.003219、data.70 0.002015、original 0.287113、complete 0.007889、missing-wake 0.000006、duplicate-release 0.000004、edited 0.290842、edit 0.018744、without-timer 0.240811、immediate-return 0.007487、unstarted 0.278582、never-polled 0.011345、reverse-waits 0.314635、reverse-timers 0.018089、negative-delay 0.012867、exhaust-retain 0.011073、exhaust-park 0.011378、exhaust-sleep 0.007475、exhaust-publish 0.012421、task-error 0.012146、cte 0.006414、recover 0.012368、race 0.073282。
 
 固定组平台分工按 [PLAN-1394 SD-01](../specs/auto-test-case/fixed-regression-baseline-and-ownership.md#L137)。`cargo t --list` 0.256 s 和 `cargo t ace-av ace-spark-av --select-only` 0.110 s 均退出 0，未执行用例。`cargo t ace-av ace-spark-av --prepare-only --debug-tools --out "$P/union01-prep"` 128.221 s 后退出 2，0 执行。两份归档已编，trace-runtime 构建 0.14 s 成功，Spark 产出 libace_trace_runtime.a，[工具清单](../../scripts/test-governance/toolchains.json#L128) 仍要求 Windows ace_trace_runtime.lib，且 av-providers 仅在 Windows 提供。保留原失败，禁止造同名文件。按既有 `mixed_split_required` 分类分列 Spark 固定组、同源调度和库级对照，Windows 专项留原平台，通用组不记 PASS。
+
+2026-12-30 · stage: work · r1 · outcome: pass · next: final review。T-01～05、AC-01～03，`plan-1537-dev` 提交 `185d7408d5261506d7a3e088ef3b32fd26dee74f`，基面 `54d07862eb`，5 文件，专树干净停写。未变的 SDK 工具、调度与测量见上。SD-01 仅补入语言齐平规范 §PLAN-1370 下的标量任务、拒绝和清理范围。原生与 A2R 的 460 历史边界不变，470 属 1536。
+
+- 等待 1533 专测及 1535 it03，Spark 组制备后让出约 14 s。§6 经平台拆分，`cargo t ace-spark-av --prepare-only --debug-tools --out "$P/spark01-prep"` 2.393 s，`cargo t ace-spark-av --timings --run-prepared "$P/spark01-prep/prepared.json" --out "$P/spark01-run"` 41.212 s（驱动 40.663 s），实跑 4/4、零排除、无漏跑，child_validation.valid，准备与运行 source_state 均 `c72b7fdcc701bab8…`。旧例耗时未作新增用例。其余未拆相位含在整命令。
+- `cargo test --offline --locked -p ace-av --features test-case-batch --test conformance -- plan1090_tasks_actors:: sched_m2_968:: plan1086_ownership:: --test-threads=1` 42/42（含 1370），过滤 2048，编译/运行/总 8.61/0.18/8.841 s。`cargo test --offline --locked -p ace-av-core -p ace-av -p ace-session-host --lib --features ace-av/test-case-batch -- --skip '::performance::'` 74+150+1 全通过，无排除，编译 3.14 s，运行 1.09/0.07/0.00 s，总 4.369 s。仅复用身份一致的结果，若改动退回相应验证。
 
 ## 10. 待澄清事项
 
