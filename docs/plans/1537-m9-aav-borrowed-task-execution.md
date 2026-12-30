@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1537
-status: execution_done
+status: reviewed
 feature_name: m9-aav-borrowed-task-execution
 author: [Codex]
 created_at: 2026-12-30
@@ -9,11 +9,11 @@ plan_revision: 3
 priority: P1
 milestone: v0.6-M9
 depends_on: [PLAN-1532]
-supersedes_spec_components: []
+supersedes_spec_components: [docs/specs/auto-av/language-parity.md]
 new_spec_components: []
 touched_goals: []
 affects: [auto-av/language-parity]
-current_step: 5
+current_step: 6
 total_steps: 7
 ---
 
@@ -95,7 +95,7 @@ cargo t ace-av ace-spark-av
 - [x] T-03 · work · 接 T-02。接入 `exec.at` 的受检等待、恢复与结果移交，V-03 / AC-02。
 - [x] T-04 · work · 接 T-03。核 `value.at` 清理、受限执行与真实调度差分，V-04/05 / AC-02/03。
 - [x] T-05 · work · 接 T-04。执行 §6 全部适用命令，列出实跑、排除和首次失败，冻结提交及 ABC 交件，AC-01～03。
-- [ ] T-06 · review · 接 T-05。独立重放并提交 `docs/reviews/plan-1537.md`，AC-04。
+- [x] T-06 · review · 接 T-05。独立重放并提交 `docs/reviews/plan-1537.md`，AC-04。
 - [ ] T-07 · merge · 接 T-06 通过。核候选、合入、向 1539 给出版本与制备方式、归档和清理，AC-05。
 
 ## 9. 复审记录
@@ -145,6 +145,8 @@ cargo t ace-av ace-spark-av
 - `$P/prep/fix6/aav` 10.484 s，379 单元、2136416 B，SHA-256 `960613f0b71a5041a8e2bee0435e3af893e661f3bb2da8e975b599847dba0136`，`$P/sdk-fix6` 组包 0.497 s、校验 0.093 s，digest `e9e25191c6be75c307840231d9a6eeeb06003e93b7d2bd1163f3ffb22087f9b5`。123/123（发现 0.004988 s、执行 2.325800 s、整命令 2.404 s）。普通/跟踪/Rust 对照 61/61，1.311 s，含 12 条真实源码重降变更，AAV 21 正、40 零步拒。326 个槽变化 3.302 s，原 276 同拒、38 同成功、12 既有差异保持。另有两例重绑借用来源，Rust 在执行期 InvalidHandle。BorrowEnd 后重读 Rust 仍可返回 42，AAV 三例均在准入期拒。未修改 Rust。
 - 冻结后 `sdk-check-r3-final` 0.104 s，`replay-r3-final` 123/123，2.398705 s（最慢 0.330287 s），总 2.516 s，依赖/隔离 3.240 s。原 core/full diff 9/9、11/11（1.31/1.07 s），总 7.901 s。命名两例制备 0.196 s，原件 0.021/0.021 s、源码 0.068/0.094 s，各 1/1、过滤 10，含清理。
 - `cargo t ace-spark-av` 在仅本调度 1535 Gen2 两路自举时按工作阶段单组制备 6.464 s（总 6.661 s），驱动 40.689 s（总 41.226 s），组 4/4、0 排除，40.351 s，发现及清理未单列。平台分工及未改 Rust 同 r1/r2。T-05 完成，交独立复审。
+
+**T-06 独立终审。** 2026-12-30 · r3 · review_scope: final · outcome: pass。原复审人独立核 `3f744bbb73cee1dfc68ea087f2a0c54ac5409fff` 和主簿 `519ee451d3`，仅提交[复审记录](../reviews/plan-1537.md#round3) `73316e08c37513f9e8c567e8f1dfba3dd6516866`。123/123、三方 61/61、追加独立构造 31 项，核两形态及冻结测试收据。F-01、F-02 均关闭，AC-01～04 成立。SD-01 限语言齐平规范 §PLAN-1370，保留 D-1537-01 及平台边界。
 
 ## 10. 待澄清事项
 
