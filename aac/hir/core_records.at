@@ -617,3 +617,21 @@ pub fn materialize_record_value(pg List<int>, ast List<List<int>>, links List<Li
     paged_push(args, 0)
     return copied
 }
+
+// Returning an already packed witness must not transfer the borrowed
+// payload of an unmarked parameter. Check every possible arm.
+pub fn borrowed_witness_status(pg List<int>, ast List<List<int>>, links List<List<int>>, records List<List<int>>, exprs List<List<int>>, at int, lane int, fuel List<int>, deadline i64) int {
+    if (paged_get(exprs, at + 2) != read_op()) { return 0 }
+    let local = paged_get(exprs, at + 4)
+    if (local < 0 || local >= row_count(ast) || !kind_is(pg, ast, local, "param") || param_is_move(pg, ast, links, local)) { return 0 }
+    let count = enum_arm_count(records, lane)
+    var arm = 0
+    for (arm < count) {
+        if (!take_step(fuel, deadline)) { return bind_budget() }
+        let owned = record_owns_resources(records, enum_arm_payload(records, lane, arm), fuel, deadline)
+        if (owned < 0) { return owned }
+        if (owned > 0) { return resource_transfer_required() }
+        arm = arm + 1
+    }
+    return 0
+}

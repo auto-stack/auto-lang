@@ -12,6 +12,9 @@ use app.paged.paged_new
 use app.binding.bind_budget
 use app.binding.bind_immutable
 use app.binding.bind_source
+use app.binding.method_has_mut_receiver
+use app.binding.method_decl
+use app.binding.call_postfix
 use app.binding.call_mapping_stride
 use app.binding.call_parameter_slots
 use app.binding.decl_category
@@ -350,6 +353,31 @@ fn check_writeback_record(pg List<int>, ast List<List<int>>, links List<List<int
     return 0
 }
 
+// Earlier outer arguments that borrowed the entire place stay live through
+// the call. A scalar computed from a field has already finished reading it.
+fn check_outer_views(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, uses List<List<int>>, mappings List<List<int>>, call int, root int, fuel List<int>, deadline i64) int {
+    var at = parent(ast, call)
+    for (at >= 0) {
+        if (!take_step(fuel, deadline)) { return bind_budget() }
+        if (kind_is(pg, ast, at, "stmt") || kind_is(pg, ast, at, "block")) { break }
+        if (kind_is(pg, ast, at, "call")) {
+            var i = 0
+            for (i < paged_len(mappings)) {
+                if (!take_step(fuel, deadline)) { return bind_budget() }
+                let arg = paged_get(mappings, i + 1)
+                if (paged_get(mappings, i) == at && end_of(ast, arg) <= start_of(ast, call)) {
+                    let prior = access_expression(pg, ast, links, arg, fuel, deadline)
+                    if (prior < 0) { return prior }
+                    if (unwrap_ident_use(pg, ast, links, uses, prior) == root || postfix_borrow_target(pg, ast, links, src, uses, prior, "view") == root || postfix_borrow_target(pg, ast, links, src, uses, prior, "mut") == root) { return mut_conflict_verify() }
+                }
+                i = i + call_mapping_stride()
+            }
+        }
+        at = parent(ast, at)
+    }
+    return 0
+}
+
 // Members of one group are already ordered by the binder. Named arguments
 // carry their formal slots explicitly. Fresh computed values have no prior
 // root to invalidate. An exclusive argument always requires a mutable place.
@@ -382,6 +410,8 @@ fn bound_group(pg List<int>, ast List<List<int>>, links List<List<int>>, src Lis
         if (param_is_mut(pg, ast, links, param)) {
             has_mut = true
             if (root < 0 || mode != exclusive_access()) { return reject_access(errors, arg, resource_unknown()) }
+            let outer = check_outer_views(pg, ast, links, src, uses, mappings, call, root, fuel, deadline)
+            if (outer != 0) { return reject_access(errors, arg, outer) }
         }
         if (root >= 0) {
             let cat = decl_category(declarations, root)
@@ -553,10 +583,45 @@ pub fn before_resource_rewrite(pg List<int>, ast List<List<int>>, links List<Lis
     return checked_accesses(pg, ast, links, src, bases, declarations, uses, mappings, paged_new(), false, notes, errors, fuel, deadline)
 }
 
+// Method members are resolved during type checking. Check them on the
+// typed original AST before writeback lowering can erase the receiver.
+pub fn check_receiver_views(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, declarations List<List<int>>, uses List<List<int>>, mappings List<List<int>>, errors List<int>, fuel List<int>, deadline i64) int {
+    // Receiver-only calls have no argument mapping of their own. Use
+    // the bound method and receiver, then check the enclosing arguments.
+    var row = 0
+    for (row < row_count(ast) && paged_len(mappings) > 0) {
+        if (!take_step(fuel, deadline)) { return reject_access(errors, row, bind_budget()) }
+        if (kind_is(pg, ast, row, "call")) {
+            let method = resolved_function(pg, ast, links, declarations, uses, row)
+            if (method >= 0 && decl_category(declarations, method) == method_decl() && method_has_mut_receiver(pg, ast, links, method)) {
+                let pf = call_postfix(pg, ast, links, row)
+                if (pf < 0) { return reject_access(errors, row, resource_unknown()) }
+                let atom = first_child(links, pf)
+                let step = next_sibling(links, atom)
+                if (atom >= 0 && step >= 0 && next_sibling(links, step) < 0) {
+                    let root = unwrap_ident_use(pg, ast, links, uses, atom)
+                    if (root >= 0) {
+                        let outer = check_outer_views(pg, ast, links, src, uses, mappings, row, root, fuel, deadline)
+                        if (outer != 0) { return reject_access(errors, atom, outer) }
+                    }
+                }
+            }
+        }
+        row = row + 1
+    }
+    return 0
+}
+
 // An extension can request the ordinary reparse path for a check-only
 // project. The HIR mode remains verify and never emits an executable.
 pub fn resource_needs_rewrite(pg List<int>, ast List<List<int>>, src List<List<int>>, mappings List<List<int>>) bool {
-    return paged_len(mappings) > 0
+    if (paged_len(mappings) > 0) { return true }
+    var row = 0
+    for (row < row_count(ast)) {
+        if (role_is(pg, ast, row, "mut_receiver")) { return true }
+        row = row + 1
+    }
+    return false
 }
 
 // Return an original-source diagnostic for checks added at the pre-rewrite
@@ -626,7 +691,7 @@ fn rewrite_group_definition(pg List<int>, ast List<List<int>>, links List<List<i
     let body = child_with_role(pg, ast, links, target, "body")
     let ret = child_with_role(pg, ast, links, target, "ty")
     if (body < 0 || (ret >= 0 && spelling(src, ast, ret) != "void")) { return resource_unknown() }
-    if (has_descendant_kind(pg, ast, body, "return-stmt") || has_descendant_kind(pg, ast, body, "try-stmt")) { return resource_unknown() }
+    if (has_descendant_kind(pg, ast, body, "return-stmt") || has_descendant_kind(pg, ast, body, "return-bare-stmt") || has_descendant_kind(pg, ast, body, "try-stmt")) { return resource_unknown() }
     let lb = child_with_kind(pg, ast, links, body, "lbrace")
     let rb = child_with_kind(pg, ast, links, body, "rbrace")
     if (lb < 0 || rb < 0) { return resource_unknown() }

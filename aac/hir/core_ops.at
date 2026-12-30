@@ -1,3 +1,4 @@
+use app.paged.paged_map_get
 use app.paged.paged_get
 use app.paged.paged_len
 use app.paged.paged_map_set
@@ -287,4 +288,98 @@ pub fn typed_binary_word(op int, lane int) Str {
     if (wide.len() == 0) { return word.move }
     if (equality_op(op)) { return word + "_" + wide }
     return word.slice(0, word.len() - 4).clone() + "_" + wide
+}
+
+pub fn push_lazy_step(work List<List<int>>, expression int, block int, step int, detail int) int {
+    paged_push(work, expression)
+    paged_push(work, block)
+    paged_push(work, step)
+    paged_push(work, detail)
+    return 0
+}
+
+pub fn lazy_child(exprs List<List<int>>, args List<List<int>>, offset int) int {
+    if (offset < 0) { return paged_get(exprs, -offset - 1) }
+    return paged_get(args, offset + 1)
+}
+
+pub fn lazy_argument(views List<List<int>>, arg_range List<int>, callee int, argument int) int {
+    if (callee >= 0) {
+        if (argument == 0) { return -callee - 1 }
+        return paged_get(views, arg_range.get(0) + argument - 1)
+    }
+    return paged_get(views, arg_range.get(0) + argument)
+}
+
+pub fn is_marked(expr_pos List<List<int>>, marked List<List<int>>, id int) bool {
+    let pos = paged_map_get(expr_pos, id)
+    if (pos < 0) { return false }
+    let idx = pos / 5
+    if (idx >= paged_len(marked)) { return false }
+    return paged_get(marked, idx) == 1
+}
+
+pub fn reserve_lazy_id(ids List<int>) int {
+    let id = ids.get(0)
+    ids.set(0, id + 1)
+    return id
+}
+
+
+// Bind the read of a generated result to the statements producing it.
+// Nested try/finally bodies keep their own blocks.
+pub fn hold_writebacks(intervals List<List<int>>, pending List<List<int>>, statements List<List<int>>, init int) bool {
+    if (paged_len(intervals) == 0) { return true }
+    var starts = paged_new()
+    var at = 0
+    for (at < paged_len(intervals)) {
+        paged_map_set(starts, paged_get(intervals, at), paged_get(intervals, at + 1))
+        at = at + 2
+    }
+    var held = 0
+    at = 0
+    for (at < paged_len(statements)) {
+        let first = at
+        at = at + statement_stride()
+        if (paged_get(statements, first + 1) != init) { continue }
+        let last = paged_map_get(starts, paged_get(statements, first + 2))
+        if (last < 0) { continue }
+        let block = paged_get(statements, first)
+        paged_set(statements, first, -1)
+        for (true) {
+            if (at >= paged_len(statements) || paged_get(statements, at) != block) { return false }
+            paged_set(statements, at, -1)
+            let final_row = paged_get(statements, at + 1) == init && paged_get(statements, at + 2) == last
+            at = at + statement_stride()
+            if (final_row) { break }
+        }
+        paged_map_set(pending, last, first)
+        held = held + 2
+    }
+    return held == paged_len(intervals)
+}
+
+pub fn resume_writeback(pending List<List<int>>, statements List<List<int>>, output List<List<int>>, block int, local int, init int) bool {
+    var at = paged_map_get(pending, local)
+    if (at < 0) { return true }
+    if (paged_get(statements, at) != -1) { return false }
+    for (at < paged_len(statements)) {
+        let op = paged_get(statements, at + 1)
+        let target = paged_get(statements, at + 2)
+        append_statement(output, block, op, target, paged_get(statements, at + 3), paged_get(statements, at + 4))
+        paged_set(statements, at, -2)
+        if (op == init && target == local) { return true }
+        at = at + statement_stride()
+    }
+    return false
+}
+
+pub fn consumed_writebacks(intervals List<List<int>>, pending List<List<int>>, statements List<List<int>>) bool {
+    var at = 1
+    for (at < paged_len(intervals)) {
+        let first = paged_map_get(pending, paged_get(intervals, at))
+        if (first < 0 || paged_get(statements, first) != -2) { return false }
+        at = at + 2
+    }
+    return true
 }

@@ -1,3 +1,11 @@
+use app.core_ops.reserve_lazy_id
+use app.core_ops.is_marked
+use app.core_ops.lazy_argument
+use app.core_ops.lazy_child
+use app.core_ops.push_lazy_step
+use app.core_ops.hold_writebacks
+use app.core_ops.resume_writeback
+use app.core_ops.consumed_writebacks
 use app.paged.paged_new
 use app.paged.paged_get
 use app.paged.paged_map_get
@@ -198,6 +206,7 @@ use app.core_records.option_payload
 use app.core_records.record_at
 use app.core_records.record_shape_at
 use app.core_records.materialize_record_value
+use app.core_records.borrowed_witness_status
 use app.core_records.param_is_move
 use app.core_records.record_field_number
 use app.core_records.record_next
@@ -803,39 +812,23 @@ fn owned_text_position(rows int, facts List<List<int>>, exprs List<List<int>>, e
     return wrapped
 }
 
-// PLAN-1446: pack a concrete witness record into its closed-world spec enum
-// slot (`enum_pack_op() + arm_idx`). A non-move record parameter is a view in
-// MIR, so clone it into an owned record before packing. Returns `value`
-// unchanged when `wanted` is not a registered spec enum or `value` already
-// carries `wanted`; returns -2 when `value` cannot witness `wanted`.
-fn spec_witness_pack_value(pg List<int>, ast List<List<int>>, links List<List<int>>, types List<List<int>>, records List<List<int>>, exprs List<List<int>>, expr_pos List<List<int>>, args List<List<int>>, wanted int, value int, owner int, pack_id int, clone_id int, fuel List<int>, deadline i64) int {
+// A concrete witness is another owned variant payload. Never clone a
+// borrowed resource merely because the target is an interface.
+fn spec_witness_pack_value(pg List<int>, ast List<List<int>>, links List<List<int>>, types List<List<int>>, records List<List<int>>, exprs List<List<int>>, expr_pos List<List<int>>, args List<List<int>>, wanted int, value int, owner int, pack_id int, source int, fuel List<int>, deadline i64) int {
     if (value < 0 || spec_owner(pg, ast, types, wanted) < 0 || !is_enum(records, wanted)) { return value }
-    if (!take_step(fuel, deadline)) { return value }
+    if (!take_step(fuel, deadline)) { return bind_budget() }
     let val_pos = paged_map_get(expr_pos, value)
-    if (val_pos < 0) { return value }
+    if (val_pos < 0) { return hir_reference_error() }
     let actual = paged_get(exprs, val_pos + 3)
-    if (actual == wanted) { return value }
-    let arm_idx = spec_witness_arm_index(records, wanted, actual)
-    if (arm_idx < 0) { return -2 }
-    var payload = value
-    if (paged_get(exprs, val_pos + 2) == read_op() && record_shape_at(records, actual) >= 0) {
-        let local_id = paged_get(exprs, val_pos + 4)
-        if (local_id >= 0 && local_id < row_count(ast) && kind_is(pg, ast, local_id, "param")) {
-            var is_move = false
-            var mode_row = child_with_role(pg, ast, links, local_id, "mode")
-            for (mode_row >= 0) {
-                if (role_is(pg, ast, mode_row, "mode") && kind_is(pg, ast, mode_row, "r-move")) { is_move = true }
-                mode_row = next_sibling(links, mode_row)
-            }
-            if (!is_move) {
-                append_expression(exprs, expr_pos, clone_id, owner, clone_op(), actual, value)
-                paged_push(args, clone_id)
-                paged_push(args, value)
-                paged_push(args, 0)
-                payload = clone_id
-            }
-        }
+    if (actual == wanted) {
+        let status = borrowed_witness_status(pg, ast, links, records, exprs, val_pos, wanted, fuel, deadline)
+        if (status != 0) { return status }
+        return value
     }
+    let arm_idx = spec_witness_arm_index(records, wanted, actual)
+    if (arm_idx < 0) { return hir_type_error() }
+    let payload = materialize_record_value(pg, ast, links, records, exprs, expr_pos, args, value, owner, source, fuel, deadline)
+    if (payload < 0) { return payload }
     append_expression(exprs, expr_pos, pack_id, owner, enum_pack_op() + arm_idx, wanted, payload)
     paged_push(args, pack_id)
     paged_push(args, payload)
@@ -2014,8 +2007,8 @@ fn lower_call_mapped_arguments(pg List<int>, ast List<List<int>>, links List<Lis
             if (slot >= 0 && slot < paged_len(params)) {
                 let param_lane = paged_get(facts, paged_get(params, slot))
                 if (param_lane != lane && spec_owner(pg, ast, types, param_lane) >= 0 && is_enum(records, param_lane)) {
-                    let packed = spec_witness_pack_value(pg, ast, links, types, records, exprs, expr_pos, args, param_lane, evaluation, owner, count * 580 + source_arg, count * 582 + source_arg, fuel, deadline)
-                    if (packed < 0) { return failed(errors, row, hir_type_error()) }
+                    let packed = spec_witness_pack_value(pg, ast, links, types, records, exprs, expr_pos, args, param_lane, evaluation, owner, count * 580 + source_arg, source_arg, fuel, deadline)
+                    if (packed < 0) { return failed(errors, source_arg, packed) }
                     evaluation = packed
                     packed_spec = true
                 }
@@ -2361,6 +2354,9 @@ fn lower_call_expression(pg List<int>, ast List<List<int>>, links List<List<int>
                         item = next_sibling(links, item)
                     }
                     if (counted != 1 || payload < 0) { return failed(errors, row, hir_unsupported()) }
+                    let original = payload
+                    payload = materialize_record_value(pg, ast, links, records, exprs, expr_pos, args, original, owner, row, fuel, deadline)
+                    if (payload < 0) { return failed(errors, original, payload) }
                     payload = owned_text_position(count, facts, exprs, expr_pos, args, wanted, payload, owner, row, fuel, deadline)
                     register_call(exprs, expr_pos, expressions, result, row, owner, pack, t, payload)
                     paged_push(args, row)
@@ -2384,6 +2380,9 @@ fn lower_call_expression(pg List<int>, ast List<List<int>>, links List<List<int>
                         item = next_sibling(links, item)
                     }
                     if (counted != 1) { return failed(errors, row, hir_unsupported()) }
+                    let original = payload
+                    payload = materialize_record_value(pg, ast, links, records, exprs, expr_pos, args, original, owner, row, fuel, deadline)
+                    if (payload < 0) { return failed(errors, original, payload) }
                     payload = owned_text_position(count, facts, exprs, expr_pos, args, option_payload(records, t), payload, owner, row, fuel, deadline)
                     register_call(exprs, expr_pos, expressions, result, row, owner, option_some_op(), t, payload)
                     paged_push(args, row)
@@ -2438,6 +2437,9 @@ fn lower_call_expression(pg List<int>, ast List<List<int>>, links List<List<int>
                         }
                     }
                     if (counted != 1 || payload < 0) { return failed(errors, row, hir_unsupported()) }
+                    let original = payload
+                    payload = materialize_record_value(pg, ast, links, records, exprs, expr_pos, args, original, owner, row, fuel, deadline)
+                    if (payload < 0) { return failed(errors, original, payload) }
                     payload = owned_text_position(count, facts, exprs, expr_pos, args, wanted, payload, owner, row, fuel, deadline)
                     register_call(exprs, expr_pos, expressions, result, row, owner, enum_pack_op() + arm_idx, t, payload)
                     paged_push(args, row)
@@ -2504,8 +2506,8 @@ fn lower_call_expression(pg List<int>, ast List<List<int>>, links List<List<int>
                                         if (found < 0 || ai >= paged_len(sm_params)) { return failed(errors, row, hir_unsupported()) }
                                         let wanted = paged_get(facts, paged_get(sm_params, ai))
                                         found = owned_text_position(count, facts, exprs, expr_pos, args, wanted, found, owner, arg_node, fuel, deadline)
-                                        let packed = spec_witness_pack_value(pg, ast, links, types, records, exprs, expr_pos, args, wanted, found, owner, count * 580 + arg_node, count * 582 + arg_node, fuel, deadline)
-                                        if (packed < 0) { return failed(errors, row, hir_type_error()) }
+                                        let packed = spec_witness_pack_value(pg, ast, links, types, records, exprs, expr_pos, args, wanted, found, owner, count * 580 + arg_node, arg_node, fuel, deadline)
+                                        if (packed < 0) { return failed(errors, arg_node, packed) }
                                         var final_arg = packed
                                         let arg_lane = paged_get(facts, val_node)
                                         if (final_arg == found && record_shape_at(records, arg_lane) >= 0 && arg_lane == wanted) {
@@ -3944,8 +3946,8 @@ fn lower_block_prefix(pg List<int>, ast List<List<int>>, links List<List<int>>, 
                 paged_push(locals, immutable_slot())
             }
             evaluated = owned_text_position(row_count(ast), facts, exprs, expr_pos, args, wanted, evaluated, owner, stmt, fuel, deadline)
-            evaluated = spec_witness_pack_value(pg, ast, links, types, records, exprs, expr_pos, args, wanted, evaluated, owner, row_count(ast) * 581 + stmt, row_count(ast) * 582 + stmt, fuel, deadline)
-            if (evaluated < 0) { return failed(errors, stmt, hir_type_error()) }
+            evaluated = spec_witness_pack_value(pg, ast, links, types, records, exprs, expr_pos, args, wanted, evaluated, owner, row_count(ast) * 581 + stmt, value, fuel, deadline)
+            if (evaluated < 0) { return failed(errors, value, evaluated) }
             append_statement(statements, body, op, local, evaluated, -1)
         }
         child = next_sibling(links, child)
@@ -5361,8 +5363,8 @@ fn lower_blocks(pg List<int>, ast List<List<int>>, links List<List<int>>, src Li
                 }
                 if (result < 0 || paged_get(expression_ids, result) < 0) { return failed(errors, statement, hir_unsupported()) }
                 var value = owned_text_position(row_count(ast), facts, exprs, expr_pos, args, paged_get(facts, owner), paged_get(expression_ids, result), owner, statement, fuel, deadline)
-                value = spec_witness_pack_value(pg, ast, links, types, records, exprs, expr_pos, args, paged_get(facts, owner), value, owner, row_count(ast) * 581 + statement, row_count(ast) * 582 + statement, fuel, deadline)
-                if (value < 0) { return failed(errors, statement, hir_type_error()) }
+                value = spec_witness_pack_value(pg, ast, links, types, records, exprs, expr_pos, args, paged_get(facts, owner), value, owner, row_count(ast) * 581 + statement, result, fuel, deadline)
+                if (value < 0) { return failed(errors, result, value) }
                 value = materialize_record_value(pg, ast, links, records, exprs, expr_pos, args, value, owner, result, fuel, deadline)
                 if (value < 0) { return failed(errors, result, value) }
                 append_block(blocks, block, owner, return_exit(), -1, value)
@@ -6434,12 +6436,6 @@ fn view_loop_to() int { return 8 }
 fn view_then_to() int { return 9 }
 fn view_else_to() int { return 10 }
 
-fn reserve_lazy_id(ids List<int>) int {
-    let id = ids.get(0)
-    ids.set(0, id + 1)
-    return id
-}
-
 fn lazy_scalar(lane int) bool {
     return bitwise_lane(lane) || lane == boolean_type() || lane == char_type()
 }
@@ -6486,30 +6482,9 @@ fn lazy_local(ids List<int>, locals List<List<int>>, statements List<List<int>>,
     return local
 }
 
-fn push_lazy_step(work List<List<int>>, expression int, block int, step int, detail int) int {
-    paged_push(work, expression)
-    paged_push(work, block)
-    paged_push(work, step)
-    paged_push(work, detail)
-    return 0
-}
-
-fn lazy_child(exprs List<List<int>>, args List<List<int>>, offset int) int {
-    if (offset < 0) { return paged_get(exprs, -offset - 1) }
-    return paged_get(args, offset + 1)
-}
-
-fn lazy_argument(views List<List<int>>, arg_range List<int>, callee int, argument int) int {
-    if (callee >= 0) {
-        if (argument == 0) { return -callee - 1 }
-        return paged_get(views, arg_range.get(0) + argument - 1)
-    }
-    return paged_get(views, arg_range.get(0) + argument)
-}
-
-// Propagate the presence of a fallback from its node to each enclosing
+// Propagate fallback and deferred writeback requirements to each enclosing
 // expression. A normal expression tree is visited only when it contains one.
-fn mark_lazy_nodes(exprs List<List<int>>, expr_pos List<List<int>>, args List<List<int>>, marked List<List<int>>, fuel List<int>, deadline i64) int {
+fn mark_lazy_nodes(pending List<List<int>>, exprs List<List<int>>, expr_pos List<List<int>>, args List<List<int>>, marked List<List<int>>, fuel List<int>, deadline i64) int {
     var parents = paged_new()
     let expr_count = paged_len(exprs) / 5
     var id = 0
@@ -6541,7 +6516,8 @@ fn mark_lazy_nodes(exprs List<List<int>>, expr_pos List<List<int>>, args List<Li
     at = 0
     for (at < paged_len(exprs)) {
         if (!has_budget(fuel, deadline, 1)) { return bind_budget() }
-        if (paged_get(exprs, at + 2) == option_fallback_op()) {
+        let op = paged_get(exprs, at + 2)
+        if (op == option_fallback_op() || (op == read_op() && paged_map_get(pending, paged_get(exprs, at + 4)) >= 0)) {
             var cur = at / 5
             for (cur >= 0 && paged_get(marked, cur) == 0) {
                 if (!has_budget(fuel, deadline, 1)) { return bind_budget() }
@@ -6552,14 +6528,6 @@ fn mark_lazy_nodes(exprs List<List<int>>, expr_pos List<List<int>>, args List<Li
         at = at + 5
     }
     return 0
-}
-
-fn is_marked(expr_pos List<List<int>>, marked List<List<int>>, id int) bool {
-    let pos = paged_map_get(expr_pos, id)
-    if (pos < 0) { return false }
-    let idx = pos / 5
-    if (idx >= paged_len(marked)) { return false }
-    return paged_get(marked, idx) == 1
 }
 
 fn lazy_option_access(ids List<int>, exprs List<List<int>>, expr_pos List<List<int>>, args List<List<int>>, owner int, root int, option int, op int, lane int) int {
@@ -6573,10 +6541,10 @@ fn lazy_option_access(ids List<int>, exprs List<List<int>>, expr_pos List<List<i
     return access
 }
 
-// Expansion only visits the ancestor path of a fallback. The worklist leaves
+// Visit only ancestors of a fallback or writeback. The worklist leaves
 // lazy operands on their selected control-flow edge and spills earlier eager
 // operands before any later operand introduces statements.
-fn normalize_lazy_expression(root int, target int, records List<List<int>>, locals List<List<int>>, exprs List<List<int>>, expr_pos List<List<int>>, args List<List<int>>, blocks List<List<int>>, statements List<List<int>>, exact List<List<int>>, views List<List<int>>, marked List<List<int>>, ids List<int>, fuel List<int>, deadline i64, errors List<int>) int {
+fn normalize_lazy_expression(pending List<List<int>>, original List<List<int>>, root int, target int, records List<List<int>>, locals List<List<int>>, exprs List<List<int>>, expr_pos List<List<int>>, args List<List<int>>, blocks List<List<int>>, statements List<List<int>>, exact List<List<int>>, views List<List<int>>, marked List<List<int>>, ids List<int>, fuel List<int>, deadline i64, errors List<int>) int {
     if (!is_marked(expr_pos, marked, root)) { return 0 }
     var work = paged_new()
     var range = scratch()
@@ -6592,17 +6560,37 @@ fn normalize_lazy_expression(root int, target int, records List<List<int>>, loca
         let owner = paged_get(exprs, pos + 1)
         let op = paged_get(exprs, pos + 2)
         let lane = paged_get(exprs, pos + 3)
+        if (step == 0 && op == read_op()) {
+            if (!resume_writeback(pending, original, statements, block, paged_get(exprs, pos + 4), initialize_op())) { return failed(errors, expression, hir_reference_error()) }
+            continue
+        }
         if (step == 2) {
             append_statement(statements, block, assign_op(), detail, expression, -1)
             continue
         }
         if (step == 3) {
             if (op == constant_op() || op == char_literal_op() || op == exact_constant_op() || op == text_literal_op()) { continue }
-            if (!lazy_scalar(lane)) { return failed(errors, expression, hir_unsupported()) }
+            // Preserve lvalues. A borrowed argument remains a view of its
+            // source. Evaluate a computed receiver before later arguments.
+            if (op == record_view_op() || op == text_to_borrowed_op()) {
+                index_range(views, view_arg(), expression, range)
+                if (range.get(1) != 1) { return failed(errors, expression, hir_reference_error()) }
+                let offset = paged_get(views, range.get(0))
+                push_lazy_step(work, paged_get(args, offset + 1), block, 3, offset)
+                continue
+            }
+            if (!entry_scalar(lane) && op == read_op()) { continue }
+            if (!entry_scalar(lane) && op != record_constructor_op() && lane != owned_text_type()) { return failed(errors, expression, hir_unsupported()) }
             let local = lazy_local(ids, locals, statements, block, owner, lane, immutable_slot(), expression)
             let read = reserve_lazy_id(ids)
             append_expression(exprs, expr_pos, read, owner, read_op(), lane, local)
-            if (detail >= 0) { paged_set(args, detail + 1, read) }
+            if (detail >= 0) {
+                paged_set(args, detail + 1, read)
+                let consumer = paged_map_get(expr_pos, paged_get(args, detail))
+                if (consumer < 0) { return failed(errors, expression, hir_reference_error()) }
+                let form = paged_get(exprs, consumer + 2)
+                if (form == record_view_op() || form == text_to_borrowed_op()) { paged_set(exprs, consumer + 4, read) }
+            }
             if (detail < 0) { paged_set(exprs, -detail - 1, read) }
             continue
         }
@@ -6689,9 +6677,11 @@ fn normalize_lazy_expression(root int, target int, records List<List<int>>, loca
     return 0
 }
 
-fn expand_option_fallbacks(records List<List<int>>, locals List<List<int>>, exprs List<List<int>>, expr_pos List<List<int>>, args List<List<int>>, blocks List<List<int>>, statements List<List<int>>, output List<List<int>>, exact List<List<int>>, fuel List<int>, deadline i64, errors List<int>) int {
+fn expand_option_fallbacks(intervals List<List<int>>, records List<List<int>>, locals List<List<int>>, exprs List<List<int>>, expr_pos List<List<int>>, args List<List<int>>, blocks List<List<int>>, statements List<List<int>>, output List<List<int>>, exact List<List<int>>, fuel List<int>, deadline i64, errors List<int>) int {
     var marked = paged_new()
-    let noted = mark_lazy_nodes(exprs, expr_pos, args, marked, fuel, deadline)
+    var pending = paged_new()
+    if (!hold_writebacks(intervals, pending, statements, initialize_op())) { return failed(errors, 0, hir_reference_error()) }
+    let noted = mark_lazy_nodes(pending, exprs, expr_pos, args, marked, fuel, deadline)
     if (noted != 0) { return failed(errors, 0, noted) }
     var views = index_open()
     index_add(views, view_arg(), args, 3, 0, fuel, deadline)
@@ -6714,11 +6704,12 @@ fn expand_option_fallbacks(records List<List<int>>, locals List<List<int>>, expr
     var at = 0
     for (at < paged_len(statements)) {
         let block = paged_get(statements, at)
+        if (block < 0) { at = at + statement_stride(); continue }
         let op = paged_get(statements, at + 1)
         let root = paged_get(statements, at + 3)
         if (!has_budget(fuel, deadline, 1)) { return failed(errors, block, bind_budget()) }
         if (op != loop_statement() && op != try_statement()) {
-            let result = normalize_lazy_expression(root, block, records, locals, exprs, expr_pos, args, blocks, output, exact, views, marked, ids, fuel, deadline, errors)
+            let result = normalize_lazy_expression(pending, statements, root, block, records, locals, exprs, expr_pos, args, blocks, output, exact, views, marked, ids, fuel, deadline, errors)
             if (result != 0) { return result }
         }
         append_statement(output, block, op, paged_get(statements, at + 2), root, paged_get(statements, at + 4))
@@ -6729,11 +6720,12 @@ fn expand_option_fallbacks(records List<List<int>>, locals List<List<int>>, expr
         let block = paged_get(blocks, at)
         if (!has_budget(fuel, deadline, 1)) { return failed(errors, block, bind_budget()) }
         if ((paged_get(blocks, at + 2) == return_exit() || paged_get(blocks, at + 2) == lang_fail_exit()) && paged_get(blocks, at + 5) >= 0) {
-            let result = normalize_lazy_expression(paged_get(blocks, at + 5), block, records, locals, exprs, expr_pos, args, blocks, output, exact, views, marked, ids, fuel, deadline, errors)
+            let result = normalize_lazy_expression(pending, statements, paged_get(blocks, at + 5), block, records, locals, exprs, expr_pos, args, blocks, output, exact, views, marked, ids, fuel, deadline, errors)
             if (result != 0) { return result }
         }
         at = at + 6
     }
+    if (!consumed_writebacks(intervals, pending, statements)) { return failed(errors, 0, hir_reference_error()) }
     // Branch expansion replaces the old expression with a read of its
     // result local. Drop its obsolete operand rows before verification.
     at = 0
@@ -9167,7 +9159,7 @@ fn emit_base_mir(pg List<int>, out List<List<int>>, ast List<List<int>>, src Lis
     return encoded
 }
 
-pub fn checked_core_atom_with_foreign(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, roots List<List<int>>, modules List<List<int>>, declarations List<List<int>>, uses List<List<int>>, mappings List<List<int>>, facts List<List<int>>, types List<List<int>>, layouts List<List<int>>, foreign_signatures List<List<int>>, foreign_page List<List<int>>, foreign_decls List<List<int>>, fuel List<int>, deadline i64, errors List<int>, control int, abc List<List<int>>, entry_name Str, globals_out List<Str>) Str {
+pub fn checked_core_atom_with_foreign(intervals List<List<int>>, pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, roots List<List<int>>, modules List<List<int>>, declarations List<List<int>>, uses List<List<int>>, mappings List<List<int>>, facts List<List<int>>, types List<List<int>>, layouts List<List<int>>, foreign_signatures List<List<int>>, foreign_page List<List<int>>, foreign_decls List<List<int>>, fuel List<int>, deadline i64, errors List<int>, control int, abc List<List<int>>, entry_name Str, globals_out List<Str>) Str {
     var module_id = 0
     var script = -1
     var script_value = -1
@@ -9242,10 +9234,10 @@ pub fn checked_core_atom_with_foreign(pg List<int>, ast List<List<int>>, links L
     }
     let status = lower_core(pg, ast, links, src, declarations, uses, mappings, facts, types, records, layouts, defs, parameters, exprs, expr_pos, args, blocks, statements, exact, texts, foreign_signatures, fuel, deadline, errors, script, script_value)
     if (status != 0) { return "" }
-    if (find_row(exprs, 5, option_fallback_op(), 2) >= 0) {
+    if (paged_len(intervals) > 0 || find_row(exprs, 5, option_fallback_op(), 2) >= 0) {
         var normalized = paged_new()
         var ordered = paged_new()
-        var expanded = expand_option_fallbacks(records, parameters, exprs, expr_pos, args, blocks, statements, normalized, exact, fuel, deadline, errors)
+        var expanded = expand_option_fallbacks(intervals, records, parameters, exprs, expr_pos, args, blocks, statements, normalized, exact, fuel, deadline, errors)
         if (expanded == 0) { expanded = order_lazy_expressions(exprs, expr_pos, args, ordered, fuel, deadline, errors) }
         if (expanded != 0) {
             errors.set(0, source_origin(row_count(ast), errors.get(0)))
@@ -9299,7 +9291,7 @@ pub fn checked_core_atom(pg List<int>, ast List<List<int>>, links List<List<int>
     var empty_sigs = paged_new()
     var empty_page = paged_new()
     var empty_decls = paged_new()
-    return checked_core_atom_with_foreign(pg, ast, links, src, roots, modules, declarations, uses, mappings, facts, types, layouts, empty_sigs, empty_page, empty_decls, fuel, deadline, errors, control, abc, entry_name, globals_out)
+    return checked_core_atom_with_foreign(paged_new(), pg, ast, links, src, roots, modules, declarations, uses, mappings, facts, types, layouts, empty_sigs, empty_page, empty_decls, fuel, deadline, errors, control, abc, entry_name, globals_out)
 }
 
 fn verify_transport(bytes List<List<int>>, layouts List<List<int>>, names List<List<int>>, rows int, module_path Str, fuel List<int>, deadline i64) int {

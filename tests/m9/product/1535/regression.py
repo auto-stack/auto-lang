@@ -72,7 +72,14 @@ def ordered_cases(examples):
         yield label, INCREMENT + f'var n = 0; for ({test}) {{ n = n + 1 }}; return n * 10 + c.n }}\n', expected
 
 
+METHOD = ('type C { n int\n'
+          '    mut fn tick() int { self.n = 2; return 40 } }\n'
+          'fn sum(b C,a int) int { return b.n+a }\n'
+          'fn main() int { var c=C(0); let b=C(2); return sum(b,c.tick()) }\n')
+
+
 def witness_cases():
+    yield 'method-split', METHOD, 42
     # A fresh receiver can be packed. A borrowed receiver carrying a
     # resource must not become owned by packaging it as a spec witness.
     yield 'spec-plain', SPEC.replace('; s Str', '').replace(',"ok".clone()', ''), 42
@@ -80,6 +87,7 @@ def witness_cases():
 
 
 def rejection_cases(mixed):
+    yield 'method-same', METHOD.replace('sum(b,c.tick()', 'sum(c,c.tick()'), ('verify.mut-conflict', 157, 158)
     same = ('type C { n int }\nfn tick(mut c C) int { c.n = 2; return 40 }\n'
             'fn sum(b C,a int) int { return b.n+a }\n'
             'fn main() int { var c=C(0); let b=C(2); return sum(c,tick(c.mut)) }\n')
@@ -121,7 +129,7 @@ def check_source(key, text, trace):
         require(re.search(rf'^ACCESS 0 .* def={wrap} slot=0 .* root={root} gen=1 shared ', trace, re.M), trace)
     if key.startswith('method-'):
         method = re.search(r'^DECL (\d+) 9 tick ', trace, re.M)[1]
-        start = text.index('parser.tick()') + len('parser.')
+        start = text.index('.tick()') + 1
         require(f'USE {method} tick 0 {start}..{start + 4}\n' in trace, (key, trace))
     if 'sum(b: ' in text:
         call = text.index('sum(b: ')

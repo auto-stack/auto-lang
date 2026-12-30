@@ -90,6 +90,18 @@ pub fn insert_edit_str(edits List<List<int>>, arena List<List<int>>, start int, 
     return insert_edit(edits, start, end, ofs, blen, fuel, deadline)
 }
 
+// A mut call inside another expression must run on that expression's
+// control-flow edge. The two generated declarations delimit one statement
+// sequence. Mark only the compiler's own insertion, never a user spelling.
+fn delay_writeback(ast List<List<int>>, edits List<List<int>>, arena List<List<int>>, stmt int, call int, pre Str, result Str, local Str, fuel List<int>, deadline i64) int {
+    let text = pre + "let " + local + " = " + result + "; "
+    let ofs = push_bytes(arena, text)
+    let at = start_of(ast, stmt)
+    let status = insert_edit(edits, at, at, -1 - ofs, paged_len(arena) - ofs, fuel, deadline)
+    if (status != 0) { return status }
+    return insert_edit_str(edits, arena, start_of(ast, call), end_of(ast, call), local, fuel, deadline)
+}
+
 fn assemble(src List<List<int>>, lo int, hi int, edits List<List<int>>, arena List<List<int>>) Str {
     var out = ""
     var cursor = lo
@@ -97,12 +109,13 @@ fn assemble(src List<List<int>>, lo int, hi int, edits List<List<int>>, arena Li
     for (i < paged_len(edits) / edit_stride()) {
         let start = paged_get(edits, i * edit_stride())
         let end = paged_get(edits, i * edit_stride() + 1)
-        let ofs = paged_get(edits, i * edit_stride() + 2)
+        var ofs = paged_get(edits, i * edit_stride() + 2)
         let len = paged_get(edits, i * edit_stride() + 3)
         if (end < lo || (end == lo && start < lo)) { i = i + 1; continue }
         if (start > hi || (start == hi && (end > hi || hi < paged_len(src)))) { break }
         if (start < cursor || end < start || end > hi) { return "" }
         out = out + span_text(src, cursor, start)
+        if (ofs < 0) { ofs = -1 - ofs }
         if (len > 0) { out = out + span_text(arena, ofs, ofs + len) }
         cursor = end
         i = i + 1
@@ -550,11 +563,12 @@ pub fn enclosing_stmt_of(pg List<int>, ast List<List<int>>, row int) int {
     var at = parent(ast, row)
     for (at >= 0) {
         let ak = kind(pg, ast, at)
-        if (ak == "expr-stmt" || ak == "let-stmt" || ak == "var-stmt" || ak == "return-stmt" || ak == "assign-stmt" || ak == "path-assign-stmt" || ak == "place-assign-stmt" || ak == "self-place-assign-stmt") { return at }
+        if (ak == "aac-for-cond-stmt" || ak == "while-stmt" || ak == "index-assign-stmt" || ak == "expr-stmt" || ak == "let-stmt" || ak == "var-stmt" || ak == "return-stmt" || ak == "assign-stmt" || ak == "path-assign-stmt" || ak == "place-assign-stmt" || ak == "self-place-assign-stmt") { return at }
         if (ak == "if-stmt") {
             let ip = parent(ast, at)
+            // An else-if is not a standalone statement. Attach the
+            // deferred run outside the chain and resume in its own arm.
             if (ip >= 0 && (kind_is(pg, ast, ip, "stmt") || kind_is(pg, ast, ip, "block"))) { return at }
-            return -1
         }
         if (ak == "block" || ak == "fn-item") { return -1 }
         at = parent(ast, at)
@@ -874,9 +888,8 @@ fn rewrite_one_mut_method(pg List<int>, ast List<List<int>>, links List<List<int
             if (has_ret) {
                 let wv = prefix + "wb_" + from_int(crow)
                 let pre = restore_writeback(rnm.clone(), wv.clone(), call_s.clone(), needs_move) + "; "
-                insert_edit_str(edits, arena, start_of(ast, estmt), start_of(ast, estmt), pre, fuel, deadline)
-                let use_s = wv + ".f0"
-                insert_edit_str(edits, arena, start_of(ast, crow), end_of(ast, crow), use_s, fuel, deadline)
+                let delayed = delay_writeback(ast, edits, arena, estmt, crow, pre, wv + ".f0", wv + "_value", fuel, deadline)
+                if (delayed != 0) { return delayed }
             }
         }
         ci = ci + 3
@@ -1090,8 +1103,8 @@ fn desugar_mut_param_box(pg List<int>, ast List<List<int>>, links List<List<int>
             insert_edit_str(edits, arena, start_of(ast, cr2), end_of(ast, cr2), rep, fuel, deadline)
         } else {
             let pre = "var " + bv + " = List<" + ty_nm + ">.new(); " + bv + ".push(" + vnm + move_sfx + "); var " + rv + " " + rt_s + " = " + def_val + "; try { " + rv + " = " + fn_nm + "(" + bv + ") } finally { " + vnm + " = " + bv + ".remove(0) }; "
-            insert_edit_str(edits, arena, start_of(ast, estmt), start_of(ast, estmt), pre, fuel, deadline)
-            insert_edit_str(edits, arena, start_of(ast, cr2), end_of(ast, cr2), rv, fuel, deadline)
+            let delayed = delay_writeback(ast, edits, arena, estmt, cr2, pre, rv, rv + "_value", fuel, deadline)
+            if (delayed != 0) { return delayed }
         }
         fi = fi + 3
     }
@@ -1160,8 +1173,8 @@ fn desugar_mut_param_nonvoid_wb(pg List<int>, ast List<List<int>>, links List<Li
             insert_edit_str(edits, arena, start_of(ast, cr2), end_of(ast, cr2), rep, fuel, deadline)
         } else {
             let pre = restore_writeback(vnm.clone(), wv.clone(), call_s.clone(), needs_move) + "; "
-            insert_edit_str(edits, arena, start_of(ast, estmt), start_of(ast, estmt), pre, fuel, deadline)
-            insert_edit_str(edits, arena, start_of(ast, cr2), end_of(ast, cr2), wv + ".f0", fuel, deadline)
+            let delayed = delay_writeback(ast, edits, arena, estmt, cr2, pre, wv + ".f0", wv + "_value", fuel, deadline)
+            if (delayed != 0) { return delayed }
         }
         fi = fi + 3
     }
@@ -1209,11 +1222,13 @@ fn desugar_mut_params(pg List<int>, ast List<List<int>>, links List<List<int>>, 
                 if (!is_void_ret) { rt_s = spelling(src, ast, ret_tok) }
                 let def_val = desugar_mut_param_default_val(rt_s.clone())
                 if (use_box && (is_void_ret || def_val.len() > 0)) {
-                    desugar_mut_param_box(pg, ast, links, src, edits, arena, p0, body, prefix.clone(), fn_nm, p_nm, ty_nm, rt_s, def_val, fcalls, fuel, deadline)
+                    let status = desugar_mut_param_box(pg, ast, links, src, edits, arena, p0, body, prefix.clone(), fn_nm, p_nm, ty_nm, rt_s, def_val, fcalls, fuel, deadline)
+                    if (status != 0) { return status }
                 } else {
                     let no_loops = !has_descendant_kind(pg, ast, body, "for-in-stmt") && !has_descendant_kind(pg, ast, body, "for-range-stmt") && !has_descendant_kind(pg, ast, body, "aac-for-cond-stmt") && !has_descendant_kind(pg, ast, body, "while-stmt") && !has_descendant_kind(pg, ast, body, "for-stmt")
                     if (def_val.len() > 0 && no_loops) {
-                        desugar_mut_param_nonvoid_wb(pg, ast, links, src, edits, arena, mod_extras, extras_arena, row, p0, body, ret_tok, prefix.clone(), fn_nm, p_nm, ty_nm, rt_s, def_val, fcalls, fuel, deadline)
+                        let status = desugar_mut_param_nonvoid_wb(pg, ast, links, src, edits, arena, mod_extras, extras_arena, row, p0, body, ret_tok, prefix.clone(), fn_nm, p_nm, ty_nm, rt_s, def_val, fcalls, fuel, deadline)
+                        if (status != 0) { return status }
                     }
                 }
             }
@@ -8174,7 +8189,7 @@ pub fn desugar_assemble_bytes(src List<List<int>>, lo int, hi int, edits List<Li
     for (i < n) {
         let start = paged_get(edits, i * edit_stride())
         let end = paged_get(edits, i * edit_stride() + 1)
-        let ofs = paged_get(edits, i * edit_stride() + 2)
+        var ofs = paged_get(edits, i * edit_stride() + 2)
         let len = paged_get(edits, i * edit_stride() + 3)
         if (end < lo || (end == lo && start < lo)) { i = i + 1; continue }
         if (start > hi || (start == hi && (end > hi || hi < paged_len(src)))) { break }
@@ -8186,6 +8201,15 @@ pub fn desugar_assemble_bytes(src List<List<int>>, lo int, hi int, edits List<Li
         paged_push(origins, paged_len(out))
         paged_push(origins, len)
         paged_push(origins, end - start)
+        if (ofs < 0) {
+            ofs = -1 - ofs
+            // Module ids are nonnegative. This extra row is read only by
+            // the post-reparse binding of writeback intervals.
+            paged_push(origins, -1)
+            paged_push(origins, mod_id)
+            paged_push(origins, paged_len(out))
+            paged_push(origins, paged_len(out) + len)
+        }
         if (len > 0) { append_paged_slice(out, arena, ofs, ofs + len) }
         cursor = end
         i = i + 1

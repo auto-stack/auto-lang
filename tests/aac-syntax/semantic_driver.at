@@ -1,3 +1,6 @@
+use app.binding.decl_category
+use app.binding.local_var_decl
+use app.binding.local_let_decl
 use app.paged.paged_read_range
 use app.paged_file.paged_write_file
 use app.paged_file.paged_read_file
@@ -135,6 +138,7 @@ use app.cte.ct_read_tokens
 use app.control.lazy_report_line
 use app.resources.use_after_move
 use app.resources.checked_accesses
+use app.resources.check_receiver_views
 use app.resources.resource_controls
 use app.resources.resource_unknown
 use app.binding.resource_transfer_required
@@ -631,7 +635,56 @@ fn resource_location(ast List<List<int>>, row int, bases List<List<int>>, origin
     return from_int(id) + " " + from_int(lo) + ".." + from_int(hi)
 }
 
-fn observe(pg List<int>, src List<List<int>>, ast List<List<int>>, bases List<List<int>>, roots List<List<int>>, modules List<List<int>>, package_source bool, steps int, ct_deadline i64, firsts List<List<int>>, nullable List<List<int>>, origins List<List<int>>) Str {
+// Map each compiler insertion to two final AST declarations. Generated-
+// looking names in user source never authorize a deferred statement.
+fn writeback_intervals(ast List<List<int>>, declarations List<List<int>>, bases List<List<int>>, origins List<List<int>>, intervals List<List<int>>, fuel List<int>, deadline i64) bool {
+    var i = 0
+    for (i < paged_len(origins)) {
+        let pos = i
+        i = i + 4
+        if (paged_get(origins, pos) != -1) { continue }
+        let module = paged_get(origins, pos + 1)
+        var lo = paged_get(origins, pos + 2)
+        var hi = paged_get(origins, pos + 3)
+        var j = i
+        for (j < paged_len(origins)) {
+            if (!take_step(fuel, deadline)) { return false }
+            if (paged_get(origins, j) == module) {
+                let at = paged_get(origins, j + 1)
+                let old = paged_get(origins, j + 3)
+                let delta = paged_get(origins, j + 2) - old
+                if (at + old <= lo) {
+                    lo = lo + delta
+                    hi = hi + delta
+                } else {
+                    if (at < hi) { return false }
+                }
+            }
+            j = j + 4
+        }
+        let base = paged_get(bases, module)
+        var first = -1
+        var last = -1
+        var r = 0
+        for (r < row_count(ast)) {
+            if (!take_step(fuel, deadline)) { return false }
+            if (source_id(ast, r) == module && start_of(ast, r) >= base + lo && start_of(ast, r) < base + hi) {
+                let cat = decl_category(declarations, r)
+                if (cat == local_let_decl() || cat == local_var_decl()) {
+                    if (first < 0) { first = r }
+                    last = r
+                }
+            }
+            r = r + 1
+        }
+        if (first < 0 || last <= first || start_of(ast, first) != base + lo) { return false }
+        paged_push(intervals, first)
+        paged_push(intervals, last)
+    }
+    return true
+}
+
+fn observe(source_trace List<Str>, pg List<int>, src List<List<int>>, ast List<List<int>>, bases List<List<int>>, roots List<List<int>>, modules List<List<int>>, package_source bool, steps int, ct_deadline i64, firsts List<List<int>>, nullable List<List<int>>, origins List<List<int>>) Str {
     let std_source = append_builtin_std(pg, src, ast, bases, roots, modules, firsts, nullable)
     if (std_source.len() > 0) { return std_source }
     var links = paged_new()
@@ -645,14 +698,14 @@ fn observe(pg List<int>, src List<List<int>>, ast List<List<int>>, bases List<Li
     // fixed 5s flat-era window refuses large sources mid-phase.
     var deadline = started + 5000i64 + paged_len(src).to(i64) * 64i64
     if (ct_deadline > 0i64 && ct_deadline < deadline) { deadline = ct_deadline }
-    return observe_bound(pg, src, ast, bases, roots, modules, links, package_source, ct_deadline, fuel, deadline, false, List<int>.new(), origins)
+    return observe_bound(source_trace, pg, src, ast, bases, roots, modules, links, package_source, ct_deadline, fuel, deadline, false, List<int>.new(), origins)
 }
 
 // Before mutable writeback rewrites the module, use the original syntax
 // to check transfers. Only a resource failure is definitive at this point:
 // constructs requiring expansion must still be checked after reparsing.
 // This pass never publishes a document, globals transcript or executable.
-fn observe_bound(pg List<int>, src List<List<int>>, ast List<List<int>>, bases List<List<int>>, roots List<List<int>>, modules List<List<int>>, links List<List<int>>, package_source bool, ct_deadline i64, fuel List<int>, deadline i64, before_rewrite bool, rejected List<int>, origins List<List<int>>) Str {
+fn observe_bound(source_trace List<Str>, pg List<int>, src List<List<int>>, ast List<List<int>>, bases List<List<int>>, roots List<List<int>>, modules List<List<int>>, links List<List<int>>, package_source bool, ct_deadline i64, fuel List<int>, deadline i64, before_rewrite bool, rejected List<int>, origins List<List<int>>) Str {
     var declarations = paged_new()
     var uses = paged_new()
     var mappings = paged_new()
@@ -744,7 +797,10 @@ fn observe_bound(pg List<int>, src List<List<int>>, ast List<List<int>>, bases L
         }
         let trace = hir_mode == "resources"
         var resources = List<Str>.new()
-        let access_status = checked_accesses(pg, ast, links, src, bases, declarations, uses, mappings, facts, trace, resources, errors, fuel, deadline)
+        var access_status = checked_accesses(pg, ast, links, src, bases, declarations, uses, mappings, facts, trace, resources, errors, fuel, deadline)
+        if (access_status == 0 && before_rewrite) {
+            access_status = check_receiver_views(pg, ast, links, src, declarations, uses, mappings, errors, fuel, deadline)
+        }
         if (access_status != 0) {
             if (before_rewrite) { rejected.push(access_status) }
             return "ERROR " + diagnostic_name(access_status) + " " + location(ast, errors.get(0), bases) + diagnostic_stage(access_status) + "\n"
@@ -787,7 +843,9 @@ fn observe_bound(pg List<int>, src List<List<int>>, ast List<List<int>>, bases L
             var entry_name = "main"
             if (ct_deadline > 0i64 && get("AAC1055_CT_TARGET").len() > 0) { entry_name = ct_entry_name() }
             var globals_out = List<Str>.new()
-            let document = checked_core_atom_with_foreign(pg, ast, links, src, roots, modules, declarations, uses, mappings, facts, types, layouts, foreign_signatures, foreign_page, foreign_decls, fuel, deadline, errors, control, abc, entry_name, globals_out)
+            var intervals = paged_new()
+            if (!writeback_intervals(ast, declarations, bases, origins, intervals, fuel, deadline)) { return "ERROR resource.semantic\n" }
+            let document = checked_core_atom_with_foreign(intervals, pg, ast, links, src, roots, modules, declarations, uses, mappings, facts, types, layouts, foreign_signatures, foreign_page, foreign_decls, fuel, deadline, errors, control, abc, entry_name, globals_out)
             if (document.len() == 0) {
                 let code = errors.get(1)
                 if (before_rewrite && (code == use_after_move_mir_slot() || code == ownership_required_mir() || code == resource_transfer_required() || code == mut_conflict_mir() || code == bind_budget())) { rejected.push(code) }
@@ -831,6 +889,7 @@ fn observe_bound(pg List<int>, src List<List<int>>, ast List<List<int>>, bases L
 " }
             }
             if (trace) {
+                if (source_trace.len() == 1) { return source_trace.remove(0) }
                 let report = "CHECKED-RESOURCES " + from_int(control) + "\n" + join_rows(resources, resources.len()) + binding_report(ast, src, bases, declarations, uses, mappings, initializers)
                 return freeze_report(src, bases, modules, "", report, fuel, deadline)
             }
@@ -1361,6 +1420,7 @@ fn checked_event_report(pg List<int>, ast List<List<int>>, links List<List<int>>
 }
 
 fn project(steps int) Str {
+    var source_trace = List<Str>.new()
     var ct_deadline = 0i64
     var mode = get("AAC1047_HIR")
     if (mode == "frontend-id") {
@@ -1531,7 +1591,7 @@ fn project(steps int) Str {
             }
             row5 = row5 + 1
         }
-        return observe(pg, src, ast, bases, roots, names, directory.len() > 0, steps, ct_deadline, firsts, nullable, paged_new())
+        return observe(source_trace, pg, src, ast, bases, roots, names, directory.len() > 0, steps, ct_deadline, firsts, nullable, paged_new())
     }
     let domains_on = get("AAC1049_DOMAINS")
     if (domains_on == "1") {
@@ -1565,14 +1625,23 @@ fn project(steps int) Str {
         var uses = paged_new()
         var mappings = paged_new()
         var original = before_resource_rewrite(pg, ast, bound_links, src, bases, roots, names, directory.len() > 0, decls, uses, mappings, origin_errors, origin_fuel, original_deadline)
-        if (original == 0 && mode != "resources" && resource_needs_rewrite(pg, ast, src, mappings)) {
+        if (original == 0 && resource_needs_rewrite(pg, ast, src, mappings)) {
             // A borrowed return or field can escape without an explicit
             // transfer token. Check the original body before
             // rewriting source positions and call arguments.
             var rejected = List<int>.new()
-            let checked = observe_bound(pg, src, ast, bases, roots, names, bound_links, directory.len() > 0, ct_deadline, origin_fuel, original_deadline, true, rejected, origins)
+            let checked = observe_bound(source_trace, pg, src, ast, bases, roots, names, bound_links, directory.len() > 0, ct_deadline, origin_fuel, original_deadline, true, rejected, origins)
             if (rejected.len() > 0) { return checked }
             if (!take_step(origin_fuel, original_deadline)) { return "ERROR resource.semantic\n" }
+            // The source bindings and locations belong to the caller. Keep
+            // them private until the exact same rewrite and verification
+            // as the check path have also succeeded.
+            if (mode == "resources") {
+                var trace_fuel = List<int>.new()
+                trace_fuel.push(steps)
+                let snapshot = observe_bound(List<Str>.new(), pg, src, ast, bases, roots, names, bound_links, directory.len() > 0, ct_deadline, trace_fuel, original_deadline, false, List<int>.new(), origins)
+                source_trace.push(snapshot.move)
+            }
             mode = "mir"
             var edits = paged_new()
             var arena = paged_new()
@@ -1612,10 +1681,10 @@ fn project(steps int) Str {
                 let expanded = expand_compile_time(pg, pre_src, pre_ast, pre_bases, pre_roots, names, ct_src, ct_ast, ct_bases, ct_roots, steps, firsts, nullable)
                 if (expanded.len() > 0 && expanded != "none") { return expanded }
                 if (expanded.len() == 0) {
-                    return project_tail(pg, ct_src, ct_ast, ct_bases, ct_roots, names, package.clone(), directory.clone(), mode.clone(), steps, ct_deadline, firsts, nullable, 0, paged_new())
+                    return project_tail(source_trace, pg, ct_src, ct_ast, ct_bases, ct_roots, names, package.clone(), directory.clone(), mode.clone(), steps, ct_deadline, firsts, nullable, 0, paged_new())
                 }
             }
-            return project_tail(pg, pre_src, pre_ast, pre_bases, pre_roots, names, package.clone(), directory.clone(), mode.clone(), steps, ct_deadline, firsts, nullable, 0, origins)
+            return project_tail(source_trace, pg, pre_src, pre_ast, pre_bases, pre_roots, names, package.clone(), directory.clone(), mode.clone(), steps, ct_deadline, firsts, nullable, 0, origins)
         }
     }
     var ct_src = paged_new()
@@ -1626,10 +1695,10 @@ fn project(steps int) Str {
         let expanded = expand_compile_time(pg, src, ast, bases, roots, names, ct_src, ct_ast, ct_bases, ct_roots, steps, firsts, nullable)
         if (expanded.len() > 0 && expanded != "none") { return expanded }
         if (expanded.len() == 0) {
-            return project_tail(pg, ct_src, ct_ast, ct_bases, ct_roots, names, package.clone(), directory.clone(), mode.clone(), steps, ct_deadline, firsts, nullable, 0, paged_new())
+            return project_tail(source_trace, pg, ct_src, ct_ast, ct_bases, ct_roots, names, package.clone(), directory.clone(), mode.clone(), steps, ct_deadline, firsts, nullable, 0, paged_new())
         }
     }
-    return project_tail(pg, src, ast, bases, roots, names, package.clone(), directory.clone(), mode.clone(), steps, ct_deadline, firsts, nullable, 0, origins)
+    return project_tail(source_trace, pg, src, ast, bases, roots, names, package.clone(), directory.clone(), mode.clone(), steps, ct_deadline, firsts, nullable, 0, origins)
 }
 
 fn contains_hash_expr(pg List<int>, ast List<List<int>>) bool {
@@ -1797,7 +1866,7 @@ fn desugar_mir_sources(pg List<int>, src List<List<int>>, ast List<List<int>>, b
 // Everything after compile-time expansion: the instance pass over the
 // (possibly rewritten) modules, then the semantic passes. The stores are
 // passed by reference, so the caller keeps owning them.
-fn project_tail(pg List<int>, src List<List<int>>, ast List<List<int>>, bases List<List<int>>, roots List<List<int>>, names List<List<int>>, package Str, directory Str, mode Str, steps int, ct_deadline i64, firsts List<List<int>>, nullable List<List<int>>, round int, origins List<List<int>>) Str {
+fn project_tail(source_trace List<Str>, pg List<int>, src List<List<int>>, ast List<List<int>>, bases List<List<int>>, roots List<List<int>>, names List<List<int>>, package Str, directory Str, mode Str, steps int, ct_deadline i64, firsts List<List<int>>, nullable List<List<int>>, round int, origins List<List<int>>) Str {
     let instances_on = get("AAC1048_INSTANCES")
     let no_desugar = get("AAC1047_NO_DESUGAR") == "1"
     if (paged_len(roots) > 0 && (instances_on.len() > 0 || (mode == "mir" && !no_desugar && contains_instance_template(pg, ast)))) {
@@ -1815,17 +1884,17 @@ fn project_tail(pg List<int>, src List<List<int>>, ast List<List<int>>, bases Li
                 let des = desugar_mir_sources(pg, src, ast, bases, roots, d_src, d_ast, d_bases, d_roots, steps, firsts, nullable, origins)
                 if (des.len() > 0 && des != "none") { return des }
                 if (des.len() == 0) {
-                    return observe(pg, d_src, d_ast, d_bases, d_roots, names, directory.len() > 0, steps, ct_deadline, firsts, nullable, origins)
+                    return observe(source_trace, pg, d_src, d_ast, d_bases, d_roots, names, directory.len() > 0, steps, ct_deadline, firsts, nullable, origins)
                 }
             }
-            return observe(pg, src, ast, bases, roots, names, directory.len() > 0, steps, ct_deadline, firsts, nullable, origins)
+            return observe(source_trace, pg, src, ast, bases, roots, names, directory.len() > 0, steps, ct_deadline, firsts, nullable, origins)
         }
         if (expanded.len() > 0) { return expanded }
         // Instance and compile-time expansion build a new source set.
         // Its rows cannot index edits made before expansion.
         var expanded_origins = paged_new()
         if (mode == "mir" && instances_on.len() == 0 && round < 5 && contains_instance_template(pg, new_ast)) {
-            return project_tail(pg, new_src, new_ast, new_bases, new_roots, names, package.clone(), directory.clone(), mode.clone(), steps, ct_deadline, firsts, nullable, round + 1, paged_new())
+            return project_tail(source_trace, pg, new_src, new_ast, new_bases, new_roots, names, package.clone(), directory.clone(), mode.clone(), steps, ct_deadline, firsts, nullable, round + 1, paged_new())
         }
         if (mode == "mir" && instances_on.len() == 0 && caps_stated() && cap_granted("ac.source.cte.scalar/v1") && contains_hash_expr(pg, new_ast)) {
             var ct2_src = paged_new()
@@ -1842,9 +1911,9 @@ fn project_tail(pg List<int>, src List<List<int>>, ast List<List<int>>, bases Li
                 let des2 = desugar_mir_sources(pg, ct2_src, ct2_ast, ct2_bases, ct2_roots, d2_src, d2_ast, d2_bases, d2_roots, steps, firsts, nullable, expanded_origins)
                 if (des2.len() > 0 && des2 != "none") { return des2 }
                 if (des2.len() == 0) {
-                    return observe(pg, d2_src, d2_ast, d2_bases, d2_roots, names, directory.len() > 0, steps, ct_deadline, firsts, nullable, expanded_origins)
+                    return observe(source_trace, pg, d2_src, d2_ast, d2_bases, d2_roots, names, directory.len() > 0, steps, ct_deadline, firsts, nullable, expanded_origins)
                 }
-                return observe(pg, ct2_src, ct2_ast, ct2_bases, ct2_roots, names, directory.len() > 0, steps, ct_deadline, firsts, nullable, expanded_origins)
+                return observe(source_trace, pg, ct2_src, ct2_ast, ct2_bases, ct2_roots, names, directory.len() > 0, steps, ct_deadline, firsts, nullable, expanded_origins)
             }
         }
         if (mode == "mir" && instances_on.len() == 0) {
@@ -1855,10 +1924,10 @@ fn project_tail(pg List<int>, src List<List<int>>, ast List<List<int>>, bases Li
             let des = desugar_mir_sources(pg, new_src, new_ast, new_bases, new_roots, d_src, d_ast, d_bases, d_roots, steps, firsts, nullable, expanded_origins)
             if (des.len() > 0 && des != "none") { return des }
             if (des.len() == 0) {
-                return observe(pg, d_src, d_ast, d_bases, d_roots, names, directory.len() > 0, steps, ct_deadline, firsts, nullable, expanded_origins)
+                return observe(source_trace, pg, d_src, d_ast, d_bases, d_roots, names, directory.len() > 0, steps, ct_deadline, firsts, nullable, expanded_origins)
             }
         }
-        return observe(pg, new_src, new_ast, new_bases, new_roots, names, directory.len() > 0, steps, ct_deadline, firsts, nullable, expanded_origins)
+        return observe(source_trace, pg, new_src, new_ast, new_bases, new_roots, names, directory.len() > 0, steps, ct_deadline, firsts, nullable, expanded_origins)
     }
     if (paged_len(roots) > 0 && mode == "mir" && !no_desugar && instances_on.len() == 0) {
         var d_src = paged_new()
@@ -1868,10 +1937,10 @@ fn project_tail(pg List<int>, src List<List<int>>, ast List<List<int>>, bases Li
         let des = desugar_mir_sources(pg, src, ast, bases, roots, d_src, d_ast, d_bases, d_roots, steps, firsts, nullable, origins)
         if (des.len() > 0 && des != "none") { return des }
         if (des.len() == 0) {
-            return observe(pg, d_src, d_ast, d_bases, d_roots, names, directory.len() > 0, steps, ct_deadline, firsts, nullable, origins)
+            return observe(source_trace, pg, d_src, d_ast, d_bases, d_roots, names, directory.len() > 0, steps, ct_deadline, firsts, nullable, origins)
         }
     }
-    return observe(pg, src, ast, bases, roots, names, directory.len() > 0, steps, ct_deadline, firsts, nullable, origins)
+    return observe(source_trace, pg, src, ast, bases, roots, names, directory.len() > 0, steps, ct_deadline, firsts, nullable, origins)
 }
 
 // A serialized HIR document is admitted up to the capacity of its lane: the
