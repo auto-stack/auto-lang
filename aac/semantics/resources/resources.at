@@ -22,6 +22,7 @@ use app.binding.local_var_decl
 use app.binding.param_is_mut
 use app.binding.parameter_decl
 use app.binding.resolved_function
+use app.binding.resource_transfer_required
 use app.desugar_source.append_to_module
 use app.desugar_source.enclosing_stmt_of
 use app.desugar_source.has_descendant_kind
@@ -153,7 +154,6 @@ pub fn use_after_move(pg List<int>, ast List<List<int>>, links List<List<int>>, 
 // spelling. A generation denotes a definition site, not a loop trip count.
 // CFG reaching definitions and liveness are checked independently in MIR.
 pub fn resource_unknown() int { return -231 }
-pub fn resource_transfer_required() int { return -232 }
 fn shared_access() int { return 1 }
 fn exclusive_access() int { return 2 }
 fn transfer_access() int { return 3 }
@@ -369,11 +369,18 @@ fn bound_group(pg List<int>, ast List<List<int>>, links List<List<int>>, src Lis
     return 0
 }
 
-// A whole-root assignment creates a new generation. These are static sites;
-// a path that bypasses a reset must still pass the MIR intersection check.
-fn whole_reset(pg List<int>, ast List<List<int>>, row int) bool {
-    let outer = parent(ast, row)
-    return outer >= 0 && kind_is(pg, ast, outer, "assign-stmt") && role_is(pg, ast, row, "name")
+// A whole-root assignment creates a new generation only after its RHS.
+// A path bypassing a reset still needs the independent MIR intersection.
+fn trace_reset(pg List<int>, ast List<List<int>>, links List<List<int>>, bases List<List<int>>, uses List<List<int>>, generations List<List<int>>, stmt int, lines List<Str>) int {
+    let name = child_with_role(pg, ast, links, stmt, "name")
+    if (name < 0) { return 0 }
+    let root = paged_get(uses, name)
+    if (root < 0) { return 0 }
+    let next = paged_get(generations, root) + 1
+    paged_set(generations, root, next)
+    let line = "RESET " + location(ast, name, bases) + " root=" + from_int(root) + " gen=" + from_int(next) + "\n"
+    lines.push(line.move)
+    return 0
 }
 
 fn trace_obligation(pg List<int>, ast List<List<int>>, bases List<List<int>>, declarations List<List<int>>, facts List<List<int>>, root int, lines List<Str>) int {
@@ -435,27 +442,30 @@ pub fn checked_accesses(pg List<int>, ast List<List<int>>, links List<List<int>>
         }
     }
     if (!trace) { return 0 }
+    // Visit each node after its children, in source order among siblings.
+    // In p = copy(p), copy must observe the previous generation.
     row = 0
     for (row < row_count(ast)) {
         if (!take_step(fuel, deadline)) { return reject_access(errors, row, bind_budget()) }
-        let category = decl_category(declarations, row)
-        if (category == local_var_decl() || category == local_let_decl()) {
-            trace_obligation(pg, ast, bases, declarations, facts, row, lines)
-        }
-        let root = paged_get(uses, row)
-        if (root >= 0 && whole_reset(pg, ast, row)) {
-            let next = paged_get(generations, root) + 1
-            paged_set(generations, root, next)
-            let line = "RESET " + location(ast, row, bases) + " root=" + from_int(root) + " gen=" + from_int(next) + "\n"
-            lines.push(line.move)
-        }
-        let begin = paged_get(starts, row)
-        if (begin >= 0) {
-            let target = resolved_function(pg, ast, links, declarations, uses, row)
-            if (target >= 0) {
-                let status = bound_group(pg, ast, links, src, bases, declarations, uses, mappings, begin, paged_get(ends, row), target, generations, true, lines, errors, fuel, deadline)
-                if (status != 0) { return status }
+        if (first_child(links, row) >= 0) { row = row + 1; continue }
+        var done = row
+        for (done >= 0) {
+            if (!take_step(fuel, deadline)) { return reject_access(errors, done, bind_budget()) }
+            let category = decl_category(declarations, done)
+            if (category == local_var_decl() || category == local_let_decl()) {
+                trace_obligation(pg, ast, bases, declarations, facts, done, lines)
             }
+            let begin = paged_get(starts, done)
+            if (begin >= 0) {
+                let target = resolved_function(pg, ast, links, declarations, uses, done)
+                if (target >= 0) {
+                    let status = bound_group(pg, ast, links, src, bases, declarations, uses, mappings, begin, paged_get(ends, done), target, generations, true, lines, errors, fuel, deadline)
+                    if (status != 0) { return status }
+                }
+            }
+            if (kind_is(pg, ast, done, "assign-stmt")) { trace_reset(pg, ast, links, bases, uses, generations, done, lines) }
+            if (next_sibling(links, done) >= 0) { break }
+            done = parent(ast, done)
         }
         row = row + 1
     }
@@ -493,6 +503,20 @@ pub fn resource_rewrite_diagnostic(status int, span Str) Str {
     return ""
 }
 
+// Single-parameter lowering also handles return values and exceptional
+// writeback. Give it the same bound place that was checked, without an
+// optional label or grouping parentheses. Keep the ordinary path unchanged.
+fn normalize_mut_argument(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, uses List<List<int>>, arg int, edits List<List<int>>, arena List<List<int>>, fuel List<int>, deadline i64) int {
+    let expr = access_expression(pg, ast, links, arg, fuel, deadline)
+    if (expr < 0) { return expr }
+    let outer = parent(ast, arg)
+    var written = arg
+    if (outer >= 0 && kind_is(pg, ast, outer, "named-arg")) { written = outer }
+    if (written == expr) { return 0 }
+    if (postfix_borrow_target(pg, ast, links, src, uses, expr, "mut") < 0) { return resource_unknown() }
+    return insert_edit_str(edits, arena, start_of(ast, written), end_of(ast, written), spelling(src, ast, expr), fuel, deadline)
+}
+
 // A direct, void call borrowing several plain record roots returns one
 // write-back aggregate. Only bound call sites enter here. Reading all
 // inputs before writing any of them preserves the group transaction.
@@ -509,7 +533,9 @@ fn rewrite_group_call(pg List<int>, ast List<List<int>>, links List<List<int>>, 
         if (!take_step(fuel, deadline)) { return bind_budget() }
         let arg = paged_get(mappings, at + 1)
         let slot = paged_get(mappings, at + 2)
-        let root = postfix_borrow_target(pg, ast, links, src, uses, arg, "mut")
+        let expr = access_expression(pg, ast, links, arg, fuel, deadline)
+        if (expr < 0) { return expr }
+        let root = postfix_borrow_target(pg, ast, links, src, uses, expr, "mut")
         if (root < 0) { return resource_unknown() }
         let actual = spelling(src, ast, decl_name(declarations, root))
         if (at > begin) { invoke = invoke + ", " }
@@ -576,6 +602,12 @@ pub fn rewrite_mut_groups(pg List<int>, ast List<List<int>>, links List<List<int
         let target = resolved_function(pg, ast, links, declarations, uses, call)
         if (target < 0) { continue }
         let params = call_parameter_slots(pg, ast, links, target)
+        if (paged_len(params) == 1 && param_is_mut(pg, ast, links, paged_get(params, 0))) {
+            let arg = paged_get(mappings, begin + 1)
+            let normalized = normalize_mut_argument(pg, ast, links, src, uses, arg, edits, arena, fuel, deadline)
+            if (normalized != 0) { errors.push(arg); return normalized }
+            continue
+        }
         if (paged_len(params) < 2) { continue }
         var idx = 0
         for (idx < paged_len(params) && !param_is_mut(pg, ast, links, paged_get(params, idx))) { idx = idx + 1 }

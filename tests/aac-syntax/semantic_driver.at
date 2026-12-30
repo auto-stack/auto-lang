@@ -137,7 +137,7 @@ use app.resources.use_after_move
 use app.resources.checked_accesses
 use app.resources.resource_controls
 use app.resources.resource_unknown
-use app.resources.resource_transfer_required
+use app.binding.resource_transfer_required
 use app.resources.before_resource_rewrite
 use app.resources.resource_rewrite_diagnostic
 use app.domains.domain_node_report
@@ -1548,14 +1548,13 @@ fn project(steps int) Str {
         var mappings = paged_new()
         var original = before_resource_rewrite(pg, ast, bound_links, src, bases, roots, names, directory.len() > 0, decls, uses, mappings, origin_errors, origin_fuel, original_deadline)
         if (original == 0 && mode != "resources" && resource_needs_rewrite(pg, ast, src, mappings)) {
-            let control = transfer_control(pg, ast, origin_fuel, original_deadline)
-            if (control < 0) { return "ERROR resource.semantic\n" }
-            if (control == 14) {
-                var rejected = List<int>.new()
-                let checked = observe_bound(pg, src, ast, bases, roots, names, bound_links, directory.len() > 0, ct_deadline, origin_fuel, original_deadline, true, rejected)
-                if (rejected.len() > 0) { return checked }
-                if (!take_step(origin_fuel, original_deadline)) { return "ERROR resource.semantic\n" }
-            }
+            // A borrowed return or field can escape without an explicit
+            // transfer token. Always check the original body and let the
+            // ordinary verifier decide whether MIR slot analysis is needed.
+            var rejected = List<int>.new()
+            let checked = observe_bound(pg, src, ast, bases, roots, names, bound_links, directory.len() > 0, ct_deadline, origin_fuel, original_deadline, true, rejected)
+            if (rejected.len() > 0) { return checked }
+            if (!take_step(origin_fuel, original_deadline)) { return "ERROR resource.semantic\n" }
             mode = "mir"
             var edits = paged_new()
             var arena = paged_new()

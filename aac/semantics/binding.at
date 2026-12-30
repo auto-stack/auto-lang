@@ -46,6 +46,7 @@ fn template_const_decl() int { return 13 }
 pub fn bind_duplicate() int { return -10 }
 pub fn bind_unresolved() int { return -11 }
 pub fn bind_immutable() int { return -12 }
+pub fn resource_transfer_required() int { return -232 }
 pub fn bind_budget() int { return -13 }
 pub fn bind_arguments() int { return -14 }
 // The three argument rejections of the public language: one code family

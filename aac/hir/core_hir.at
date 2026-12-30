@@ -49,6 +49,7 @@ use app.binding.param_is_mut
 use app.binding.platform_signature
 use app.binding.prototype_decl
 use app.binding.resolved_function
+use app.binding.resource_transfer_required
 use app.binding.self_ref
 use app.binding.take_step
 use app.binding.type_decl
@@ -192,7 +193,6 @@ use app.core_records.option_payload
 use app.core_records.record_at
 use app.core_records.record_shape_at
 use app.core_records.record_owns_resources
-use app.resources.resource_transfer_required
 use app.core_records.record_field_number
 use app.core_records.record_next
 use app.core_records.record_slot
