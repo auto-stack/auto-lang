@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1542
-status: executing
+status: archived
 feature_name: "AA2C-02 · Foreign 标量薄调用、Freestanding MCU 库模式（emit-lib）与 AutoOS ESP32 内核实跑"
 author: [Antigravity]
 created_at: 2026-12-30
@@ -12,7 +12,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-lang/auto-a2c]
-current_step: 1
+current_step: 5
 total_steps: 5
 ---
 
@@ -35,8 +35,11 @@ total_steps: 5
 
 ## 2. 执行步骤
 
-- [ ] T-01 扩展 `aa2c/core/hir_input.at` 允许库模块 `ENTRY -1`，扩展 `aa2c/core/c_runtime.at` 发射 `foreign_imports.h` 与 `foreign_runtime.c`。
-- [ ] T-02 扩展 `aa2c/core/c_emit.at` 支持 `dk_foreign` / `FFI_FN` 标量调用（pure/fallible/ctx/bool 边界校验/源序实参）及 `op_ffi_call`。
-- [ ] T-03 扩展 `aa2c/core/project_emit.at` 与 `aa2c/driver/aa2c_main.at` 实现 `emit-lib` 库模式，并重建静态 ARM64 `aa2c`。
-- [ ] T-04 编写 `crates/a2x-c/tests/aa2c_foreign_parity.rs` 跑通 12 例 `ace-ca-d-source-938` RA2C 对拍、freestanding 门禁、双发射确定性与负控。
-- [ ] T-05 用纯 Auto `aa2c emit-lib` 实编 AutoOS `kernel.at` 与 `kernel_v2.at`，跑通 Host + ESP32-P4/C6/S3 交叉审计 + `qemu-system-riscv32` 4 任务裸机 PIP 实跑，提交合并归档。
+- [x] T-01 扩展 `aa2c/core/hir_input.at` 允许库模块 `ENTRY -1`，扩展 `aa2c/core/c_runtime.at` 发射 `foreign_imports.h` 与 `foreign_runtime.c`。
+- [x] T-02 扩展 `aa2c/core/c_emit.at` 支持 `dk_foreign` / `FFI_FN` 标量调用（pure/fallible/ctx/bool 边界校验/源序实参）及 `op_ffi_call`。
+- [x] T-03 扩展 `aa2c/core/project_emit.at` 与 `aa2c/driver/aa2c_main.at` 实现 `emit-lib` 库模式，重建静态 ARM64 `aa2c`（`2,570,048 B`，`aa2c/2 pure-auto-foreign-lib`）。
+- [x] T-04 编写 `crates/a2x-c/tests/aa2c_foreign_parity.rs` 跑通 12/12 `ace-ca-d-source-938` RA2C 对拍、freestanding 门禁、双发射确定性与负控。
+- [x] T-05 用纯 Auto `aa2c emit-lib` 实编 AutoOS `kernel.at` 与 `kernel_v2.at`，跑通 Host + ESP32-P4/C6/S3 零符号泄漏交叉编译 + `qemu-system-riscv32` 4 任务裸机 PIP 实跑（`OS126 V2_RV32 PASS ... pip_boosts=1 pip_beat_mid=1 guards=ok`），`--ff-only` 合入 `fef2e8a8b3` 并归档。
+
+## 3. 归档记录
+- `stage: merge` · `PLAN-1542 r1` · `landed: fef2e8a8b3` · `report: docs/reports/plan-1542.md` · `worktree_cleaned: /home/zpm/autostack/.wt/lang-1542` · `outcome: archived`。
