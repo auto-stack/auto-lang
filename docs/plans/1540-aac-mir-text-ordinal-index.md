@@ -108,6 +108,13 @@ cargo t ace-aac-gen1 ace-aac-frontend ace-aac-bridge --out "$P/frozen"
 
 `stage: work` · PLAN-1540 r1 · executing · T-01。用户已确认 `cc26f4909a` 的 §1～8（计划 blob `61388ba2ce365afb3edda409334ce2a16da25a58`），授权本会话独立实施、验证、复审、合并、清理，先中端且不干扰 M9。专树与唯一材料根见 §8，已登记在途与缓存，本案单一写入。基面 `2159fd7c70d946ea57bdea96c06b9e9b2f7af44c`，批准后仅 M9 文档更新。组内只读 auto-parser@58dfaa8437、auto-down@ec81459e1b，初始三树干净、无链接。保留主检出 auto-ape 和 time_shims.rs 改动。1520 在其原树另行预检，不占用其工具或重签历史件。原 900 s 与 3600 s 两种结果保持分开。
 
+### 2026-12-30 · T-01 预登记，未改产品
+
+- P/t01 用 gen1_modules、gen1_compile_modules、两个入口和 gen-next.rs 的 is_linux_platform_module 至 collect_reachable_std_modules 原函数生成联合 std 闭包，Linux 排除 ct_domains_win。Compiler 76 / Boot 92 文件，逐树 `find . -type f -name '*.at' -print0 | LC_ALL=C sort -z | xargs -0 sha256sum | sha256sum` 得 `d861be94d028cace3aa491bb9e4fbf8abaeabef088c92f0692fcab00480d3d62` / `a7151e72c49e9bce044bec8a1a75828b3db8c137379c7fe64cc0cd7b0fcc9cd0`。base_abc.at 与仓内一致，SHA-256 `70500bb85ed70acd8197182104f78ef597668428e059ace56886939c280bf8d1`。materialize_auto_parser_auto_project 取同组 10 件、入口、4 std，根 `21abe46d0ba5f747073659bd1a66d1b81da706cba1d41eeed6bc64c8649d2ccd`。
+- 冻结 **总文本条数 ≥32**，31/32/33 逐个验证。负行不入表但计序号，非负键非增，逆序整表退回，重复取首，查空走线性。两条 int List 各 ≤文本数 ≤65536（crates/av-core/src/contract.rs），最多 131072 个逻辑元素。核传参、跨页、首错和释放。ABC 解码合计 ordinal+1，另制观察版记录原始 row 和请求键，以首现对照。观察件不进计量。性能门照 §7。
+- dev，CARGO_PROFILE_DEV_DEBUG=0，cargo build --offline --locked，aarch64 runtime-dev 三包 2.201 s，Bridge、Gen1、AV 等 93.134 s，保留上游警告。prepare-gen1 --mode debug --cold --cache-dir P/t01/cache P/t01/gen1 293.640 s，编译器 `8fd7ef186448a2eb3b020f72dcfd761f583424f6dc6f184206b0291ebc0906a3`，直通 AC、generated-auto-av、手写 0。入口 42 通过，用其直接跑完整生成器 27.781 s 退出 70，MN-COLL-TRAP code=22，live=0，无报告和 ABC，保留首红。直通与 hosted 额度不同，现有证据不判具体触发分支。
+- 按 1515 路径一重新准入前代种子 `d0322cf68e806fb04f0b744d579da8e97b8b13cbf4900db6144b6c83c3478124`，副本重验 ARM64、generated-auto-av 和 AV 42，compile_auto_project 取 Linux、app、mir、2^41 WU、2×10^9 步与 900 s 原上限。按 1520 r2 的两包 runtime-dev 配方另制 target/index-runtime（2.112 s，Collections `965cef5701dee4595575ad1a8e98148ff66395fc15d380494d05cadfd5b6e129`），与直通 AC 原库分开。仅低优先级制备，尚无候选或性能结论。
+
 ## 10. 待澄清事项
 
 - 实施负责人于 T-01 核真实文本顺序、长表阈值、List 上限与额外开销。无法支持单一因素或维持资源等价时，先停止候选并交具名证据。
