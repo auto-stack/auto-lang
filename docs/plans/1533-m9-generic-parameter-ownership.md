@@ -1,11 +1,11 @@
 ---
 plan_id: PLAN-1533
-status: execution_done
+status: executing
 feature_name: m9-generic-parameter-ownership
 author: [Codex]
 created_at: 2026-12-30
 updated_at: 2026-12-30
-plan_revision: 3
+plan_revision: 4
 priority: P1
 milestone: v0.6-M9
 depends_on: [PLAN-1532]
@@ -13,7 +13,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-ac/aac-instantiation-and-cte, auto-ac/aac-complete-semantics]
-current_step: 5
+current_step: 1
 total_steps: 7
 ---
 
@@ -74,7 +74,7 @@ cargo test --offline --locked -p ace-aac-gen1-conformance --features spark-integ
 |---|---|---|
 | V-01 | 1528 最小例及八组对照。只读版重解析无移动，ABC 形参及首槽均为同记录的 RecordView，连续两次传同一主调槽，无重建，均得 42。显式模式恰一次，合法消费用拥有槽，不能在重解析报语法错。裸实参重复消费按 §10 处理。 | AC-01 |
 | V-02 | [1364 原文](../../crates/auto-lang/test/cases/language/15_generics/record-templates.case.ad#L1043)保留末尾 LF。两实例三调用，首尾同键，孤立调用得 42、43，原文守卫得 42。只移位三处 +1、键不变。只改体返回 0，只改签名返回 42，各改对应版本及两个完整键。撤销 Beta 的 First 后 `resolve/source.instances-bound`，无新成功表、ABC、ELF 或执行。恢复与干净重算一致。无模板例得 42 且无实例表。 | AC-02 |
-| V-03 | 同文件 1088 的 `local-generic-alias-explicit`、`generic-record-nested-from-parameter`、`generic-record-owner` 分别保住记录返回、字段存入和含 Str 的只读访问，均得 42。追加同一函数一槽读、一槽消费，换槽和局部同名后仍按原绑定。核 [1088 文本和列表](../../crates/auto-lang/test/cases/language/15_generics/spec-methods.case.ad#L846) 得 4、42，[枚举拥有载荷](../../crates/auto-lang/test/cases/language/15_generics/spec-methods.case.ad#L2713)得 4。 | AC-01、AC-02 |
+| V-03 | 同文件 1088 的 `local-generic-alias-explicit`、`generic-record-nested-from-parameter`、`generic-record-owner` 分别保住记录返回、字段存入和含 Str 的只读访问，均得 42。追加同一函数一槽读、一槽消费，换槽和局部同名后仍按原绑定。补只读借入经局部初始化、赋值和已有字段写回的正反例。核 [1088 文本和列表](../../crates/auto-lang/test/cases/language/15_generics/spec-methods.case.ad#L846) 得 4、42，[枚举拥有载荷](../../crates/auto-lang/test/cases/language/15_generics/spec-methods.case.ad#L2713)得 4。 | AC-01、AC-02 |
 | V-04 | [1145 的 620/630](../../crates/auto-lang/test/cases/language/12_ownership/borrows-moves.case.ad#L4278) 纯数据记录显式 `.move` 均拒 `verify/mir.ownership-required`。[1346](../../crates/auto-lang/test/cases/language/07_collections/array-type-syntax.case.ad#L398) 资源记录一次合法得 2，转移后再读拒 `verify/mir.use-after-move`。加可等价实例化的泛型对照，错误在执行前拒绝。 | AC-01、AC-02 |
 | V-05 | 用改前故障、错换首尾键、伪造视图槽或拒绝后沿用旧表验证断言灵敏度。重开与全新目录对照，不声称缓存命中。核无 RACE 回落，合法 AAV 零存活，原生结果独立核，清理计数按可见范围记录。 | AC-02、AC-03 |
 
@@ -92,10 +92,10 @@ cargo test --offline --locked -p ace-aac-gen1-conformance --features spark-integ
 确认后从最新已核 `master` 建 `~/autostack/.wt/lang-1533/auto-lang`，分支 `plan-1533-dev`，登记 P 的 owner、用途与在途状态。专树不建链接，主检出仅簿记。
 
 - [x] T-01 work · 接 1532。核基面、1528 冻结输入和工具，按 §6 复现 V-01/02 的改前差异并核 §10，AC-01。
-- [x] T-02 work · 接 T-01。在 `tests/m9/product/1533/` 新增 `replay.py` 及所需专测，贯通展开、重解析、工作表与实际 ABC，验证 V-01/05 能检错，AC-01/02。
-- [x] T-03 work · 接 T-02。修正 `aac/semantics/instances/instances_expand.at` 的 `concrete_fn_text` 和必要的同目录判定，复验 V-01/03/04，AC-01。
-- [x] T-04 work · 接 T-03。补齐 V-02/05 编辑、恢复、同源对照与跨层交接，核 D-1528-01，AC-02。
-- [x] T-05 work · 接 T-04。实跑 §6 及共同门禁，提交并冻结，§9 记录逐项结果和限制，AC-01/02。
+- [ ] T-02 work · 接 T-01。在 `tests/m9/product/1533/` 新增 `replay.py` 及所需专测，贯通展开、重解析、工作表与实际 ABC，验证 V-01/05 能检错，AC-01/02。
+- [ ] T-03 work · 接 T-02。修正 `aac/semantics/instances/instances_expand.at` 的 `concrete_fn_text` 和必要的同目录判定，复验 V-01/03/04，AC-01。
+- [ ] T-04 work · 接 T-03。补齐 V-02/05 编辑、恢复、同源对照与跨层交接，核 D-1528-01，AC-02。
+- [ ] T-05 work · 接 T-04。实跑 §6 及共同门禁，提交并冻结，§9 记录逐项结果和限制，AC-01/02。
 - [ ] T-06 review · 接 T-05。停写，在原树独立复核 AC-03，核定规范影响与交接版本。
 - [ ] T-07 merge · 接 T-06。按共同门禁完成 AC-04，交 1534、1538，归档并经守卫清理专树和材料，核终态。
 
@@ -160,6 +160,8 @@ cargo test --offline --locked -p ace-aac-gen1-conformance --features spark-integ
 **T-05 完成。** Gen3 编译器/Boot 1347.83/1394.21 s，CL 三代 246.468437/341.799194/341.558150 s，制备总 2680.107 s，`m7-c1-receipt.json` SHA-256 `815c0e75af98f9081d22ff04bb18064f7f6eddcaf442f2b6523b20349dead691`。两份 ELF 和对应 ABC 分别 `cmp` Gen2/3 相同，Boot ELF SHA-256 `8b3f9f67f2d3974804865b58242b4edeb39fa235abb172a378c2210db02ca577`，Compiler/Boot ABC 分别为 `8d59d709626a206abf44e44259c8818aa14c89d211e5196d85b0497c545509f2`、`d14b93f0853d2b2ba96d34e0fb1423ad73c3b5d33443d35c05c86c9b661c65ac`。迁移 12/12。每代 821 行，752 实跑，0 复用，646 PASS、4 既有 FAIL（1084）、102 named_gap、69 无配对，三代 14 字段逐行同一。与 1509 相比只有前述四处阶段 mir → verify，1089 两处恢复 PASS。AMP 57、宏 26、1338 合计 21。Spark 142 请求中 8 源拒、133 返回、1 观察拒绝，含宽退出。已核顶层收据及 frontend、三代行表汇总、AMP 收据摘要。Gen1 日常组的 13 个原忽略为 Windows PE 11、显式 Spark 链接 1 和需已准入镜像的 gen-next 探针 1。排除项未计通过。
 
 - `cargo t ace-aac-syntax ace-aac-gen1 ace-aac-bridge` 以 final06 的 prepared.json 执行。列出 123、实跑 110、通过 110。各组 13/84/13，墙钟 2.600/15.534/1.135 s，nextest 1.693/11.001/0.189 s，驱动 19.303 s，整命令 19.809 s。驱动未单列清理时间。冻结后进入独审。
+
+**r3 T-06 第一轮独审未通过。** `2cd6ac8c49` [独审报告](../reviews/plan-1533.md) 的 F-01 复现普通记录局部初始化、赋值及写入已有字段后原生拒绝，资源记录可经局部错误转交。重开 T-02～05，r4 通过 1535 共享 HIR 物化位置修复并补同版用例，复审通过前不交接。
 
 ## 10. 待澄清事项
 
