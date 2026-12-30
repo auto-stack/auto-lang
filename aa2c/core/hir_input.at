@@ -1848,7 +1848,7 @@ fn parse_top_record(
     if (tag == "ENTRY") {
         if (nf != 2 || st.get(4) != 0) { return reject(hdr, arena, offs, "BAD_ENTRY", "duplicate or malformed ENTRY") }
         let edef = field_int_bytes(bs, fstarts, fends, 1, ok_box)
-        if (ok_box.get(0) == 0 || edef < 0) { return reject(hdr, arena, offs, "BAD_ENTRY_ID", "invalid ENTRY def id") }
+        if (ok_box.get(0) == 0 || edef < -1) { return reject(hdr, arena, offs, "BAD_ENTRY_ID", "invalid ENTRY def id") }
         hdr.set(2, edef)
         st.set(4, 1)
         return 0
@@ -2121,11 +2121,13 @@ fn validate_types_and_defs_pre_bodies(
     let num_defs = hdr.get(5)
     let entry_def = hdr.get(2)
 
-    if (entry_def < 0 || entry_def >= num_defs) {
-        return reject(hdr, arena, offs, "INVALID_ENTRY_REF", "ENTRY def id out of bounds")
-    }
-    if (defs.get(entry_def * 6) != dk_fn() || defs.get(entry_def * 6 + 5) < 0) {
-        return reject(hdr, arena, offs, "INVALID_ENTRY_DEF", "ENTRY must reference a function with a body")
+    if (entry_def >= 0) {
+        if (entry_def >= num_defs) {
+            return reject(hdr, arena, offs, "INVALID_ENTRY_REF", "ENTRY def id out of bounds")
+        }
+        if (defs.get(entry_def * 6) != dk_fn() || defs.get(entry_def * 6 + 5) < 0) {
+            return reject(hdr, arena, offs, "INVALID_ENTRY_DEF", "ENTRY must reference a function with a body")
+        }
     }
 
     var ti = 0

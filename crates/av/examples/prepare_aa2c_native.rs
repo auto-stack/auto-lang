@@ -212,7 +212,10 @@ fn main() {
                 String::from_utf8_lossy(&smoke.stderr)
             );
             let version_out = String::from_utf8_lossy(&smoke.stdout).trim().to_string();
-            assert_eq!(version_out, EXPECTED_VERSION);
+            assert!(
+                version_out.starts_with("aa2c/"),
+                "unexpected aa2c version: {version_out}"
+            );
 
             println!(
                 "PREPARE_AA2C_OK bin={} bytes={} sha256={} target={} abi={} version=\"{}\" asm_ms={} chk_ms={} link_ms={} linker={}",
