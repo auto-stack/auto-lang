@@ -5,9 +5,9 @@ feature_name: aace-hello
 author: [Codex]
 created_at: 2026-12-30
 updated_at: 2026-12-30
-plan_revision: 2
-current_step: 6
-total_steps: 6
+plan_revision: 3
+current_step: 10
+total_steps: 10
 depends_on: []
 supersedes_spec_components: []
 new_spec_components: []
@@ -60,6 +60,11 @@ Windows x64，M7 profile-age-package，M8 Windows SDK，Python 3，Auto，AutoUI
 - [x] T-05 在 T-04 后执行 V-05，关联 13 帧证据。
 - [x] T-06 在窗口验证后执行 V-06，回写路线和本机报告。
 
+- [x] T-07 抽取共享 AGE 前端，比较 AAV 与编译入口原文树，核对主题依赖和组件表示。
+- [x] T-08 从受检组件构建 AAC 原生对象和 AA2R Rust，分别链接原生窗口。
+- [x] T-09 隔离所有开发工具，对两张窗口分别重放相同交互，核对三路结果。
+- [x] T-10 对比变体和首个诊断，记录验证边界，再判断 Calc 试点前提。
+
 ## 9. 复审记录
 stage: new · LOCAL-LANG-AACE-HELLO r1 · outcome: pass · next: work。用户已授权本地验证。
 
@@ -88,6 +93,24 @@ stage: work · outcome: pass · next: review。仅本地试点验收，未做独
 [本机复现与证据](D:/autostack/plan-artifacts/fix-aace-hello/direct/验证报告.md) · [窗口轨迹](D:/autostack/plan-artifacts/fix-aace-hello/direct/counter/clicks.json) · [原生首败](D:/autostack/plan-artifacts/fix-aace-hello/direct/native/)。
 
 stage: work · revision: 2 · next: review。未合入、未上传，未更改 Cranelift。
+
+### 2026-12-30 · r3 原生窗口
+
+用户授权在本地继续，基线 auto-lang `cce0745933`，auto-ui `ba6647c94`，复用 r2 同组工作树。不修改应用和 Cranelift，不上传。三路都需直接以同一份组件为输入，并通过真实窗口验证，再进入 Calc。
+
+#### r3 设计与证据
+
+共用 `aac/source/ui_frontend.at`。单独编译的 `ui-frontend.exe` 输入清单不含 AAV。语言侧 `scripts/aace_ui_hir.py` 与 UI 侧 `aace_view.py`、`aace_ui_package.py` 将字段、字面量、插值、赋值、事件、主题依赖、标题和视图结构写入带源码位置的 `aace.ui.component/1`。这个表示属于桌面驱动层。AAV 继续在进程里求值，窗口桥接器用同一表示校验。默认 SDK 仍保留 r2 记录的普通项目处理行为。
+
+- T-07 两个原始组件的 AAV、独立解析器 AST 逐字节一致。三个入口的组件表示一致。官方主题发布清单及 pac.at 依赖在构建前核对。原生构建提前展开主题，程序只读取嵌入的数据。
+- T-08 两路从同一组件表示派生相同标量编译单元。AAC 以受检函数标识映射到真实 COFF，链接 `ui.lib`。AA2R 使用实际发射的 Rust 模块。模型以整数、布尔和静态字符串编号表示，文本组装、事件路由与窗口由生成的 Rust 和 AutoUI 宿主实现。编译单元附带 SDK 要求的进程入口，该入口不进入窗口。首次样本有 3 个函数，Counter 有 13 个。未修改 Cranelift，未把原始组件直接交给普通 M8 CLI 后宣称成功。
+- T-09 Windows x64 三路真实窗口的 Hello 截图一致。Counter 各自 9 次渲染按钮 press 和 3 次定向窗口按键。比较全部 13 帧模型、视图、按钮事件、主题和 PNG，逐帧一致。4 个原生 EXE 各复制到独立目录，PATH 仅 System32，窗口 PID 等于 EXE PID，Windows 作业限制及记账均为 1 个进程。物理指针测试受焦点与鼠标变化中止，未据此宣称屏幕坐标点击通过。改用 AutoUI 窗口测试协议按渲染时控件标识触发按钮。初次测试有 10.73 秒与 10.09 秒超时，固定树只查询一次控件 ID 后重测为 7.493、8.027、6.835 秒。
+- T-10 独立变体改字段名、初值、步长与中文文案。两个后端的真窗均从“合计 7”变为“合计 10”，PNG 一致。`test_aace_ui.py` 3 项，`test_aace_ui_codegen.py` 3 项，`test_aace_ui_package.py` 11 项，`test_aace_component.py` 6 项，`test_aace_hello.py` 17 项通过。首次原生入口的测试脚本因焦点丢失清理超过 10 秒，缩短失败清理并在启动失败时关闭自己的窗口。`check_aace_matrix.py` 可复核三路证据。
+- Calc 2.1.1 首次试验只读。完整入口两次分别在共享前端和 AAV 超过 8 秒，未生成可用应用。将导入和样式原句、带参消息和条件视图最小对照分别验证。生成式语法树已有对应节点，静态组件层尚不支持这些节点。下一步先对完整解析做耗时定位，再扩展多模块依赖、样式、带参消息、控制流和视图。未做 Calc 原生版性能比较。
+
+[本机报告与复现命令](D:/autostack/plan-artifacts/fix-aace-hello/native/验证报告.md) · [三路核对](D:/autostack/plan-artifacts/fix-aace-hello/native/matrix.json) · [原生程序](D:/autostack/plan-artifacts/fix-aace-hello/native/Release/) · [Calc 诊断](D:/autostack/plan-artifacts/fix-aace-hello/native/calc-input/view-diagnostics.json)
+
+stage: work · revision: 3 · next: review。分支保留在本地，未合入或上传。
 
 ## 10. 待澄清事项
 正式取号、跨平台及纳入默认入口后置。Hello 的 AV 结果不用于认定 Calc、通用 UI 或 Release 性能已通过。

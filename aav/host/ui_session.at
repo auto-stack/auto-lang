@@ -1,18 +1,10 @@
-// The generated age-package frontend supplies byte ranges and declaration roles.
-// A UI session owns the source, evaluated model and the last committed frame.
+// The UI session owns the evaluated model and the last committed frame.
+use app.ui_frontend.parse_ui
+use app.ui_frontend.write_stdout
 use app.paged.paged_new
 use app.paged.paged_get
 use app.paged.paged_len
-use app.aace_frontend_rt.rt_str_to_paged_bytes
-use app.aace_frontend_rt.paged_to_host_checked
-use app.semantic_frontend.frontend_id
-use app.semantic_frontend.frontend_grammar_name
-use app.semantic_frontend.frontend_observe_semantic_source
-use app.semantic_frontend.frontend_ast_canonical
-use app.semantic_frontend.frontend_render_diagnostics
-use std.file.read_text
 use std.conv.from_int
-use app.paged.paged_push
 use app.semantic_frontend.frontend_ast_stride
 use app.semantic_frontend.frontend_ast_parent
 use app.semantic_frontend.frontend_ast_field
@@ -26,51 +18,6 @@ use app.ui_eval.ui_not
 use std.bytes.decode_utf8
 use std.conv.to_int
 use std.text.split
-
-fn write_stdout(text Str) int {
-    let h = io_stdout()
-    if (h < 0) { return -1 }
-    var off = 0
-    var rem = text.len_bytes()
-    for (rem > 0) {
-        let w = io_write_some_slice(h, text, off, rem)
-        if (w <= 0) { break }
-        off = off + w
-        rem = rem - w
-    }
-    return 0
-}
-
-// Keep one byte per input byte. The generated lexer knows quoted literals.
-// All AST slices and template evaluation use the original source exclusively.
-fn lexical_bytes(src List<List<int>>, dst List<List<int>>) bool {
-    var i = 0
-    var quote = 0
-    var comment = false
-    var escaped = false
-    for (i < paged_len(src)) {
-        let c = paged_get(src, i)
-        var b = c
-        if (comment) {
-            if (c == 10) { comment = false }
-        } else if (quote != 0) {
-            if (escaped) { escaped = false }
-            else if (c == 92) { escaped = true }
-            else if (c == quote) {
-                if (quote == 96) { b = 34 }
-                quote = 0
-            } else if (quote == 96 && c == 34) { return false }
-        } else if (c == 47 && i + 1 < paged_len(src) && paged_get(src, i + 1) == 47) {
-            comment = true
-        } else if (c == 96 || c == 34 || c == 39) {
-            quote = c
-            if (c == 96) { b = 34 }
-        }
-        let _p = paged_push(dst, b)
-        i = i + 1
-    }
-    return quote == 0
-}
 
 fn ui_decode(data List<int>) Str {
     let result = decode_utf8(data)
@@ -391,25 +338,11 @@ fn ui_session(parent List<int>, kinds List<Str>, roles List<Str>, words List<Str
 }
 
 pub fn run_ui(path Str, live bool) int {
-    let author = read_text(path)
     var pg = List<int>.new()
-    var meta = List<int>.new()
-    meta.push(0)
-    var trees = paged_new()
-    var edges = paged_new()
-    var decls = paged_new()
     var rows = paged_new()
-    var diags = paged_new()
-    var caps = paged_new()
-    if (author.len_bytes() == 0) { return ui_fail("missing or empty source") }
-    let input = rt_str_to_paged_bytes(author)
     var src = paged_new()
-    let _n = paged_to_host_checked(input, src)
-    var lexical = paged_new()
-    if (!lexical_bytes(src, lexical)) { return ui_fail("parser diagnostics: invalid quoted literal") }
-    let rc = frontend_observe_semantic_source(pg, 0, lexical, 0, 0, meta, trees, edges, decls, rows, diags, caps)
-    let diagnostics = frontend_render_diagnostics(diags)
-    if (rc <= 0 || diagnostics.len() > 0) { return ui_fail("parser diagnostics: " + diagnostics) }
+    let rc = parse_ui(path, pg, src, rows, live)
+    if (rc <= 0) { return 3 }
     var parent = List<int>.new()
     var kinds = List<Str>.new()
     var roles = List<Str>.new()
@@ -432,12 +365,6 @@ pub fn run_ui(path Str, live bool) int {
         }
         words.push(ui_decode(data))
         i = i + 1
-    }
-    // The renderer needs the view tree only once. Subsequent frames
-    // carry the evaluated fields and text for that fixed tree.
-    if (live) {
-        let report = "FRONTEND=" + frontend_id() + "\nGRAMMAR=" + frontend_grammar_name() + "\nRC=" + from_int(rc) + "\nDIAGS\nAST\n" + frontend_ast_canonical(rows)
-        let _status = write_stdout(report + "END_AST\n")
     }
     return ui_session(parent, kinds, roles, words, live)
 }
