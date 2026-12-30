@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1533
-status: execution_done
+status: reviewed
 feature_name: m9-generic-parameter-ownership
 author: [Codex]
 created_at: 2026-12-30
@@ -9,11 +9,11 @@ plan_revision: 5
 priority: P1
 milestone: v0.6-M9
 depends_on: [PLAN-1532]
-supersedes_spec_components: []
+supersedes_spec_components: [docs/specs/auto-ac/aac-instantiation-and-cte.md]
 new_spec_components: []
 touched_goals: []
 affects: [auto-ac/aac-instantiation-and-cte, auto-ac/aac-complete-semantics]
-current_step: 5
+current_step: 6
 total_steps: 7
 ---
 
@@ -96,7 +96,7 @@ cargo test --offline --locked -p ace-aac-gen1-conformance --features spark-integ
 - [x] T-03 work · 接 T-02。修正 `aac/semantics/instances/instances_expand.at` 的 `concrete_fn_text` 和必要的同目录判定，复验 V-01/03/04，AC-01。
 - [x] T-04 work · 接 T-03。补齐 V-02/05 编辑、恢复、同源对照与跨层交接，核 D-1528-01，AC-02。
 - [x] T-05 work · 接 T-04。实跑 §6 及共同门禁，提交并冻结，§9 记录逐项结果和限制，AC-01/02。
-- [ ] T-06 review · 接 T-05。停写，在原树独立复核 AC-03，核定规范影响与交接版本。
+- [x] T-06 review · 接 T-05。停写，在原树独立复核 AC-03，核定规范影响与交接版本。
 - [ ] T-07 merge · 接 T-06。按共同门禁完成 AC-04，交 1534、1538，归档并经守卫清理专树和材料，核终态。
 
 ## 9. 复审记录
@@ -200,6 +200,8 @@ cargo test --offline --locked -p ace-aac-gen1-conformance --features spark-integ
 - Gen1 发布版 98.97 s，Gen2 编译器及 Boot 285.78/296.93 s。追踪器 trace10 构建、制备及编译 2.912/41.399/30.303 s。独立两模式 38.768/71.261 s。两份清单 SHA-256 `7137c872943ea0e4d61c0e00d7c8367980df474ce72f73e141f3849617f8c16c` / `2850dc934855d755483407e2d3514d0a83dbf5534445fb38696cdffb8489cf6b`。各 55 项 + 5 反控（6.679/6.074 s），各 44 变体（7.544/7.411 s）。M7 闭包 123.201 s，Spark 5/5，内测 7.85 s、整命令 12.447 s。固定三组制备 13.444 s。
 
 **2026-12-31 · T-05 冻结 `0e106df3563c0ca53460045f04d968ab8d63e4bb`。** 三代制备整命令 2621.603 s，Gen3 编译器和 Boot 1365.65/1413.30 s。收据 `$P/v11/m7-c1/m7-c1-receipt.json` SHA-256 `b5fbb581fdce85b57dac39e6856efe21d4369c64a2b05eeed07594fe204fde22`。每代 821 行、14 字段一致，752 实跑、复用 0，646 通过、102 具名缺口、1084 既有 4 失败，另 69 未配对。对 1509 只有 1346、1086、1145 两项共四条诊断从 mir 提前至 verify。12 个探针、AMP 57+26、1338 8+7+6 通过。Gen2/3 编译器与 Boot 的 ELF 及 ABC 各自逐字一致，两棵树一致。Boot SHA-256 `f5dbc824b0545172c3a6496c78a240b14e2e70329515142c2f1949ba3143302b`。固定组 `$P/final09-run.log` 直接复用同树制备，build/list 与清理未分项的按完整墙钟计。语法、Gen1、桥 13/84/13，123 项中通过 110，条件排除 13，无新增失败。驱动 19.456 s、整命令 19.969 s。AC-01/02 转独审，T-07 未始。
+
+**2026-12-31 · T-06 · stage: review · r5 · pass。** [第三轮独审](../reviews/plan-1533.md#round3) `62c6fb6757` 核 `0e106df356` 相对 `7dbd22d6c6` 的 AC-01～03、SD-01 与 D-1528-01。55+5 复验 5.916 s、44 变体 7.040 s，另 38 例中 21 对合法、14 对拒绝、3 已知差异不计通过。原两轮阻断已闭合。1535 仍有共享层修复，须在新联合候选重验并更新独审结论，未准合入。
 
 ## 10. 待澄清事项
 
