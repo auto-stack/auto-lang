@@ -8689,3 +8689,20 @@ fn main() int { let v = A { n: 21 }; let p = P(v); return v.n + p.a.n }
 ```
 
 由 AAC 记录构造与 AV 负责人核普通局部值写入字段时的复制和消费规则。关闭需在同一候选复核原例和两个对照、含资源字段与显式移交，合法输入两端一致，非法复用在执行前拒绝。此项不计入泛型形参修复的通过数。
+
+## D-1535-04 · 异常保护下的可变调用写回在两个 SDK 后端未执行（OPEN，2026-12-31）
+
+[1535](1535-m9-borrow-move-consistency.md) 二审补测。不同于 1338 原清理例，这里需同时支持带返回值的写回与异常清理。[具体源码](../../tests/m9/product/1535/regression.py) 的 `try-left`、`try-right` 仅交换读与写两个实参。1510 原包检查 `hir.mutability`，运行和构建 `hir.unsupported`。二审候选虽通过检查，AAV 均于第 29 步 TRAP，原生均拒绝 `bridge.capability`。it21 调试版同一 ABC 的 Rust AV 已从 42/42 改正为 40/42，AAV 分别第 31、29 步 TRAP，原生桥仍拒绝。不得用 Rust AV 的值为 SDK 签收。
+
+由 AAV 与 SDK 桥负责人复验两种顺序、异常退出、移回与清理。关闭需同源两端 40/42、拒绝无产物，检查异常路径没有重放或重复释放。
+
+## D-1535-05 · 合并运算符的资源查询在改写前报告未解类型（OPEN，2026-12-31）
+
+```auto
+type C { n int }
+fn tick(mut c C) int { c.n = 2; return 40 }
+fn sum(a int,b int) int { return a + b }
+fn main() int { var c = C(0); let x = Some(5); let y = x ?? tick(c.mut); return y + c.n }
+```
+
+1510 原包与 [1535](1535-m9-borrow-move-consistency.md) 二审版的资源查询都报 `type.unresolved 157..173`。it21 的 check clean，AAV 与原生从 7 修正为 5，资源查询仍拒绝。由 AAC 原文类型与查询负责人核 `Some` 推断和回传。在当前及嵌套形式分别核左右分支、检查成功的原始绑定与代次、改写后失败不签发成功事实后关闭。
