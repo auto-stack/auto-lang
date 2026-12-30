@@ -309,7 +309,7 @@ Gen 表示一次构建中的代次。首次种子可以来自 RAC 工具链，�
 
 2026-12-30 · **迁移提案**。按[实现分工](#ace-impl)和 [Design 85](85-aace-native-optimization.md)安排新增优化。当前产品默认和切换授权不变。交付顺序见[双轨路线](strategy/v06-m9-m13-delivery-roadmap.md#desktop-parity)，界面侧见 [AutoUI 桌面契约](../../../auto-ui/docs/design/autoui/m3-linux-runtime-and-delivery.md#desktop-parity)。
 
-**先判清是谁编译了应用。** 每次构建分别记录实现、编译方式和宿主。下表只描述 Calendar、Edit、Jade 全量桌面源码，Calc 用作更小的起步样本。现有 [M8 应用模型](../guides/m8-ui-host-and-apps-candidate.md)、Windows SDK、组件检查、无头生成和真窗 AV 样例均保留各自证据范围。
+**先判清是谁编译了应用。** 每次构建分别记录实现、编译方式和宿主。下表只描述 Calendar、Edit、Jade 全量桌面源码，先用 [Hello](../plans/local-aace-hello.md) 验 AV 的界面求值和显示，再验两条原生路径，最后扩展到 Calc。现有 [M8 应用模型](../guides/m8-ui-host-and-apps-candidate.md)、Windows SDK、组件检查、无头生成和真窗 AV 样例均保留各自证据范围。
 
 | 实现 | AC 原生编译 | A2R 转 Rust 后编译 |
 |---|---|---|
