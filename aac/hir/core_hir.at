@@ -3691,6 +3691,10 @@ fn lower_place_write(pg List<int>, ast List<List<int>>, links List<List<int>>, s
     var value = paged_get(expression_ids, value_node)
     if (value < 0) { value = descendant_expression(links, expression_ids, value_node) }
     if (value < 0) { return hir_unsupported() }
+    // Field and indexed stores own their RHS even when its type matches
+    // a borrowed parameter. Copy plain data before emitting the store.
+    value = materialize_record_param(pg, ast, links, records, exprs, expr_pos, args, value, owner, value_node, fuel, deadline)
+    if (value < 0) { return value }
     let read_row = count * 40 + stmt * 48
     let get_row = read_row + 1
     let combined_row = read_row + 2
@@ -3889,6 +3893,7 @@ fn lower_block_prefix(pg List<int>, ast List<List<int>>, links List<List<int>>, 
             let place_form = kind(pg, ast, stmt)
             if (place_form == "index-assign-stmt" || place_form == "place-assign-stmt" || place_form == "path-assign-stmt") {
                 let written = lower_place_write(pg, ast, links, src, declarations, uses, expression_ids, facts, records, stmt, body, owner, exprs, expr_pos, args, statements, fuel, deadline)
+                if (written == resource_transfer_required()) { return failed(errors, child_with_role(pg, ast, links, stmt, "value"), written) }
                 if (written != 0) { return failed(errors, stmt, written) }
                 child = next_sibling(links, child)
                 continue
@@ -3958,6 +3963,12 @@ fn lower_block_prefix(pg List<int>, ast List<List<int>>, links List<List<int>>, 
             if (evaluated < 0) {
                 if (value < 0 || paged_get(expression_ids, value) < 0) { return failed(errors, stmt, hir_unsupported()) }
                 evaluated = paged_get(expression_ids, value)
+            }
+            // A local or cell owns its stored value. Materialize at the
+            // binding, before a subsequent read loses parameter identity.
+            if (value >= 0) {
+                evaluated = materialize_record_param(pg, ast, links, records, exprs, expr_pos, args, evaluated, owner, value, fuel, deadline)
+                if (evaluated < 0) { return failed(errors, value, evaluated) }
             }
             // Read the target's lane while `local` still names its declaration.
             let wanted = paged_get(facts, local)
@@ -6368,6 +6379,7 @@ fn lower_core(pg List<int>, ast List<List<int>>, links List<List<int>>, src List
             }
             if (entry >= 0 && (kind_is(pg, ast, entry, "index-assign-stmt") || kind_is(pg, ast, entry, "place-assign-stmt") || kind_is(pg, ast, entry, "path-assign-stmt"))) {
                 let written = lower_place_write(pg, ast, links, src, declarations, uses, expressions, facts, records, entry, script, script, exprs, expr_pos, args, statements, fuel, deadline)
+                if (written == resource_transfer_required()) { return failed(errors, child_with_role(pg, ast, links, entry, "value"), written) }
                 if (written != 0) { return failed(errors, entry, written) }
             }
             if (entry >= 0 && kind_is(pg, ast, entry, "for-range-stmt")) {
