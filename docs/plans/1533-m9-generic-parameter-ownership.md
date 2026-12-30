@@ -13,7 +13,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-ac/aac-instantiation-and-cte, auto-ac/aac-complete-semantics]
-current_step: 1
+current_step: 4
 total_steps: 7
 ---
 
@@ -92,9 +92,9 @@ cargo test --offline --locked -p ace-aac-gen1-conformance --features spark-integ
 确认后从最新已核 `master` 建 `~/autostack/.wt/lang-1533/auto-lang`，分支 `plan-1533-dev`，登记 P 的 owner、用途与在途状态。专树不建链接，主检出仅簿记。
 
 - [x] T-01 work · 接 1532。核基面、1528 冻结输入和工具，按 §6 复现 V-01/02 的改前差异并核 §10，AC-01。
-- [ ] T-02 work · 接 T-01。在 `tests/m9/product/1533/` 新增 `replay.py` 及所需专测，贯通展开、重解析、工作表与实际 ABC，验证 V-01/05 能检错，AC-01/02。
-- [ ] T-03 work · 接 T-02。修正 `aac/semantics/instances/instances_expand.at` 的 `concrete_fn_text` 和必要的同目录判定，复验 V-01/03/04，AC-01。
-- [ ] T-04 work · 接 T-03。补齐 V-02/05 编辑、恢复、同源对照与跨层交接，核 D-1528-01，AC-02。
+- [x] T-02 work · 接 T-01。在 `tests/m9/product/1533/` 新增 `replay.py` 及所需专测，贯通展开、重解析、工作表与实际 ABC，验证 V-01/05 能检错，AC-01/02。
+- [x] T-03 work · 接 T-02。修正 `aac/semantics/instances/instances_expand.at` 的 `concrete_fn_text` 和必要的同目录判定，复验 V-01/03/04，AC-01。
+- [x] T-04 work · 接 T-03。补齐 V-02/05 编辑、恢复、同源对照与跨层交接，核 D-1528-01，AC-02。
 - [ ] T-05 work · 接 T-04。实跑 §6 及共同门禁，提交并冻结，§9 记录逐项结果和限制，AC-01/02。
 - [ ] T-06 review · 接 T-05。停写，在原树独立复核 AC-03，核定规范影响与交接版本。
 - [ ] T-07 merge · 接 T-06。按共同门禁完成 AC-04，交 1534、1538，归档并经守卫清理专树和材料，核终态。
@@ -162,6 +162,15 @@ cargo test --offline --locked -p ace-aac-gen1-conformance --features spark-integ
 - `cargo t ace-aac-syntax ace-aac-gen1 ace-aac-bridge` 以 final06 的 prepared.json 执行。列出 123、实跑 110、通过 110。各组 13/84/13，墙钟 2.600/15.534/1.135 s，nextest 1.693/11.001/0.189 s，驱动 19.303 s，整命令 19.809 s。驱动未单列清理时间。冻结后进入独审。
 
 **r3 T-06 第一轮独审未通过。** `2cd6ac8c49` [独审报告](../reviews/plan-1533.md) 的 F-01 复现普通记录局部初始化、赋值及写入已有字段后原生拒绝，资源记录可经局部错误转交。重开 T-02～05，r4 通过 1535 共享 HIR 物化位置修复并补同版用例，复审通过前不交接。
+
+### r4 首轮复审修复及联合重验
+
+**T-02～04。** 以 1535 修复的共享 HIR 转存路径重验 F-01。原树补 `5ead387271`，同步后为 `a9214f4135`，复审记录由 `2cd6ac8c49` 等价移至 `89b1aaa189`。range-diff 及前后二进制差异一致。原五条反控不变，增六项普通记录、五项资源记录拒绝及显式移动后局部返回。普通记录核原形参视图、原槽及双端 42。资源记录拒绝指向实例展开后转存右侧的 x，不发布 ABC 或 ELF。显式移交后可通过局部返回 42。
+
+**联合候选 v7 首败、v8 修复。** v7 两份独立制备都有 Gen1，Gen2 均报 `resource.source`，未产出 ABC。1533/1535 Gen1 100.20/98.65 秒，Gen2 编译 39.29/39.26 秒，整命令 158.066/148.138 秒，均退出 1。1533 启动前两次占用检查退出 72，确认 PID 3494997 仅为 1540 的独立制备，路径、缓存分离，错开重编译，未触碰其他任务，未执行 1520。单模块上限 524288 B，`core_hir.at` 524740 B，超 452 B。1535 在 `38bd8c2bd569cbf3fbf30f83694e11cf52da918b` 将表达式构造、记录转存与参数判断分到同目录的 core_ops、core_records，迁移函数体原样，原模块 521265 B，限制不变。依赖与 M8 隔离 2.978 秒，违例 0。1533 快进到相同提交。在各自的 `$P/v8/m7-c1`、`$P/pair07`、`$P/gen2-07` 重新制备，沿用 v6 命令和依赖，按新目录逐项重跑。两树 Gen2 编译器 SHA-256 均为 `4aa260a51149ebd12143315dc5e1b619873eec802b4e682bffc4f40ba19a8fe2`，桥及开发运行库各自制备，清单独立签验。
+
+- v8 Gen1 93.87 秒，Gen2 编译/Boot 285.60/297.96 秒。pair07 的 CLI、AAV、CLI 单测、依赖分别 0.412/10.359/0.272/3.755 秒，trace08 观察器构建、制备和编译 3.002/41.195/27.152 秒。冷建 debug/release 36.470/70.485 秒，debug 组包/验证 0.541/0.122 秒，Gen2 0.534/0.128 秒。默认入口 0.085 秒仍为 RACE。
+- `joint-08-replay` 与 `g2-07-replay` 各 55 项及 5 个反控通过，准备 0.174/0.178 秒，发现均 0.0006 秒，最慢 mixed-shadow 2.481/2.703 秒，内计 6.341/6.808 秒，整命令 6.416/6.882 秒。均退出 0。已知泛型约束及未标记推断边界维持上轮判据。
 
 ## 10. 待澄清事项
 
