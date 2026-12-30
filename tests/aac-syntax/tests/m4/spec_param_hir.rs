@@ -21,6 +21,8 @@ const SEMANTIC_TREE: &str = include_str!("../../../../aac/semantics/semantic_tre
 const BINDING_AT: &str = include_str!("../../../../aac/semantics/binding.at");
 const TYPES_AT: &str = include_str!("../../../../aac/semantics/types.at");
 const SPECS_AT: &str = include_str!("../../../../aac/semantics/specs.at");
+const NUMERIC_LITERAL_AT: &str = include_str!("../../../../aac/semantics/numeric_literal.at");
+const CORE_OPS_AT: &str = include_str!("../../../../aac/hir/core_ops.at");
 const CORE_RECORDS_AT: &str = include_str!("../../../../aac/hir/core_records.at");
 const PLATFORM_DATA_PLACEHOLDER: &str =
     "pub fn platform_name_index(name Str) int { return -1 }\npub fn platform_args_word(idx int) int { return -1 }\n";
@@ -519,6 +521,8 @@ fn main() Str {{
                 ("binding.at".into(), BINDING_AT.into()),
                 ("types.at".into(), TYPES_AT.into()),
                 ("specs.at".into(), SPECS_AT.into()),
+                ("numeric_literal.at".into(), NUMERIC_LITERAL_AT.into()),
+                ("core_ops.at".into(), CORE_OPS_AT.into()),
                 ("core_records.at".into(), CORE_RECORDS_AT.into()),
                 ("main.at".into(), main_src),
             ];
