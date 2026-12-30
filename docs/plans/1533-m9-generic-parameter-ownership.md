@@ -135,6 +135,8 @@ cargo test --offline --locked -p ace-aac-gen1-conformance --features spark-integ
 - `rustfmt --edition 2021 --check` 核 CLI 与追踪例，Python 逐件编译，`git -c core.whitespace=cr-at-eol diff --check 28cc4acaee HEAD` 通过。`core_hir.at` 与 `lower_base.at` 沿用原 CRLF。构建日志未见两处手写 Rust 文件的告警。`trace05` 生成 Rust 的 21537 项告警含 83 项可变静态引用，均在既有 `a2x_runtime.rs`，其余为生成代码命名、括号、未使用项等。
 - **撤回候选。** 1535 补查复现混合借用、隐式转移两个缺陷，另核 CLI 在拒绝能力表时会提前计一次桥接。未进 T-06。主动终止本案 `v4` 旧候选 Gen3（SIGTERM，896.07 s），不计三代通过。新候选全套重制。
 
+**T-05 续测。** `d2ea52ea9362165ccd8ab805b7f0c4272628b388` 仅在 SDK 桥工作进程启动成功后计数。新增能力表拒绝与启动失败的收据负控，另以实际存在而未在清单登记的文本库调用链接准入。`cli-06-test` 示例单测 4/4，执行 <0.01 s，总 4.084 s。两树同步 `4575a6bcc96d7a1512c47d2a24a385540242932e`。
+
 ## 10. 待澄清事项
 
 T-01 由本案与 1535 负责人用具体声明、既有所有权合同和实际调用指令核定裸实参传 `move` 形参的消费及再用规则。原生返回 42 或 AAV 中止均不能证明合法。若现有语义不能裁决，列出最小差异交语言负责人裁定，再实施依赖该决定的路径。

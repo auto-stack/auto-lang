@@ -13,7 +13,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-ac/aac-complete-semantics, auto-ac/aac-mir-lowering]
-current_step: 2
+current_step: 4
 total_steps: 7
 ---
 
@@ -98,9 +98,9 @@ cargo test --offline --locked -p ace-aac-gen1-conformance --features spark-integ
 r1 获确认后从含 1532 的最新 `master` 建 `~/autostack/.wt/lang-1535/auto-lang`、`plan-1535-dev`。登记 §6 的 P 和依赖，主检出只做簿记。各步按 §6 同号用例执行，在 §9 记实。
 
 - [x] T-01 work · 核基线、依赖和 SDK，建 §6 驱动，复现 V-01～04、06 旧结果，锁原文和预期，AC-01～03。
-- [ ] T-02 work · 接 T-01，在 binding.at、typecheck.at、resources.at 和 core_hir.at 落实整次调用检查和写权限，核 V-01、02、06，AC-01。
+- [x] T-02 work · 接 T-01，在 binding.at、typecheck.at、resources.at 和 core_hir.at 落实整次调用检查和写权限，核 V-01、02、06，AC-01。
 - [x] T-03 work · 接 T-02，在 lower_base.at、verify_base.at 补代次、清理和拒绝定位，核 V-03、04、06，AC-02。
-- [ ] T-04 work · 接 T-02、03，在 semantic_driver.at 两路接入并交出 §5 的捕获入口，核 V-01～05，AC-01～03。
+- [x] T-04 work · 接 T-02、03，在 semantic_driver.at 两路接入并交出 §5 的捕获入口，核 V-01～05，AC-01～03。
 - [ ] T-05 work · 接 T-04，重建候选跑 §6，提交用例与实现，记录交件和剩余边界，AC-01～03。
 - [ ] T-06 review · 接 T-05，停写独审冻结提交及证据，问题回原树修复再审，AC-04。
 - [ ] T-07 merge · 接 T-06，按 AC-05 复验、合回、更新规范和路线，归档后核对清理实况并结清。
@@ -157,6 +157,10 @@ r1 获确认后从含 1532 的最新 `master` 建 `~/autostack/.wt/lang-1535/aut
 **联合验收三。** `syntax03` 预制备 8.961 s，执行总 41.401 s，驱动 41.050 s。`ace-aac-syntax` 13/13（2.634 s）、`ace-aac-frontend` 167/167（37.268 s，原忽略 3）、`ace-aac-bridge` 13/13（1.112 s），1088 回归通过。原忽略为 M4 的 `v03_handwritten_delimiter_records_native`、`v01_handwritten_control_native_parity_two_file`、`v03_generated_project_native_prepared_driver`。含 Gen1 的 `final04-prep` 制备 13.231 s。`git -c core.whitespace=cr-at-eol diff --check 28cc4acaee HEAD` 通过，`core_hir.at` 与 `lower_base.at` 保留原始 CRLF。
 
 **撤回候选。** 补查 `$P/mixed06`、`mixed07` 发现不同根的可写与只读记录同传时 `104..118` 错拒 `verify.resource-unknown`。`let x = "abc".clone(); let y = x; return x.len()` 无显式 move，check clean，run 报 `mir.use-after-move 57..64`。三组逻辑表达式的非 void 写回变体两路均报 `hir.unsupported`，没有运行值，未证明短路行为。主动终止本案 `v4` 旧候选 Gen3（SIGTERM，1063.63 s），未进独审，不计三代通过。新候选全套重制。
+
+**r3 同步检查。** `4eae78ab2d` 按实参原顺序传入共享与独占记录，按声明槽生成写回字段，只写回 mut。`4575a6bcc96d7a1512c47d2a24a385540242932e` 让 verify 和跟踪按控制流核函数体槽位，去掉只查 move 标记的前置筛选。原 `c36db403f0`、`14766a9e09` 两提交 range-diff 等价，叠加 1533 宿主计数修复 `d2ea52ea93`。
+
+- `$P/slot06` 为中途驱动制备，`slot07` 为两处修复后的 debug（构建 5.668 s、冷备 32.297 s、SDK 0.498/0.126 s）。原 CLI 实测 `$P/mixed09` 不同根传参得 42，隐式移动后再读两路一致拒于 57..64。`slot07-replay` 67/67（29 合、38 拒）及 controls 总 8.086 s，`slot07-native` 16/16 总 1.131 s。含四组混合及具名反序，三组同根冲突、只读形参非法写和隐式转移拒绝。保持可复制记录、直接语句、无返回值的多参边界。T-05 使用新 CLI 及本轮双模式、三代、原生和固定组。
 
 ## 10. 待澄清事项
 
