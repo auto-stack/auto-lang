@@ -163,14 +163,15 @@ def argument_modes(case, data):
     elif case.name.startswith("mixed"):
         call, = calls
         check_call(call, ["record" if move else "view" for _, move in case.params])
-    elif case.name.startswith("1346.move-resource-record-ok") or case.name == "move-parameter-local":
+    elif (case.name.startswith("1346.move-resource-record-ok") or case.name == "move-parameter-local"
+          or (case.name.startswith("variant-") and case.name.endswith("-explicit"))):
         call, = calls
         check_call(call, ["record"])
     elif case.name == "nominal-param":
         require(len(calls) == 2 and calls[0][2][0] == calls[1][2][0], "nominal record slot")
         for call in calls:
             check_call(call, ["view"])
-    elif case.name.startswith("retained-"):
+    elif case.name.startswith(("retained-", "variant-")):
         call, = calls
         target = check_call(call, ["view"])
         pos, _, (slot,) = call
@@ -239,3 +240,11 @@ def controls(cases, out):
             callee["params"][0] = owner
         rejected(mutation, lambda: argument_modes(minimal, wire))
     return times
+
+
+def payload_span(source):
+    """Select the exact payload read within its constructor."""
+    match, = re.finditer(rb"(?:Some|Box\.Full|Ok|Err)\(\(?(x)(\.a)?(?:\.view)?\)", source)
+    # The field read is represented by the postfix step, including the dot.
+    start, end = match.span(2 if match[2] else 1)
+    return f"{start}..{end}"

@@ -9,8 +9,8 @@ import subprocess
 import sys
 from time import monotonic
 
-from cases import boundaries, edits, modes, require, transfers
-from oracle import argument_modes, controls, trace_modes, versions, worksheet
+from cases import boundaries, edits, modes, require, transfers, variants
+from oracle import argument_modes, controls, payload_span, trace_modes, versions, worksheet
 
 ROOT = Path(__file__).resolve().parents[4]
 sys.path.insert(0, str(ROOT / "scripts"))
@@ -164,17 +164,20 @@ def observe(args, case, lane):
             require(traced_abc.read_bytes() == abc, "trace does not match shipped ABC")
         else:
             require(not traced_abc.exists() and report.startswith(f"ERROR {case.expected} "), report)
-            if case.name.startswith("resource-rhs-"):
-                # The diagnostic currently uses byte positions in the expanded
-                # module. It must blame the borrowed RHS, even with y.move later.
-                expanded = (trace / "expanded").read_bytes()
-                require(expanded.count(b"= x;") == 1, "expected a single borrowed RHS")
-                start = expanded.index(b"= x;") + 2
-                span = f"{start}..{start + 1}"
-                require(report.startswith(f"ERROR {case.expected} 0 {span} verify "), report)
-                for method in ("run", "build"):
-                    diagnostic, = json.loads((out / f"{method}.out").read_bytes())["diagnostics"]
-                    require(diagnostic["location"] == f"module=0 span={span}", diagnostic)
+    if isinstance(case.expected, str) and (lane == "variants" or case.name.startswith("resource-rhs-")):
+        # Diagnostics refer to the expanded module for generic calls.
+        expanded = (trace / "expanded").read_bytes() if case.params else main.read_bytes()
+        if lane == "variants":
+            span = payload_span(expanded)
+        else:
+            require(expanded.count(b"= x;") == 1, "expected a single borrowed RHS")
+            start = expanded.index(b"= x;") + 2
+            span = f"{start}..{start + 1}"
+        if case.params:
+            require(report.startswith(f"ERROR {case.expected} 0 {span} verify "), report)
+        for method in ("run", "build"):
+            diagnostic, = json.loads((out / f"{method}.out").read_bytes())["diagnostics"]
+            require(diagnostic["location"] == f"module=0 span={span}", diagnostic)
     if (lane, case.name) in (("modes", "generic-unmarked-2"), ("clean", "base"),
                              ("clean", "missing"), ("clean", "plain")):
         # Record any preexisting diagnostic or unsupported AA2R type separately.
@@ -200,17 +203,24 @@ def main():
     parser.add_argument("--inspect", type=Path,
                         default=ROOT / "target/debug/examples/m9_1533_trace")
     parser.add_argument("--linker", type=Path, default=os.getenv("ACE_LINUX_ELF_LINKER"))
+    parser.add_argument("--variants", action="store_true", help="run the F-02 variant payload suite")
     args = parser.parse_args()
     require(args.trace and args.linker, "prepare trace and linker first")
-    require(all(p.is_absolute() for p in vars(args).values()), "absolute paths required")
+    require(all(p.is_absolute() for p in (args.cli, args.sdk, args.out, args.trace, args.inspect,
+                                          args.linker)), "absolute paths required")
     require(Path(os.environ["AUTO_PLAN_ARTIFACTS"]).resolve() in args.out.resolve().parents,
             "output outside plan")
     args.identity = identity(args)
     args.out.mkdir(parents=True)
     save(args.out / "tools.json", args.identity)
     prep = monotonic() - start
-    suites = dict(clean=list(edits()), modes=list(modes()), boundaries=list(boundaries()),
-                  transfers=list(transfers()))
+    if args.variants:
+        cases = list(variants())
+        require(len(cases) == len({c.name for c in cases}) == 44, "variant matrix changed")
+        suites = dict(variants=cases)
+    else:
+        suites = dict(clean=list(edits()), modes=list(modes()), boundaries=list(boundaries()),
+                      transfers=list(transfers()))
     discovered = monotonic() - start
     results, times = {}, {}
     # Reopening one project is strictly ordered. Other cases use disjoint
@@ -218,17 +228,19 @@ def main():
     with ThreadPoolExecutor(max_workers=7) as pool:
         jobs = {(lane, case.name): pool.submit(observe, args, case, lane)
                 for lane, cases in suites.items() for case in cases}
-        for case in suites["clean"]:
+        for case in suites.get("clean", ()):
             key = ("reopen", case.name)
             results[key], times["/".join(key)] = observe(args, case, "reopen")
         for key, job in jobs.items():
             results[key], times["/".join(key)] = job.result()
-    for case in suites["clean"]:
+    for case in suites.get("clean", ()):
         fresh = results["clean", case.name]
         for field in ("source", "abc", "worksheet", "report", "native"):
             require(results["reopen", case.name][field] == fresh[field], f"reopen {case.name}/{field}")
-    versions({c.name: results["reopen", c.name]["worksheet"] for c in suites["clean"]})
-    mutations = controls(suites["clean"] + suites["modes"], args.out)
+    mutations = {}
+    if "clean" in suites:
+        versions({c.name: results["reopen", c.name]["worksheet"] for c in suites["clean"]})
+        mutations = controls(suites["clean"] + suites["modes"], args.out)
     require(identity(args) == args.identity, "tools changed during verification")
     save(args.out / "times.json", dict(preparation=prep, discovery=discovered - prep, cases=times,
                                       controls=mutations))

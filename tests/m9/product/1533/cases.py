@@ -188,3 +188,63 @@ def transfers():
         generic = src.replace(f"{fn}(move {arg} {ty})", f"{fn}<T>(move {arg} T)")
         generic = generic.replace(f"{fn}({arg}.move)", f"{fn}<{ty}>({arg}.move)")
         yield Case(name + "-generic", generic, result, ((arg, True),))
+
+
+def variants():
+    """F-02: the payload must own its record before constructing the variant."""
+    for name, ty, ctor, other in (
+        ("option", "?A", "Some", "None"),
+        ("enum", "Box", "Box.Full", "Box.Empty"),
+        ("ok", "!A", "Ok", "Err(e)"),
+        # Use the concrete declaration for Err. A Result<int,A> annotation
+        # inside the template currently stops at type.unresolved.
+        ("err", "Result<int,A>", "Err", "Ok(e)"),
+    ):
+        for resource in (False, True):
+            field, value, read = (("tags []int", "tags: [1,2]", "tags.len()") if resource
+                                  else ("n int", "n: 21", "n"))
+            expected = "verify.ownership-required" if resource else 42
+            kind = "resource" if resource else "plain"
+            head = f"type A {{ {field} }}\n"
+            if name == "enum":
+                head += "enum Box { Full A; Empty }\n"
+            annotation = f" {ty}" if name in ("ok", "err") else ""
+            match = f"{ctor}(y) -> return y.{read}; {other} -> return 0"
+            body = f"let q{annotation} = {ctor}(x); is q {{ {match} }}"
+            for generic in ((False,) if name == "err" else (False, True)):
+                decl = "fn wrap<T>(x T)" if generic else "fn wrap(x A)"
+                call = "wrap<A>(v)" if generic else "wrap(v)"
+                params = (("x", False),) if generic else ()
+                key = f"variant-{name}-{'generic' if generic else 'concrete'}"
+                main = f"fn main() int {{ let v = A {{ {value} }}; let b = {call}; "
+                local = f"{head}{decl} int {{ {body} }}\n{main}return v.{read} + b }}\n"
+                yield Case(f"{key}-local-{kind}", local, expected, params)
+                both = match.replace("return y.", f"return v.{read} + y.")
+                direct = f"{head}{decl} {ty} {{ return {ctor}(x) }}\n{main}is b {{ {both} }} }}\n"
+                yield Case(f"{key}-return-{kind}", direct, expected, params)
+                if not generic and name != "err":
+                    continue
+
+                if resource:
+                    moved = local.replace("(x ", "(move x ").replace("(v)", "(v.move)")
+                    moved = moved.replace(f"{ctor}(x)", f"{ctor}(x.move)").replace(
+                        "return v.tags.len() + b", "return b + 40")
+                    yield Case(f"{key}-explicit", moved, 42, (("x", True),) if generic else ())
+                else:
+                    copied = local.replace("let q ", "let temp = x; let q ").replace(
+                        f"{ctor}(x)", f"{ctor}(temp)")
+                    yield Case(f"{key}-copied", copied, 42, params)
+
+                if name != "option":
+                    continue
+                for form, expr in (("parens", "(x)"), ("view", "x.view")):
+                    yield Case(f"{key}-{form}-{kind}", local.replace("Some(x)", f"Some({expr})"),
+                               expected, params)
+                forwarded = local.replace("let q = Some(x);",
+                                          "return unpack(Some(x)) }\nfn unpack(q ?A) int {")
+                yield Case(f"{key}-forward-{kind}", forwarded, expected, params)
+                nested = local.replace("fn wrap", "type P { a A }\nfn wrap").replace(
+                    "Some(x)", "Some(x.a)").replace("let b = wrap<A>(v)",
+                                                   "let p = P(v); let b = wrap<P>(p)")
+                yield Case(f"{key}-field-{kind}", nested.replace("return v.", "return p.a."),
+                           expected, params)
