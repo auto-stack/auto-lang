@@ -224,6 +224,17 @@ def oracle_cases(seed):
     yield 'wrapped', seed['move-2'].replace('get(a)', 'get((a))'), ('verify.ownership-required', 138, 141)
     same = ('type A { n int }\nfn sum(a A, b A) int { return a.n + b.n }\n'
             'fn main() int { let x = A(21); return sum(x, x) }\n')
+    # Mirror both ways of consuming a mutating method's return from the
+    # two original SSE parser cases. The updated Str field stays readable.
+    tick = ('type C { s Str\n    mut fn tick() int { self.s = "ok".clone(); return 40 } }\n'
+            'fn main() int { var parser = C("".clone()); let n = parser.tick(); return n + parser.s.len() }\n')
+    yield 'owned-method', tick, 42
+    yield 'owned-method-discard', tick.replace('let n = parser.tick(); return n',
+                                              'parser.tick(); return 40'), 42
+    yield 'owned-method-names', tick.replace('self.s =', 'let __s = 40; self.s =').replace(
+        'return 40', 'return __s'), 42
+    yield 'owned-return', ('type C { s Str }\nfn tick(mut c C) int { c.s = "ok".clone(); return 40 }\n'
+                           'fn main() int { var c = C("".clone()); let n = tick(c.mut); return n + c.s.len() }\n'), 42
     yield 'single-local-name', ('type P { n int }\n'
         'fn bump(mut p P) { let __mp_bump = 2; p.n = p.n + __mp_bump }\n'
         'fn main() int { var p = P(40); bump(p.mut); return p.n }\n'), 42
@@ -631,6 +642,7 @@ def main():
                   'mixed', 'mixed-read-first', 'mixed-named', 'mixed-named-mut-first',
                   'mixed-in-0', 'mixed-in-1', 'mixed-result-names',
                   'store-aggregate', 'store-let', 'store-var', 'store-nested', 'store-assign', 'store-field',
+                  'owned-method', 'owned-method-discard', 'owned-method-names', 'owned-return',
                   'single-local-name', 'store-arm', 'store-push', 'store-insert', 'store-set', 'store-literal',
                   'branch-forwarded-iterator', 'iter-reset', 'iter-reset-both'}
         cases = [x for x in cases + list(generator_cases()) if x[0] in native]
