@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1535
-status: executing
+status: execution_done
 feature_name: m9-borrow-move-consistency
 author: [Codex]
 created_at: 2026-12-30
@@ -13,7 +13,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-ac/aac-complete-semantics, auto-ac/aac-mir-lowering]
-current_step: 4
+current_step: 5
 total_steps: 7
 ---
 
@@ -101,7 +101,7 @@ r1 获确认后从含 1532 的最新 `master` 建 `~/autostack/.wt/lang-1535/aut
 - [x] T-02 work · 接 T-01，在 binding.at、typecheck.at、resources.at 和 core_hir.at 落实整次调用检查和写权限，核 V-01、02、06，AC-01。
 - [x] T-03 work · 接 T-02，在 lower_base.at、verify_base.at 补代次、清理和拒绝定位，核 V-03、04、06，AC-02。
 - [x] T-04 work · 接 T-02、03，在 semantic_driver.at 两路接入并交出 §5 的捕获入口，核 V-01～05，AC-01～03。
-- [ ] T-05 work · 接 T-04，重建候选跑 §6，提交用例与实现，记录交件和剩余边界，AC-01～03。
+- [x] T-05 work · 接 T-04，重建候选跑 §6，提交用例与实现，记录交件和剩余边界，AC-01～03。
 - [ ] T-06 review · 接 T-05，停写独审冻结提交及证据，问题回原树修复再审，AC-04。
 - [ ] T-07 merge · 接 T-06，按 AC-05 复验、合回、更新规范和路线，归档后核对清理实况并结清。
 
@@ -235,6 +235,8 @@ r1 获确认后从含 1532 的最新 `master` 建 `~/autostack/.wt/lang-1535/aut
 
 - Gen1 发布版 95.18 s，Gen2 编译器及 Boot 287.02/295.72 s。初次 pair09 在 CLI/依赖后发现 1533 正编译，由占用检查退出 72，待该步结束续跑，未删失败记录。两模式 32.533/72.240 s。两份清单 SHA-256 `252220845f7bb25a9dd83ee03b526e45c385467ab5b95058b413e3839970a5e4` / `17a3e1c5399756fab5c68548bae58711848fed9e1cfdb35cdf8c1acc200acfbd`。各 113 + 反控（8.125/6.403 s）、38 原生（2.613/2.233 s）、64 写回与拒绝（6.400/4.812 s）、47 原生（3.284/2.662 s）。逐个核两包各 85 对 ABC 摘要、返回值及零存活。核对脚本首次比较结束后 heredoc 结尾错误，修正后原收据重核退出 0。it21 新方法测试初次误限接收者名，调整为按实际成员解析后通过。
 - B4 full 26.787 s，校验 0.066 s，六例与三个阶段 all_passed，报告 SHA-256 `f3a6166a0de810697ddb0b8a9f0c3457582288133affe8be7e2d09748079aee9`。M4 制备 2.773/23.215/27.979 s，六原生入口各 0.098～0.200 s。M7 闭包 125.354 s，Spark 5/5、4/4，内测 7.64/1.38 s、整命令 14.038 s。四组制备 18.059 s。既有告警与上轮相同。异常执行与合并表达式查询差异据 1510、gen2-08、it21 对照另列 [D-1535-04、05](KNOWN-DEBT-AND-RISKS.md)。旧 gen2-08 输出目录已存在，重放包装拒绝覆盖，直接核原件。
+
+**2026-12-31 · T-05 冻结 `0e106df3563c0ca53460045f04d968ab8d63e4bb`。** 三代制备整命令 2624.287 s，Gen3 编译器和 Boot 1369.82/1414.21 s。收据 `$P/v11/m7-c1/m7-c1-receipt.json` SHA-256 `4b5bdb822aaff421c6b131c6e6f68dea44f5ee4126685e39aa23dcff26f6c7c1`。每代 821 行、14 字段一致，752 实跑、复用 0，646 通过、102 具名缺口、1084 既有 4 失败，另 69 未配对。对 1509 只有 1346、1086、1145 两项共四条诊断从 mir 提前至 verify。12 个探针、AMP 57+26、1338 8+7+6 通过。Gen2/3 编译器与 Boot 的 ELF 及 ABC 各自逐字一致，两棵树一致。Boot SHA-256 `f5dbc824b0545172c3a6496c78a240b14e2e70329515142c2f1949ba3143302b`。固定组 `$P/final09-run.log` 直接复用同树制备，build/list 与清理未分项的按完整墙钟计。语法、Gen1、前端、桥 13/84/167/13，293 项中通过 277，条件排除 16，无新增失败。驱动 56.033 s、整命令 56.597 s。AC-01～03 转独审，T-07 未始。
 
 ## 10. 待澄清事项
 
