@@ -308,17 +308,17 @@ fn access_expression(pg List<int>, ast List<List<int>>, links List<List<int>>, a
 // A grouped writeback copies its inputs. Follow the bound field types
 // before generating a constructor, even for records declared in another
 // module. A work list visits each record once, without recursive descent.
-fn check_writeback_record(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, declarations List<List<int>>, uses List<List<int>>, param int, fuel List<int>, deadline i64) int {
+fn check_writeback_record(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, declarations List<List<int>>, uses List<List<int>>, fuel List<int>, deadline i64, parameter_row int) int {
     var pending = paged_new()
     var seen = paged_new()
-    paged_push(pending, param)
+    paged_push(pending, parameter_row)
     var i = 0
     for (i < paged_len(pending)) {
         if (!take_step(fuel, deadline)) { return bind_budget() }
         let member = paged_get(pending, i)
         i = i + 1
         var ty = member
-        if (member == param || kind_is(pg, ast, member, "field-member")) {
+        if (member == parameter_row || kind_is(pg, ast, member, "field-member")) {
             ty = child_with_role(pg, ast, links, member, "ty")
         }
         if (ty < 0 || child_with_role(pg, ast, links, ty, "generic") >= 0) { return resource_unknown() }
@@ -326,7 +326,7 @@ fn check_writeback_record(pg List<int>, ast List<List<int>>, links List<List<int
         if (word < 0) { return resource_unknown() }
         let builtin = primitive(spelling(src, ast, word))
         if (builtin > 0) {
-            if (member == param || builtin == owned_text_type() || builtin == text_view_type()) { return resource_unknown() }
+            if (member == parameter_row || builtin == owned_text_type() || builtin == text_view_type()) { return resource_unknown() }
             continue
         }
         let owner = paged_get(uses, word)
@@ -338,10 +338,10 @@ fn check_writeback_record(pg List<int>, ast List<List<int>>, links List<List<int
         }
         if (at < paged_len(seen)) { continue }
         paged_push(seen, owner)
-        let alias = alias_target(pg, ast, links, owner)
-        if (alias >= 0) {
-            if (member == param) { return resource_unknown() }
-            paged_push(pending, alias)
+        let aliased = alias_target(pg, ast, links, owner)
+        if (aliased >= 0) {
+            if (member == parameter_row) { return resource_unknown() }
+            paged_push(pending, aliased)
             continue
         }
         let status = record_fields(ast, declarations, owner, pending, fuel, deadline)
@@ -409,7 +409,7 @@ fn bound_group(pg List<int>, ast List<List<int>>, links List<List<int>>, src Lis
         i = 0
         for (i < paged_len(params)) {
             let param = paged_get(params, i)
-            let checked = check_writeback_record(pg, ast, links, src, declarations, uses, param, fuel, deadline)
+            let checked = check_writeback_record(pg, ast, links, src, declarations, uses, fuel, deadline, param)
             if (checked != 0) { return reject_access(errors, param, checked) }
             i = i + 1
         }

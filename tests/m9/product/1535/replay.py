@@ -105,6 +105,27 @@ def stored_records(key, plain, resource, body, resource_body=None, original='ret
     yield 'escape-store-' + key, escape, ('verify.ownership-required', at, at + 1)
 
 
+def record_consumers(plain, resource):
+    # These operations transfer a record into an owning slot even when
+    # their HIR path does not pass through let or a normal return.
+    for key, body, at in (
+        ('arm', 'let opt = Some(1); is opt { Some(v) -> return x; None -> return x }', 109),
+        ('push', 'var xs = List<A>.new(); xs.push(x); return xs.remove(0)', 95),
+        ('insert', 'var xs = List<A>.new(); xs.insert(0,x); return xs.remove(0)', 99),
+        ('set', 'var xs = List<A>.new(); xs.push(A(0)); xs.set(0, x); return xs.remove(0)', 125),
+        ('literal', 'var xs = [x]; return xs.remove(0)', 73),
+    ):
+        yield 'store-' + key, plain.replace('return x', body, 1), 42
+        source = resource.replace('return x', body.replace('A(0)', 'A(0, "s".clone())'), 1)
+        require(source.encode()[at:at + 1] == b'x', key)
+        yield 'escape-store-' + key, source, ('verify.ownership-required', at, at + 1)
+    for key, body, at in (('local', 'let y = x.item; return y', 75), ('ret', 'return x.item', 74)):
+        source = resource.replace('wrap(x A)', 'wrap(x Boxed)').replace('return x', body, 1)
+        source = source.replace('wrap(a)', 'wrap(Boxed(a.move))').replace('x.n + a.n', 'x.n + 21')
+        require(source.encode()[at:at + 6] == b'x.item', key)
+        yield 'escape-child-' + key, source, ('verify.ownership-required', at, at + 6)
+
+
 def oracle_cases(seed):
     # Numeric values and diagnostic positions are independent of the compiler.
     # All offsets are UTF-8 byte offsets in the original module.
@@ -203,6 +224,13 @@ def oracle_cases(seed):
     yield 'wrapped', seed['move-2'].replace('get(a)', 'get((a))'), ('verify.ownership-required', 138, 141)
     same = ('type A { n int }\nfn sum(a A, b A) int { return a.n + b.n }\n'
             'fn main() int { let x = A(21); return sum(x, x) }\n')
+    yield 'single-local-name', ('type P { n int }\n'
+        'fn bump(mut p P) { let __mp_bump = 2; p.n = p.n + __mp_bump }\n'
+        'fn main() int { var p = P(40); bump(p.mut); return p.n }\n'), 42
+    yield 'mut-owned-child', ('type Child { s Str }\ntype P { n int; child Child }\ntype Q { n int }\n'
+        'fn bump(mut p P, b Q) { p.n = p.n + b.n }\n'
+        'fn main() int { var p = P(40, Child("hi".clone())); let q = Q(2); bump(p.mut, q); return p.n }\n'), (
+        'verify.resource-unknown', 76, 83)
     yield 'shared-pair', same, 42
     pair = ('type A { s Str }\nfn duplicate(a A, move b A) int { return a.s.len() + b.s.len() }\n'
             'fn main() int { let x = A("abc".clone()); return duplicate(x, x.move) }\n')
@@ -242,6 +270,7 @@ def oracle_cases(seed):
             yield from stored_records('aggregate', src, escape, 'let y = x; return Boxed { item: y }',
                                       original='return Boxed { item: x }')
             continue
+        yield from record_consumers(src, escape)
         yield from stored_records('let', src, escape, 'let y = x; return y')
         yield from stored_records('var', src, escape, 'var y = x; return y')
         yield from stored_records('nested', nested, nested_escape, 'let y = x; return y')
@@ -377,15 +406,17 @@ def generator_cases():
     yield 'without-transfer', texts['branch-forwarded-iterator'].replace('first.move', 'first'), (
         'verify.ownership-required', 264, 269)
     forwarded = texts['branch-forwarded-iterator']
+    # Like resource-twice the failed transfer is the .move operator.
+    # The read is the Option fallback expression containing next().
     yield 'iter-twice', forwarded.replace('return var_it.next()',
-        'var z = choose(first.move, true)\n    return z.next()'), ('mir.use-after-move', 301, 311)
+        'var z = choose(first.move, true)\n    return z.next()'), ('mir.use-after-move', 306, 311)
     read = forwarded.replace('let first', 'var first').replace('return var_it.next()', 'return first.next()')
-    yield 'iter-read', read, ('mir.use-after-move', 293, 305)
+    yield 'iter-read', read, ('mir.use-after-move', 293, 310)
     yield 'iter-reset', read.replace('return first', 'first = seq(19)\n    return first'), 19
     # Only the true branch runs. Static admission still requires both
     # predecessors to have initialized the binding after the transfer.
     branch = read.replace('return first', 'if (var_it.next() ?? 0) > 0 { first = seq(19) }\n    return first')
-    yield 'iter-reset-one', branch, ('mir.use-after-move', 345, 357)
+    yield 'iter-reset-one', branch, ('mir.use-after-move', 345, 362)
     yield 'iter-reset-both', branch.replace(' }\n    return first', ' } else { first = seq(7) }\n    return first'), 19
     yield 'borrow-crosses-yield', texts['borrow-crosses-yield'], ('source.generator-borrow-param', 0, 0)
     yield 'borrow-escapes-frame', texts['borrow-escapes-frame'], ('source.generator-borrow-escape', 0, 0)
@@ -600,6 +631,7 @@ def main():
                   'mixed', 'mixed-read-first', 'mixed-named', 'mixed-named-mut-first',
                   'mixed-in-0', 'mixed-in-1', 'mixed-result-names',
                   'store-aggregate', 'store-let', 'store-var', 'store-nested', 'store-assign', 'store-field',
+                  'single-local-name', 'store-arm', 'store-push', 'store-insert', 'store-set', 'store-literal',
                   'branch-forwarded-iterator', 'iter-reset', 'iter-reset-both'}
         cases = [x for x in cases + list(generator_cases()) if x[0] in native]
         require({key for key, _, _ in cases} == native, 'missing native case')
@@ -608,7 +640,7 @@ def main():
     require(len(set(keys)) == len(keys), 'duplicate case')
     # Independent projects each have private check/run/build caches.
     # Keep each project's edits and resource probes strictly ordered.
-    workers = 6 if args.baseline or args.native else min(10, os.cpu_count() or 1)
+    workers = 6 if args.baseline or args.native else min(15, os.cpu_count() or 1)
     with ThreadPoolExecutor(max_workers=workers) as pool:
         futures = []
         if not args.native and not args.baseline:

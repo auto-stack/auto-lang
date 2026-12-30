@@ -1930,21 +1930,30 @@ fn build_mapping_index(mappings List<List<int>>, count int) List<List<int>> {
     return index.move
 }
 
-// A read of a parameter is a view unless it came in through a move
-// slot. Only copy a plain record at an owning position. A transitive
-// resource in any field keeps the view borrowed and prevents escape.
-fn materialize_record_param(pg List<int>, ast List<List<int>>, links List<List<int>>, records List<List<int>>, exprs List<List<int>>, expr_pos List<List<int>>, args List<List<int>>, value int, owner int, source int, fuel List<int>, deadline i64) int {
+// At an owning position a borrowed record parameter needs a plain copy.
+// FIELD_GET already copies plain data but cannot transfer a resource out
+// of its enclosing record. Leave projections used only for reading alone.
+fn materialize_record_value(pg List<int>, ast List<List<int>>, links List<List<int>>, records List<List<int>>, exprs List<List<int>>, expr_pos List<List<int>>, args List<List<int>>, value int, owner int, source int, fuel List<int>, deadline i64) int {
     if (value < 0) { return value }
     let at = paged_map_get(expr_pos, value)
-    if (at < 0 || paged_get(exprs, at + 2) != read_op()) { return value }
-    let local = paged_get(exprs, at + 4)
-    if (local < 0 || local >= row_count(ast) || !kind_is(pg, ast, local, "param") || param_is_move(pg, ast, links, local)) { return value }
+    if (at < 0) { return value }
+    let op = paged_get(exprs, at + 2)
+    if (op == read_op()) {
+        let local = paged_get(exprs, at + 4)
+        if (local < 0 || local >= row_count(ast) || !kind_is(pg, ast, local, "param") || param_is_move(pg, ast, links, local)) { return value }
+    } else {
+        if (op != record_field_op()) { return value }
+    }
     let lane = paged_get(exprs, at + 3)
     if (record_shape_at(records, lane) < 0) { return value }
     let owned = record_owns_resources(records, lane, fuel, deadline)
     if (owned < 0) { return owned }
     if (owned != 0) { return resource_transfer_required() }
-    let copied = row_count(ast) * 583 + source
+    if (op == record_field_op()) { return value }
+    var copied = row_count(ast) * 583 + source
+    // A duplicated match arm may have a synthetic read, after all source
+    // rows have been lowered. Its materialization must also be unique.
+    if (source >= row_count(ast)) { copied = paged_map_max_key(expr_pos) + 1 }
     append_expression(exprs, expr_pos, copied, owner, clone_op(), lane, value)
     paged_push(args, copied)
     paged_push(args, value)
@@ -1969,7 +1978,7 @@ fn lower_record_arguments(pg List<int>, ast List<List<int>>, links List<List<int
         if (evaluation < 0 || field < 0) { return failed(errors, row, hir_reference_error()) }
         let wanted = paged_get(records, field + 1)
         let raw = owned_text_position(rows, facts, exprs, expr_pos, args, wanted, evaluation, owner, source, fuel, deadline)
-        let operand = materialize_record_param(pg, ast, links, records, exprs, expr_pos, args, raw, owner, source, fuel, deadline)
+        let operand = materialize_record_value(pg, ast, links, records, exprs, expr_pos, args, raw, owner, source, fuel, deadline)
         if (operand < 0) { return failed(errors, source, operand) }
         paged_push(args, row)
         paged_push(args, operand)
@@ -2311,7 +2320,11 @@ fn lower_call_expression(pg List<int>, ast List<List<int>>, links List<List<int>
                         operand = paged_get(expressions, postfix)
                     }
                     if (operand < 0) { return failed(errors, row, hir_unsupported()) }
-                    register_call(exprs, expr_pos, expressions, result, row, owner, text_op, t, operand)
+                    // A list update can introduce a copy of its value operand.
+                    // Emit the update after that operand in the expression table.
+                    if (!list_mutation_op(text_op)) {
+                        register_call(exprs, expr_pos, expressions, result, row, owner, text_op, t, operand)
+                    }
                     paged_push(args, row)
                     paged_push(args, operand)
                     paged_push(args, 0)
@@ -2359,6 +2372,19 @@ fn lower_call_expression(pg List<int>, ast List<List<int>>, links List<List<int>
                             item = next_sibling(links, item)
                         }
                         arg = next_sibling(links, arg)
+                    }
+                    if (list_mutation_op(text_op)) {
+                        // push(value), set(index, value) and insert(index, value)
+                        // share the last operand. The receiver and index stay put.
+                        let last = paged_len(args) - 3
+                        if (paged_get(args, last) != row || paged_get(args, last + 2) != 1) { return failed(errors, row, hir_reference_error()) }
+                        if (record_shape_at(records, wanted) >= 0) {
+                            let input = paged_get(args, last + 1)
+                            let stored = materialize_record_value(pg, ast, links, records, exprs, expr_pos, args, input, owner, row, fuel, deadline)
+                            if (stored < 0) { return failed(errors, input, stored) }
+                            paged_set(args, last + 1, stored)
+                        }
+                        register_call(exprs, expr_pos, expressions, result, row, owner, text_op, t, operand)
                     }
                     return 1
                 }
@@ -3502,6 +3528,8 @@ fn hoist_list_new_in_span(pg List<int>, ast List<List<int>>, links List<List<int
                                 if (pushed < 0) { pushed = descendant_expression(links, expression_ids, element) }
                                 if (pushed < 0) { return failed(errors, element, hir_unsupported()) }
                                 pushed = owned_text_position(count, facts, exprs, expr_pos, args, elem_lane, pushed, owner, c, fuel, deadline)
+                                pushed = materialize_record_value(pg, ast, links, records, exprs, expr_pos, args, pushed, owner, element, fuel, deadline)
+                                if (pushed < 0) { return failed(errors, element, pushed) }
                                 let base = count * 260 + c * 64 + at * 2
                                 append_expression(exprs, expr_pos, base, owner, read_op(), lane, holder)
                                 append_expression(exprs, expr_pos, base + 1, owner, list_push_op(), unit_type(), base)
@@ -3572,6 +3600,8 @@ fn lower_array_initializer(pg List<int>, ast List<List<int>>, links List<List<in
         if (pushed < 0) { pushed = descendant_expression(links, expression_ids, element) }
         if (pushed < 0) { return failed(errors, element, hir_unsupported()) }
         pushed = owned_text_position(rows, facts, exprs, expr_pos, args, list_element(records, lane), pushed, owner, item, fuel, deadline)
+        pushed = materialize_record_value(pg, ast, links, records, exprs, expr_pos, args, pushed, owner, element, fuel, deadline)
+        if (pushed < 0) { return failed(errors, element, pushed) }
         let base = rows * 40 + stmt * 48 + at * 2
         append_expression(exprs, expr_pos, base, owner, read_op(), lane, local)
         append_expression(exprs, expr_pos, base + 1, owner, list_push_op(), unit_type(), base)
@@ -3693,7 +3723,7 @@ fn lower_place_write(pg List<int>, ast List<List<int>>, links List<List<int>>, s
     if (value < 0) { return hir_unsupported() }
     // Field and indexed stores own their RHS even when its type matches
     // a borrowed parameter. Copy plain data before emitting the store.
-    value = materialize_record_param(pg, ast, links, records, exprs, expr_pos, args, value, owner, value_node, fuel, deadline)
+    value = materialize_record_value(pg, ast, links, records, exprs, expr_pos, args, value, owner, value_node, fuel, deadline)
     if (value < 0) { return value }
     let read_row = count * 40 + stmt * 48
     let get_row = read_row + 1
@@ -3925,6 +3955,7 @@ fn lower_block_prefix(pg List<int>, ast List<List<int>>, links List<List<int>>, 
             }
             if (op == initialize_op()) {
                 let array = lower_array_initializer(pg, ast, links, expression_ids, facts, records, stmt, body, owner, local, paged_get(facts, local), exprs, expr_pos, args, statements, errors, fuel, deadline)
+                if (array == resource_transfer_required() || array == bind_budget()) { return array }
                 if (array >= 0) {
                     child = next_sibling(links, child)
                     continue
@@ -3950,6 +3981,7 @@ fn lower_block_prefix(pg List<int>, ast List<List<int>>, links List<List<int>>, 
                 let cell_lane = paged_get(facts, local)
                 let holder = row_count(ast) * 13 + stmt
                 let built = lower_array_initializer(pg, ast, links, expression_ids, facts, records, stmt, body, owner, holder, cell_lane, exprs, expr_pos, args, statements, errors, fuel, deadline)
+                if (built == resource_transfer_required() || built == bind_budget()) { return built }
                 if (built < -1) { return failed(errors, stmt, built) }
                 if (built == 0) {
                     paged_push(locals, owner)
@@ -3967,7 +3999,7 @@ fn lower_block_prefix(pg List<int>, ast List<List<int>>, links List<List<int>>, 
             // A local or cell owns its stored value. Materialize at the
             // binding, before a subsequent read loses parameter identity.
             if (value >= 0) {
-                evaluated = materialize_record_param(pg, ast, links, records, exprs, expr_pos, args, evaluated, owner, value, fuel, deadline)
+                evaluated = materialize_record_value(pg, ast, links, records, exprs, expr_pos, args, evaluated, owner, value, fuel, deadline)
                 if (evaluated < 0) { return failed(errors, value, evaluated) }
             }
             // Read the target's lane while `local` still names its declaration.
@@ -5401,7 +5433,7 @@ fn lower_blocks(pg List<int>, ast List<List<int>>, links List<List<int>>, src Li
                 var value = owned_text_position(row_count(ast), facts, exprs, expr_pos, args, paged_get(facts, owner), paged_get(expression_ids, result), owner, statement, fuel, deadline)
                 value = spec_witness_pack_value(pg, ast, links, types, records, exprs, expr_pos, args, paged_get(facts, owner), value, owner, row_count(ast) * 581 + statement, row_count(ast) * 582 + statement, fuel, deadline)
                 if (value < 0) { return failed(errors, statement, hir_type_error()) }
-                value = materialize_record_param(pg, ast, links, records, exprs, expr_pos, args, value, owner, result, fuel, deadline)
+                value = materialize_record_value(pg, ast, links, records, exprs, expr_pos, args, value, owner, result, fuel, deadline)
                 if (value < 0) { return failed(errors, result, value) }
                 append_block(blocks, block, owner, return_exit(), -1, value)
                 break
@@ -6417,6 +6449,23 @@ fn lower_core(pg List<int>, ast List<List<int>>, links List<List<int>>, src List
     let registered = add_global_intrinsics(row_count(ast), layouts, defs, locals, fuel, deadline)
     if (registered != 0) { return failed(errors, 0, registered) }
     if (paged_len(defs) == 0) { return failed(errors, 0, hir_unsupported()) }
+    // Match arms and implicit returns can synthesize return blocks without
+    // passing through a return statement. Check their actual operands here.
+    // Copies already emitted at a source return need no further conversion.
+    var exit_at = 0
+    for (exit_at < paged_len(blocks)) {
+        if (!take_step(fuel, deadline)) { return failed(errors, 0, bind_budget()) }
+        if (paged_get(blocks, exit_at + 2) == return_exit()) {
+            let value = paged_get(blocks, exit_at + 5)
+            if (value >= 0) {
+                let owner = paged_get(blocks, exit_at + 1)
+                let result = materialize_record_value(pg, ast, links, records, exprs, expr_pos, args, value, owner, value, fuel, deadline)
+                if (result < 0) { return failed(errors, source_origin(row_count(ast), value), result) }
+                paged_set(blocks, exit_at + 5, result)
+            }
+        }
+        exit_at = exit_at + 6
+    }
     return 0
 }
 
