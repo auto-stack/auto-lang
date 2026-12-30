@@ -13,7 +13,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-ac/aac-instantiation-and-cte, auto-ac/aac-complete-semantics]
-current_step: 1
+current_step: 3
 total_steps: 7
 ---
 
@@ -91,8 +91,8 @@ cargo test --offline --locked -p ace-aac-gen1-conformance --features spark-integ
 确认后从最新已核 `master` 建 `~/autostack/.wt/lang-1533/auto-lang`，分支 `plan-1533-dev`，登记 P 的 owner、用途与在途状态。专树不建链接，主检出仅簿记。
 
 - [x] T-01 work · 接 1532。核基面、1528 冻结输入和工具，按 §6 复现 V-01/02 的改前差异并核 §10，AC-01。
-- [ ] T-02 work · 接 T-01。在 `tests/m9/product/1533/` 新增 `replay.py` 及所需专测，贯通展开、重解析、工作表与实际 ABC，验证 V-01/05 能检错，AC-01/02。
-- [ ] T-03 work · 接 T-02。修正 `aac/semantics/instances/instances_expand.at` 的 `concrete_fn_text` 和必要的同目录判定，复验 V-01/03/04，AC-01。
+- [x] T-02 work · 接 T-01。在 `tests/m9/product/1533/` 新增 `replay.py` 及所需专测，贯通展开、重解析、工作表与实际 ABC，验证 V-01/05 能检错，AC-01/02。
+- [x] T-03 work · 接 T-02。修正 `aac/semantics/instances/instances_expand.at` 的 `concrete_fn_text` 和必要的同目录判定，复验 V-01/03/04，AC-01。
 - [ ] T-04 work · 接 T-03。补齐 V-02/05 编辑、恢复、同源对照与跨层交接，核 D-1528-01，AC-02。
 - [ ] T-05 work · 接 T-04。实跑 §6 及共同门禁，提交并冻结，§9 记录逐项结果和限制，AC-01/02。
 - [ ] T-06 review · 接 T-05。停写，在原树独立复核 AC-03，核定规范影响与交接版本。
@@ -108,6 +108,10 @@ cargo test --offline --locked -p ace-aac-gen1-conformance --features spark-integ
 
 - V-01/02 · 从 `ad2ea38388` 读取冻结输入，用本案 `$P/baseline.py` 逐次对照 29 个程序的 run 与 build（人工探查总 15.178 s，单项最高 0.869064 s）。只读具体版两次 42，泛型两次 AAV 第 12 步失败，原文第 19 步失败，原生 42。测试探针初版选错编译入口，拒绝生成式前端。改用与 prepare-gen1 一致的组装后 dev 编译 2.824 s、A2R 制备 40.543 s、rustc 31.914 s。七次观测共 5.703 s，每项 0.195～3.041 s。裸形参展开为 `fn get_A(move a A)`，显式形参变成 `move move a A`，后者重解析即拒。1364 两实例均有误插。
 - 与 1535 对照 `copy_record_parameter`、`plan_arg` 以及 data-resource-contract D-04。合法显式消费要求原文转移，普通只读形参保留借用，返回及写字段的普通可复制值由已绑定路径取得副本。1535 负责共享改动，整合前不能签收。CLI 对含资源的四个原生样本以 bridge.capability 拒绝。一次诊断性实验证明按实际 ABC 表交给原桥接、链接并执行可得 42/2/4/4（0.297 s），尚未证明 CLI build 通过。
+
+**T-02/03 联调，T-04 待主线复验。** 在 `93c094d27a` 删除展开器合成的 move，原声明保留零或一次修饰。以本案 P 内独立制备的联调输入（临时叠加 1535 的 Git 版本 `0d45a1f994`，未读取其在途产物或合并分支）验证实际绑定和 ABC。pair01 首制备 68.750 s 的 PIE 因 PT_DYNAMIC 被 SDK 拒，静态重建 93.221 s 后通过。1088 早期 MIR CLONE 原生拒，换为按字段复制后的 pair02 制备 140.938 s。初次重放 5.501 s 因临时标量填充槽与两持久记录槽混比被拒，改核类型及两个原槽。v02 6.059 s 的诊断性对照暴露 8 个 CLI build 失败，独立桥接结果不作产品通过。
+
+- 追至 `m8-aace-cli` 发给原生桥的能力表总为空且未链接 SDK 文本库。为完成 V-03/04 的原生入口，`a3735e3e69` 在原 CLI 仅按 ABC 表转交已有 text/aggregates 声明，文本库须登记在已验 SDK。未增加新能力或改协议，删除临时旁路。专树 CLI 重建 8.790 s，示例测试 2/2（含编译 40.861 s），`rustfmt --check` 和模块隔离（2.862 s）通过。新目录 cli-fix-01 重放 43/43（31 条正例直接走 CLI，12 条拒例，含子进程 6.041619 s、总 6.103 s），含四种断言反控。此为联合输入结果，待 1535 合回按真实主线重建。
 
 ## 10. 待澄清事项
 
