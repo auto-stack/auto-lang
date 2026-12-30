@@ -1298,7 +1298,10 @@ pub fn bind_instance_inputs(pg List<int>, ast List<List<int>>, links List<List<i
                 if (parent_kind == "atom-expr" || parent_kind == "condition-atom") {
                     let target = lookup(pg, src, ast, scopes, heads, declarations, row, fuel, deadline)
                     if (target < 0 && target != bind_unresolved()) { return fail(errors, row, target) }
-                    if (target >= 0 && decl_category(declarations, target) == template_const_decl()) {
+                    // Preserve the resolved parameter token across instance
+                    // expansion, even when a local shadows its spelling.
+                    // Constant substitution checks the exact template token.
+                    if (target >= 0 && (decl_category(declarations, target) == template_const_decl() || decl_category(declarations, target) == parameter_decl())) {
                         bound_name = decl_name(declarations, target)
                     }
                 }
