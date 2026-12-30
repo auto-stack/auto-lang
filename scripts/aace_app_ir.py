@@ -485,6 +485,8 @@ def checked_int(index, op):
 
 def partition(p, limit=24000):
     """Bound each SDK arena. Cross-unit calls use typed, generated import veneers."""
+    # Collection programs may reserve more headroom for import veneers.
+    limit = min(limit, getattr(p, "unit_limit", limit))
     groups = []
     start, length = 0, 0
     for i, body in enumerate(p.units):
