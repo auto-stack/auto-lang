@@ -150,6 +150,8 @@ cargo test --offline --locked -p ace-aac-gen1-conformance --features spark-integ
 
 - 对照已签收的 PLAN-1509 `cl-full/gen1-cl-rows.jsonl` 核 821/821 原序。752 实跑，复用 0。PASS 从 646 降至 644，named_gap 从 102 升至 104。原有四 FAIL 均为 1084（wrong-object-value-type、missing-object-key、nil-arithmetic-script、null-boxed-callee），另 69 项无配对 AV。1346 move-then-read-rejected、1086 use-after-move、1145 move-transfer-value 及 repeat-move-keeps-source-live 的阶段由 mir 前移到 verify，未改判据或状态。1089 的 borrow-mut-prefix 与 branch-forwarded-iterator 由通过改为编译拒绝。两树均在确认该回归后主动撤回 Gen2/3 语料重放（SIGTERM），固定组未执行，不签收 v5。
 
+**v6 候选。** 1535 `65c4830855d2ffc4973806a750a04d6258322484` 修复生成器，`f1a3f17ea494a06a4da2cdf6793aa9aa151d12b0` 增加针对 1089 的六个回归样本。两树再同步，前后仅有 1535 的脚本测试差异。新开独立 `$P/v6/m7-c1`，同源 Gen1 97.26 s。
+
 ## 10. 待澄清事项
 
 T-01 由本案与 1535 负责人用具体声明、既有所有权合同和实际调用指令核定裸实参传 `move` 形参的消费及再用规则。原生返回 42 或 AAV 中止均不能证明合法。若现有语义不能裁决，列出最小差异交语言负责人裁定，再实施依赖该决定的路径。

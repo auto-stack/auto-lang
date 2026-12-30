@@ -13,7 +13,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-ac/aac-complete-semantics, auto-ac/aac-mir-lowering]
-current_step: 2
+current_step: 4
 total_steps: 7
 ---
 
@@ -98,9 +98,9 @@ cargo test --offline --locked -p ace-aac-gen1-conformance --features spark-integ
 r1 获确认后从含 1532 的最新 `master` 建 `~/autostack/.wt/lang-1535/auto-lang`、`plan-1535-dev`。登记 §6 的 P 和依赖，主检出只做簿记。各步按 §6 同号用例执行，在 §9 记实。
 
 - [x] T-01 work · 核基线、依赖和 SDK，建 §6 驱动，复现 V-01～04、06 旧结果，锁原文和预期，AC-01～03。
-- [ ] T-02 work · 接 T-01，在 binding.at、typecheck.at、resources.at 和 core_hir.at 落实整次调用检查和写权限，核 V-01、02、06，AC-01。
+- [x] T-02 work · 接 T-01，在 binding.at、typecheck.at、resources.at 和 core_hir.at 落实整次调用检查和写权限，核 V-01、02、06，AC-01。
 - [x] T-03 work · 接 T-02，在 lower_base.at、verify_base.at 补代次、清理和拒绝定位，核 V-03、04、06，AC-02。
-- [ ] T-04 work · 接 T-02、03，在 semantic_driver.at 两路接入并交出 §5 的捕获入口，核 V-01～05，AC-01～03。
+- [x] T-04 work · 接 T-02、03，在 semantic_driver.at 两路接入并交出 §5 的捕获入口，核 V-01～05，AC-01～03。
 - [ ] T-05 work · 接 T-04，重建候选跑 §6，提交用例与实现，记录交件和剩余边界，AC-01～03。
 - [ ] T-06 review · 接 T-05，停写独审冻结提交及证据，问题回原树修复再审，AC-04。
 - [ ] T-07 merge · 接 T-06，按 AC-05 复验、合回、更新规范和路线，归档后核对清理实况并结清。
@@ -175,6 +175,11 @@ r1 获确认后从含 1532 的最新 `master` 建 `~/autostack/.wt/lang-1535/aut
 
 - 对照已签收的 PLAN-1509 `cl-full/gen1-cl-rows.jsonl` 核 821/821 原序。752 实跑，复用 0。PASS 从 646 降至 644，named_gap 从 102 升至 104。原有四 FAIL 均为 1084（wrong-object-value-type、missing-object-key、nil-arithmetic-script、null-boxed-callee），另 69 项无配对 AV。1346 move-then-read-rejected、1086 use-after-move、1145 move-transfer-value 及 repeat-move-keeps-source-live 的阶段由 mir 前移到 verify，未改判据或状态。1089 的 borrow-mut-prefix 与 branch-forwarded-iterator 由通过改为编译拒绝。两树均在确认该回归后主动撤回 Gen2/3 语料重放（SIGTERM），固定组未执行，不签收 v5。
 - r4 重开 T-02、04。`$P/iter-base`、`iter-controls` 直跑 Gen2 SDK。前者可变前缀误进同步多参改写，`verify.resource-unknown 235..255`。分支转交的迭代器实参 move 在生成器改写中丢失，run 报 `verify.ownership-required 304..309`。在资源模块划清写回责任，由 `aac/semantics/desugar_gen.at` 处理生成器，原绑定仍须检查。保留原 CL 分母、状态门及拒绝对照。
+
+**r4 迭代器修复与交接。** `65c4830855d2ffc4973806a750a04d6258322484` 在真 ~Iter 形参的转移模式上启用原绑定核查，转为列表表示时两端对称处理。仅带直接 yield 的迭代生成器在绑定和冲突检查通过后，由原生成器路径处理借用前缀、直接消费和挂起。保留同步多参写回边界。模块和隔离检查 3.911 s 通过。测试 `f1a3f17ea494a06a4da2cdf6793aa9aa151d12b0` 增六项，两个原文正例核 check + 预制 `$CARGO_TARGET_DIR/release/abc-av-run`，分支转交另核 AAV。两个原文生成器反例核 run/build resolve，两个绑定变异核 check/run/build 原位拒绝。
+
+- 迭代 debug `it08` 组包前构建 6.419 s、冷备 31.193 s，组包和校验 0.542/0.110 s。实测 CL 执行器均得 42。分支转交在 CLI 的 run/build 均得 42。缺转移报 `verify.ownership-required 264..269`，不可变绑定报 `verify.immutable-write 242..251`，原跨 yield、逃逸仍在执行前拒绝。增加用例后 `it08b` 73 例含分项及反控、16 原生 6.004/1.138 s。此轮在最后两处编辑错误传播补全前启动，仅作迭代证据。
+- 可变前缀原文在旧 1510 和 it08 生成相同 ABC。AAV 第 86 步 TRAP，原生桥拒绝 `bridge.capability`，详 [D-1535-01](KNOWN-DEBT-AND-RISKS.md#d-1535-01--1089-生成器前缀在-aav-中止sdk-原生桥拒绝open2026-12-30)。两项均不计入通过。v6 完整重制 `$P/v6/m7-c1` 的 Gen1 104.39 s。
 
 ## 10. 待澄清事项
 
