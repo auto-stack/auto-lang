@@ -138,7 +138,6 @@ use app.cte.ct_read_tokens
 use app.control.lazy_report_line
 use app.resources.use_after_move
 use app.resources.checked_accesses
-use app.resources.check_receiver_views
 use app.resources.resource_controls
 use app.resources.resource_unknown
 use app.binding.resource_transfer_required
@@ -609,8 +608,8 @@ fn cap_granted(cap Str) bool {
     return false
 }
 
-// The lowered iterator handle is checked by MIR. Preserve the source
-// use, including the whole original call when its helper is generated.
+// All binding, type, access and lowering errors on the rewritten tree
+// belong to the caller, including when a helper replaces an entire call.
 // Intervals are half-open and measured in bytes, independently per module.
 fn resource_location(ast List<List<int>>, row int, bases List<List<int>>, origins List<List<int>>) Str {
     let id = source_id(ast, row)
@@ -714,18 +713,18 @@ fn observe_bound(source_trace List<Str>, pg List<int>, src List<List<int>>, ast 
     var pending = paged_new()
     let cataloged = collect_declaration_inputs(pg, ast, links, src, metadata, pending, errors, fuel, deadline)
     if (cataloged != 0) {
-        return "ERROR " + diagnostic_name(cataloged) + " " + location(ast, errors.get( 0), bases) + diagnostic_stage(cataloged) + "\n"
+        return "ERROR " + diagnostic_name(cataloged) + " " + resource_location(ast, errors.get(0), bases, origins) + diagnostic_stage(cataloged) + "\n"
     }
     // PLAN-1142 T-06: a with-clause's spec demand is a resolve verdict.
     let witnessed = verify_with_witnesses(pg, ast, links, src, errors, fuel, deadline)
     if (witnessed != 0) {
-        return "ERROR " + diagnostic_name(witnessed) + " " + location(ast, errors.get( 0), bases) + diagnostic_stage(witnessed) + "\n"
+        return "ERROR " + diagnostic_name(witnessed) + " " + resource_location(ast, errors.get(0), bases, origins) + diagnostic_stage(witnessed) + "\n"
     }
     // PLAN-1142 T-07: the compile-time refusal layer runs before the
     // deferred compile-time work is reported.
     let bounded = verify_compile_time_bounds(pg, ast, links, src, errors, fuel, deadline, caps_stated(), cap_granted("ac.source.cte.scalar/v1"), cap_granted("cte.meta.fields/v1"))
     if (bounded != 0) {
-        return "ERROR " + diagnostic_name(bounded) + " " + location(ast, errors.get( 0), bases) + diagnostic_stage(bounded) + "\n"
+        return "ERROR " + diagnostic_name(bounded) + " " + resource_location(ast, errors.get(0), bases, origins) + diagnostic_stage(bounded) + "\n"
     }
     var foreign_names = paged_new()
     var foreign_signatures = paged_new()
@@ -767,16 +766,16 @@ fn observe_bound(source_trace List<Str>, pg List<int>, src List<List<int>>, ast 
             }
             else { stated = diagnostic_stage(status) }
         }
-        return "ERROR " + diagnostic_name(status) + " " + location(ast, errors.get( 0), bases) + stated + "\n"
+        return "ERROR " + diagnostic_name(status) + " " + resource_location(ast, errors.get(0), bases, origins) + stated + "\n"
     }
     let promoted = promote_module_script(pg, ast, links, src, declarations, errors)
     if (promoted != 0) {
-        return "ERROR " + diagnostic_name(promoted) + " " + location(ast, errors.get(0), bases) + diagnostic_stage(promoted) + "\n"
+        return "ERROR " + diagnostic_name(promoted) + " " + resource_location(ast, errors.get(0), bases, origins) + diagnostic_stage(promoted) + "\n"
     }
     var initializers = paged_new()
     let ordered = initialize_order(pg, ast, links, src, modules, paged_len(roots), declarations, uses, initializers, errors, fuel, deadline)
     if (ordered != 0) {
-        return "ERROR " + diagnostic_name(ordered) + " " + location(ast, errors.get( 0), bases) + diagnostic_stage(ordered) + "\n"
+        return "ERROR " + diagnostic_name(ordered) + " " + resource_location(ast, errors.get(0), bases, origins) + diagnostic_stage(ordered) + "\n"
     }
     var typed_report = ""
     if (get("AAC1047_TYPED") == "1" || hir_mode.len() > 0) {
@@ -793,24 +792,21 @@ fn observe_bound(source_trace List<Str>, pg List<int>, src List<List<int>>, ast 
             if ((typed == operator_unbound() || typed == numeric_record_mismatch() || typed == operator_method_call()) && errors.len() > 0) {
                 stage = " resolve " + operator_note(pg, ast, links, src, declarations, uses, facts, types, errors.get( 0), typed, fuel, deadline)
             }
-            return "ERROR " + diagnostic_name(typed) + " " + location(ast, errors.get( 0), bases) + stage + "\n"
+            return "ERROR " + diagnostic_name(typed) + " " + resource_location(ast, errors.get(0), bases, origins) + stage + "\n"
         }
         let trace = hir_mode == "resources"
         var resources = List<Str>.new()
-        var access_status = checked_accesses(pg, ast, links, src, bases, declarations, uses, mappings, facts, trace, resources, errors, fuel, deadline)
-        if (access_status == 0 && before_rewrite) {
-            access_status = check_receiver_views(pg, ast, links, src, declarations, uses, mappings, errors, fuel, deadline)
-        }
+        let access_status = checked_accesses(pg, ast, links, src, bases, declarations, uses, mappings, facts, before_rewrite, trace, resources, errors, fuel, deadline)
         if (access_status != 0) {
             if (before_rewrite) { rejected.push(access_status) }
-            return "ERROR " + diagnostic_name(access_status) + " " + location(ast, errors.get(0), bases) + diagnostic_stage(access_status) + "\n"
+            return "ERROR " + diagnostic_name(access_status) + " " + resource_location(ast, errors.get(0), bases, origins) + diagnostic_stage(access_status) + "\n"
         }
         var layouts = paged_new()
         var accesses = paged_new()
         if (paged_len(initializers) > 0) {
             let globals = collect_global_facts(pg, ast, links, declarations, uses, facts, initializers, layouts, accesses, errors, fuel, deadline)
             if (globals != 0) {
-                return "ERROR " + diagnostic_name(globals) + " " + location(ast, errors.get( 0), bases) + "\n"
+                return "ERROR " + diagnostic_name(globals) + " " + resource_location(ast, errors.get(0), bases, origins) + "\n"
             }
         }
         if (hir_mode.len() > 0 && hir_mode != "facts") {
@@ -849,10 +845,7 @@ fn observe_bound(source_trace List<Str>, pg List<int>, src List<List<int>>, ast 
             if (document.len() == 0) {
                 let code = errors.get(1)
                 if (before_rewrite && (code == use_after_move_mir_slot() || code == ownership_required_mir() || code == resource_transfer_required() || code == mut_conflict_mir() || code == bind_budget())) { rejected.push(code) }
-                var span = location(ast, errors.get(0), bases)
-                if (code == use_after_move_mir_slot() || code == ownership_required_mir() || code == resource_transfer_required() || code == mut_conflict_mir()) {
-                    span = resource_location(ast, errors.get(0), bases, origins)
-                }
+                let span = resource_location(ast, errors.get(0), bases, origins)
                 return "ERROR " + diagnostic_name(code) + " " + span + diagnostic_stage(code) + "\n"
             }
             if (before_rewrite) { return "" }

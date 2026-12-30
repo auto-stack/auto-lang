@@ -651,7 +651,7 @@ fn method_owner_type(pg List<int>, ast List<List<int>>, links List<List<int>>, u
     return -1
 }
 
-fn unwrap_postfix_expr(pg List<int>, ast List<List<int>>, links List<List<int>>, expr int) int {
+pub fn unwrap_postfix_expr(pg List<int>, ast List<List<int>>, links List<List<int>>, expr int) int {
     var at = expr
     var guard = 0
     for (at >= 0 && guard < 8) {
@@ -1803,7 +1803,7 @@ pub fn list_new_receiver(pg List<int>, ast List<List<int>>, links List<List<int>
     return receiver
 }
 
-fn no_call_args(pg List<int>, ast List<List<int>>, links List<List<int>>, args int) bool {
+pub fn no_call_args(pg List<int>, ast List<List<int>>, links List<List<int>>, args int) bool {
     if (child_with_kind(pg, ast, links, args, "arg") >= 0) { return false }
     if (child_with_kind(pg, ast, links, args, "arg-tail") >= 0) { return false }
     return true

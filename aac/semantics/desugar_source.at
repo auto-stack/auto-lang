@@ -870,7 +870,17 @@ fn rewrite_one_mut_method(pg List<int>, ast List<List<int>>, links List<List<int
         let cargs = call_args(pg, ast, links, crow)
         var arg_txt = ""
         if (cargs >= 0) { arg_txt = span_text(src, start_of(ast, cargs), end_of(ast, cargs)) }
-        var call_s = fn_nm + "(" + rnm + move_sfx
+        // Lower a named call entirely in named form, including the
+        // synthetic receiver. Keep binder rejection of mixed arguments.
+        var receiver_arg = rnm + move_sfx
+        if (cargs >= 0) {
+            let first_arg = first_child(links, cargs)
+            if (first_arg >= 0) {
+                let value = first_child(links, first_arg)
+                if (value >= 0 && kind_is(pg, ast, value, "named-arg")) { receiver_arg = input + ": " + receiver_arg }
+            }
+        }
+        var call_s = fn_nm + "(" + receiver_arg
         if (arg_txt.len() > 0) { call_s = call_s + ", " + arg_txt }
         call_s = call_s + ")"
         var is_standalone_expr = false

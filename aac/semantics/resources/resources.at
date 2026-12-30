@@ -14,6 +14,9 @@ use app.binding.bind_immutable
 use app.binding.bind_source
 use app.binding.method_has_mut_receiver
 use app.binding.method_decl
+use app.binding.field_decl
+use app.binding.call_args
+use app.binding.postfix_step
 use app.binding.call_postfix
 use app.binding.call_mapping_stride
 use app.binding.call_parameter_slots
@@ -47,6 +50,12 @@ use app.typecheck.enclosing_frame_or_handler
 use app.typecheck.mut_conflict_verify
 use app.typecheck.postfix_borrow_target
 use app.typecheck.unwrap_ident_use
+use app.typecheck.unwrap_postfix_expr
+use app.typecheck.no_call_args
+use app.types.numeric_type
+use app.types.boolean_type
+use app.types.char_type
+use app.types.unit_type
 use app.types.alias_target
 use app.types.owned_text_type
 use app.types.primitive
@@ -353,14 +362,55 @@ fn check_writeback_record(pg List<int>, ast List<List<int>>, links List<List<int
     return 0
 }
 
-// Earlier outer arguments that borrowed the entire place stay live through
-// the call. A scalar computed from a field has already finished reading it.
-fn check_outer_views(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, uses List<List<int>>, mappings List<List<int>>, call int, root int, fuel List<int>, deadline i64) int {
+// A projected field can be an active view of the base place, whereas
+// a scalar read is complete. Every step must be a bound field. In
+// particular, a call producing a new value does not inherit its input.
+fn projected_root(pg List<int>, ast List<List<int>>, links List<List<int>>, declarations List<List<int>>, uses List<List<int>>, facts List<List<int>>, expr int, fuel List<int>, deadline i64) int {
+    if (paged_len(facts) == 0) { return -1 }
+    let lane = paged_get(facts, expr)
+    if (lane <= 0 || numeric_type(lane) || lane == boolean_type() || lane == char_type() || lane == unit_type()) { return -1 }
+    let pf = unwrap_postfix_expr(pg, ast, links, expr)
+    if (pf < 0) { return -1 }
+    let base = first_child(links, pf)
+    if (base < 0) { return -1 }
+    var step = next_sibling(links, base)
+    if (step < 0) { return -1 }
+    for (step >= 0) {
+        if (!take_step(fuel, deadline)) { return bind_budget() }
+        let part = postfix_step(pg, ast, links, step)
+        if (part < 0) { return -1 }
+        let member = child_with_role(pg, ast, links, part, "member")
+        if (member < 0) { return -1 }
+        let field = paged_get(uses, member)
+        if (field < 0 || decl_category(declarations, field) != field_decl()) { return -1 }
+        step = next_sibling(links, step)
+    }
+    return unwrap_ident_use(pg, ast, links, uses, base)
+}
+
+// Match a direct method place only after member resolution. The binder
+// does not include this implicit operand in the explicit argument map.
+fn receiver_atom(pg List<int>, ast List<List<int>>, links List<List<int>>, declarations List<List<int>>, call int, target int) int {
+    if (target < 0 || decl_category(declarations, target) != method_decl()) { return -1 }
+    let pf = call_postfix(pg, ast, links, call)
+    if (pf < 0) { return -1 }
+    let atom = first_child(links, pf)
+    if (atom < 0) { return -1 }
+    let step = next_sibling(links, atom)
+    if (step < 0 || next_sibling(links, step) >= 0) { return -1 }
+    return atom
+}
+
+// A receiver or earlier borrowed argument stays live through its call.
+fn check_outer_views(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, declarations List<List<int>>, uses List<List<int>>, mappings List<List<int>>, facts List<List<int>>, call int, root int, fuel List<int>, deadline i64) int {
     var at = parent(ast, call)
     for (at >= 0) {
         if (!take_step(fuel, deadline)) { return bind_budget() }
         if (kind_is(pg, ast, at, "stmt") || kind_is(pg, ast, at, "block")) { break }
         if (kind_is(pg, ast, at, "call")) {
+            let target = resolved_function(pg, ast, links, declarations, uses, at)
+            let atom = receiver_atom(pg, ast, links, declarations, at, target)
+            if (atom >= 0 && unwrap_ident_use(pg, ast, links, uses, atom) == root) { return mut_conflict_verify() }
             var i = 0
             for (i < paged_len(mappings)) {
                 if (!take_step(fuel, deadline)) { return bind_budget() }
@@ -368,7 +418,9 @@ fn check_outer_views(pg List<int>, ast List<List<int>>, links List<List<int>>, s
                 if (paged_get(mappings, i) == at && end_of(ast, arg) <= start_of(ast, call)) {
                     let prior = access_expression(pg, ast, links, arg, fuel, deadline)
                     if (prior < 0) { return prior }
-                    if (unwrap_ident_use(pg, ast, links, uses, prior) == root || postfix_borrow_target(pg, ast, links, src, uses, prior, "view") == root || postfix_borrow_target(pg, ast, links, src, uses, prior, "mut") == root) { return mut_conflict_verify() }
+                    let projection = projected_root(pg, ast, links, declarations, uses, facts, prior, fuel, deadline)
+                    if (projection < -1) { return projection }
+                    if (projection == root || unwrap_ident_use(pg, ast, links, uses, prior) == root || postfix_borrow_target(pg, ast, links, src, uses, prior, "view") == root || postfix_borrow_target(pg, ast, links, src, uses, prior, "mut") == root) { return mut_conflict_verify() }
                 }
                 i = i + call_mapping_stride()
             }
@@ -381,11 +433,28 @@ fn check_outer_views(pg List<int>, ast List<List<int>>, links List<List<int>>, s
 // Members of one group are already ordered by the binder. Named arguments
 // carry their formal slots explicitly. Fresh computed values have no prior
 // root to invalidate. An exclusive argument always requires a mutable place.
-fn bound_group(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, bases List<List<int>>, declarations List<List<int>>, uses List<List<int>>, mappings List<List<int>>, begin int, end int, target int, generations List<List<int>>, trace bool, lines List<Str>, errors List<int>, fuel List<int>, deadline i64) int {
-    let call = paged_get(mappings, begin)
+fn bound_group(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, bases List<List<int>>, declarations List<List<int>>, uses List<List<int>>, mappings List<List<int>>, facts List<List<int>>, call int, begin int, end int, target int, generations List<List<int>>, trace bool, lines List<Str>, errors List<int>, fuel List<int>, deadline i64) int {
     let params = call_parameter_slots(pg, ast, links, target)
     var states = paged_new()
     var requests = paged_new()
+    let atom = receiver_atom(pg, ast, links, declarations, call, target)
+    if (atom >= 0) {
+        let root = unwrap_ident_use(pg, ast, links, uses, atom)
+        if (root >= 0) {
+            var mode = shared_access()
+            if (method_has_mut_receiver(pg, ast, links, target)) {
+                mode = exclusive_access()
+                let outer = check_outer_views(pg, ast, links, src, declarations, uses, mappings, facts, call, root, fuel, deadline)
+                if (outer != 0) { return reject_access(errors, atom, outer) }
+            }
+            var generation = 1
+            if (trace) { generation = paged_get(generations, root) }
+            var owner = enclosing_frame_or_handler(pg, ast, declarations, root)
+            if (owner < 0) { owner = 0 }
+            let first = new_state(states, root, owner, generation)
+            request_access(requests, first, mode, atom, -1)
+        }
+    }
     var has_mut = false
     var i = begin
     for (i < end) {
@@ -407,10 +476,14 @@ fn bound_group(pg List<int>, ast List<List<int>>, links List<List<int>>, src Lis
                 else { root = postfix_borrow_target(pg, ast, links, src, uses, actual, "view") }
             }
         }
+        if (root < 0) {
+            root = projected_root(pg, ast, links, declarations, uses, facts, actual, fuel, deadline)
+            if (root < -1) { return reject_access(errors, arg, root) }
+        }
         if (param_is_mut(pg, ast, links, param)) {
             has_mut = true
             if (root < 0 || mode != exclusive_access()) { return reject_access(errors, arg, resource_unknown()) }
-            let outer = check_outer_views(pg, ast, links, src, uses, mappings, call, root, fuel, deadline)
+            let outer = check_outer_views(pg, ast, links, src, declarations, uses, mappings, facts, call, root, fuel, deadline)
             if (outer != 0) { return reject_access(errors, arg, outer) }
         }
         if (root >= 0) {
@@ -498,7 +571,7 @@ fn trace_obligation(pg List<int>, ast List<List<int>>, bases List<List<int>>, de
 // Also used on the original, bound source before mutable write-back
 // rewriting. The binder appends calls in resolution order, not source order.
 // Build an index only when publishing a source-ordered trace.
-pub fn checked_accesses(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, bases List<List<int>>, declarations List<List<int>>, uses List<List<int>>, mappings List<List<int>>, facts List<List<int>>, trace bool, lines List<Str>, errors List<int>, fuel List<int>, deadline i64) int {
+pub fn checked_accesses(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, bases List<List<int>>, declarations List<List<int>>, uses List<List<int>>, mappings List<List<int>>, facts List<List<int>>, original bool, trace bool, lines List<Str>, errors List<int>, fuel List<int>, deadline i64) int {
     var generations = paged_new()
     var starts = paged_new()
     var ends = paged_new()
@@ -527,13 +600,32 @@ pub fn checked_accesses(pg List<int>, ast List<List<int>>, links List<List<int>>
             } else {
                 let target = resolved_function(pg, ast, links, declarations, uses, call)
                 if (target >= 0) {
-                    let status = bound_group(pg, ast, links, src, bases, declarations, uses, mappings, begin, cursor, target, generations, false, lines, errors, fuel, deadline)
+                    let status = bound_group(pg, ast, links, src, bases, declarations, uses, mappings, facts, call, begin, cursor, target, generations, false, lines, errors, fuel, deadline)
                     if (status != 0) { return status }
                 }
             }
         }
     }
-    if (!trace) { return 0 }
+    if (!trace) {
+        // Receiver-only calls have no argument mapping. Before lowering
+        // they can still conflict with a live operand of an enclosing call.
+        if (original) {
+            for (row < row_count(ast)) {
+                if (!take_step(fuel, deadline)) { return reject_access(errors, row, bind_budget()) }
+                if (kind_is(pg, ast, row, "call")) {
+                    let args = call_args(pg, ast, links, row)
+                    if (args >= 0 && !no_call_args(pg, ast, links, args)) { row = row + 1; continue }
+                    let target = resolved_function(pg, ast, links, declarations, uses, row)
+                    if (target >= 0 && decl_category(declarations, target) == method_decl() && method_has_mut_receiver(pg, ast, links, target)) {
+                        let status = bound_group(pg, ast, links, src, bases, declarations, uses, mappings, facts, row, 0, 0, target, generations, false, lines, errors, fuel, deadline)
+                        if (status != 0) { return status }
+                    }
+                }
+                row = row + 1
+            }
+        }
+        return 0
+    }
     // Visit each node after its children, in source order among siblings.
     // In p = copy(p), copy must observe the previous generation.
     row = 0
@@ -548,10 +640,10 @@ pub fn checked_accesses(pg List<int>, ast List<List<int>>, links List<List<int>>
                 trace_obligation(pg, ast, bases, declarations, facts, done, lines)
             }
             let begin = paged_get(starts, done)
-            if (begin >= 0) {
+            if (begin >= 0 || kind_is(pg, ast, done, "call")) {
                 let target = resolved_function(pg, ast, links, declarations, uses, done)
                 if (target >= 0) {
-                    let status = bound_group(pg, ast, links, src, bases, declarations, uses, mappings, begin, paged_get(ends, done), target, generations, true, lines, errors, fuel, deadline)
+                    let status = bound_group(pg, ast, links, src, bases, declarations, uses, mappings, facts, done, begin, paged_get(ends, done), target, generations, true, lines, errors, fuel, deadline)
                     if (status != 0) { return status }
                 }
             }
@@ -580,36 +672,7 @@ pub fn before_resource_rewrite(pg List<int>, ast List<List<int>>, links List<Lis
     var notes = List<Str>.new()
     let status = bind_source(pg, ast, links, src, modules, roots, package_source, paged_new(), declarations, uses, mappings, notes, errors, fuel, deadline)
     if (status != 0) { return status }
-    return checked_accesses(pg, ast, links, src, bases, declarations, uses, mappings, paged_new(), false, notes, errors, fuel, deadline)
-}
-
-// Method members are resolved during type checking. Check them on the
-// typed original AST before writeback lowering can erase the receiver.
-pub fn check_receiver_views(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, declarations List<List<int>>, uses List<List<int>>, mappings List<List<int>>, errors List<int>, fuel List<int>, deadline i64) int {
-    // Receiver-only calls have no argument mapping of their own. Use
-    // the bound method and receiver, then check the enclosing arguments.
-    var row = 0
-    for (row < row_count(ast) && paged_len(mappings) > 0) {
-        if (!take_step(fuel, deadline)) { return reject_access(errors, row, bind_budget()) }
-        if (kind_is(pg, ast, row, "call")) {
-            let method = resolved_function(pg, ast, links, declarations, uses, row)
-            if (method >= 0 && decl_category(declarations, method) == method_decl() && method_has_mut_receiver(pg, ast, links, method)) {
-                let pf = call_postfix(pg, ast, links, row)
-                if (pf < 0) { return reject_access(errors, row, resource_unknown()) }
-                let atom = first_child(links, pf)
-                let step = next_sibling(links, atom)
-                if (atom >= 0 && step >= 0 && next_sibling(links, step) < 0) {
-                    let root = unwrap_ident_use(pg, ast, links, uses, atom)
-                    if (root >= 0) {
-                        let outer = check_outer_views(pg, ast, links, src, uses, mappings, row, root, fuel, deadline)
-                        if (outer != 0) { return reject_access(errors, atom, outer) }
-                    }
-                }
-            }
-        }
-        row = row + 1
-    }
-    return 0
+    return checked_accesses(pg, ast, links, src, bases, declarations, uses, mappings, paged_new(), false, false, notes, errors, fuel, deadline)
 }
 
 // An extension can request the ordinary reparse path for a check-only

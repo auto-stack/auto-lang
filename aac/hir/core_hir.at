@@ -6570,26 +6570,40 @@ fn normalize_lazy_expression(pending List<List<int>>, original List<List<int>>, 
         }
         if (step == 3) {
             if (op == constant_op() || op == char_literal_op() || op == exact_constant_op() || op == text_literal_op()) { continue }
-            // Preserve lvalues. A borrowed argument remains a view of its
-            // source. Evaluate a computed receiver before later arguments.
-            if (op == record_view_op() || op == text_to_borrowed_op()) {
+            var consumer = -1
+            var form = -1
+            if (detail >= 0) {
+                consumer = paged_map_get(expr_pos, paged_get(args, detail))
+                if (consumer < 0) { return failed(errors, expression, hir_reference_error()) }
+                form = paged_get(exprs, consumer + 2)
+            }
+            // A record view must feed its call directly. FIELD_GET of a Str
+            // produces a StrView in MIR, never an owned Str local. Keep the
+            // projection on the stable root, evaluating a computed base now.
+            let projection = op == record_field_op() && (lane == owned_text_type() || form == record_view_op() || form == record_field_op())
+            if (op == record_view_op() || op == text_to_borrowed_op() || projection) {
                 index_range(views, view_arg(), expression, range)
                 if (range.get(1) != 1) { return failed(errors, expression, hir_reference_error()) }
                 let offset = paged_get(views, range.get(0))
                 push_lazy_step(work, paged_get(args, offset + 1), block, 3, offset)
                 continue
             }
-            if (!entry_scalar(lane) && op == read_op()) { continue }
-            if (!entry_scalar(lane) && op != record_constructor_op() && lane != owned_text_type()) { return failed(errors, expression, hir_unsupported()) }
+            // Preserve places for borrows and writes. A computed value,
+            // including a call result, must run exactly once before writeback.
+            if (op == read_op() && !entry_scalar(lane) && form != record_constructor_op()) { continue }
+            if (!core_value_type(records, lane)) { return failed(errors, expression, hir_unsupported()) }
             let local = lazy_local(ids, locals, statements, block, owner, lane, immutable_slot(), expression)
             let read = reserve_lazy_id(ids)
             append_expression(exprs, expr_pos, read, owner, read_op(), lane, local)
             if (detail >= 0) {
                 paged_set(args, detail + 1, read)
-                let consumer = paged_map_get(expr_pos, paged_get(args, detail))
-                if (consumer < 0) { return failed(errors, expression, hir_reference_error()) }
-                let form = paged_get(exprs, consumer + 2)
-                if (form == record_view_op() || form == text_to_borrowed_op()) { paged_set(exprs, consumer + 4, read) }
+                // Only these consumers repeat the receiver id in data.
+                // Field numbers, call targets and binary lanes stay intact.
+                let receiver = form == record_view_op() || form == text_to_borrowed_op() || form == char_at_op() || form == slice_op() || form == list_get_op() || form == list_remove_op() || list_mutation_op(form)
+                if (receiver && paged_get(args, detail + 2) == 0) {
+                    if (paged_get(exprs, consumer + 4) != expression) { return failed(errors, expression, hir_reference_error()) }
+                    paged_set(exprs, consumer + 4, read)
+                }
             }
             if (detail < 0) { paged_set(exprs, -detail - 1, read) }
             continue
