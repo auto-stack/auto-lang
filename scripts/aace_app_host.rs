@@ -18,6 +18,12 @@ impl Arena {
         !self.failed
     }
     fn put_s(&mut self, value: String) -> i32 {
+        if self.failed || value.is_empty() {
+            return 0;
+        }
+        if let Some(key) = intern_ascii(&value) {
+            return key;
+        }
         if !self.reserve(value.capacity() + 2 * size_of::<String>()) {
             return 0;
         }
@@ -59,19 +65,39 @@ impl Arena {
                 0
             }
             3 | 4 => -x,
-            5 => self.put_s(self.s(x).to_owned() + self.s(y)),
+            5 => {
+                if x == 0 { return y; }
+                if y == 0 { return x; }
+                let (left, right) = (self.s(x), self.s(y));
+                let mut joined = String::with_capacity(left.len() + right.len());
+                joined.push_str(left);
+                joined.push_str(right);
+                self.put_s(joined)
+            }
             6 => {
                 let s = self.s(x);
                 let a = y.max(0) as usize;
                 let b = z.max(0) as usize;
+                if a >= b || a >= s.len() { return 0; }
+                if a == 0 && b >= s.len() { return x; }
                 let piece = if s.is_ascii() {
-                    s.get(a..b.min(s.len())).unwrap_or("").to_owned()
+                    &s[a..b.min(s.len())]
                 } else {
-                    s.chars().skip(a).take(b.saturating_sub(a)).collect()
+                    // Indices are Unicode scalar positions, never byte offsets.
+                    let mut chars = s.char_indices();
+                    let Some((start, _)) = chars.nth(a) else { return 0; };
+                    let end = chars.nth(b - a - 1).map_or(s.len(), |(idx, _)| idx);
+                    &s[start..end]
                 };
-                self.put_s(piece)
+                if piece.len() == s.len() { return x; }
+                if let Some(key) = intern_ascii(piece) { return key; }
+                self.put_s(piece.to_owned())
             }
-            7 => self.s(x).chars().count() as i32,
+            7 => {
+                let s = self.s(x);
+                if s.is_ascii() { s.len() as i32 } else { s.chars().count() as i32 }
+            }
+            8 if (0..=9).contains(&x) => ASCII_KEYS[b'0' as usize + x as usize],
             8 => self.put_s(x.to_string()),
             9 => self.put_s(self.f(x).to_string()),
             10 => self.put_f(self.f(x).floor()),
@@ -80,6 +106,7 @@ impl Arena {
                 storage_set(self.s(x), self.s(y));
                 0
             }
+            20 | 21 if x == y || (x <= 0 && y <= 0) => compare(op - 20, x, y),
             20..=25 => compare(op - 20, self.s(x), self.s(y)),
             30..=35 => compare(op - 30, self.f(x), self.f(y)),
             40 => self.put_f(self.f(x) + self.f(y)),
@@ -90,6 +117,10 @@ impl Arena {
             45 => self.put_f(-self.f(x)),
             50 => {
                 self.more[x as usize] = y;
+                0
+            }
+            52 => {
+                self.failed = true;
                 0
             }
             60..=64 => {
@@ -107,6 +138,19 @@ impl Arena {
             _ => unreachable!("unknown intrinsic {op}"),
         }
     }
+}
+
+// ASCII_KEYS contains an immutable handle (<= 0) or the sentinel 1. The
+// compiler only uses handle equality for literals guaranteed canonical here.
+#[inline]
+fn intern_ascii(s: &str) -> Option<i32> {
+    if let [byte] = s.as_bytes() {
+        if byte.is_ascii() {
+            let key = ASCII_KEYS[*byte as usize];
+            if key <= 0 { return Some(key); }
+        }
+    }
+    None
 }
 
 fn compare<T: PartialOrd>(op: i32, a: T, b: T) -> i32 {

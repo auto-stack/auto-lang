@@ -2,6 +2,7 @@
 from concurrent.futures import ThreadPoolExecutor
 import json
 import os
+import re
 from pathlib import Path
 import subprocess
 
@@ -21,14 +22,22 @@ def decode(ty, x):
                 float=f"heap(|a| a.f({x}))")[ty]
 
 
-def bindings(p, groups, backend):
+def bindings(p, groups, backend, sources=None):
     lines = [Path(__file__).with_name("aace_app_host.rs").read_text(encoding="utf8")]
     quote = lambda s: json.dumps(s, ensure_ascii=False)
     lines.append("static STRINGS: &[&str] = &[" + ",".join(map(quote, p.strings)) + "];")
+    ascii_ids = [p.strings.get(chr(n)) for n in range(128)]
+    lines.append("static ASCII_KEYS: [i32; 128] = [" + ",".join(
+        str(-v) if v is not None else "1" for v in ascii_ids) + "];")
+    # Only imports need dispatch arms. Direct calls and the public API
+    # remain typed calls to their original owner.
+    imports = None if sources is None else {
+        int(op)-100 for src in sources for op in re.findall(r"ahost\((\d+),", src)
+        if int(op) >= 100
+    }
     lines.append("static FLOATS: &[f64] = &[" + ",".join(p.floats) + "];")
     lines.append("""fn host(op:i32,x:i32,y:i32,z:i32) -> i32 {
         if op < 100 { return heap(|a| a.apply(op,x,y,z)); }
-        let more = heap(|a| a.more);
         match op - 100 {""")
     exported, handlers = [], []
     for unit, group in enumerate(groups):
@@ -40,8 +49,10 @@ def bindings(p, groups, backend):
                 if backend == "aav":
                     return f"vm::run_abc({unit},{local+2},&[{params}])"
                 return f"abc{unit}::{f.symbol}({params})"
-            args = ["x", "y", "z"] + [f"more[{j}]" for j in range(8)]
-            lines.append(f"{i} => {call(args[:len(f.params)])},")
+            if imports is None or i in imports:
+                args = ["x", "y", "z"] + [f"more[{j}]" for j in range(8)]
+                read = "let more = heap(|a| a.more); " if len(f.params) > 3 else ""
+                lines.append(f"{i} => {{ {read}{call(args[:len(f.params)])} }},")
             params = ", ".join(f"x{j}:{TY[t]}" for j, (_, t) in enumerate(f.params))
             args = [encode(t, f"x{j}") for j, (_, t) in enumerate(f.params)]
             if f.handler:
@@ -67,7 +78,7 @@ def bindings(p, groups, backend):
 
 def vm_source(vm_src, modules):
     from aace_abc_host import emit_vm
-    return "mod vm {\n" + emit_vm(vm_src, modules) + """
+    return "mod vm {\n" + emit_vm(vm_src, modules, host_entries=(0,)) + """
 fn host_call(_:usize, entry:i32, args:&[i32]) -> Option<i32> {
     if entry == 0 {
         Some(super::host(args[0], args[1], args[2], args[3]))
@@ -139,7 +150,7 @@ def compile_app(p, backend, sdk, out, vm_src=None, jobs=3):
     with ThreadPoolExecutor(max_workers=jobs) as workers:
         results = list(workers.map(compile_unit, range(len(groups))))
     units, objects, records = zip(*results)
-    body = bindings(p, groups, backend)
+    body = bindings(p, groups, backend, sources)
     body += vm_source(vm_src, objects) if backend == "aav" else "".join(units)
     library = archive(out, objects) if backend == "aac" else None
     (out / "runtime.rs").write_bytes(body.encode())

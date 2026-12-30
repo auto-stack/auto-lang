@@ -168,7 +168,7 @@ mod app_perf {
             11 => "storage_read", 12 => "storage_write",
             20..=25 => "string_compare", 30..=35 => "float_compare",
             40..=45 => "float_math", 50 => "cross_module_arg", 51 => "status",
-            60..=64 => "integer_check", LINK => "cross_module", _ => "other",
+            52 | 60..=64 => "integer_check", LINK => "cross_module", _ => "other",
         }
     }
     pub(super) fn totals() -> Value {
