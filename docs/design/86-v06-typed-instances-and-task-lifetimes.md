@@ -1,6 +1,6 @@
 # Design 86 · v0.6 从泛型实例到任务和消息的生命周期
 
-2026-12-29 · 已确认首批隔离预研，正式接入另议。承接 [Design 78 的接管条件](78-v06-aace-and-product-architecture.md#cutover)、[Design 42 的语义交接](42-semantic-metadata-inference-and-comptime.md#amp-m9-m10)与[内存安全及 AMP](78-v06-aace-and-product-architecture.md#safety-amp)。[总体路线](strategy/v06-m9-m13-delivery-roadmap.md)维护批次、负责人和验收顺序。
+2026-12-30 · 隔离预研已复验。M9 产品首批已立项，以下 §2.1 为待确认的接入提案。承接 [Design 78 的接管条件](78-v06-aace-and-product-architecture.md#cutover)、[Design 42 的语义交接](42-semantic-metadata-inference-and-comptime.md#amp-m9-m10)与[内存安全及 AMP](78-v06-aace-and-product-architecture.md#safety-amp)。[总体路线](strategy/v06-m9-m13-delivery-roadmap.md)维护批次、负责人和验收顺序。
 
 ## 1. 从一个真实调用追到最后释放
 
@@ -25,6 +25,25 @@
 | M13 消息生成 | 值的可编码性、版本和布局，或显式共享区的持有协议 | 禁止把本机地址或临时借用序列化为可独立访问的值 |
 
 约束成立、明确冲突、事实尚未确定和预算耗尽分别记录。循环须给出依赖链，有界求解不能以访问过某节点为成功依据。失败和未决不能写入成功缓存。负依赖也要保留，例如过去不存在的实现新增后，必须重新审查依赖其缺失的选择。首批只研究有限输入，不冻结语言关键字、公开查询接口或 MIR 布局。
+
+<a id="m9-product"></a>
+
+### 2.1 从已交付的实现补齐 M9 首批产品路径（提案，2026-12-30）
+
+**已找到的基础。** [1527～1530](strategy/v06-m9-m13-delivery-roadmap.md#first) 已在四个独立分支完成签收后复验，差异限于模型、用例、重放程序和复审记录。以下实现已在主线，直接沿用其职责和原始反例。
+
+| 已有能力 | 现行入口及交付依据 | 本批需补的证据 |
+|---|---|---|
+| AAC 泛型展开、名义约束和实例身份 | [1048、1142、1252 的展开与身份](../specs/auto-ac/aac-instantiation-and-cte.md)、[1364 的组合约束](../plans/archive/1364-m3-generic-constraint-composition.md)、[1446 的受检 spec 形参](../plans/archive/1446-m4-aace-spec-param-hir.md) | 泛型与具体参数使用相同的所有权规则。错误能回到原模块的调用点和实参，普通 spec 派发保持原行为。 |
+| 所有权与异步边界 | [1086](../plans/archive/1086-av-parity-borrows-moves-and-storage.md)、[1338](../plans/archive/1338-ace-memory-safety-acceptance.md)、[1370](../plans/archive/1370-m3-async-task-cancellation.md) 是既有判据。[1514](../plans/archive/1514-m8-b4-clean-aace-1338-amp-persistence-and-ros2-replay.md) 有 SDK 路径 | AAC 的检查和运行应认同同一资源状态。Rust AV 的结果单作对照，仍须让重新制备的纯 Auto AAV 运行合法样本。 |
+| 增量查询与原始位置 | [1313 的实例查询](../../crates/source-query/src/generic_query.rs)、[Auto 正负依赖](../../aac/driver/query.at)、[1431/1453 的重开和版本隔离](../specs/auto-ac/aac-incremental-driver.md)、[1470 的诊断包络](../specs/auto-ac/aac-service-boundary.md#plan-1470-service-diagnostics) | 保留逻辑实例、版本和出现位置三层身份。缺失的声明恢复后，重算曾依赖其缺失的结论。 |
+| 查询、许可与执行 | [1477 查询服务](../specs/auto-ac/aac-service-boundary.md#plan-1477-ft-query-service-layering)、[1478 宿主授权](../specs/auto-ac/aac-service-boundary.md#plan-1478-service-execution-authority)、[1502 AAV 执行](../plans/archive/1502-m7-aav-full-semantics-age-and-cte-takeover.md) | 复用查询与执行分权的合同。由 Auto 产出真实实例事实，内部签名读取和求值准入分别消费。Rust 查询、静态投影或独立 AAV 演练都不能单独证明这条路径。 |
+
+**提议的交接方式。** 同一个调用在重写之前保存来源，在重解析、绑定和受检 HIR 之后核对对应的实例。用模块身份、源版本和原文 UTF-8 半开范围区分出现位置，用声明与有序代换区分实例，用签名、体、目标和实际依赖判断结果是否仍然适用。诊断保留调用范围、失败实参及声明槽。既有只读参数、显式移动、记录返回和写入字段分别保留各自的消费语义，不能把记录类型本身作为移动的充分条件。
+
+- 每次资源转移按绑定和代次检查，覆盖所有实参后才提交。失败保留原状态。跨挂起检查先区分已经消费的读借用和仍由闭包捕获的借用，再核合法程序的 ABC 执行。只承接现有异步语义，M11 帧实现与 M12 任务调度仍由各期交付。
+- 按本节表格记录已决、冲突、未知和预算耗尽。签名可见且已决才回答。求值还要核实所读函数体、传递效果、借用、目标、当前授权与预算。诊断可保留局部已知结果，错误工程禁止发布可执行物、成功缓存或可供求值的新事实。许可由宿主签发，每次使用重验，持久化内容不能授予许可。
+- 第一批仅为已有程序形态增加编译器内部的只读交接和真实调用者，不新增通用反射语法、公开 SDK 协议、虚表机制或独立求解器。跨模块名称、错版、缺证及循环均须有明确的失败结果。现有 RACE / AACE 双轨继续，RACE 默认、五份手写源码及签收种子保持不变。
 
 <a id="generation"></a>
 
