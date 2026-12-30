@@ -1,53 +1,110 @@
 ---
 plan_id: PLAN-1540
-status: drafting               # drafting → executing → execution_done → reviewed → archived
+status: drafting
+plan_revision: 1
 feature_name: aac-mir-text-ordinal-index
-author: []
+author: [Codex]
 created_at: 2026-12-30
 updated_at: 2026-12-30
-
-# /auto-plan:review 逐项核过 §5 的 SD-* 后定稿（无契约变化则保持为空）：
+priority: P0
+depends_on: [PLAN-1490]
 supersedes_spec_components: []
 new_spec_components: []
-touched_goals: []             # 引用 docs/specs/goals.md 的 GOAL-NNN
-
-affects: []                   # 受影响的 specs 路径，如 [auto-lang/vm]
+touched_goals: []
+affects: [auto-ac/aac-mir-lowering, auto-ac/aac-service-boundary]
 current_step: 0
-total_steps: 0
+total_steps: 6
 ---
 
-# [PLAN-1540] aac-mir-text-ordinal-index
+# [PLAN-1540] Auto 中端 · 为 MIR 文本常量建立请求内行号索引
 
 ## 0. 变更摘要
 
+r1 待确认。2026-12-30 用户要求本会话继续空闲的优化专项，先中端再考虑后端。首案只试验 AAC 自身将 MIR 编成 ABC 时的文本常量查找。保持程序 MIR 和 ABC 逐字节一致，不申领用户程序执行提速。无净收益可以否决。
+
 ## 1. 目标
+
+用 Auto 消除同一请求内反复从头扫描变长文本表的成本。用真实编译器与工程证明热路径、结果和资源边界，核清索引建立、额外内存与退回旧路的代价。一次只改一个因素。
 
 ## 2. 架构方案
 
+在既有常量输出遍历中记录非负源行和原始序号，仅在已验证顺序的表上二分查找。原线性实现作为关闭路径、异常形状的兼容路径和测试对照。保留原验证器、原始文本、指令和顺序、诊断位置、所有权及所有执行消费者。实验选择限定在本案制备的编译器源码，禁止新增公开参数、环境后门或缓存捷径。
+
 ## 3. 技术栈
 
+Spark Linux ARM64、Auto AAC、ABC、Rust AV 与既有 Bridge 消费者、Python 3 离线核验。仅 auto-lang 写入，auto-parser、auto-down 为只读同组输入。dev/test 与 runtime-dev 走日常验证，正式计量与原认证制备分列。debug/release 仍为公开两模式，RACE 默认，AACE 显式。
+
 ## 4. 需求分析与背景调查
-（承接哪条路线或已接受 Design；调用方今天能依赖什么：引用 docs/specs/overview.md 与相关 module Spec；
-缺 Spec 时记明并核源码、测试与调用者）
+
+- 依据[总览](../specs/overview.md)、[AAC MIR](../specs/auto-ac/aac-mir-lowering.md)、[服务边界](../specs/auto-ac/aac-service-boundary.md)、[Design 85 §2](../design/85-aace-native-optimization.md#mir)、[中端设计](../design/strategy/ace-middle-end-optimization.md#ordinal)与[性能路线 §2–4](../design/strategy/v06-ace-performance-roadmap.md#order)。编制基面 `master@76b86edd7f` 含 [M8.5-E](archive/1532-m85-final-closure-and-dual-track-signoff.md)。1520 旧样本仅作定位。
+- [1490](../reports/plan-1490.md)与[1520 r2 T-03](1520-aace-native-baseline.md)均确认同块同视图重复求长为零，1491 不启动。本案优化编译算法，与改写被编译程序的规则分别验收。1520 尚未合入，已交 T-02/03 的证据足以独立立项。新树重建当前基线，不依赖旧专树或暂存件，不挪用旧计时。正式 D/B 及跨案结论须接已验的 1520 方法与重建结果，缺项保持待验。
+- [core_hir](../../aac/hir/core_hir.at) 逆序走 AST，decode_text_literal 追加源行、长度和内容，ensure_bool_texts 另有 −10、−11。普通 emit_base_mir 先 [verify_base_with_blame](../../aac/mir/verify_base.at)，再 [encode_base_abc_with_foreign](../../aac/mir/base_abc.at)。control 12 直接编码。write_function 只发射可达块，write_instr 的文本 Const 取 text_ordinal 首个匹配，线序号为标量数加该序号。缺项返回 invalid_mir_reference。验证器独立扫描，不能用它的开销充编码器收益。
+- 2026-12-30 只读解码 1520 独立制备 Compiler-2 的 7,128,066 B ABC（SHA-256 `1c73d6d13d0823398fd81e334019ee6fe0492cd4ed97f633db27962f362f830a`）。与 census `c897cb1ef32fdda1a20b4385ef341c84c3fd5163ae8be199cbfcfdcb8c87b219` 逐函数核名称、槽、块、指令数及位置表序号。3,825 函数、190,264 指令、62,632 Const、7,415 标量与 13,723 文本常量。11,835 条文本 Const 的线序号减标量前缀再加一，求和 **79,971,456**。同算法复算生成器 ABC 776,043 B、417 函数、1,728 文本、1,675 次引用，合计 **1,492,395**。均为旧版成功路径推算的行比较数，未测节时。不得用三次 900 s 超时或独立 3600 s 制备冒充正式性能样本。
+- 本案与 M9 的 1533/1535 候选 `4575a6bcc9` 无 base_abc.at 写入重叠。对方变更降级和验证。开工及合流前复核主线、实际输入和消费者，相关变化须重建。不得接管 M9、改生成前端、在 master 写产品或收起本地 WIP。
 
 ## 5. 详细设计
 
-### 规范增量
-（每项已交付的契约变化一行，用稳定 SD-* ID；无契约变化时在此写明原因，表中不留占位行。
-Design/Roadmap 状态更新单列在上方正文，不要求合成 Spec 增量）
+1. **基线先行。** 核源码、模块清单、工具链、父编译器、运行库、前端、目标、能力、预算、缓存初态和分支。用[可移植制备入口](../../scripts/m8_c1_three_path_recovery.py)的 materialize_auto_parser_auto_project 取组内生成器十模块和入口。先以未改动 AAC 核实文本数、命中、实际行序与扫描分布。用受检 ABC 解码按 Const 类型独立计算比较数，配对小样本逐次核对。先冻结小表策略、预算、输入和统计，禁止看完候选后换样本。
+2. **唯一候选。** 在 base_abc.at 的原始总量准入（types + constants + count ≤ 65536）后，沿用每行 account 和 write_text_const，在同一轮登记非负行号与含负行在内的原始序号。短表停用，长表以实际非增顺序为准，乱序整表走原路。只用有界、请求私有容器，长度各不超过已准入文本条数，不按最大源行分配。按非增顺序取最左同键，首重复优先。负行、未命中、不可证明安全时保持旧查找及原首错。不得对文本内容去重或重排。先验证 Auto 的 List 参数传递与容量，避免每条指令深拷贝索引。
+3. **保持检查。** 不改 verify_base、account 调用次序和扣费、take_step、截止、取消、8 MiB、清理、故障注入、闭包/外部声明和校验和。索引构建、查询和释放纳入实测。失败不得部分发布或跳过验证。资源边界改变即停用候选。实验开关可由测试专用制备器在独立输入中绑定单一 Auto 常量，原路和候选来自同一冻结提交，显式核唯一差异与各自指纹。不得改签旧件。保留真正未改版 A/A 成本对照。
+4. **范围。** 拟增加 tests/aac-gen1 的针对性用例和 scripts/aac_mir_text_index.py 离线驱动及小测。仅复用既有制备、准入、计量和 [AV 解码](../../crates/av-core/src/abc.rs)及[验证](../../crates/av-core/src/abc_verify.rs)。不改 Rust 降级、机器后端、运行库、ABC 格式、共享缓存和普通认证。验证器查表、源码位置表复制、帧及语言级改写各自保留为线索。
+5. **结论。** 达标才推荐保留。无收益时移除候选，重放原路并记录否决。无独占窗口、证据缺失、同源失败不得写成否决或通过。合并时更新专项 §2/4、中端设计和本案报告，公开区分编译器运行与用户程序运行。
 
-| delta_id | add/modify/retire | target | before/after | rationale | acceptance IDs |
-|---|---|---|---|---|---|
+### 规范增量
+
+无公开合同变化。保持现行 [AAC MIR lowering](../specs/auto-ac/aac-mir-lowering.md) 的行定位、文本表示、预算和诊断，验证器与所有消费者保持独立。若须改变合同则停止相应任务并修订计划。
 
 ## 6. 测试设计
 
+以下均待执行。T-01 以 [Gen1 指南](../guides/gen1-build-modes.md) 和 1520 已核记录重建当前基线，T-02/03 提供下列拟新增脚本参数。所有临时路径绝对定位于本案 P。先单独制备，日常用例只读已绑定输入。新例和新增测试包装逐例实测 ≤10.000 s。原专项计量单列。
+
+```bash
+export P="$HOME/autostack/plan-artifacts/plan-1540"
+export AUTO_PLAN_ARTIFACTS="$P" TMPDIR="$P/tmp"
+cargo build --offline --locked -p ace-aac-gen1-conformance --bin prepare-gen1 --bin gen-next --bin abc-av-run
+cargo build --offline --locked -p ace-aac-bridge --bin ace-aac-bridge
+python3 -B scripts/test_aac_mir_text_index.py
+python3 -B scripts/aac_mir_text_index.py --root "$P" --suite controls
+python3 -B scripts/aac_mir_text_index.py --root "$P" --suite measure
+python3 -B scripts/aace-module-dependencies.py --check --check-m8-isolation --summary-out "$P/summary.json" --graph-out "$P/graph.json"
+cargo t ace-aac-gen1 ace-aac-frontend ace-aac-bridge --select-only --out "$P/selection"
+cargo t ace-aac-gen1 ace-aac-frontend ace-aac-bridge --out "$P/frozen"
+```
+
+| 用例 | 实际路径和独立判据 | 关联 |
+|---|---|---|
+| V-01 | 普通 mir 与 mir-raw 分列。生成器、双模块、集合、文本、空表、单行、开关阈值两侧和文本负载。独立按原始 texts 行号首现序号重算每条文本引用，核索引命中、比较次数及零命中；旧件、错工具、错序号须被拒绝 | AC-01 |
+| V-02 | 同值异行、同键异值、合成负行穿插、稀疏大键、乱序、缺行、跨 32768 页、空串、转义和 Unicode。小表/异常走旧路，缺行及错类型核第一诊断和位置；构造同类型错误序号并重算校验和，独立值断言仍须失败 | AC-02 |
+| V-03 | 核 65536 总量与 8 MiB 边界两侧、fuel 足量及差一步、截止、取消、异常清理、失败后重开。原始与候选核首错、扣费、ABC 全字节含位置表、AV 验证运行、Bridge 对象与同配置 ELF。真实生成器发射前端五件逐字节，双模块 42→43→42，错误后不发布旧件。1520 文本 Bridge 已知缺口须重查，不能记成运行成功 | AC-02 |
+| V-04 | 真实生成器固定模块、后端和预算，测 AAC 编译墙钟及从输入到五件断言的端到端。重建当前编译器源码，另列 Compiler、Boot 及工程 D/B。监测整机并发、重复、漏行、换臂、假命中、假冷建。受扰对全留并整对重放，不择快 | AC-03 |
+| V-05 | 复审人在同树新目录重建代表性索引命中及回退，复算比较数和噪声，审全部错误路径、测试费用和未改消费者。合并按真实差异扩组，核平台、条件和包装内结果 | AC-04/05 |
+
+[旧 aac1050_mir](../../tests/aac-syntax/tests/aac1050_mir.rs) 作为语义参照。固定组按 [test-groups.toml](../../scripts/test-groups.toml) 与实际平台核准入。ace-aac-syntax 的 Windows 先决件单列，Spark 用真实 Gen1、AV 与 Bridge 消费补证，未执行不计通过。若改动扩展到增量、门面或新增共享契约，先核范围并加入相应完整消费者组。
+
 ## 7. 验收标准
-（每条用稳定 AC-* ID，并标明由 work、review 还是 merge 核验）
+
+- AC-01 · work · V-01 同源和闭包逐项复核。至少一个真实工程有合法命中，索引和原路的每个选中序号一致。已知操作数、未知成本及实际未执行项分列。
+- AC-02 · work · V-02/03 零错误接受、错拒、值差、字节差、首错漂移、预算放宽、残留和跨请求污染。只比较相同输入工程的输出，编译器两臂自身源码差异单列。
+- AC-03 · work · V-04 按[路线 §3–4](../design/strategy/v06-ace-performance-roadmap.md#measure)做同版 A/A 与交错 AB/BA。M 主指标预选生成器工程的 AAC 编译时间，含建表与释放，每臂至少 10 次。中位数下降 ≥10% 且超过噪声，端到端改善亦超噪声，编译器构建和峰值中位回退各 ≤5%。D 各类每臂 ≥10 次，B 每臂 6 次独立重建，单批、四批与暖批分列。分别报 P50/P90、最差、噪声、CPU/I/O、同时 RSS、内核峰、命中/实际跳过、对象与 ELF 大小及程序运行。没有可核收益可交完整否决，未完成不能判通过。
+- AC-04 · review · V-05 独立复审逐项给证据，检查遗漏、临时绕过、编译告警、格式与规范影响，写 docs/reviews/plan-1540.md，修复后重新复审。
+- AC-05 · merge · 冻结实际合流候选，重核 M9 交集、固定组并集、真实消费者、范围与排除，写 docs/reports/plan-1540.md，归档清理和路径对账。交付时按 covered_commit 检查整十回归，未获授权不得 stash 用户文件。
 
 ## 8. 执行步骤
-（原子任务：精确文件路径 + 确切操作 + 验证命令；每步完成后追加 [✅ 已完成] 一行证据）
+
+批准后在 Spark 从已验 master 建 `~/autostack/.wt/lang-1540/auto-lang`、`plan-1540-dev`。登记同组依赖与唯一材料根 `~/autostack/plan-artifacts/plan-1540`，原树实施与复审，主检出只记计划和文档。依下列 ID 追踪。
+
+- [ ] T-01 work · 接 1490 和 1520 T-03 结论。重建旧路及当前生成器，核 base_abc 文本行、预算和计数，登记门槛、原始命令和身份，V-01、AC-01。
+- [ ] T-02 work · 接 T-01。先建真实正反例及小型差分核验，冻结关闭路径与计费行为，V-01/02、AC-01/02。
+- [ ] T-03 work · 接 T-02。仅在 aac/mir/base_abc.at 实施有界索引和退回原路，核实双路径、消费者及恢复，V-01～03、AC-01/02。
+- [ ] T-04 work · 接 T-03 和可复建的独占计量。执行 V-04，完整对照后给出保留或否决，AC-03。
+- [ ] T-05 review · 接 T-04。独立复核 V-01～05，审查 Spec 影响并记录判定，AC-04。
+- [ ] T-06 merge · 接复审通过。复核冻结并集及真实调用、合回 master、更新报告与路线、归档、守卫清理并登记回归，AC-05。
 
 ## 9. 复审记录
-（本次计划的结果、数字、限制与来源写在这里，不写入 current-state Spec）
+
+2026-12-30 · `stage: new` · PLAN-1540 r1 · `outcome: pass`（编制）· Spark 取号 `0e6faecfd6`。用户已指定中端优先，当前只核历史证据与源码。尚无候选实现、性能收益或独立复审结论。`next: work` 待确认本版 §1～8 后按该提交与计划 blob 开工。
 
 ## 10. 待澄清事项
+
+- 实施负责人于 T-01 核真实文本顺序、长表阈值、List 上限与额外开销。无法支持单一因素或维持资源等价时，先停止候选并交具名证据。
+- 1520 尚缺独占长批次。各案不得并跑正式计量。共享计量未就绪时先做可独立验收的部分，保留缺项，禁止另建低标准替代。

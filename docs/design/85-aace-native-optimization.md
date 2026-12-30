@@ -1,12 +1,12 @@
 # Design 85 · AACE 原生优化的分层与自举验证
 
-2026-12-28 · **已定方向**　1483、1490 已按确认的 r1 交付，其后直接优化 AACE，不为手写 RACE 单独实现优化。1520 r1 已确认启动，后续取舍待确认。实施边界、指标和顺序见[专项路线 §2](strategy/v06-ace-performance-roadmap.md#order)。本文不改变产品默认、公开模式、认证或 M8.5 的任何签收条件。
+2026-12-30 · **已定方向**　1483、1490 已按确认的 r1 交付，其后直接优化 AACE，不为手写 RACE 单独实现优化。1520 r2 处于长批次待测阶段。先做 Auto 中端，再考虑机器后端。实施边界、指标和顺序见[专项路线 §2](strategy/v06-ace-performance-roadmap.md#order)。本文不改变产品默认、公开模式、认证或 M8.5 的任何签收条件。
 
 ## 1. 优化谁，量什么
 
 桌面应用的受检语义、静态装配和 AA2R 对齐见 [Design 78 §5.1](78-v06-aace-and-product-architecture.md#desktop-parity)。下表计量原生工具链，桌面首绘、事件、宿主与持久化开销按[真实应用路线](strategy/v06-m9-m13-delivery-roadmap.md#desktop-parity)单列。
 
-[M7 自举](../guides/m7-bootstrap-signoff-checklist.md)和 [M8 净仓候选](../guides/m8-candidate-signoff-checklist.md)已经在 Spark 签收，且与性能线独立。两次签收均未验证本批候选。以 [Design 78 的分工](78-v06-aace-and-product-architecture.md#ace-impl)为准，后续由 Auto 持有语言级决策，保留能脱离 RACE 源码前端运行的 Rust 机器后端。只在 Spark Linux ARM64 立项。跨端双轨验收归 [M8.5](strategy/v06-m85-delivery-roadmap.md)，正式切换和删除旧主体按 [Design 78](78-v06-aace-and-product-architecture.md#desktop-parity) 后置。
+[M7 自举](../guides/m7-bootstrap-signoff-checklist.md)和 [M8 净仓候选](../guides/m8-candidate-signoff-checklist.md)已经在 Spark 签收，且与性能线独立。两次签收均未验证本批候选。以 [Design 78 的分工](78-v06-aace-and-product-architecture.md#ace-impl)为准，后续由 Auto 持有语言级决策，保留能脱离 RACE 源码前端运行的 Rust 机器后端。只在 Spark Linux ARM64 立项。[M8.5](strategy/v06-m85-delivery-roadmap.md) 已签收双轨并行，保留 RACE 默认及手写语法。默认替换与退役按 [Design 78](78-v06-aace-and-product-architecture.md#desktop-parity) 后置到 M9+ 或 v0.6 收官。
 
 | 要回答的问题 | 真实生产者和终点 | 可以认领的结果 |
 |---|---|---|
@@ -23,8 +23,10 @@ Rust 调度器、ABC 消费重验、Cranelift 和 LLD 均可保留。应用和�
 [现有普通入口](../../aac/hir/core_hir.at)先由 lower_base 产生函数、槽、块、指令和操作数，verify_base_with_blame 通过后由 encode_base_abc_with_foreign 发布。**建议**在二者之间由 Auto 对一个基本块的一条局部规则试验，原程序先受检，候选重新验证，Bridge 再核 ABC 和布局。保持来源、值、首错、陷阱、移动、借用、清理、跟踪和预算。缺事实就保留原指令；一旦候选验证失败，整次实验失败并保留旧良品。详见[中端设计](strategy/ace-middle-end-optimization.md)。
 
 - 仅显式实验的原生 build 与自举编译可选择规则。run 也向 AAC 请求 MIR，不能用 `AAC1047_HIR=mir` 作为原生标志。check、AAV、CT、AA2R、诊断 mir-raw、普通 ABC 和认证入口均保留现行路径。
-- 从 1490 带回候选、淘汰原因与反例，在当前 AAC 上重新定位。旧提议须同时满足原案允许的范围与新负载的合法性。没有候选就记录不实施，独立推进后端。新发现超出原范围的规则另提案。
+- 从 1490 带回候选、淘汰原因与反例，在当前 AAC 上重新定位。旧提议须同时满足原案允许的范围与新负载的合法性。没有候选就记录不实施。新发现超出原范围的规则另提案。
 - 先对照同一编译器关闭与开启时的受检表示、命中位置和最终产物。插桩只用于归因。测量时分开记录运行编译器和运行用户产物的收益。
+
+[首个中端编译成本实验](strategy/ace-middle-end-optimization.md#ordinal)针对 AAC 处理文本常量时的重复扫描。相同输入要求 ABC 完全一致。程序改写仍遵守本节的原始与候选双重验证。
 
 <a id="bridge"></a>
 

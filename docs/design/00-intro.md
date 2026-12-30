@@ -6,7 +6,7 @@
 
 **2026-12-30 · [Design 86 · 泛型实例、任务和消息的生命周期](86-v06-typed-instances-and-task-lifetimes.md)**　[M9 产品首批提案](86-v06-typed-instances-and-task-lifetimes.md#m9-product)列出主线已有实现、预研结果和本批接入边界。[M9～M13 研发路线](strategy/v06-m9-m13-delivery-roadmap.md)维护依赖及进度。
 
-**2026-12-28 · [Design 85 · AACE 原生优化](85-aace-native-optimization.md)**　后续优化直接在 AAC 和它调用的共享机器后端实施。1483、1490 已归档，1520 在 Spark 启动。见[专项取舍与待确认分案](strategy/v06-ace-performance-roadmap.md#order)。
+**2026-12-30 · [Design 85 · AACE 原生优化](85-aace-native-optimization.md)**　先做 Auto 中端，再考虑机器后端。1520 补测与 1540 文本常量索引的安排见[专项路线](strategy/v06-ace-performance-roadmap.md#order)。
 
 **2026-12-24 · AACE 研发与切换。** [M4～M8 仅 Spark 签收](78-v06-aace-and-product-architecture.md#platform-scope)，[M5 实现选择](78-v06-aace-and-product-architecture.md#ace-impl)与执行后端分开。[M8.5](strategy/v06-m4-m13-platforms.md#m85)按 Spark、ARM64 来宾、Windows、x64 来宾、正式替换的顺序验收。
 
@@ -306,7 +306,7 @@ plans 记录过程并在收尾时经 `/auto-plan:merge` 把知识沉淀回 specs
 | [auto-native-backend-evolution](strategy/auto-native-backend-evolution.md) | **ACE架构及AAC/AAV规划总入口**（原AC/AV/AJ总路线）；§0汇总Design39–44、增量/cache/热重载和block演进、AV程序/替换路线与Plan核验流程 | 路线方向已确认；2026-10-20补ACE称谓与导航，技术合同与交付证据按专题/Spec/Plan核实 |
 | [ACE · Cranelift 使用优化](strategy/ace-cranelift-optimization.md) | Gen1 原案与 AACE 的 Bridge 配置、发射、复用和驻留 | [1483 在途，后续改案待确认](strategy/v06-ace-performance-roadmap.md#order) |
 | [ACE · Auto 中端优化](strategy/ace-middle-end-optimization.md) | 在 Auto 内选取、实现和重验一条原生 MIR 规则 | [1490 在途，1491 r2 条件实施](strategy/v06-ace-performance-roadmap.md#order) |
-| [AACE · Spark 原生优化专项](strategy/v06-ace-performance-roadmap.md) | 既有计划取舍、执行依赖、指标、组合及三代恢复 | [Design 85](85-aace-native-optimization.md) · 1520～1522 与改案待确认 |
+| [AACE · Spark 原生优化专项](strategy/v06-ace-performance-roadmap.md) | 既有计划取舍、执行依赖、指标、组合及三代恢复 | [Design 85](85-aace-native-optimization.md) · 1520 执行中，1540 待确认 |
 | [ace-implementation-handoff](strategy/ace-implementation-handoff.md) | ACE长会话决策、有限交付基线、862–866/870/871任务及S/N/H交接 | 2026-10-28续接快照；current Spec与revision绑定交付收据为准，附新会话prompt |
 | [shared-a2x-and-hir-to-rust-roadmap](strategy/shared-a2x-and-hir-to-rust-roadmap.md) | 892标量→902 record/text→904集合/变体；type片段修复同包与S/P/H | 规划r4（2026-11-01）；904 drafting r2/0-of-14，与893/903分窗，其他后继未编号 |
 | [auto-acc-bootstrap-contract](strategy/auto-acc-bootstrap-contract.md) | ACC 自举主体与公共 HIR 阶段契约：S0–S6 阶段表、pass 合同模板与非法变换反例、后端桥候选矩阵、Gen1–3 代际判据（PLAN-743 T-04） | 📝 Draft（2026-10-04；契约未冻结，实施计划按节认领） |

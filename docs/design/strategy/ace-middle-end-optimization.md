@@ -1,6 +1,6 @@
 # ACE · 自举期间的 Auto 中端优化
 
-2026-12-28 · [Design 85 §2](../85-aace-native-optimization.md#mir) · [Spark 专项顺序](v06-ace-performance-roadmap.md#order) · [Design 43](../43-ac-av-typed-mir-and-abc.md#ace-mir-clif) · [Cranelift 使用优化](ace-cranelift-optimization.md)
+2026-12-30 · [Design 85 §2](../85-aace-native-optimization.md#mir) · [Spark 专项顺序](v06-ace-performance-roadmap.md#order) · [Design 43](../43-ac-av-typed-mir-and-abc.md#ace-mir-clif) · [Cranelift 使用优化](ace-cranelift-optimization.md)
 
 **方向已定，实施方案待确认。** 1483、1490 已按 r1 对照 Rust 直接 AC 生成的 Gen1。后续语言级优化只在 AACE 的 Auto 编译器 AAC 中实现。取消从直接 AC 向 AAC 移植规则的旧安排。首轮至多验证一条可独立关闭的局部规则，不引入通用 SSA 或新的机器 IR。
 
@@ -28,7 +28,7 @@
 
 **r1 已交付。** [1490](../../plans/archive/1490-ace-mir-hotspots.md) 在未改写的直接 AC 上调查重复计算、所有权操作、分配复制及标量替换等机会。T-04 接 1483 的原配置与 `speed` 对照，核 [Rust HIR 降级](../../../crates/lowering/src/hir_adapter.rs)、受检 MIR 和实际指令，排除后端已消除的工作。诊断计数与无探针计时分开。
 
-**拟议复核。** [1520](../../plans/1520-aace-native-baseline.md) 在当前 [AAC 降级](../../../aac/mir/lower_base.at) 与实际 Bridge 对象之间重新查证候选及反例。仅当原案候选仍有真实动态命中、可消除成本和等价证明时，才交 1491。任一轮有证据否决则不实施。观测不足保持待验，新机会另案。
+**复核结果。** [1520 T-03](../../plans/1520-aace-native-baseline.md) 在 AAC 的 3,825 个 MIR 函数中核出 656 处求长，同块同一视图重复为零。1491 缺少入围项。保留原始反例与变换约束。
 
 ### 文本长度复用的判定
 
@@ -42,6 +42,14 @@
 | [集合运行库](../../../crates/collections-runtime/src/lib.rs)调用的 [ac_rt_text_scalars](../../../crates/text-runtime/src/lib.rs) 可能进行校验、触发错误或输出 `TEXT-SCALARS` 跟踪 | 禁止消掉可观察的检查、跟踪或预算影响。若不能保持这些行为，该候选不启用。 |
 
 文本候选只允许替换后一次结果计算，保留视图构造、借用结束和释放。纯标量候选也须证明位宽、溢出与 trap 一致。所有权候选须核实最后使用，不能凭源码中出现 `.clone()` 就消除复制。
+
+<a id="ordinal"></a>
+
+### 先减少中端自身的重复查表
+
+[1540 r1](../../plans/1540-aac-mir-text-ordinal-index.md) 拟优化 [ABC 编码](../../../aac/mir/base_abc.at) 的文本常量查找。每条文本 Const 从头扫描变长文本表，按首个匹配源行取原序号。对 1520 的 Compiler-2 实件复算，11,835 次引用对应 79,971,456 次行号比较。这是编码算法的工作量，未取得候选运行时间。
+
+在输出常量时一并记录非负行与原序号。先核顺序再二分取首匹配，负行、乱序或缺键沿原路径处理。保留原验证与计费、诊断及输出顺序。用相同目标输入逐字节核 ABC，按 §5 比较编译器处理真实工程的耗时。用户程序必须维持原行为，其运行性能单列。此项不改变 MIR 指令，不能代替后续语言级变换的合法性验证。
 
 ## 4. 最小验证矩阵
 
@@ -58,4 +66,4 @@ M7/M8 已验原有自举与工程能力。新候选的全链复验、净仓 SDK 
 
 按[共同门槛 M](v06-ace-performance-roadmap.md#gates)预选真实负载的运行时间或分配字节，固定后端，每臂至少 10 个有效样本。主指标中位降 ≥10%、端到端改善超过噪声、编译时间和峰值中位增幅各 ≤5% 才推荐。另报实际命中、动态操作、分析与重验成本。无净收益保留原路径和否决证据。
 
-中端定案后由 1521 单独核验后端配置。1492 在同版上对实际保留的项目做单项、组合和回退对照，分别报告编译器与用户产物的收益。
+中端定案后再考虑是否启动 1521 核验后端配置。1492 在同版上对实际保留的项目做单项、组合和回退对照，分别报告编译器与用户产物的收益。

@@ -192,7 +192,7 @@ M3～M5 可提前整理 FFI 使用清单、测试输入和性能基线。M2 的 
 
 **2026-12-30 · [M9～M13 总体研发路线](design/strategy/v06-m9-m13-delivery-roadmap.md)**　[1532](plans/archive/1532-m85-final-closure-and-dual-track-signoff.md) 已完成 M8.5-E 四站双轨签收并打标 `v0.6-M8.5`。Spark 已在该标签上完成 1527～1530 的[首批复验与独立复审](design/strategy/v06-m9-m13-delivery-roadmap.md#post-e)，保留四个独立分支。[M9 产品首批 1533～1539](design/strategy/v06-m9-m13-delivery-roadmap.md#m9-product)接续已有实现，七案 r1 待确认。依 [Design 86](design/86-v06-typed-instances-and-task-lifetimes.md) 继续推进实例和借用事实，优先查清记录参数在实例化后由借用变为移动的原因。M9+ 并行推进 AACE 与 RACE 的库级、`AA2R` 与真实应用齐平。
 
-**2026-12-28 · [AACE 原生优化专项](design/strategy/v06-ace-performance-roadmap.md#order)。** 1483、1490 已归档，Spark 已启动 [1520](plans/1520-aace-native-baseline.md)。此后直接优化 AAC 和共享后端，不单独优化 RACE。按 [Design 85](design/85-aace-native-optimization.md) 拟从 1520 的真实工程与自举基线出发，筛选 [Auto 中端](design/strategy/ace-middle-end-optimization.md)规则，核 [Bridge 机器码生成](design/strategy/ace-cranelift-optimization.md#aace-bridge)，经 1492 组合复验后由 1522 验证三代固定点、隔离工程和恢复。1520 之后的专项计划待确认。保持已签 M7/M8 和 M8.5 跨平台切换的独立边界。
+**2026-12-30 · [AACE 原生优化专项](design/strategy/v06-ace-performance-roadmap.md#order)。** 1483、1490 已归档。[1520](plans/1520-aace-native-baseline.md) 已完成热点复核，长批次待独占。先做 [Auto 中端](design/strategy/ace-middle-end-optimization.md#ordinal)，拟从 [1540](plans/1540-aac-mir-text-ordinal-index.md) 的 MIR 文本常量查表开始。待中端结论明确后再考虑共享机器后端。保留 1492 组合复验和 1522 三代固定点、隔离工程及恢复的边界，维持 M8.5 双轨签收与 RACE 默认。
 
 <a id="v06-joint-acceptance"></a>
 
