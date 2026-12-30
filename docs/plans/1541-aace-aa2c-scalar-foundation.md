@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1541
-status: executing
+status: execution_done
 feature_name: "AA2C-01 · 纯 Auto C 后端奠基：受检 HIR 消费、基础语句与标量 C11 发射器及 RA2C 61 例双轨对拍"
 author: [Antigravity]
 created_at: 2026-12-30
@@ -12,7 +12,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-lang/auto-a2c]
-current_step: 1
+current_step: 5
 total_steps: 5
 ---
 
@@ -92,15 +92,16 @@ Spark Linux ARM64（`aarch64-unknown-linux-gnu`）、Auto 语言（`aa2c/*.at`�
 
 ## 8. 执行步骤
 
-- [ ] T-01 work · 创建隔离实施树 `/home/zpm/autostack/.wt/lang-1541/auto-lang`（分支 `plan-1541-dev`），核对 `aa2r/core/hir_input.at` 与 `crates/a2x-c/src/{lower,runtime}.rs` 标量语义细节。
-- [ ] T-02 work · 实现纯 Auto `aa2c/core/{hir_input,c_runtime,c_emit,project_emit}.at` 与 `aa2c/driver/aa2c_main.at`。
-- [ ] T-03 work · 实现 `crates/av/examples/prepare_aa2c_native.rs`，将 `aa2c/` 编译为 Spark ARM64 静态 ELF64 并通过 `version`/`check`/`emit` 冒烟。
-- [ ] T-04 work · 实现 `crates/a2x-c/tests/aa2c_scalar_parity.rs` 并跑通全量 67 例（C01–C03 + 3 循环 + 61 标量语料）AA2C vs RA2C 双轨 `gcc` 编译运行对拍、freestanding 门禁、双发射确定性与坏 HIR 负控。
-- [ ] T-05 work · 跑通 `cargo test --offline --locked -p ace-a2x-c`，清理临时文件并提交专树 `plan-1541-dev`。
+- [x] T-01 work · 创建隔离实施树 `/home/zpm/autostack/.wt/lang-1541/auto-lang`（分支 `plan-1541-dev`，基线 `156b6f3ba1`），核对 `aa2r/core/hir_input.at` 与 `crates/a2x-c/src/{lower,runtime}.rs` 标量语义细节。
+- [x] T-02 work · 实现纯 Auto `aa2c/core/{hir_input,c_runtime,c_emit,project_emit}.at` 与 `aa2c/driver/aa2c_main.at`（零回调 `crates/a2x-c`，仅 `app.*` + `std.*` 纯 Auto 依赖）。
+- [x] T-03 work · 实现 `crates/av/examples/prepare_aa2c_native.rs`，通过 Direct AC 编译出 Spark ARM64 静态 ELF64 `/home/zpm/autostack/plan-artifacts/plan-1541/aa2c-bin/aa2c`（`2,441,488 B`，`sha256=bfcdc3f29559cafaf5e6ffefac6b57d97af0da75a997c4d6f121f630ac9fd375`，`aa2c version` 输出 `aa2c/1 pure-auto-scalar`）。
+- [x] T-04 work · 实现 `crates/a2x-c/tests/aa2c_scalar_parity.rs` 并跑通全部 **67/67** 例（C01–C03 + 3 循环 + 61 标量语料）AA2C vs RA2C 双轨真实 `gcc -std=c11 -O2 -Wall -Werror` 编译运行对拍（stdout/trap/stderr marks 100% 字节一致）、67/67 `gcc -std=c11 -ffreestanding -Wall -Werror -fsyntax-only` 零告警、3/3 双发射 4 文件 SHA-256 严格一致、5/5 坏 HIR `AA2C_REJECT:` fail-closed 且零半成品目录。
+- [x] T-05 work · 跑通 `cargo test --offline --locked -p ace-a2x-c` 全量 `22 passed; 0 failed`（12 unit + 3 `aa2c_scalar_parity` + 3 `legacy_a2c_parity_1297` + 4 `plan1359_fixed_array_reject`），工作树零杂物并提交 `plan-1541-dev`（`6590ed9797`）。
 
 ## 9. 复审记录
 
 - `stage: new` · `PLAN-1541 r1` · `outcome: pass` · `next: work`（基于已确认的 Design 87 与 `v06-aa2c-delivery-roadmap.md` Phase 1 立项）。
+- `stage: work` · `PLAN-1541 r1` · `impl_rev: 6590ed9797`（`plan-1541-dev`）· `outcome: execution_done` · `next: review`（AC-01..AC-04 全部自验通过：`prepare_aa2c_native` 静态 ARM64 ELF64 + `AA2C_SCALAR_PARITY_PASS cases=67/67 freestanding=ok ra2c_parity=100%` + `ace-a2x-c` 全量 `22 passed; 0 failed`）。
 
 ## 10. 待澄清事项
 
