@@ -21,6 +21,7 @@ use app.binding.local_let_decl
 use app.binding.local_var_decl
 use app.binding.param_is_mut
 use app.binding.parameter_decl
+use app.binding.record_fields
 use app.binding.resolved_function
 use app.binding.resource_transfer_required
 use app.desugar_gen.gen_has_borrowed_prefix
@@ -31,7 +32,7 @@ use app.desugar_source.has_descendant_kind
 use app.desugar_source.insert_edit_str
 use app.desugar_source.is_type_item_named
 use app.desugar_source.record_copy_ctor
-use app.desugar_source.record_needs_move
+use app.desugar_source.writeback_prefix
 use app.semantic_tree.child_with_kind
 use app.semantic_tree.source_id
 use app.facts_report.location
@@ -43,7 +44,10 @@ use app.typecheck.enclosing_frame_or_handler
 use app.typecheck.mut_conflict_verify
 use app.typecheck.postfix_borrow_target
 use app.typecheck.unwrap_ident_use
+use app.types.alias_target
 use app.types.owned_text_type
+use app.types.primitive
+use app.types.text_view_type
 use app.paged.paged_get
 use app.paged.paged_len
 use app.paged.paged_push
@@ -301,6 +305,51 @@ fn access_expression(pg List<int>, ast List<List<int>>, links List<List<int>>, a
     return current
 }
 
+// A grouped writeback copies its inputs. Follow the bound field types
+// before generating a constructor, even for records declared in another
+// module. A work list visits each record once, without recursive descent.
+fn check_writeback_record(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, declarations List<List<int>>, uses List<List<int>>, param int, fuel List<int>, deadline i64) int {
+    var pending = paged_new()
+    var seen = paged_new()
+    paged_push(pending, param)
+    var i = 0
+    for (i < paged_len(pending)) {
+        if (!take_step(fuel, deadline)) { return bind_budget() }
+        let member = paged_get(pending, i)
+        i = i + 1
+        var ty = member
+        if (member == param || kind_is(pg, ast, member, "field-member")) {
+            ty = child_with_role(pg, ast, links, member, "ty")
+        }
+        if (ty < 0 || child_with_role(pg, ast, links, ty, "generic") >= 0) { return resource_unknown() }
+        let word = child_with_role(pg, ast, links, ty, "word")
+        if (word < 0) { return resource_unknown() }
+        let builtin = primitive(spelling(src, ast, word))
+        if (builtin > 0) {
+            if (member == param || builtin == owned_text_type() || builtin == text_view_type()) { return resource_unknown() }
+            continue
+        }
+        let owner = paged_get(uses, word)
+        if (owner < 0 || !kind_is(pg, ast, owner, "type-item")) { return resource_unknown() }
+        var at = 0
+        for (at < paged_len(seen) && paged_get(seen, at) != owner) {
+            if (!take_step(fuel, deadline)) { return bind_budget() }
+            at = at + 1
+        }
+        if (at < paged_len(seen)) { continue }
+        paged_push(seen, owner)
+        let alias = alias_target(pg, ast, links, owner)
+        if (alias >= 0) {
+            if (member == param) { return resource_unknown() }
+            paged_push(pending, alias)
+            continue
+        }
+        let status = record_fields(ast, declarations, owner, pending, fuel, deadline)
+        if (status != 0) { return status }
+    }
+    return 0
+}
+
 // Members of one group are already ordered by the binder. Named arguments
 // carry their formal slots explicitly. Fresh computed values have no prior
 // root to invalidate. An exclusive argument always requires a mutable place.
@@ -309,6 +358,7 @@ fn bound_group(pg List<int>, ast List<List<int>>, links List<List<int>>, src Lis
     let params = call_parameter_slots(pg, ast, links, target)
     var states = paged_new()
     var requests = paged_new()
+    var has_mut = false
     var i = begin
     for (i < end) {
         let arg = paged_get(mappings, i + 1)
@@ -330,6 +380,7 @@ fn bound_group(pg List<int>, ast List<List<int>>, links List<List<int>>, src Lis
             }
         }
         if (param_is_mut(pg, ast, links, param)) {
+            has_mut = true
             if (root < 0 || mode != exclusive_access()) { return reject_access(errors, arg, resource_unknown()) }
         }
         if (root >= 0) {
@@ -354,6 +405,15 @@ fn bound_group(pg List<int>, ast List<List<int>>, links List<List<int>>, src Lis
     }
     let status = check_access_group(states, requests, errors, fuel, deadline)
     if (status != 0) { return status }
+    if (has_mut && paged_len(params) > 1 && !gen_has_borrowed_prefix(pg, ast, links, src, target)) {
+        i = 0
+        for (i < paged_len(params)) {
+            let param = paged_get(params, i)
+            let checked = check_writeback_record(pg, ast, links, src, declarations, uses, param, fuel, deadline)
+            if (checked != 0) { return reject_access(errors, param, checked) }
+            i = i + 1
+        }
+    }
     if (trace) {
         i = 0
         for (i < paged_len(requests)) {
@@ -520,41 +580,6 @@ fn normalize_mut_argument(pg List<int>, ast List<List<int>>, links List<List<int
     return insert_edit_str(edits, arena, start_of(ast, written), end_of(ast, written), spelling(src, ast, expr), fuel, deadline)
 }
 
-// Choose a leading underscore count absent from every source identifier,
-// including references that a temporary could shadow. All three generated
-// stems start with a letter after the prefix. Their AST row or formal slot
-// suffixes then distinguish calls, result types and inputs respectively.
-fn writeback_prefix(pg List<int>, ast List<List<int>>, src List<List<int>>, fuel List<int>, deadline i64) Str {
-    var occupied = paged_new()
-    let count = row_count(ast)
-    var row = 0
-    for (row < count) {
-        if (!take_step(fuel, deadline)) { return "" }
-        if (kind_is(pg, ast, row, "ident")) {
-            let lo = start_of(ast, row)
-            let hi = end_of(ast, row)
-            var at = lo
-            for (at < hi && paged_get(src, at) == 95) {
-                if (!take_step(fuel, deadline)) { return "" }
-                at = at + 1
-            }
-            let width = at - lo
-            // At most count identifiers can occupy widths 2..count+1.
-            if (width >= 2 && width <= count + 1) {
-                for (paged_len(occupied) <= width) { paged_push(occupied, 0) }
-                paged_set(occupied, width, 1)
-            }
-        }
-        row = row + 1
-    }
-    var prefix = "__"
-    for (prefix.len() < paged_len(occupied) && paged_get(occupied, prefix.len()) != 0) {
-        if (!take_step(fuel, deadline)) { return "" }
-        prefix = prefix + "_"
-    }
-    return prefix
-}
-
 // A direct, void call borrowing several plain record roots returns one
 // write-back aggregate. Only bound call sites enter here. Reading all
 // inputs before writing any of them preserves the group transaction.
@@ -618,7 +643,7 @@ fn rewrite_group_definition(pg List<int>, ast List<List<int>>, links List<List<i
         let name = child_with_role(pg, ast, links, param, "name")
         if (ty < 0 || name < 0 || takes_ownership(pg, ast, links, param)) { return resource_unknown() }
         let lane = spelling(src, ast, ty)
-        if (!is_type_item_named(pg, ast, links, src, lane.clone()) || record_needs_move(pg, ast, links, src, lane.clone())) { return resource_unknown() }
+        if (!is_type_item_named(pg, ast, links, src, lane.clone())) { return resource_unknown() }
         if (!param_is_mut(pg, ast, links, param)) { index = index + 1; continue }
         let local = spelling(src, ast, name)
         let input = prefix + "in_" + from_int(index)

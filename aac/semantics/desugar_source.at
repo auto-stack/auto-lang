@@ -15,6 +15,7 @@ use app.binding.bind_budget
 use app.binding.call_args
 use app.binding.call_parameter_slots
 use app.binding.call_postfix
+use app.binding.param_is_mut
 use app.binding.take_step
 use app.digest.utf8_bytes
 use app.semantic_tree.append_paged_slice
@@ -961,7 +962,43 @@ fn desugar_mut_param_default_val(rt_s Str) Str {
     return ""
 }
 
-fn desugar_mut_param_void(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, edits List<List<int>>, arena List<List<int>>, p0 int, body int, fn_nm Str, p_nm Str, ty_nm Str, fcalls List<List<int>>, fuel List<int>, deadline i64) int {
+// Choose a leading underscore count absent from every source identifier,
+// including references that a temporary could shadow. All generated
+// stems start with a letter after the prefix. Share this namespace between
+// single-parameter and grouped writeback.
+pub fn writeback_prefix(pg List<int>, ast List<List<int>>, src List<List<int>>, fuel List<int>, deadline i64) Str {
+    var occupied = paged_new()
+    let count = row_count(ast)
+    var row = 0
+    for (row < count) {
+        if (!take_step(fuel, deadline)) { return "" }
+        if (kind_is(pg, ast, row, "ident")) {
+            let lo = start_of(ast, row)
+            let hi = end_of(ast, row)
+            var at = lo
+            for (at < hi && paged_get(src, at) == 95) {
+                if (!take_step(fuel, deadline)) { return "" }
+                at = at + 1
+            }
+            let width = at - lo
+            // At most count identifiers can occupy widths 2..count+1.
+            if (width >= 2 && width <= count + 1) {
+                for (paged_len(occupied) <= width) { paged_push(occupied, 0) }
+                paged_set(occupied, width, 1)
+            }
+        }
+        row = row + 1
+    }
+    var prefix = "__"
+    for (prefix.len() < paged_len(occupied) && paged_get(occupied, prefix.len()) != 0) {
+        if (!take_step(fuel, deadline)) { return "" }
+        prefix = prefix + "_"
+    }
+    return prefix
+}
+
+fn desugar_mut_param_void(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, edits List<List<int>>, arena List<List<int>>, p0 int, body int, prefix Str, fn_nm Str, p_nm Str, ty_nm Str, fcalls List<List<int>>, fuel List<int>, deadline i64) int {
+    let input = prefix + "mp_" + fn_nm
     let needs_move = record_needs_move(pg, ast, links, src, ty_nm.clone())
     var move_kw = ""
     var move_sfx = ""
@@ -969,76 +1006,55 @@ fn desugar_mut_param_void(pg List<int>, ast List<List<int>>, links List<List<int
         move_kw = "move "
         move_sfx = ".move"
     }
-    let use_box = has_descendant_kind(pg, ast, body, "try-stmt") || any_mut_call_in_try(pg, ast, fcalls)
-    if (use_box && paged_len(fcalls) > 0) {
-        let mp_s = "__mp_" + fn_nm + " List<" + ty_nm + ">"
-        insert_edit(edits, start_of(ast, p0), end_of(ast, p0), push_bytes(arena, mp_s.clone()), mp_s.len(), fuel, deadline)
-        let lb = child_with_kind(pg, ast, links, body, "lbrace")
-        let rb = child_with_kind(pg, ast, links, body, "rbrace")
-        if (lb >= 0 && rb >= 0) {
-            let pr = " var " + p_nm + " = __mp_" + fn_nm + ".remove(0); try { "
-            insert_edit(edits, end_of(ast, lb), end_of(ast, lb), push_bytes(arena, pr.clone()), pr.len(), fuel, deadline)
-            let tr = " } finally { __mp_" + fn_nm + ".push(" + p_nm + move_sfx + ") } "
-            insert_edit(edits, start_of(ast, rb), start_of(ast, rb), push_bytes(arena, tr.clone()), tr.len(), fuel, deadline)
-        }
-        var fi = 0
-        for (fi < paged_len(fcalls)) {
-            let cr2 = paged_get(fcalls, fi)
-            let vnm = spelling(src, ast, paged_get(fcalls, fi + 1))
-            let bv = "__mb_" + from_int(cr2)
-            let rep = "var " + bv + " = List<" + ty_nm + ">.new(); " + bv + ".push(" + vnm + move_sfx + "); try { " + fn_nm + "(" + bv + ") } finally { " + vnm + " = " + bv + ".remove(0) }"
-            insert_edit(edits, start_of(ast, cr2), end_of(ast, cr2), push_bytes(arena, rep.clone()), rep.len(), fuel, deadline)
-            fi = fi + 3
-        }
-        return 0
-    }
-    let mp_s = move_kw + "__mp_" + fn_nm + " " + ty_nm
-    insert_edit(edits, start_of(ast, p0), end_of(ast, p0), push_bytes(arena, mp_s.clone()), mp_s.len(), fuel, deadline)
+    let mp_s = move_kw + input + " " + ty_nm
+    insert_edit_str(edits, arena, start_of(ast, p0), end_of(ast, p0), mp_s, fuel, deadline)
     let rt_s = " " + ty_nm + " "
-    insert_edit(edits, start_of(ast, body), start_of(ast, body), push_bytes(arena, rt_s.clone()), rt_s.len(), fuel, deadline)
+    insert_edit_str(edits, arena, start_of(ast, body), start_of(ast, body), rt_s, fuel, deadline)
     let lb = child_with_kind(pg, ast, links, body, "lbrace")
     let rb = child_with_kind(pg, ast, links, body, "rbrace")
     if (lb >= 0 && rb >= 0) {
-        var init_p = "__mp_" + fn_nm + move_sfx
-        if (!needs_move) { init_p = record_copy_ctor(pg, ast, links, src, ty_nm.clone(), "__mp_" + fn_nm) }
+        var init_p = input + move_sfx
+        if (!needs_move) { init_p = record_copy_ctor(pg, ast, links, src, ty_nm.clone(), input.clone()) }
         let pr = " var " + p_nm + " = " + init_p + ";"
-        insert_edit(edits, end_of(ast, lb), end_of(ast, lb), push_bytes(arena, pr.clone()), pr.len(), fuel, deadline)
+        insert_edit_str(edits, arena, end_of(ast, lb), end_of(ast, lb), pr, fuel, deadline)
         let tr = "; return " + p_nm + move_sfx + " "
-        insert_edit(edits, start_of(ast, rb), start_of(ast, rb), push_bytes(arena, tr.clone()), tr.len(), fuel, deadline)
+        insert_edit_str(edits, arena, start_of(ast, rb), start_of(ast, rb), tr, fuel, deadline)
     }
     var fi = 0
     for (fi < paged_len(fcalls)) {
         let cr2 = paged_get(fcalls, fi)
         let vnm = spelling(src, ast, paged_get(fcalls, fi + 1))
         let rep = vnm + " = " + fn_nm + "(" + vnm + move_sfx + ")"
-        insert_edit(edits, start_of(ast, cr2), end_of(ast, cr2), push_bytes(arena, rep.clone()), rep.len(), fuel, deadline)
+        insert_edit_str(edits, arena, start_of(ast, cr2), end_of(ast, cr2), rep, fuel, deadline)
         fi = fi + 3
     }
     return 0
 }
 
-fn desugar_mut_param_nonvoid_box(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, edits List<List<int>>, arena List<List<int>>, p0 int, body int, fn_nm Str, p_nm Str, ty_nm Str, rt_s Str, def_val Str, fcalls List<List<int>>, fuel List<int>, deadline i64) int {
+fn desugar_mut_param_box(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, edits List<List<int>>, arena List<List<int>>, p0 int, body int, prefix Str, fn_nm Str, p_nm Str, ty_nm Str, rt_s Str, def_val Str, fcalls List<List<int>>, fuel List<int>, deadline i64) int {
+    let input = prefix + "mp_" + fn_nm
     let needs_move = record_needs_move(pg, ast, links, src, ty_nm.clone())
     var move_sfx = ""
     if (needs_move) { move_sfx = ".move" }
-    let mp_s = "__mp_" + fn_nm + " List<" + ty_nm + ">"
-    insert_edit(edits, start_of(ast, p0), end_of(ast, p0), push_bytes(arena, mp_s.clone()), mp_s.len(), fuel, deadline)
+    let mp_s = input + " List<" + ty_nm + ">"
+    insert_edit_str(edits, arena, start_of(ast, p0), end_of(ast, p0), mp_s, fuel, deadline)
     let lb = child_with_kind(pg, ast, links, body, "lbrace")
     let rb = child_with_kind(pg, ast, links, body, "rbrace")
     if (lb >= 0 && rb >= 0) {
-        let pr = " var " + p_nm + " = __mp_" + fn_nm + ".remove(0); try { "
-        insert_edit(edits, end_of(ast, lb), end_of(ast, lb), push_bytes(arena, pr.clone()), pr.len(), fuel, deadline)
-        let tr = " } finally { __mp_" + fn_nm + ".push(" + p_nm + move_sfx + ") }; return " + def_val + " "
-        insert_edit(edits, start_of(ast, rb), start_of(ast, rb), push_bytes(arena, tr.clone()), tr.len(), fuel, deadline)
+        let pr = " var " + p_nm + " = " + input + ".remove(0); try { "
+        insert_edit_str(edits, arena, end_of(ast, lb), end_of(ast, lb), pr, fuel, deadline)
+        var tr = " } finally { " + input + ".push(" + p_nm + move_sfx + ") } "
+        if (def_val.len() > 0) { tr = tr + "; return " + def_val + " " }
+        insert_edit_str(edits, arena, start_of(ast, rb), start_of(ast, rb), tr, fuel, deadline)
     }
     var fi = 0
     for (fi < paged_len(fcalls)) {
         let cr2 = paged_get(fcalls, fi)
         let estmt = paged_get(fcalls, fi + 2)
         let vnm = spelling(src, ast, paged_get(fcalls, fi + 1))
-        let bv = "__mb_" + from_int(cr2)
-        let rv = "__mr_" + from_int(cr2)
-        if (kind_is(pg, ast, estmt, "expr-stmt") && start_of(ast, cr2) == start_of(ast, estmt)) {
+        let bv = prefix + "mb_" + from_int(cr2)
+        let rv = prefix + "mr_" + from_int(cr2)
+        if (def_val.len() == 0 || (kind_is(pg, ast, estmt, "expr-stmt") && start_of(ast, cr2) == start_of(ast, estmt))) {
             let rep = "var " + bv + " = List<" + ty_nm + ">.new(); " + bv + ".push(" + vnm + move_sfx + "); try { " + fn_nm + "(" + bv + ") } finally { " + vnm + " = " + bv + ".remove(0) }"
             insert_edit_str(edits, arena, start_of(ast, cr2), end_of(ast, cr2), rep, fuel, deadline)
         } else {
@@ -1051,7 +1067,8 @@ fn desugar_mut_param_nonvoid_box(pg List<int>, ast List<List<int>>, links List<L
     return 0
 }
 
-fn desugar_mut_param_nonvoid_wb(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, edits List<List<int>>, arena List<List<int>>, mod_extras List<List<int>>, extras_arena List<List<int>>, row int, p0 int, body int, ret_tok int, fn_nm Str, p_nm Str, ty_nm Str, rt_s Str, def_val Str, fcalls List<List<int>>, fuel List<int>, deadline i64) int {
+fn desugar_mut_param_nonvoid_wb(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, edits List<List<int>>, arena List<List<int>>, mod_extras List<List<int>>, extras_arena List<List<int>>, row int, p0 int, body int, ret_tok int, prefix Str, fn_nm Str, p_nm Str, ty_nm Str, rt_s Str, def_val Str, fcalls List<List<int>>, fuel List<int>, deadline i64) int {
+    let input = prefix + "mp_" + fn_nm
     let needs_move = record_needs_move(pg, ast, links, src, ty_nm.clone())
     var move_kw = ""
     var move_sfx = ""
@@ -1059,18 +1076,19 @@ fn desugar_mut_param_nonvoid_wb(pg List<int>, ast List<List<int>>, links List<Li
         move_kw = "move "
         move_sfx = ".move"
     }
-    let wb_ty = "__MpRet_" + fn_nm
+    let wb_ty = prefix + "MpRet_" + from_int(row)
+    let value = prefix + "mpv"
     append_to_module(mod_extras, extras_arena, source_id(ast, row), "\ntype " + wb_ty + " { f0 " + rt_s + "; wb " + ty_nm + " }\n")
-    let mp_s = move_kw + "__mp_" + fn_nm + " " + ty_nm
-    insert_edit(edits, start_of(ast, p0), end_of(ast, p0), push_bytes(arena, mp_s.clone()), mp_s.len(), fuel, deadline)
+    let mp_s = move_kw + input + " " + ty_nm
+    insert_edit_str(edits, arena, start_of(ast, p0), end_of(ast, p0), mp_s, fuel, deadline)
     insert_edit_str(edits, arena, start_of(ast, ret_tok), end_of(ast, ret_tok), wb_ty.clone(), fuel, deadline)
     let lb = child_with_kind(pg, ast, links, body, "lbrace")
     let rb = child_with_kind(pg, ast, links, body, "rbrace")
     if (lb >= 0 && rb >= 0) {
-        var init_p = "__mp_" + fn_nm + move_sfx
-        if (!needs_move) { init_p = record_copy_ctor(pg, ast, links, src, ty_nm.clone(), "__mp_" + fn_nm) }
-        let pr = " var " + p_nm + " = " + init_p + "; var __mp_val " + rt_s + " = " + def_val + "; for (true) { "
-        insert_edit(edits, end_of(ast, lb), end_of(ast, lb), push_bytes(arena, pr.clone()), pr.len(), fuel, deadline)
+        var init_p = input + move_sfx
+        if (!needs_move) { init_p = record_copy_ctor(pg, ast, links, src, ty_nm.clone(), input.clone()) }
+        let pr = " var " + p_nm + " = " + init_p + "; var " + value + " " + rt_s + " = " + def_val + "; for (true) { "
+        insert_edit_str(edits, arena, end_of(ast, lb), end_of(ast, lb), pr, fuel, deadline)
         let b_lo = start_of(ast, body)
         let b_hi = end_of(ast, body)
         var br = body + 1
@@ -1086,22 +1104,22 @@ fn desugar_mut_param_nonvoid_wb(pg List<int>, ast List<List<int>>, links List<Li
                 if (direct) {
                     let rval = child_with_role(pg, ast, links, br, "value")
                     if (rval >= 0) {
-                        let rrep = "__mp_val = " + span_text(src, start_of(ast, rval), end_of(ast, rval)) + "; break"
+                        let rrep = value + " = " + span_text(src, start_of(ast, rval), end_of(ast, rval)) + "; break"
                         insert_edit_str(edits, arena, start_of(ast, br), end_of(ast, br), rrep, fuel, deadline)
                     }
                 }
             }
             br = br + 1
         }
-        let tr = "; break }; return " + wb_ty + "(__mp_val, " + p_nm + move_sfx + ") "
-        insert_edit(edits, start_of(ast, rb), start_of(ast, rb), push_bytes(arena, tr.clone()), tr.len(), fuel, deadline)
+        let tr = "; break }; return " + wb_ty + "(" + value + ", " + p_nm + move_sfx + ") "
+        insert_edit_str(edits, arena, start_of(ast, rb), start_of(ast, rb), tr, fuel, deadline)
     }
     var fi = 0
     for (fi < paged_len(fcalls)) {
         let cr2 = paged_get(fcalls, fi)
         let estmt = paged_get(fcalls, fi + 2)
         let vnm = spelling(src, ast, paged_get(fcalls, fi + 1))
-        let wv = "__mpw_" + from_int(cr2)
+        let wv = prefix + "mpw_" + from_int(cr2)
         let call_s = fn_nm + "(" + vnm + move_sfx + ")"
         if (kind_is(pg, ast, estmt, "expr-stmt") && start_of(ast, cr2) == start_of(ast, estmt)) {
             let rep = "let " + wv + " = " + call_s + "; " + vnm + " = " + wv + ".wb"
@@ -1118,6 +1136,7 @@ fn desugar_mut_param_nonvoid_wb(pg List<int>, ast List<List<int>>, links List<Li
 
 fn desugar_mut_params(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, edits List<List<int>>, arena List<List<int>>, mod_extras List<List<int>>, extras_arena List<List<int>>, fuel List<int>, deadline i64) int {
     let k_fn = find_ast_kind(pg, "fn-item")
+    var prefix = ""
     var row = 0
     for (row < row_count(ast)) {
         if (!take_step(fuel, deadline)) { return bind_budget() }
@@ -1131,15 +1150,9 @@ fn desugar_mut_params(pg List<int>, ast List<List<int>>, links List<List<int>>, 
         let ret_tok = child_with_role(pg, ast, links, sig, "ty")
         if (fn_nm_tok < 0 || body < 0 || paged_len(fparams) != 1) { row = row + 1; continue }
         let p0 = paged_get(fparams, 0)
-        var has_mut = false
-        var mc = first_child(links, p0)
-        for (mc >= 0) {
-            if (role_is(pg, ast, mc, "mode") && kind_is(pg, ast, mc, "mut")) { has_mut = true }
-            mc = next_sibling(links, mc)
-        }
         let pty = child_with_role(pg, ast, links, p0, "ty")
         let pnm = child_with_role(pg, ast, links, p0, "name")
-        if (!has_mut || pty < 0 || pnm < 0 || !is_type_item_named(pg, ast, links, src, spelling(src, ast, pty))) {
+        if (!param_is_mut(pg, ast, links, p0) || pty < 0 || pnm < 0 || !is_type_item_named(pg, ast, links, src, spelling(src, ast, pty))) {
             row = row + 1
             continue
         }
@@ -1147,22 +1160,26 @@ fn desugar_mut_params(pg List<int>, ast List<List<int>>, links List<List<int>>, 
         let p_nm = spelling(src, ast, pnm)
         let ty_nm = spelling(src, ast, pty)
         var fcalls = paged_new()
+        if (!collect_mut_param_calls(pg, ast, links, src, fn_nm.clone(), fcalls, fuel, deadline)) { row = row + 1; continue }
+        if (prefix.len() == 0) {
+            prefix = writeback_prefix(pg, ast, src, fuel, deadline)
+            if (prefix.len() == 0) { return bind_budget() }
+        }
         let is_void_ret = ret_tok < 0 || spelling(src, ast, ret_tok) == "void"
-        if (is_void_ret) {
-            if (collect_mut_param_calls(pg, ast, links, src, fn_nm.clone(), fcalls, fuel, deadline)) {
-                desugar_mut_param_void(pg, ast, links, src, edits, arena, p0, body, fn_nm, p_nm, ty_nm, fcalls, fuel, deadline)
-            }
+        let use_box = paged_len(fcalls) > 0 && (has_descendant_kind(pg, ast, body, "try-stmt") || any_mut_call_in_try(pg, ast, fcalls))
+        if (is_void_ret && !use_box) {
+            desugar_mut_param_void(pg, ast, links, src, edits, arena, p0, body, prefix.clone(), fn_nm, p_nm, ty_nm, fcalls, fuel, deadline)
         } else {
-            if (collect_mut_param_calls(pg, ast, links, src, fn_nm.clone(), fcalls, fuel, deadline) && paged_len(fcalls) > 0) {
-                let rt_s = spelling(src, ast, ret_tok)
+            if (paged_len(fcalls) > 0) {
+                var rt_s = ""
+                if (!is_void_ret) { rt_s = spelling(src, ast, ret_tok) }
                 let def_val = desugar_mut_param_default_val(rt_s.clone())
-                let use_box = has_descendant_kind(pg, ast, body, "try-stmt") || any_mut_call_in_try(pg, ast, fcalls)
-                let no_loops = !has_descendant_kind(pg, ast, body, "for-in-stmt") && !has_descendant_kind(pg, ast, body, "for-range-stmt") && !has_descendant_kind(pg, ast, body, "aac-for-cond-stmt") && !has_descendant_kind(pg, ast, body, "while-stmt") && !has_descendant_kind(pg, ast, body, "for-stmt")
-                if (def_val.len() > 0 && use_box) {
-                    desugar_mut_param_nonvoid_box(pg, ast, links, src, edits, arena, p0, body, fn_nm, p_nm, ty_nm, rt_s, def_val, fcalls, fuel, deadline)
+                if (use_box && (is_void_ret || def_val.len() > 0)) {
+                    desugar_mut_param_box(pg, ast, links, src, edits, arena, p0, body, prefix.clone(), fn_nm, p_nm, ty_nm, rt_s, def_val, fcalls, fuel, deadline)
                 } else {
+                    let no_loops = !has_descendant_kind(pg, ast, body, "for-in-stmt") && !has_descendant_kind(pg, ast, body, "for-range-stmt") && !has_descendant_kind(pg, ast, body, "aac-for-cond-stmt") && !has_descendant_kind(pg, ast, body, "while-stmt") && !has_descendant_kind(pg, ast, body, "for-stmt")
                     if (def_val.len() > 0 && no_loops) {
-                        desugar_mut_param_nonvoid_wb(pg, ast, links, src, edits, arena, mod_extras, extras_arena, row, p0, body, ret_tok, fn_nm, p_nm, ty_nm, rt_s, def_val, fcalls, fuel, deadline)
+                        desugar_mut_param_nonvoid_wb(pg, ast, links, src, edits, arena, mod_extras, extras_arena, row, p0, body, ret_tok, prefix.clone(), fn_nm, p_nm, ty_nm, rt_s, def_val, fcalls, fuel, deadline)
                     }
                 }
             }
