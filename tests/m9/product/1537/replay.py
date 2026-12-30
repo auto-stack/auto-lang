@@ -28,7 +28,7 @@ def seal(body):
     return bytes(body) + struct.pack("<Q", checksum)
 
 
-def wire_layout(abc):
+def wire_layout(abc, *, unstarted=False):
     """Walk the small compiler-produced 460 profile. Never scan operands for opcode bytes."""
     require(abc == seal(abc[:-8]) and abc.startswith(b"AVAD\x05\0\x06\0"), "closure envelope")
     cursor = 12
@@ -68,6 +68,7 @@ def wire_layout(abc):
         sig, nlen = read("IH")
         name = field(f"{nlen}s").decode()
         slots = [(cursor + 1, read("BI")[1]) for _ in range(field("I"))]
+        entry_pos = cursor
         require(read("II") == (0, 1), "single-block control")
         ops = []
         for _ in range(field("I")):
@@ -83,22 +84,27 @@ def wire_layout(abc):
                 args = read({1: "II", 2: "II", 3: "BIII", 11: "II", 12: "II", 14: "I",
                              19: "II", 24: "II", 52: "IH", 70: "I", 71: "II", 84: "II"}[op])
             ops.append((op, pos, args))
+        term_pos = cursor
         term = read("BI")
         env = read(f"{field('B')}I") if field("B") == 1 else None
-        functions.append(dict(name=name, sig=sig, slots=slots, ops=ops, term=term, env=env))
+        functions.append(dict(name=name, sig=sig, slots=slots, ops=ops, term=term, env=env,
+                              entry_pos=entry_pos, term_pos=term_pos))
 
     main = functions[entry]
     create, future, copy, wait = main["ops"][-4:]
-    require([create[0], future[0], copy[0], wait[0]] == [50, 84, 2, 71], "task sequence")
+    require([create[0], future[0], copy[0], wait[0]] == [50, 84, 2, 1 if unstarted else 71],
+            "task sequence")
     dest, kind, callee, n, mode, src = create[2]
     task = functions[callee]
     require(kind == 0 and n == 1 and mode == 0 and task["env"] == (main["slots"][src][1],)
             and tags[task["env"][0]] == 0, "task must move only the computed int")
-    require(future[2][0] == dest and future[2][1] == copy[2][1] and copy[2][0] == wait[2][0]
-            and main["term"] == (18, wait[2][1]), "future handoff")
+    require(future[2][0] == dest and future[2][1] == copy[2][1] and (unstarted or copy[2][0] == wait[2][0])
+            and main["term"] == (18, wait[2][0 if unstarted else 1]), "future handoff")
     require([i[0] for i in task["ops"]] == [1, 70, 52, 1, 3], "sleep and capture")
     require(task["ops"][2][2][1] == 0, "wrong environment field")
-    return dict(main=main, task=task, create=create[1], future=future[1], wait=wait[1],
+    call, = [args for op, _, args in main["ops"] if op == 5]
+    return dict(main=main, task=task, helper=functions[call[1]], create=create[1],
+                future=future[1], wait=wait[1],
                 sleep=task["ops"][1][1], field=task["ops"][2][1], add=constants[36],
                 delay=constants[25], dst=dest, callee=callee)
 
@@ -223,12 +229,53 @@ class Replay:
         return steps, events
 
 
+def branched_task(abc, layout, *, complete):
+    """Same task, with a nonzero entry and an asymmetric diamond around the sleep delay.
+
+    One path reaches the sleep before the longer path merges. Even though
+    the sample takes the true branch, *both* arms must define the delay.
+    """
+    task = layout["task"]
+    end = task["term_pos"] + 5
+    head, sleep, get, constant, _ = [op[1] for op in task["ops"]]
+    cond = len(task["slots"])
+    slot_count = task["slots"][0][0] - 5
+    prefix = bytearray(abc[:task["entry_pos"]])
+    struct.pack_into("<I", prefix, slot_count, cond + 1)
+    prefix += struct.pack("<BI", 2, 1)  # new bool temp
+    prefix += struct.pack("<II", 3, 5)  # entry, block count
+
+    def jump(target):
+        return struct.pack("<BI", 16, target)
+
+    def block(count, body):
+        return struct.pack("<I", count) + body
+
+    delay = struct.pack("<BII", 2, 1, 0)
+    compare = struct.pack("<BBIII", 3, 11, cond, 2, 0)
+    branch = struct.pack("<BIII", 17, cond, 1, 2)
+    blocks = [
+        block(3, struct.pack("<BI", 70, 1) + abc[constant:end]),
+        block(1, delay + jump(0)),
+        block(0, jump(4)),
+        block(3, abc[head:sleep] + abc[get:constant] + compare + branch),
+        block(1, delay + jump(0)) if complete else block(0, jump(0)),
+    ]
+    return seal(prefix + b"".join(blocks) + abc[end:-8])
+
+
 def invalid_cases(r, abc, layout):
     f, w, s = [layout[k] for k in ("future", "wait", "sleep")]
     c = layout["create"]
     err = "abc.verify.scheduler-operand"
     cap = "abc.verify.scheduler-capture"
     slot = "abc.verify.slot-bounds"
+    init = "abc.verify.scheduler-uninitialized"
+    sig = "abc.verify.scheduler-signature"
+    main, task, helper = (layout[k] for k in ("main", "task", "helper"))
+    n_copy = main["ops"][-5][1]
+    size_call = main["ops"][-7][1]
+    require(abc[n_copy] == 2 and abc[size_call] == 5, "expected copy from size call")
     unreachable = change(abc, w, "B", 2)  # replace await with COPY: task is never started
     for name, offset, fmt, value, expected in [
         ("unknown", f, "B", 0xff, "abc.decode.opcode"),
@@ -247,8 +294,26 @@ def invalid_cases(r, abc, layout):
         ("closure.capture-type", c + 12, "I", 0, cap),
         ("closure.field", layout["field"] + 5, "H", 1, cap),
         ("closure.callee", c + 6, "I", 65536, "abc.verify.func-bounds"),
+        ("sleep.uninitialized", s + 1, "I", 1, init),
+        ("capture.uninitialized", c + 12, "I", 2, init),
+        ("wait.unwritten-return", w + 5, "I", 1, init),
+        ("task.uninitialized-return", task["term_pos"] + 1, "I", 1, init),
+        ("sleep.const-type", task["ops"][0][1] + 5, "I", 2, err),
+        ("capture.copy-type", n_copy + 5, "I", 0, err),
+        ("task.bin-type", task["slots"][-1][0], "I", 1, err),
+        ("task.extra-param", task["slots"][0][0] - 1, "B", 0, sig),
+        ("task.bin-uninitialized", task["ops"][-1][1] + 10, "I", 1, init),
+        ("main.return-type", main["term_pos"] + 1, "I", 0, err),
+        ("size.missing-param", helper["slots"][0][0] - 1, "B", 2, sig),
+        ("size.return-type", helper["term_pos"] + 1, "I", 0, err),
+        ("size.argument-type", size_call + 11, "I", 0, err),
+        ("size.argument-uninitialized", main["ops"][3][1] + 1, "I", 3, init),
+        ("capture.copy-uninitialized", n_copy + 5, "I", 2, init),
+        ("wait.copy-uninitialized", w - 4, "I", 9, init),
     ]:
         r.check(name, change(abc, offset, fmt, value), verdict="REJECT", code=expected, edges=[])
+    r.check("task.partial-join", branched_task(abc, layout, complete=False),
+            verdict="REJECT", code=init, edges=[])
     r.check("dead.sleep", change(unreachable, s + 1, "I", 65536), verdict="REJECT", code=slot, edges=[])
     for op, pos, length in [("future", f, 9), ("wait", w, 9), ("sleep", s, 5)]:
         r.check(op + ".short", seal(abc[:pos + length - 1]), verdict="REJECT",
@@ -276,6 +341,12 @@ def product(r, src, abc, layout):
     full = launch + timed + finish(42)
     steps, events = r.check("complete", abc, value="i32:42", edges=full)
     require(receipt["aav_steps"] == steps, "direct execution differs from CLI")
+    r.check("capture.clone", change(abc, layout["create"] + 11, "B", 1), value="i32:42", edges=full)
+    relocated = change(abc, layout["wait"] + 5, "I", 1)
+    relocated = change(relocated, layout["main"]["term_pos"] + 1, "I", 1)
+    r.check("wait.relocated", relocated, value="i32:42", edges=full)
+    r.check("task.complete-join", branched_task(abc, layout, complete=True), value="i32:42",
+            edges=launch + timed[:2] + [("resume", 1, 1)] + finish(42))
     costs = {event: step for event, _, _, step in events}
     for tag, wrong in (("missing-wake", [e for e in events if e[0] != "wake"]),
                        ("duplicate-release", events + [next(e for e in events if e[0] == "release")])):
@@ -292,6 +363,9 @@ def product(r, src, abc, layout):
     r.check("immediate-return", instant, value="i32:42", edges=launch + finish(42))
     deferred, _ = r.cli("unstarted", src.replace(b"return f.wait", b"return 11"), "i32:11")
     r.check("never-polled", deferred, value="i32:11", edges=hold + release + [("close", 1, 0)])
+    sleep = wire_layout(deferred, unstarted=True)["sleep"]
+    r.check("never-polled.uninitialized", change(deferred, sleep + 1, "I", 1),
+            verdict="REJECT", code="abc.verify.scheduler-uninitialized", edges=[])
     # A second deferred task finishes first. The other capture remains live,
     # and the first timer is relative to the advanced clock (3 + 25).
     pair_src = src.replace(b"return f.wait",
