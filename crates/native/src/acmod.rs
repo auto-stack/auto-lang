@@ -1554,11 +1554,19 @@ fn receipt_json_root(
     let list_meta = crate::acmod_state::layout(module).ok();
     for (index, cell) in cells.iter().enumerate() {
         let is_list = program.list_fields.get(index).copied().unwrap_or(false);
+        let slot = list_meta
+            .as_ref()
+            .and_then(|layout| layout.cells.get(cell.ordinal));
         let elements = if is_list {
-            list_meta
-                .as_ref()
-                .and_then(|layout| layout.cells.get(cell.ordinal))
-                .and_then(|slot| slot.element.as_ref())
+            // Options share the list reader ABI (count 0 or 1). Preserve
+            // the variant carrier in the receipt so the host publishes
+            // null / Some(value) rather than a zero- or one-element array.
+            let optional = if slot.is_some_and(|cell| cell.option_some_disc.is_some()) {
+                ", \"optional\": true"
+            } else {
+                ""
+            };
+            slot.and_then(|slot| slot.element.as_ref())
                 .map(|element| {
                     let kind = match element.kind {
                         crate::acmod_state::ListElemKind::Scalar => "scalar",
@@ -1593,7 +1601,7 @@ fn receipt_json_root(
                         .collect::<Vec<_>>()
                         .join(", ");
                     format!(
-                        ", \"elements\": {{\"kind\": \"{kind}\", \"type\": \"{}\", \"width\": {}, \"record_size\": {}, \"offsets\": [{}], \"fields\": [{}]}}, \"element_entry\": \"{}\"",
+                        "{optional}, \"elements\": {{\"kind\": \"{kind}\", \"type\": \"{}\", \"width\": {}, \"record_size\": {}, \"offsets\": [{}], \"fields\": [{}]}}, \"element_entry\": \"{}\"",
                         element.type_name,
                         element.width,
                         element.record_size,
@@ -1609,10 +1617,7 @@ fn receipt_json_root(
                 })
                 .unwrap_or_default()
         } else {
-            list_meta
-                .as_ref()
-                .and_then(|layout| layout.cells.get(cell.ordinal))
-                .and_then(|slot| slot.record.as_ref())
+            slot.and_then(|slot| slot.record.as_ref())
                 .map(|record| {
                     let fields = record
                         .fields
