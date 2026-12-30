@@ -4,6 +4,8 @@
 
 **2026-12-30 · [桌面 AC、A2R 向 AACE 交接](78-v06-aace-and-product-architecture.md#desktop-parity)**　[候选顺序与实窗验收](strategy/v06-m9-m13-delivery-roadmap.md#desktop-parity)覆盖语言、生成器和 AutoUI 的分工。
 
+**2026-12-30 · [Design 87 · AACE 纯 Auto C 后端（AA2C）分层架构与双轨齐平路线](87-aace-aa2c-architecture.md)**　在 AACE 中与 `aa2r/` 并列建立纯 Auto 实现的 `aa2c/`（消费 `auto.hir.checked/1` 受检 HIR 产出 freestanding C11），按最简基础语句→Foreign MCU 内核→Record/Text→Collections→ESP-IDF 官方示例对拍五阶段推进，详见[AA2C 交付路线](strategy/v06-aa2c-delivery-roadmap.md)。
+
 **2026-12-30 · [Design 86 · 泛型实例、任务和消息的生命周期](86-v06-typed-instances-and-task-lifetimes.md)**　[M9 产品首批提案](86-v06-typed-instances-and-task-lifetimes.md#m9-product)列出主线已有实现、预研结果和本批接入边界。[M9～M13 研发路线](strategy/v06-m9-m13-delivery-roadmap.md)维护依赖及进度。
 
 **2026-12-30 · [Design 85 · AACE 原生优化](85-aace-native-optimization.md)**　先做 Auto 中端，再考虑机器后端。1520 补测与 1540 文本常量索引的安排见[专项路线](strategy/v06-ace-performance-roadmap.md#order)。
