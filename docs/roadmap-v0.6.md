@@ -47,7 +47,7 @@
 - **[v0.6-M3.5](#v06-m35)** 原生 Linux 开发、ARM64 三端、双窗口后端与跨架构交付。统一标签覆盖 M3 和 M3.5。
 - **[M4～M6](#joint-m4-m13)** 提前接入生成式前端，统一共享语义、整理工程边界，验收双向 Rust FFI。
 - **M7～M8.5** 先在 Spark 完成 AAC、AAV、AA2R 自举和独立产品候选，再逐站完成双轨验证与双轨并存联合签收（`v0.6-M8.5`，保留 RACE 默认与 5 份盘上手写语法源码）。
-- **M9～M13** 在 RACE/AACE 双轨并行下交付类型、元编程、协程、调度和 IPC，同步推进 AACE 的库级能力、`AA2R` 转 Rust 对齐与真实应用（`auto-ui` 示例、`auto-os` 桌面、`auto-edit`）齐平。正式默认切换与 RACE 物理退役后置至 M9+ 齐平后或 [正式 v0.6](#v06-joint-acceptance) 最终收官阶段里程碑。
+- **M9～M13** 在 RACE/AACE 双轨并行下交付类型、元编程、协程、调度和 IPC，同步推进 AACE 的库级能力、`AA2R` 转 Rust 对齐与真实应用（`auto-ui` 示例、`auto-os` 桌面、`auto-edit`）齐平。正式默认切换与 RACE 物理退役后置至 M9+ 齐平后或 [正式 v0.6](#v06-joint-acceptance) 最终收官阶段里程碑。 桌面应用的 [AC、A2R 迁移与优化候选](design/strategy/v06-m9-m13-delivery-roadmap.md#desktop-parity)按实际编译链分别验收。
 
 本页 M1～M13 及并行 M3.5 为跨仓联合里程碑，M4～M13 维持原编号。ACE、AGE、发行版等各自的阶段编号和已有标签保持原义。Aunix 指本路线的 Linux 发行版，既有计划与仓库链接沿用 Autonix 名称。
 

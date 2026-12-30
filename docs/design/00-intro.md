@@ -2,6 +2,8 @@
 
 ## v0.6 联合设计（2026-12-13）
 
+**2026-12-30 · [桌面 AC、A2R 向 AACE 交接](78-v06-aace-and-product-architecture.md#desktop-parity)**　[候选顺序与实窗验收](strategy/v06-m9-m13-delivery-roadmap.md#desktop-parity)覆盖语言、生成器和 AutoUI 的分工。
+
 **2026-12-28 · [Design 86 · 泛型实例、任务和消息的生命周期](86-v06-typed-instances-and-task-lifetimes.md)**　[M9～M13 研发路线与 Spark 首批提案](strategy/v06-m9-m13-delivery-roadmap.md)区分隔离预研与接管后的正式实现。M8.5 五站要求不变。
 
 **2026-12-28 · [Design 85 · AACE 原生优化](85-aace-native-optimization.md)**　后续优化直接在 AAC 和它调用的共享机器后端实施。1483、1490 已归档，1520 在 Spark 启动。见[专项取舍与待确认分案](strategy/v06-ace-performance-roadmap.md#order)。
