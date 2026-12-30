@@ -142,6 +142,10 @@ cargo test --offline --locked -p ace-aac-gen1-conformance --features spark-integ
 - CLI 编译、AAV 制备 6.622/10.794 s，单测 4/4 总 0.312 s、隔离 3.048 s。默认入口 0.085 s。探针 `$P/trace06/trace/probe` 构建 / 闭包 / rustc 3.442/41.575/27.973 s，SHA-256 `316ef2387072290f998b3bc8759cdd32059c3a8056bf19663746ae5944752010`，生成 Rust 警告 21539 条。rustfmt 和保留 CRLF 的差异检查通过。
 - 同级 `pair05` debug / release 冷备 32.999/74.022 s，debug SDK 组包、校验 0.564/0.120 s，重放 43/43 + 5 反控 5.105051 s，总 5.168 s。三代 Gen1 101.76 s，Gen2 Compiler/Boot 284.80/294.32 s。`$P/gen2-05/sdk` 组包、校验 0.528/0.128 s，清单 SHA-256 `81c68a7ee50e9d2091443b4fc60e18d09c9acf12bb29458197216bd3aea75f23`，同探针复验 43/43（31 CLI、12 拒绝）及五反控 4.740097 s，总 4.801 s。
 
+**T-05 · 覆盖边界。** Gen2 独立目录中 `clean/plain` 的 check、emit-rust 均 0。`modes/generic-unmarked-2`、`clean/base`、`clean/missing` 的 check 均退出 1（semantic / aac.pending-work/1），emit-rust 均退出 3（aace.hir/not-verified）。未将这六次计为支持，交 1534、1538、1539。缺约束在实例求解及 run/build 端的原判据仍独立验证。
+
+- 六个 M7 闭包冷制备 121.99 s，总 125.230 s。Spark `spark_gen1` 编译 4.59 s、执行 5/5 7.79 s，总 12.434 s。三组 `final05-prep` 14.418 s。候选 CLI 的计数改动只在 example，`ace-facade` 的两个库及测试输入与 `facade05` 无变化。宿主入口、CLI 示例和 SDK 测试分列。
+
 ## 10. 待澄清事项
 
 T-01 由本案与 1535 负责人用具体声明、既有所有权合同和实际调用指令核定裸实参传 `move` 形参的消费及再用规则。原生返回 42 或 AAV 中止均不能证明合法。若现有语义不能裁决，列出最小差异交语言负责人裁定，再实施依赖该决定的路径。
