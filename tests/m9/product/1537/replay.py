@@ -47,8 +47,9 @@ def wire_layout(abc, *, unstarted=False):
     for _ in range(caps):
         read(f"{field('H')}s")
     require(read("4sH") == (b"HOST", 0), "host calls")
-    tags = []
+    tags, type_positions = [], []
     for _ in range(ntypes):
+        type_positions.append(cursor)
         tags.append(field("B"))
         if tags[-1] in (2, 17):
             read(f"{field('I') + 1}I")
@@ -104,7 +105,9 @@ def wire_layout(abc, *, unstarted=False):
     require([i[0] for i in task["ops"]] == [1, 70, 52, 1, 3], "sleep and capture")
     require(task["ops"][2][2][1] == 0, "wrong environment field")
     call, = [args for op, _, args in main["ops"] if op == 5]
-    return dict(main=main, task=task, helper=functions[call[1]], create=create[1],
+    helper = functions[call[1]]
+    return dict(main=main, task=task, helper=helper, helper_sig_pos=type_positions[helper["sig"]],
+                create=create[1],
                 future=future[1], wait=wait[1],
                 sleep=task["ops"][1][1], field=task["ops"][2][1], add=constants[36],
                 delay=constants[25], dst=dest, callee=callee)
@@ -382,6 +385,8 @@ def ownership_cases(r, abc, layout):
     alias = code[:5] + [instr(2, 3, 6), code[5]]
     for name, extra, error in [
         ("copy-live", [drop], conflict),
+        ("copy-static-without-end", [code[0], drop], conflict),
+        ("copy-static-after-end", [instr(14, 3), code[0], drop], None),
         ("copy-ended", [instr(14, 3), drop], None),
         ("copy-rebound", [instr(10, 4, 0), instr(12, 3, 4), drop], None),
         ("second-live", [instr(12, 6, 0), instr(14, 3), move], conflict),
@@ -407,6 +412,48 @@ def ownership_cases(r, abc, layout):
         ]
         module = seal(prefix + b"".join(blocks) + abc[main["term_pos"] + 5:-8])
         trial("view.both-ended" if complete else "view.partial-end", module, None if complete else conflict)
+
+    # A borrow created on a loop backedge must also protect the owner
+    # when a previously checked block is revisited.
+    for complete in (False, True):
+        blocks = [
+            block(code[:6] + [compare], instr(16, 1)),
+            block([instr(1, 0, 2)], instr(17, cond, 2, 3)),
+            block(code[6:]),
+            block([code[3], code[5]] if complete else [code[3]], instr(16, 1)),
+        ]
+        module = seal(prefix[:-4] + struct.pack("<I", 4) + b"".join(blocks) + abc[main["term_pos"] + 5:-8])
+        trial("view.loop-ended" if complete else "view.loop-live", module, None if complete else conflict)
+
+    # An owned argument consumes the root. A helper returning a view
+    # passes on the provenance of its input, never a local owner's view.
+    view_ty, owner_ty = main["slots"][6][1], main["slots"][0][1]
+    helper_id = ops[4][2][1]
+
+    def helper_module(arg_ty, result_ty, extra_ty, lines, result):
+        buf = bytearray(abc[:helper["entry_pos"]])
+        struct.pack_into("<II", buf, layout["helper_sig_pos"] + 5, arg_ty, result_ty)
+        struct.pack_into("<I", buf, helper["slots"][0][0], arg_ty)
+        if extra_ty is not None:
+            struct.pack_into("<I", buf, helper["slots"][0][0] - 5, 3)
+            buf += struct.pack("<BI", 2, extra_ty)
+        return seal(buf + struct.pack("<II", 0, 1) + block(lines, instr(18, result)) + b"\0"
+                    + abc[helper["end_pos"]:-8])
+
+    consume = struct.pack("<BBIIBI", 5, 0, helper_id, 5, 1, 0)
+    owned_arg = helper_module(owner_ty, main["slots"][5][1], view_ty,
+                              [instr(12, 2, 0), instr(19, 1, 2), instr(14, 2)], 1)
+    trial("view.move-in-live", replace_main(code[:4] + [consume] + code[5:], owned_arg), conflict)
+    trial("view.move-in-ended", replace_main(code[:4] + [code[5], consume] + code[6:], owned_arg))
+
+    identity = helper_module(view_ty, view_ty, None, [instr(2, 0, 0)], 0)
+    other = helper_module(view_ty, view_ty, owner_ty, [instr(24, 2, 0), instr(12, 0, 2)], 0)
+    pass_view = struct.pack("<BBIIBI", 5, 0, helper_id, 3, 1, 6)
+    returned = code[:4] + [pass_view, instr(19, 5, 3), code[5]]
+    clean = returned + [instr(14, 3), drop] + code[6:]
+    trial("view.return-live", replace_main(returned + [drop] + code[6:], identity), conflict)
+    trial("view.return-ended", replace_main(clean, identity))
+    trial("view.return-local", replace_main(clean, other), conflict)
 
     # Rebind the same length helper as a zero-argument closure with a
     # borrowed StrView environment, as emitted by source lowering.
@@ -439,6 +486,7 @@ def ownership_cases(r, abc, layout):
         ("clone", [instr(10, 7, tmp), call], escape),
         ("drop-owner", [bind, drop, call], conflict),
         ("move-owner", [bind, move, call], conflict),
+        ("clone-owner", [bind, instr(10, 4, 0), call], conflict),
         ("rebind-owner", [bind, instr(1, 0, 2), call], conflict),
         ("view-owner", [bind, code[3], code[5], call], None),
         ("uncalled", [bind, instr(1, 5, 0)], escape),

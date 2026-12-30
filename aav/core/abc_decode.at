@@ -57,6 +57,7 @@ pub fn err_sched_capture() int { return 34 }
 pub fn err_sched_uninitialized() int { return 35 }
 pub fn err_sched_signature() int { return 36 }
 pub fn err_entry_missing() int { return 37 }
+pub fn err_sched_borrow() int { return 38 }
 
 pub fn reject_code_str(code int) Str {
     if (code == 1) { return "av.resource.input-size" }
@@ -96,6 +97,7 @@ pub fn reject_code_str(code int) Str {
     if (code == 35) { return "abc.verify.scheduler-uninitialized" }
     if (code == 36) { return "abc.verify.scheduler-signature" }
     if (code == 37) { return "abc.verify.entry-missing" }
+    if (code == 38) { return "abc.verify.scheduler-borrow" }
     return "abc.decode.unknown"
 }
 
@@ -1961,6 +1963,8 @@ fn task_step(
         if (src < 0 || instrs.get(src) != op_create_closure() || c != 0 || tags.get(a) != ty_i32()) {
             return err_sched_operand()
         }
+        let mark = instrs.get(src + 7)
+        if (mark == 1 || mark == 3) { instrs.set(src + 7, mark + 1) }
         live.set(a, -2)
         return 0
     }
@@ -1986,10 +1990,10 @@ fn task_step(
             if (tags.get(a) != ty_i32() || instrs.get(src) != op_sched_future()) { return err_sched_operand() }
             // Taking a result consumes the right to await on every alias.
             // The underlying i32 slots are still initialized after the take.
-            budget.set(0, budget.get(0) - live.len())
+            budget.set(0, budget.get(0) - tags.len())
             if (budget.get(0) < 0) { return err_table_entries() }
             var k = 0
-            for (k < live.len()) {
+            for (k < tags.len()) {
                 if (live.get(k) == src) { live.set(k, -2) }
                 k = k + 1
             }
@@ -2022,6 +2026,11 @@ fn task_step(
         if (op == op_borrow_end() && tags.get(a) != ty_strview()) { return err_sched_operand() }
         if (op == op_drop() && tags.get(a) != ty_str() && tags.get(a) != ty_closure()) { return err_sched_operand() }
         if (live.get(a) == -1) { return err_sched_uninitialized() }
+        if (tags.get(a) == ty_closure() && live.get(a) >= 0) {
+            let origin = live.get(a)
+            let mark = instrs.get(origin + 7)
+            if (mark == 1 || mark == 2) { instrs.set(origin + 7, mark + 2) }
+        }
         live.set(a, -1)
         return 0
     }
@@ -2038,6 +2047,7 @@ fn task_step(
         if (op != op_copy() && tag != ty_str() && tag != ty_closure()) { return err_sched_operand() }
         let fact = live.get(b)
         if (fact == -1 || fact < -2) { return err_sched_uninitialized() }
+        if (op == op_move() && a == b) { return err_sched_borrow() }
         if (op == op_move()) { live.set(b, -1) }
         live.set(a, fact)
         return 0
@@ -2065,11 +2075,205 @@ fn task_step(
     return err_sched_operand()
 }
 
+// The front of each block state contains MUST facts (one per slot).
+// The tail contains MAY facts: one column for each local Str that can
+// actually be borrowed, with a permanent pin row and one row per StrView.
+// External and static views have no local root. Indexing a Str in 'layout'
+// yields its column, indexing a view yields its row offset in 'live'.
+fn task_borrow_layout(
+    first int, count int, tags List<int>, blocks List<int>, instrs List<int>,
+    aux List<int>, layout List<int>, pins List<int>, sites List<int>,
+    live List<int>, budget List<int>
+) int {
+    let width = tags.len()
+    var roots = 0
+    var views = 0
+    var moves = List<int>.new()
+    var first_move = List<int>.new()
+    var aliases = List<int>.new()
+    for (layout.len() < width) {
+        if (tags.get(layout.len()) == ty_strview()) { views = views + 1 }
+        layout.push(-1)
+        pins.push(-1)
+        first_move.push(-1)
+    }
+    var bi = first
+    for (bi < first + count) {
+        var ix = blocks.get(bi * 8) * 8
+        let end = ix + blocks.get(bi * 8 + 1) * 8
+        for (ix < end) {
+            let op = instrs.get(ix)
+            let a = instrs.get(ix + 1)
+            let b = instrs.get(ix + 2)
+            if (op == op_view() && tags.get(b) == ty_str() && layout.get(b) < 0) {
+                layout.set(b, roots)
+                roots = roots + 1
+            }
+            if (op == op_move() && tags.get(b) == ty_closure() && tags.get(a) == ty_closure()) {
+                moves.push(first_move.get(b))
+                moves.push(a)
+                first_move.set(b, moves.len() - 2)
+            }
+            if (op == op_create_closure()) {
+                var j = 0
+                for (j < instrs.get(ix + 4)) {
+                    let pos = instrs.get(ix + 5) + j * 2
+                    let src = aux.get(pos + 1)
+                    // A MoveFromEnv source is a field index, not a slot.
+                    if (aux.get(pos) == 2 && tags.get(src) == ty_str()) {
+                        if (pins.get(src) >= 0 && pins.get(src) != ix) { return err_sched_borrow() }
+                        pins.set(src, ix)
+                        if (layout.get(src) < 0) {
+                            layout.set(src, roots)
+                            roots = roots + 1
+                        }
+                        if (instrs.get(ix + 7) == 0) {
+                            // Private verification mark: 1 borrowed, +1 called,
+                            // +2 explicitly dropped. No mark is read from ABC.
+                            instrs.set(ix + 7, 1)
+                            sites.push(ix)
+                            aliases.push(a)
+                            pins.set(a, ix)
+                        }
+                    }
+                    j = j + 1
+                }
+            }
+            ix = ix + 8
+        }
+        bi = bi + 1
+    }
+    // Match MIR's function-wide non-escape discipline even for transfers
+    // in a different wire order. The value flow still checks each Move.
+    var head = 0
+    for (head < aliases.len()) {
+        let src = aliases.get(head)
+        var edge = first_move.get(src)
+        for (edge >= 0) {
+            let dst = moves.get(edge + 1)
+            if (pins.get(dst) < 0) {
+                pins.set(dst, pins.get(src))
+                aliases.push(dst)
+            }
+            edge = moves.get(edge)
+        }
+        head = head + 1
+    }
+    let stride = width.to(i64) + roots.to(i64) * (views + 1).to(i64)
+    if (stride * count.to(i64) > budget.get(0).to(i64)) { return err_table_entries() }
+    layout.push(roots)
+    var offset = width + roots
+    var si = 0
+    for (si < width) {
+        if (tags.get(si) == ty_strview()) {
+            layout.set(si, offset)
+            offset = offset + roots
+        }
+        si = si + 1
+    }
+    for (live.len() < offset) { live.push(0) }
+    return 0
+}
+
+fn task_check_root(root int, width int, layout List<int>, live List<int>, budget List<int>) int {
+    let col = layout.get(root)
+    if (col < 0) { return 0 }
+    let roots = layout.get(width)
+    var i = width + col
+    for (i < live.len()) {
+        budget.set(0, budget.get(0) - 1)
+        if (budget.get(0) < 0) { return err_table_entries() }
+        if (live.get(i) != 0) { return err_sched_borrow() }
+        i = i + roots
+    }
+    return 0
+}
+
+// Run immediately after task_step has proved the operand types, reads and
+// destinations. The slot updates above never touch the borrow rows.
+fn task_borrow_step(
+    ix int, tags List<int>, live List<int>, layout List<int>, pins List<int>,
+    instrs List<int>, aux List<int>, budget List<int>
+) int {
+    let op = instrs.get(ix)
+    if (op == op_trace()) { return 0 }
+    let a = instrs.get(ix + 1)
+    let b = instrs.get(ix + 2)
+    let width = tags.len()
+    let roots = layout.get(width)
+    if (op == op_create_closure()) {
+        var j = 0
+        for (j < instrs.get(ix + 4)) {
+            let pos = instrs.get(ix + 5) + j * 2
+            if (aux.get(pos) == 2) {
+                let src = aux.get(pos + 1)
+                live.set(width + layout.get(src), 1)
+            }
+            j = j + 1
+        }
+        return 0
+    }
+    if (op == op_sched_future() && pins.get(a) >= 0) { return err_sched_capture() }
+    if (op == op_move() || op == op_clone() || op == op_copy()) {
+        if (tags.get(b) == ty_closure() && pins.get(b) >= 0 && op != op_move()) { return err_sched_capture() }
+        if (tags.get(b) == ty_str() && pins.get(b) >= 0) { return err_sched_borrow() }
+        if (op == op_move() && tags.get(b) == ty_str()) {
+            let rc = task_check_root(b, width, layout, live, budget)
+            if (rc != 0) { return rc }
+        }
+    }
+    if (op == op_call()) {
+        var j = 0
+        for (j < instrs.get(ix + 4)) {
+            let src = aux.get(instrs.get(ix + 5) + j)
+            if (tags.get(src) == ty_str()) {
+                if (pins.get(src) >= 0) { return err_sched_borrow() }
+                let rc = task_check_root(src, width, layout, live, budget)
+                if (rc != 0) { return rc }
+            }
+            j = j + 1
+        }
+    }
+    if (tags.get(a) == ty_str()) {
+        if (op == op_drop() && pins.get(a) >= 0) { return err_sched_borrow() }
+        return task_check_root(a, width, layout, live, budget)
+    }
+    if (tags.get(a) != ty_strview() || roots == 0) { return 0 }
+    // A literal or external value creates no local edge and cannot stand
+    // in for BorrowEnd on a previously active token (MIR ownership rule).
+    if (op == op_const() || op == op_env_get()) { return 0 }
+    // Each view alias owns its own row. A call returning a view may borrow
+    // from any view argument. Read a column before writing it, even when a
+    // result aliases an argument. BorrowEnd retires just the specified row.
+    let dst = layout.get(a)
+    var col = 0
+    for (col < roots) {
+        var bound = 0
+        if (op == op_view() && layout.get(b) == col) { bound = 1 }
+        if (op == op_copy()) { bound = live.get(layout.get(b) + col) }
+        if (op == op_call()) {
+            let count = instrs.get(ix + 4)
+            budget.set(0, budget.get(0) - count)
+            var arg = 0
+            for (arg < count) {
+                let src = aux.get(instrs.get(ix + 5) + arg)
+                if (tags.get(src) == ty_strview() && live.get(layout.get(src) + col) != 0) { bound = 1 }
+                arg = arg + 1
+            }
+        }
+        budget.set(0, budget.get(0) - 1)
+        if (budget.get(0) < 0) { return err_table_entries() }
+        live.set(dst + col, bound)
+        col = col + 1
+    }
+    return 0
+}
+
 // State 0 = unseen, 1 = queued, 2 = processed. Initially a block inherits
-// its first incoming edge. Later edges may only remove facts. Requeue on
-// change, so a late predecessor or loop backedge cannot hide an invalid read.
+// its first incoming edge. Later edges intersect definite definitions and
+// union possible borrows. Requeue on either change, including loop backedges.
 fn task_join(
-    target int, live List<int>, inputs List<int>, state List<int>, queue List<int>
+    target int, width int, live List<int>, inputs List<int>, state List<int>, queue List<int>
 ) int {
     let off = target * live.len()
     let first = state.get(target) == 0
@@ -2080,8 +2284,12 @@ fn task_join(
         if (first) {
             inputs.set(off + i, live.get(i))
         } else {
-            if (prior != -1 && prior != live.get(i)) {
+            if (i < width && prior != -1 && prior != live.get(i)) {
                 inputs.set(off + i, -1)
+                changed = true
+            }
+            if (i >= width && prior == 0 && live.get(i) != 0) {
+                inputs.set(off + i, 1)
                 changed = true
             }
         }
@@ -2125,9 +2333,16 @@ fn task_function(
         live.push(fact)
         si = si + 1
     }
-    for (inputs.len() < width * count) { inputs.push(-1) }
+    var layout = List<int>.new()
+    var pins = List<int>.new()
+    var sites = List<int>.new()
+    let init = task_borrow_layout(first, count, tags, blocks, instrs, aux, layout, pins, sites, live, budget)
+    if (init != 0) { return init }
+    let stride = live.len()
+    var has_return = false
+    for (inputs.len() < stride * count) { inputs.push(0) }
     for (state.len() < count) { state.push(0) }
-    task_join(entry, live, inputs, state, queue)
+    task_join(entry, width, live, inputs, state, queue)
     var head = 0
     var unseen = 0
     for (head < queue.len() || unseen < count) {
@@ -2146,12 +2361,15 @@ fn task_function(
         state.set(bi, 2)
         let bb = (first + bi) * 8
         let n = blocks.get(bb + 1)
-        budget.set(0, budget.get(0) - width - n - 1)
+        budget.set(0, budget.get(0) - stride - n - 1)
         if (budget.get(0) < 0) { return err_table_entries() }
         var i = 0
-        for (i < width) {
-            var fact = inputs.get(bi * width + i)
-            if (disconnected && slots.get((off + i) * 2) == 0) { fact = -2 }
+        for (i < stride) {
+            var fact = inputs.get(bi * stride + i)
+            if (disconnected && i < width) {
+                fact = -1
+                if (slots.get((off + i) * 2) == 0) { fact = -2 }
+            }
             live.set(i, fact)
             i = i + 1
         }
@@ -2160,6 +2378,10 @@ fn task_function(
         for (ix < end) {
             let rc = task_step(ix, fi, tags, live, types, consts, funcs, slots, instrs, aux, envs, budget)
             if (rc != 0) { return rc }
+            if (layout.get(width) > 0) {
+                let br = task_borrow_step(ix, tags, live, layout, pins, instrs, aux, budget)
+                if (br != 0) { return br }
+            }
             ix = ix + 8
         }
         let term = blocks.get(bb + 2)
@@ -2170,16 +2392,35 @@ fn task_function(
             if (tags.get(a) != want) { return err_sched_operand() }
             let rc = task_read(live, a)
             if (rc != 0) { return rc }
+            if (term == term_return()) {
+                if (!disconnected) { has_return = true }
+                if (want == ty_str() && pins.get(a) >= 0) { return err_sched_borrow() }
+                if (want == ty_strview()) {
+                    var col = 0
+                    for (col < layout.get(width)) {
+                        if (live.get(layout.get(a) + col) != 0) { return err_sched_borrow() }
+                        col = col + 1
+                    }
+                }
+            }
         } else {
             if (term != term_jump()) { return err_sched_operand() }
         }
         if (!disconnected) {
-            if (term == term_jump()) { task_join(a, live, inputs, state, queue) }
+            if (term == term_jump()) { task_join(a, width, live, inputs, state, queue) }
             if (term == term_branch()) {
-                task_join(blocks.get(bb + 4), live, inputs, state, queue)
-                task_join(blocks.get(bb + 5), live, inputs, state, queue)
+                task_join(blocks.get(bb + 4), width, live, inputs, state, queue)
+                task_join(blocks.get(bb + 5), width, live, inputs, state, queue)
             }
         }
+    }
+    // Move preserves the original producer. Each synchronous borrow needs
+    // an actual call plus explicit Drop or implicit frame-return cleanup.
+    var k = 0
+    for (k < sites.len()) {
+        let mark = instrs.get(sites.get(k) + 7)
+        if (mark != 4 && !(mark == 2 && has_return)) { return err_sched_capture() }
+        k = k + 1
     }
     return 0
 }
