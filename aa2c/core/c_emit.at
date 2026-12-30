@@ -7,6 +7,11 @@
 //                      `view`/`mut`/`move`/`clone`, static & instance methods, `st_drop`,
 //                      statement temp cleanup & full-path LIFO local cleanup (fault-alloc safe).
 
+use app.c_idiomatic.expr_is_pure_const
+use app.c_idiomatic.expr_is_pure_leaf
+use app.c_idiomatic.expr_is_pure_no_trap
+use app.c_idiomatic.is_idiomatic
+use app.c_idiomatic.scan_local_refs
 use app.c_types.c_arm_field_name
 use app.c_types.c_field_name
 use app.c_types.c_free_stmt
@@ -87,6 +92,7 @@ use app.hir_input.st_let
 use app.hir_input.st_loop
 use app.hir_input.st_return
 use app.hir_input.strtab_get
+use app.hir_input.strtab_push
 use app.hir_input.tk_Str
 use app.hir_input.tk_bool
 use app.hir_input.tk_char
@@ -875,9 +881,11 @@ fn emit_foreign_call_common(
     tmp_seq List<int>,
     code_parts List<Str>,
     types List<int>,
-    arg_tids List<int>,
+    arg_sids List<int>,
     slots List<int>,
-    arg_idxs List<int>
+    arg_idxs List<int>,
+    arena List<List<int>>,
+    offs List<int>
 ) Str {
     let ind = indent_str(depth)
     let fallible = ffi_is_fallible(rspec.clone())
@@ -906,11 +914,11 @@ fn emit_foreign_call_common(
             }
             bi = bi + 1
         }
-        let aname = "t" + from_int(arg_tids.get(found_arg))
+        let aname = strtab_get(arena, offs, arg_sids.get(found_arg))
         let plane = substr_range(pcsv.clone(), pstarts.get(p), pends.get(p))
         if (plane == "bool") {
-            let _pb = emit_push(code_parts, ind.clone() + "if ((uint32_t)" + aname.clone() + " > 1u) { ace_foreign_fail(INT32_MIN + 1); }\n")
-            call_args = call_args + "(uint8_t)" + aname
+            let _pb = emit_push(code_parts, ind.clone() + "if ((uint32_t)(" + aname.clone() + ") > 1u) { ace_foreign_fail(INT32_MIN + 1); }\n")
+            call_args = call_args + "(uint8_t)(" + aname + ")"
         } else {
             call_args = call_args + aname
         }
@@ -1579,15 +1587,26 @@ fn lower_call_expr(
             let pay = strtab_get(arena, offs, psid)
             let _e = parse_int_csv(pay, eval_ids)
         }
-        var arg_tids = List<int>.new()
+        let opt = is_idiomatic(tmp_seq)
+        var all_leaf = opt
+        var li_chk = 0
+        for (li_chk < eval_ids.len()) {
+            if (!expr_is_pure_leaf(eval_ids.get(li_chk), exprs)) { all_leaf = false }
+            li_chk = li_chk + 1
+        }
+        var arg_sids = List<int>.new()
         var i = 0
         for (i < eval_ids.len()) {
             let aeid = eval_ids.get(i)
             let aval = lower_expr(aeid, depth, rt_mode, ret_tid, nloc, tmp_seq, temp_tids, temp_ids, code_parts, types, type_items, defs, def_pflags, exts, locals, exprs, expr_a1, expr_a2, expr_a3, expr_psid, arena, offs)
-            let tid_num = next_tmp_id(tmp_seq)
-            let ta = "t" + from_int(tid_num)
-            let _p = emit_push(code_parts, ind.clone() + "int32_t " + ta + " = (int32_t)(" + aval + ");\n")
-            arg_tids.push(tid_num)
+            if (all_leaf) {
+                arg_sids.push(strtab_push(arena, offs, aval))
+            } else {
+                let tid_num = next_tmp_id(tmp_seq)
+                let ta = "t" + from_int(tid_num)
+                let _p = emit_push(code_parts, ind.clone() + "int32_t " + ta.clone() + " = (int32_t)(" + aval + ");\n")
+                arg_sids.push(strtab_push(arena, offs, ta))
+            }
             i = i + 1
         }
         let eb = find_ffi_fn_by_id(fid, exts)
@@ -1596,7 +1615,7 @@ fn lower_call_expr(
         let pcsv = strtab_get(arena, offs, exts.get(eb + 6))
         var empty_s = List<int>.new()
         var empty_a = List<int>.new()
-        return emit_foreign_call_common(csym, rspec, pcsv, etid, depth, tmp_seq, code_parts, types, arg_tids, empty_s, empty_a)
+        return emit_foreign_call_common(csym, rspec, pcsv, etid, depth, tmp_seq, code_parts, types, arg_sids, empty_s, empty_a, arena, offs)
     }
 
     let callee_did = a1
@@ -1621,15 +1640,26 @@ fn lower_call_expr(
         let _b = parse_bindings(split_pipe_right(pay), slots, arg_idxs)
     }
     if (dk == dk_foreign()) {
-        var arg_tids = List<int>.new()
+        let opt = is_idiomatic(tmp_seq)
+        var all_leaf = opt
+        var li_chk = 0
+        for (li_chk < eval_ids.len()) {
+            if (!expr_is_pure_leaf(eval_ids.get(li_chk), exprs)) { all_leaf = false }
+            li_chk = li_chk + 1
+        }
+        var arg_sids = List<int>.new()
         var i = 0
         for (i < eval_ids.len()) {
             let aeid = eval_ids.get(i)
             let aval = lower_expr(aeid, depth, rt_mode, ret_tid, nloc, tmp_seq, temp_tids, temp_ids, code_parts, types, type_items, defs, def_pflags, exts, locals, exprs, expr_a1, expr_a2, expr_a3, expr_psid, arena, offs)
-            let tid_num = next_tmp_id(tmp_seq)
-            let ta = "t" + from_int(tid_num)
-            let _p = emit_push(code_parts, ind.clone() + "int32_t " + ta + " = (int32_t)(" + aval + ");\n")
-            arg_tids.push(tid_num)
+            if (all_leaf) {
+                arg_sids.push(strtab_push(arena, offs, aval))
+            } else {
+                let tid_num = next_tmp_id(tmp_seq)
+                let ta = "t" + from_int(tid_num)
+                let _p = emit_push(code_parts, ind.clone() + "int32_t " + ta.clone() + " = (int32_t)(" + aval + ");\n")
+                arg_sids.push(strtab_push(arena, offs, ta))
+            }
             i = i + 1
         }
         let sname = strtab_get(arena, offs, defs.get(callee_did * 6 + 2))
@@ -1638,12 +1668,12 @@ fn lower_call_expr(
             let csym = strtab_get(arena, offs, exts.get(eb + 4))
             let rspec = strtab_get(arena, offs, exts.get(eb + 5))
             let pcsv = strtab_get(arena, offs, exts.get(eb + 6))
-            return emit_foreign_call_common(csym, rspec, pcsv, etid, depth, tmp_seq, code_parts, types, arg_tids, slots, arg_idxs)
+            return emit_foreign_call_common(csym, rspec, pcsv, etid, depth, tmp_seq, code_parts, types, arg_sids, slots, arg_idxs, arena, offs)
         }
         let rtid = defs.get(callee_did * 6 + 4)
         let rspec = tid_to_lane_name(rtid, types)
         let pcsv = def_fallback_params_csv(callee_did, types, type_items, defs)
-        return emit_foreign_call_common(sname, rspec, pcsv, etid, depth, tmp_seq, code_parts, types, arg_tids, slots, arg_idxs)
+        return emit_foreign_call_common(sname, rspec, pcsv, etid, depth, tmp_seq, code_parts, types, arg_sids, slots, arg_idxs, arena, offs)
     }
 
     var arg_tids = List<int>.new()
@@ -1785,12 +1815,24 @@ fn lower_bin_expr(
         return tcmp
     }
 
+    let opt = is_idiomatic(tmp_seq)
+    let rhs_pure = opt && expr_is_pure_no_trap(a2, types, exprs, expr_a1, expr_a2, expr_psid, arena, offs, 0)
     let lval = lower_expr(a1, depth, rt_mode, ret_tid, nloc, tmp_seq, temp_tids, temp_ids, code_parts, types, type_items, defs, def_pflags, exts, locals, exprs, expr_a1, expr_a2, expr_a3, expr_psid, arena, offs)
-    let tl = next_tmp(tmp_seq)
-    let _p1 = emit_push(code_parts, ind.clone() + c_value_type(ltid, types, arena, offs) + " " + tl.clone() + " = " + lval + ";\n")
+    var tl = ""
+    if (opt && (expr_is_pure_const(a1, exprs) || (rhs_pure && expr_is_pure_leaf(a1, exprs)))) {
+        tl = lval
+    } else {
+        tl = next_tmp(tmp_seq)
+        let _p1 = emit_push(code_parts, ind.clone() + c_value_type(ltid, types, arena, offs) + " " + tl.clone() + " = " + lval + ";\n")
+    }
     let rval = lower_expr(a2, depth, rt_mode, ret_tid, nloc, tmp_seq, temp_tids, temp_ids, code_parts, types, type_items, defs, def_pflags, exts, locals, exprs, expr_a1, expr_a2, expr_a3, expr_psid, arena, offs)
-    let tr_rhs = next_tmp(tmp_seq)
-    let _p2 = emit_push(code_parts, ind.clone() + c_value_type(rtid, types, arena, offs) + " " + tr_rhs.clone() + " = " + rval + ";\n")
+    var tr_rhs = ""
+    if (opt && expr_is_pure_leaf(a2, exprs)) {
+        tr_rhs = rval
+    } else {
+        tr_rhs = next_tmp(tmp_seq)
+        let _p2 = emit_push(code_parts, ind.clone() + c_value_type(rtid, types, arena, offs) + " " + tr_rhs.clone() + " = " + rval + ";\n")
+    }
 
     if (ltk == tk_f32()) {
         if (op_s == "add_f32") { let tf = next_tmp(tmp_seq); let _p = emit_push(code_parts, ind + "float " + tf.clone() + " = (" + tl + " + " + tr_rhs + ");\n"); return tf }
@@ -1833,6 +1875,9 @@ fn lower_bin_expr(
     if (op_s == "le" || str_starts_with(op_s.clone(), "le_")) { cmp = "<=" }
     if (op_s == "gt" || str_starts_with(op_s.clone(), "gt_")) { cmp = ">" }
     if (op_s == "ge" || str_starts_with(op_s.clone(), "ge_")) { cmp = ">=" }
+    if (opt) {
+        return "(" + tl + " " + cmp + " " + tr_rhs + ")"
+    }
     let tcmp = next_tmp(tmp_seq)
     let _p5 = emit_push(code_parts, ind + "bool " + tcmp.clone() + " = (" + tl + " " + cmp + " " + tr_rhs + ");\n")
     return tcmp
@@ -1873,6 +1918,7 @@ fn lower_expr(
 
     if (eop == op_const_i32()) {
         if (a1 == -2147483647 - 1) { return "(int32_t)(-2147483647 - 1)" }
+        if (is_idiomatic(tmp_seq)) { return from_int(a1) }
         return "(int32_t)(" + from_int(a1) + ")"
     }
     if (eop == op_const_bool()) {
@@ -1915,6 +1961,7 @@ fn lower_expr(
         let sub = lower_expr(a1, depth, rt_mode, ret_tid, nloc, tmp_seq, temp_tids, temp_ids, code_parts, types, type_items, defs, def_pflags, exts, locals, exprs, expr_a1, expr_a2, expr_a3, expr_psid, arena, offs)
         let uop = strtab_get(arena, offs, psid)
         if (uop == "not" || uop == "not_bool") {
+            if (is_idiomatic(tmp_seq)) { return "(!" + sub + ")" }
             let tv = next_tmp(tmp_seq)
             let _p = emit_push(code_parts, ind + "bool " + tv.clone() + " = (!(" + sub + "));\n")
             return tv
@@ -2041,7 +2088,9 @@ fn lower_block(
             } else {
                 if (sop == st_eval()) {
                     let val = lower_expr(a1, depth, rt_mode, ret_tid, nloc, tmp_seq, temp_tids, temp_ids, code_parts, types, type_items, defs, def_pflags, exts, locals, exprs, expr_a1, expr_a2, expr_a3, expr_psid, arena, offs)
-                    let _p = emit_push(code_parts, ind.clone() + "(void)(" + val + ");\n")
+                    if (!(is_idiomatic(tmp_seq) && val == "(int32_t)0")) {
+                        let _p = emit_push(code_parts, ind.clone() + "(void)(" + val + ");\n")
+                    }
                     let _dt = emit_drain_temps(ind.clone(), code_parts, temp_tids, temp_ids, types, type_items, arena, offs, true)
                 } else {
                     if (sop == st_drop()) {
@@ -2093,10 +2142,14 @@ fn lower_block(
                         } else {
                             if (sop == st_if()) {
                                 let cval = lower_expr(a1, depth, rt_mode, ret_tid, nloc, tmp_seq, temp_tids, temp_ids, code_parts, types, type_items, defs, def_pflags, exts, locals, exprs, expr_a1, expr_a2, expr_a3, expr_psid, arena, offs)
-                                let tc = next_tmp(tmp_seq)
-                                let _p1 = emit_push(code_parts, ind.clone() + "bool " + tc.clone() + " = " + cval + ";\n")
-                                let _dt = emit_drain_temps(ind.clone(), code_parts, temp_tids, temp_ids, types, type_items, arena, offs, true)
-                                let _p2 = emit_push(code_parts, ind.clone() + "if (" + tc + ") {\n")
+                                if (is_idiomatic(tmp_seq) && temp_ids.len() == 0) {
+                                    let _p2 = emit_push(code_parts, ind.clone() + "if (" + cval + ") {\n")
+                                } else {
+                                    let tc = next_tmp(tmp_seq)
+                                    let _p1 = emit_push(code_parts, ind.clone() + "bool " + tc.clone() + " = " + cval + ";\n")
+                                    let _dt = emit_drain_temps(ind.clone(), code_parts, temp_tids, temp_ids, types, type_items, arena, offs, true)
+                                    let _p2 = emit_push(code_parts, ind.clone() + "if (" + tc + ") {\n")
+                                }
                                 let _t = lower_block(a2, depth + 1, cur_loop, rt_mode, ret_tid, nloc, tmp_seq, temp_tids, temp_ids, code_parts, types, type_items, defs, def_pflags, exts, locals, places, exprs, expr_a1, expr_a2, expr_a3, expr_psid, blocks, stmts, arena, offs)
                                 if (a3 >= 0) {
                                     let _p3 = emit_push(code_parts, ind.clone() + "} else {\n")
@@ -2131,6 +2184,7 @@ fn lower_block(
 pub fn emit_c_function(
     cur_body List<int>,
     rt_mode bool,
+    opt_mode bool,
     protos_out List<Str>,
     bodies_out List<Str>,
     types List<int>,
@@ -2194,6 +2248,11 @@ pub fn emit_c_function(
     let sig = rty_c + " " + fname + "(" + params_s + ")"
     let _pp = emit_push(protos_out, sig.clone() + ";\n")
 
+    var local_used = List<int>.new()
+    if (opt_mode) {
+        let _sr = scan_local_refs(nloc, places, exprs, expr_a1, stmts, local_used)
+    }
+
     var parts = List<Str>.new()
     let _ph = emit_push(parts, sig + " {\n")
     li = 0
@@ -2201,8 +2260,11 @@ pub fn emit_c_function(
         let ltid = locals.get(li * 5)
         let role = locals.get(li * 5 + 1)
         let lname = c_local_name(li, locals, arena, offs)
+        let need_void = !opt_mode || local_used.get(li) == 0
         if (role == lr_param()) {
-            let _pu = emit_push(parts, "    (void)" + lname + ";\n")
+            if (need_void) {
+                let _pu = emit_push(parts, "    (void)" + lname + ";\n")
+            }
         } else {
             let ltk = types.get(ltid * 6)
             if (ltk == tk_bool()) {
@@ -2230,13 +2292,16 @@ pub fn emit_c_function(
                     }
                 }
             }
-            let _pu = emit_push(parts, "    (void)" + lname + ";\n")
+            if (need_void) {
+                let _pu = emit_push(parts, "    (void)" + lname + ";\n")
+            }
         }
         li = li + 1
     }
 
     var tmp_seq = List<int>.new()
     tmp_seq.push(0)
+    if (opt_mode) { tmp_seq.push(1) } else { tmp_seq.push(0) }
     var temp_tids = List<int>.new()
     var temp_ids = List<int>.new()
     let _lb = lower_block(entry_blk, 1, -1, rt_mode, ret_tid, nloc, tmp_seq, temp_tids, temp_ids, parts, types, type_items, defs, def_pflags, exts, locals, places, exprs, expr_a1, expr_a2, expr_a3, expr_psid, blocks, stmts, arena, offs)

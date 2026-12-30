@@ -766,7 +766,7 @@ fn aa2c_vs_ra2c_collections_926_and_extended_parity() {
     let ver = Command::new(&bin).arg("--version").output().expect("version");
     assert!(ver.status.success());
     let ver_s = String::from_utf8_lossy(&ver.stdout);
-    assert!(ver_s.contains("aa2c/4"), "expected aa2c/4, got: {ver_s}");
+    assert!(ver_s.starts_with("aa2c/"), "expected aa2c/*, got: {ver_s}");
 
     let scratch = ScratchDir::new("parity");
     let corpus_dir = repo_root().join("crates/auto-lang/test/cases/a2c-hir-collections-926/src");

@@ -10,7 +10,9 @@
 
 use app.project_emit.check_hir_file
 use app.project_emit.emit_c_fileset_from_file
+use app.project_emit.emit_c_fileset_opt_from_file
 use app.project_emit.emit_c_lib_from_file
+use app.project_emit.emit_c_lib_opt_from_file
 use std.bytes.decode_utf8
 use std.env.get
 use std.file.exists
@@ -92,6 +94,29 @@ fn run_emit_lib(in_path Str, out_dir Str) int {
     return 1
 }
 
+fn run_emit_opt(in_path Str, out_dir Str, lib_mode bool) int {
+    if (in_path.len() == 0 || out_dir.len() == 0) {
+        eprint("AA2C_REJECT:USAGE:expected `aa2c emit-opt|emit-lib-opt <hir-file> <out-dir>`")
+        return 2
+    }
+    if (!exists(in_path.clone())) {
+        eprint("AA2C_REJECT:IO_MISSING:input file not found: " + in_path)
+        return 2
+    }
+    var res = ""
+    if (lib_mode) {
+        res = emit_c_lib_opt_from_file(in_path, out_dir)
+    } else {
+        res = emit_c_fileset_opt_from_file(in_path, out_dir)
+    }
+    if (is_ok_status(res.clone())) {
+        print(res)
+        return 0
+    }
+    eprint(res)
+    return 1
+}
+
 fn run_check(in_path Str) int {
     if (in_path.len() == 0) {
         eprint("AA2C_REJECT:USAGE:expected `aa2c check <hir-file>`")
@@ -137,7 +162,7 @@ fn main() int {
     }
 
     if (cmd == "version" || cmd == "--version") {
-        print("aa2c/4 pure-auto-collections")
+        print("aa2c/5 pure-auto-idiomatic")
         return 0
     }
     if (cmd == "emit") {
@@ -146,10 +171,16 @@ fn main() int {
     if (cmd == "emit-lib") {
         return run_emit_lib(arg1, arg2)
     }
+    if (cmd == "emit-opt") {
+        return run_emit_opt(arg1, arg2, false)
+    }
+    if (cmd == "emit-lib-opt") {
+        return run_emit_opt(arg1, arg2, true)
+    }
     if (cmd == "check") {
         return run_check(arg1)
     }
 
-    eprint("AA2C_REJECT:USAGE:unknown command `" + cmd + "` (expected emit|emit-lib|check|version)")
+    eprint("AA2C_REJECT:USAGE:unknown command `" + cmd + "` (expected emit|emit-lib|emit-opt|emit-lib-opt|check|version)")
     return 2
 }

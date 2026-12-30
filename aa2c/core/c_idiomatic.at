@@ -1,0 +1,130 @@
+// AA2C Core: Pure-Auto Idiomatic / Embedded C Optimization Analysis (PLAN-1545 / AA2C-05).
+// Zero callbacks into Rust `crates/a2x-c`.
+//
+// Preserves 100% identical runtime, overflow/trap, short-circuit, evaluation-order, and
+// zero-leak semantics while folding pure leaf operands, direct comparisons, direct `if`,
+// direct pure foreign call arguments, and eliminating unused `(void)` / dead eval noise.
+
+use app.hir_input.expr_op
+use app.hir_input.expr_tid
+use app.hir_input.op_binary
+use app.hir_input.op_borrow_mut
+use app.hir_input.op_const_bool
+use app.hir_input.op_const_char
+use app.hir_input.op_const_i32
+use app.hir_input.op_const_unit
+use app.hir_input.op_list_len
+use app.hir_input.op_read_local
+use app.hir_input.op_unary
+use app.hir_input.op_variant_guard
+use app.hir_input.st_assign
+use app.hir_input.st_drop
+use app.hir_input.st_let
+use app.hir_input.strtab_get
+use app.hir_input.tk_Str
+use app.hir_input.tk_str
+
+pub fn is_idiomatic(tmp_seq List<int>) bool {
+    return tmp_seq.len() > 1 && tmp_seq.get(1) != 0
+}
+
+pub fn expr_is_pure_const(eid int, exprs List<int>) bool {
+    let eop = expr_op(exprs, eid)
+    return eop == op_const_i32() || eop == op_const_bool() || eop == op_const_unit() || eop == op_const_char()
+}
+
+pub fn expr_is_pure_leaf(eid int, exprs List<int>) bool {
+    let eop = expr_op(exprs, eid)
+    return eop == op_const_i32() || eop == op_const_bool() || eop == op_const_unit() || eop == op_const_char() || eop == op_read_local()
+}
+
+fn is_cmp_binop_str(op_s Str) bool {
+    if (op_s == "eq" || op_s == "ne" || op_s == "lt" || op_s == "le" || op_s == "gt" || op_s == "ge") {
+        return true
+    }
+    if (op_s.len() >= 3) {
+        let p = op_s.slice(0, 3).to(Str)
+        if (p == "eq_" || p == "ne_" || p == "lt_" || p == "le_" || p == "gt_" || p == "ge_") {
+            return true
+        }
+    }
+    return false
+}
+
+// True iff evaluating `eid` cannot trap, allocate, call functions, or mutate any local/list.
+pub fn expr_is_pure_no_trap(
+    eid int,
+    types List<int>,
+    exprs List<int>,
+    expr_a1 List<int>,
+    expr_a2 List<int>,
+    expr_psid List<int>,
+    arena List<List<int>>,
+    offs List<int>,
+    depth int
+) bool {
+    if (depth > 8 || eid < 0) { return false }
+    let eop = expr_op(exprs, eid)
+    if (expr_is_pure_leaf(eid, exprs)) { return true }
+    if (eop == op_variant_guard() || eop == op_list_len()) {
+        return expr_is_pure_leaf(expr_a1.get(eid), exprs)
+    }
+    if (eop == op_unary()) {
+        let uop = strtab_get(arena, offs, expr_psid.get(eid))
+        if (uop == "not" || uop == "not_bool") {
+            return expr_is_pure_no_trap(expr_a1.get(eid), types, exprs, expr_a1, expr_a2, expr_psid, arena, offs, depth + 1)
+        }
+        return false
+    }
+    if (eop == op_binary()) {
+        let a1 = expr_a1.get(eid)
+        let a2 = expr_a2.get(eid)
+        let ltk = types.get(expr_tid(exprs, a1) * 6)
+        let rtk = types.get(expr_tid(exprs, a2) * 6)
+        if (ltk == tk_str() || ltk == tk_Str() || rtk == tk_str() || rtk == tk_Str()) {
+            return false
+        }
+        let op_s = strtab_get(arena, offs, expr_psid.get(eid))
+        if (!is_cmp_binop_str(op_s)) { return false }
+        return expr_is_pure_no_trap(a1, types, exprs, expr_a1, expr_a2, expr_psid, arena, offs, depth + 1) && expr_is_pure_no_trap(a2, types, exprs, expr_a1, expr_a2, expr_psid, arena, offs, depth + 1)
+    }
+    return false
+}
+
+// Scan body expressions and statements to mark every local actually READ at least once.
+// Write-only bindings (`let _p = ...`) remain 0 so `-Werror=unused-but-set-variable` gets `(void)lN;`.
+pub fn scan_local_refs(
+    nloc int,
+    places List<int>,
+    exprs List<int>,
+    expr_a1 List<int>,
+    stmts List<int>,
+    out_used List<int>
+) int {
+    var i = 0
+    for (i < nloc) {
+        out_used.push(0)
+        i = i + 1
+    }
+    let nexp = exprs.len()
+    var ei = 0
+    for (ei < nexp) {
+        let eop = expr_op(exprs, ei)
+        if (eop == op_read_local() || eop == op_borrow_mut()) {
+            let lid = expr_a1.get(ei)
+            if (lid >= 0 && lid < nloc) { out_used.set(lid, 1) }
+        }
+        ei = ei + 1
+    }
+    let nst = stmts.len() / 4
+    var si = 0
+    for (si < nst) {
+        let sop = stmts.get(si * 4)
+        if (sop == st_drop()) {
+            let lid = stmts.get(si * 4 + 1)
+            if (lid >= 0 && lid < nloc) { out_used.set(lid, 1) }
+        }
+        si = si + 1
+    }
+    return 0
+}
