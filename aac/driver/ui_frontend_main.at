@@ -1,0 +1,14 @@
+// Parse only. This tool has no VM, application model or renderer.
+use app.ui_frontend.parse_ui
+use app.ui_frontend.read_full_argv
+use app.paged.paged_new
+
+fn main() int {
+    let argv = read_full_argv()
+    if (argv.len() != 2) { return 4 }
+    var pg = List<int>.new()
+    var src = paged_new()
+    var rows = paged_new()
+    if (parse_ui(argv.get(1).clone(), pg, src, rows, true) <= 0) { return 3 }
+    return 0
+}

@@ -34,6 +34,7 @@
 //!   cargo run --offline --locked -p ace-a2x-rust --example prepare_m7_aa2r_closure -- [OUT_DIR]
 //!   prepare_m7_aa2r_closure --hirs-only OUT_DIR  (portable input preparation, no native builds)
 //!   prepare_m7_aa2r_closure_native --aav-ui-hir OUT_DIR  (only the optional AAV UI entry)
+//!   prepare_m7_aa2r_closure_native --ui-frontend-hir OUT_DIR  (standalone parser, no VM)
 
 use ace_a2x_rust::lower_coll::lower_language_program;
 use ace_a2x_rust::{assemble_language_file_set, canonical_execution_config, SemanticView};
@@ -2037,7 +2038,7 @@ fn build_native_aac_reference(
 
 /// Keep the UI entry out of the default AAV and the four-tool recovery snapshot.
 /// This path needs only the local, generated AGE package frontend and AAV sources.
-fn prepare_aav_ui_hir(out_dir: &Path) {
+fn prepare_ui_hir(out_dir: &Path, parser_only: bool) {
     let repo = repo_root();
     let mut hashes = BTreeMap::new();
     let mut files = Vec::new();
@@ -2068,14 +2069,19 @@ fn prepare_aav_ui_hir(out_dir: &Path) {
         hashes.insert(rel.to_string(), hash);
         files.push((name.to_string(), src));
     };
-    for &(name, rel) in AAV_SOURCES {
-        let source = if name == "main.at" {
-            "aav/driver/aav_ui_main.at"
-        } else {
-            rel
-        };
-        add(name, source, None);
+    if parser_only {
+        add("main.at", "aac/driver/ui_frontend_main.at", None);
+    } else {
+        for &(name, rel) in AAV_SOURCES {
+            let source = if name == "main.at" {
+                "aav/driver/aav_ui_main.at"
+            } else {
+                rel
+            };
+            add(name, source, None);
+        }
     }
+    add("ui_frontend.at", "aac/source/ui_frontend.at", None);
     for &name in AACE_FRONTEND_FILES {
         let record = locked
             .iter()
@@ -2090,10 +2096,12 @@ fn prepare_aav_ui_hir(out_dir: &Path) {
         "tests/aac-syntax/aace_generated_frontend.at",
         None,
     );
-    add("ui_eval.at", "aav/host/ui_eval.at", None);
-    add("ui_session.at", "aav/host/ui_session.at", None);
+    if !parser_only {
+        add("ui_eval.at", "aav/host/ui_eval.at", None);
+        add("ui_session.at", "aav/host/ui_session.at", None);
+    }
 
-    fs::create_dir(out_dir).expect("--aav-ui-hir needs a new directory in an existing parent");
+    fs::create_dir(out_dir).expect("UI preparation needs a new directory in an existing parent");
     let mut sources = String::new();
     for (name, hash) in hashes {
         writeln!(sources, "{hash}  {name}").unwrap();
@@ -2101,12 +2109,21 @@ fn prepare_aav_ui_hir(out_dir: &Path) {
     fs::write(out_dir.join("sources.sha256"), sources).expect("write AAV UI input identities");
     // Generated parser modules require the same source profile as the AAC closure.
     let (checked, _) = compile_aac_checked(&files);
-    let hir = serialize_checked_hir_cli(&checked, "aav_ui_recovered");
+    let name = if parser_only {
+        "ui_frontend_recovered"
+    } else {
+        "aav_ui_recovered"
+    };
+    let hir = serialize_checked_hir_cli(&checked, name);
     let hirs = out_dir.join("hirs");
     fs::create_dir(&hirs).expect("create AAV UI output directory");
-    let path = hirs.join("aav-ui-closure.hir");
+    let path = hirs.join(if parser_only {
+        "ui-frontend-closure.hir"
+    } else {
+        "aav-ui-closure.hir"
+    });
     fs::write(&path, hir).expect("write AAV UI checked HIR");
-    println!("READY_AAV_UI_HIR {}", path.display());
+    println!("READY_UI_HIR {}", path.display());
 }
 
 fn run_prepare(out_dir: PathBuf, hirs_only: bool) {
@@ -3019,10 +3036,11 @@ fn main() {
         return;
     }
     let hirs_only = args.first().is_some_and(|s| s == "--hirs-only");
-    let aav_ui = args.first().is_some_and(|s| s == "--aav-ui-hir");
+    let parser_only = args.first().is_some_and(|s| s == "--ui-frontend-hir");
+    let prepare_ui = parser_only || args.first().is_some_and(|s| s == "--aav-ui-hir");
     assert!(
-        cfg!(target_os = "linux") || hirs_only || aav_ui,
-        "use --hirs-only OUT_DIR or --aav-ui-hir OUT_DIR on this host"
+        cfg!(target_os = "linux") || hirs_only || prepare_ui,
+        "use --hirs-only OUT_DIR , --aav-ui-hir or --ui-frontend-hir OUT_DIR on this host"
     );
     for (source, compiled) in [
         (
@@ -3039,7 +3057,7 @@ fn main() {
             "stale M7 AA2R preparation input {source}"
         );
     }
-    let out_dir = if hirs_only || aav_ui {
+    let out_dir = if hirs_only || prepare_ui {
         assert_eq!(args.len(), 2, "usage: {} OUT_DIR", args[0]);
         PathBuf::from(&args[1])
     } else if args.len() >= 2 && args[0] == "--out" {
@@ -3055,8 +3073,8 @@ fn main() {
         .name("prepare-m7-aa2r-closure".into())
         .stack_size(64 * 1024 * 1024)
         .spawn(move || {
-            if aav_ui {
-                prepare_aav_ui_hir(&out_dir);
+            if prepare_ui {
+                prepare_ui_hir(&out_dir, parser_only);
             } else {
                 run_prepare(out_dir, hirs_only);
             }

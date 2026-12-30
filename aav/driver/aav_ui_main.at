@@ -1,36 +1,6 @@
 // Opt-in AAV UI binary. The window client consumes only frames and sends messages.
-use std.bytes.decode_utf8
+use app.ui_frontend.read_full_argv
 use app.ui_session.run_ui
-
-fn read_full_argv() List<Str> {
-    var out = List<Str>.new()
-    let reg = mem_alloc(65536)
-    if (reg < 0) { return out }
-    let n = proc_cmdline_fill_bytes(reg, 65536, 0)
-    if (n <= 0) {
-        let _f1 = mem_free(reg)
-        return out
-    }
-    var pos = 0
-    for (pos < n) {
-        var bs = List<int>.new()
-        var end = pos
-        for (end < n) {
-            let b = mem_read_u8(reg, end)
-            if (b == 0) { break }
-            bs.push(b)
-            end = end + 1
-        }
-        let dec = decode_utf8(bs)
-        is dec {
-            Some(s) -> { out.push(s.move) }
-            None -> { out.push("") }
-        }
-        pos = end + 1
-    }
-    let _f2 = mem_free(reg)
-    return out
-}
 
 fn main() int {
     var argv = read_full_argv()
