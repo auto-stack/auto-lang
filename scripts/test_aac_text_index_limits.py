@@ -25,8 +25,8 @@ class LimitProbe(unittest.TestCase):
 
     def test_guard_inputs_and_actual_text_loop(self):
         src = limits.probe_source(self.abc, *self.deps)
-        self.assertIn("output_len > 8388608 - 1032 || !account(fuel, deadline, 0)", src)
-        self.assertIn("output_len > 8388608 - span_len - 12 || !account(fuel, deadline, span_len)", src)
+        self.assertIn("paged_len(out) > 8388608 - 1032 || !account(fuel, deadline, 0)", src)
+        self.assertIn("paged_len(out) > 8388608 - paged_len(sidecar) - 12 || !account(fuel, deadline, paged_len(sidecar))", src)
         self.assertIn("types + constants + count > 65536", src)
         trigger = self.abc.index("        write_const(out, exact, at)")
         first = self.abc.index("    }\n", trigger) + len("    }\n")

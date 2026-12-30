@@ -51,6 +51,40 @@ def observer(source):
     return paged_write_file(get("AAC1055_ABC") + ".rows", witness)""")
 
 
+def counted_observer(source):
+    """Diagnostic only. Append (number of key probes * 2 + hit) per request."""
+    text = observer(source)
+    text = once(text, "fn indexed_text_ordinal(texts List<List<int>>,",
+                "fn indexed_text_ordinal(texts List<List<int>>, witness List<List<int>>,")
+    text = once(text, "let ordinal = indexed_text_ordinal(texts, first,",
+                "let ordinal = indexed_text_ordinal(texts, witness, first,")
+    text = once(text, "if (row < 0 || high == 0 || rows.get(0) < 0) { return text_ordinal(texts, row) }",
+                """var probes = 0
+    if (row < 0 || high == 0 || rows.get(0) < 0) {
+        word(witness, 0, 4)
+        return text_ordinal(texts, row)
+    }""")
+    text = once(text, "        if (rows.get(mid) > row) {",
+                "        probes = probes + 1\n        if (rows.get(mid) > row) {")
+    return once(text,
+                "    if (low < rows.len() && rows.get(low) == row) { return ordinals.get(low) }",
+                """    if (low < rows.len()) { probes = probes + 1 }
+    if (low < rows.len() && rows.get(low) == row) {
+        word(witness, probes * 2 + 1, 4)
+        return ordinals.get(low)
+    }
+    word(witness, probes * 2, 4)""")
+
+
+def missing_key(source):
+    """Break the first text Const after independent validation, in a test copy."""
+    if "fn indexed_text_ordinal(" in source:
+        return once(source, "let ordinal = indexed_text_ordinal(texts, first,",
+                    "let ordinal = indexed_text_ordinal(texts, 2000000000,")
+    return once(source, "let ordinal = text_ordinal(texts, first)",
+                "let ordinal = text_ordinal(texts, 2000000000)")
+
+
 def stage(original, dest, transform):
     """Only base_abc.at may differ. The destination must be a fresh sibling."""
     scope = Path.home() / "autostack/plan-artifacts/plan-1540"
@@ -70,7 +104,7 @@ def require(ok, message):
         raise ValueError(message)
 
 
-def predict(rows, requests, enabled=True):
+def predict(rows, requests, enabled=True, *, signals=None):
     """Count key probes, not CPU cycles. Model lower_bound independently."""
     first = {}
     for i, key in enumerate(rows):
@@ -79,7 +113,8 @@ def predict(rows, requests, enabled=True):
     ordered = all(a >= b for a, b in zip(keys, keys[1:]))
     active = enabled and len(rows) >= THRESHOLD and ordered
     positions, linear, hits, binary, fallback = [], 0, 0, 0, 0
-    for key in requests:
+    for number, key in enumerate(requests):
+        before = binary
         idx = first.get(key, -1)
         positions.append(idx)
         cost = idx + 1 if idx >= 0 else len(rows)
@@ -97,7 +132,12 @@ def predict(rows, requests, enabled=True):
                 binary += 1
                 if keys[lo] == key:
                     hits += 1
+                    if signals is not None:
+                        require(signals[number] == (binary - before) * 2 + 1,
+                                f"wrong indexed path or probe count at {number}")
                     continue
+        if signals is not None:
+            require(signals[number] == (binary - before) * 2, f"wrong fallback at {number}")
         fallback += cost
     return positions, dict(rows=len(rows), negative_rows=len(rows) - len(keys),
                            duplicate_rows=len(rows) - len(first), ordered=ordered,
@@ -143,7 +183,83 @@ def disabled(source):
                 "fn text_index_enabled() bool { return false }")
 
 
-def controls(root, digest):
+def observed_queries(witness, counts):
+    """Check every branch and key probe against the original, including misses."""
+    values = [v for v, in struct.iter_unpack("<I", witness)]
+    counted = [v for v, in struct.iter_unpack("<I", counts)]
+    start = 1 + values[0]
+    queries = values[start:-1]
+    require(len(counted) == start + 2 * len(queries) + 1
+            and counted[:start] == values[:start] and counted[-1] == values[-1]
+            and counted[start:-1:2] == queries, "counted observation mismatch")
+    keys = [v - 11 for v in values[1:start]]
+    signals = counted[start + 1:-1:2]
+    predict(keys, [v - 11 for v in queries], signals=signals)
+    return dict(hits=sum(v % 2 for v in signals),
+                binary=sum(v // 2 for v in signals),
+                fallback=sum(v % 2 == 0 for v in signals))
+
+
+SAMPLES = {"generator", "scalar", "single", "empty", "escaped", "unicode", "duplicate",
+           "before", "at", "after", "raw", "collection", "wrong-ordinal"}
+ROLES = {"old": ("compiler", "old"), "observer": ("observer", "diag0"),
+         "on": ("on", "eon"), "off": ("off", "eoff"),
+         "candidate_observer": ("observer1", "diag1"), "counted": ("counter", "diag2")}
+
+
+def check_bindings(sample, baseline):
+    name, arms = sample["name"], sample["arms"]
+    require(set(arms) == ({"old", "observer"} if baseline else set(ROLES)), "arm set")
+    require(len(set(arms.values())) == len(arms), "aliased arm")
+    if name == "generator":
+        expected = {role: f"t01/g-{suffix}/out.abc" for role, suffix in
+                    (("old", "old"), ("observer", "diag0"), ("off", "off"), ("on", "on"),
+                     ("candidate_observer", "diag1"), ("counted", "diag2"))}
+        owner = "aac1508.auto-parser-auto"
+    else:
+        expected = {
+            "old": f"t02/a0/{name}/original/0/module.abc",
+            "observer": f"t02/trace-old/{name}/out.abc",
+            "off": f"t02/ao/{name}/candidate/0/module.abc",
+            "on": f"t02/ab/{name}/candidate/0/module.abc",
+            "candidate_observer": f"t02/trace-on/{name}/out.abc",
+            "counted": f"t02/trace-count/{name}/out.abc",
+        }
+        owner = "app.main"
+    require(name in SAMPLES and sample["owner"] == owner
+            and all(expected[role] == rel for role, rel in arms.items()), "switched evidence")
+
+
+def check_subjects(root, read):
+    """Bind current product, all alternate inputs, compiler ABCs and tool bytes."""
+    current = (REPO / "aac/mir/base_abc.at").read_text()
+    old = read("t01/compiler/base_abc.at").decode()
+    require(sha(old.encode()) == "70500bb85ed70acd8197182104f78ef597668428e059ace56886939c280bf8d1",
+            "not the approved original")
+    versions = dict(old=old, observer=observer(old), on=current, off=disabled(current),
+                    candidate_observer=observer(current), counted=counted_observer(current))
+    shared, tools = None, set()
+    for role, (src, label) in ROLES.items():
+        d = root / "t01" / src
+        files = {p.relative_to(d).as_posix(): sha(read(p.relative_to(root).as_posix()))
+                 for p in d.rglob("*.at")}
+        require(files.pop("base_abc.at") == sha(versions[role].encode()), "compiler arm mismatch")
+        if shared is None:
+            shared = files
+        require(len(files) == 75 and shared == files, "different compiler closure")
+        read(f"t01/{label}/out.abc")
+        image = f"t01/{label}-link/image.elf"
+        digest = sha(read(image))
+        result = json.loads(read(f"t01/{label}-link/result.json"))
+        require(result["elf_sha256"] == digest and result["elf_path"] == str(root / image)
+                and digest not in tools, "wrong compiler image")
+        tools.add(digest)
+    generator = root / "t01/generator"
+    sources = [read(p.relative_to(root).as_posix()) for p in generator.rglob("*.at")]
+    require(len(sources) == 15, "generator closure")
+
+
+def controls(root, digest, *, baseline=False):
     """Reread the pre-built evidence in a sealed input directory.
 
     The caller pins controls.json independently. 'observer' is an instrumented
@@ -165,27 +281,33 @@ def controls(root, digest):
         return b
 
     reader = REPO / "target/debug/examples/aac-text-census"
+    if not baseline:
+        check_subjects(root, read)
     result = {}
     for sample in bound["samples"]:
         name = sample["name"]
         require(name and name not in result, "duplicate sample")
         arms = sample["arms"]
-        require(set(arms) in ({"old", "observer"}, {"old", "observer", "on", "off"}),
-                "arm set")
-        require(len(set(arms.values())) == len(arms), "aliased arm")
+        check_bindings(sample, baseline)
         base = read(arms["old"])
         for rel in arms.values():
             require(read(rel) == base, "ABC mismatch")
         census = read_census(reader, bound["reader"], root / arms["old"], sample["owner"])
-        facts = audit(census, read(arms["observer"] + ".rows"), base, sample["owner"])
-        if "candidate_observer" in sample:
-            rel = sample["candidate_observer"]
-            require("on" in arms and rel not in arms.values() and read(rel) == base,
-                    "candidate trace source")
-            other = audit(census, read(rel + ".rows"), base, sample["owner"])
-            require(other == facts, "row, query or fuel drift")
-        result[name] = facts
-    require(bool(result), "empty controls")
+        witness = read(arms["observer"] + ".rows")
+        facts = audit(census, witness, base, sample["owner"])
+        row = {"predicted": facts}
+        if not baseline:
+            require(read(arms["candidate_observer"] + ".rows") == witness, "row, query or fuel drift")
+            row["observed"] = observed_queries(witness, read(arms["counted"] + ".rows"))
+        result[name] = row
+    require(set(result) == SAMPLES, "incomplete samples")
+    gen = result["generator"]["predicted"]
+    require(gen["lookups"] > 0 and gen["hits"] == gen["lookups"], "no generator hits")
+    for key, size in (("before", 31), ("at", 32), ("after", 33), ("raw", 32)):
+        facts = result[key]["predicted"]
+        require(facts["rows"] == facts["lookups"] == size, "wrong threshold input")
+    require(result["at"]["predicted"]["abc"] == result["raw"]["predicted"]["abc"],
+            "mir-raw diverged")
     return result
 
 
@@ -195,11 +317,11 @@ def main():
 
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", type=Path, required=True)
-    parser.add_argument("--suite", choices=["controls"], required=True)
+    parser.add_argument("--suite", choices=["baseline", "controls"], required=True)
     parser.add_argument("--sha256", required=True, help="independent digest of controls.json")
     args = parser.parse_args()
     start = time.monotonic_ns()
-    result = controls(args.root, args.sha256)
+    result = controls(args.root, args.sha256, baseline=args.suite == "baseline")
     elapsed = time.monotonic_ns() - start
     require(elapsed <= 10_000_000_000, "controls over 10 seconds")
     print(json.dumps(dict(samples=result, elapsed_ns=elapsed)))

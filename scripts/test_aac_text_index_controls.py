@@ -20,6 +20,16 @@ class SourceControls(unittest.TestCase):
             print(f"{self.id()} {elapsed / 1e9:.9f}s", file=sys.stderr)
             self.assertLessEqual(elapsed, controls.LIMIT_NS)
 
+    def test_missing_and_duplicate_runtime_statistics(self):
+        keys = ("guest", "live", "bytes", "invalid", "arena_live", "arena_invalid",
+                "peak", "arena_peak", "allocs", "frees", "managed_commit_peak")
+        good = "".join(f"MN-COLL {key}=0\n" for key in keys)
+        controls.mn_counters(good, self.id())
+        for corrupt in ("", good + "MN-COLL peak=0\n", good.replace("guest=0", "guest=1"),
+                        good.replace("frees=0", "frees=9"), good.replace("peak=0", "peak=-1")):
+            with self.assertRaises((ValueError, RuntimeError, AssertionError)):
+                controls.mn_counters(corrupt, self.id())
+
     def test_threshold_counts_rows_including_repeated_values(self):
         for name, count in (("before", 31), ("at", 32), ("after", 33)):
             request, = controls.requests(name, 32, None)

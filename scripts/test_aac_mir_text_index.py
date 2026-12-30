@@ -20,6 +20,35 @@ class TestOrdinals(unittest.TestCase):
             print(f"{self.id()} {elapsed / 1e9:.9f}s", file=sys.stderr)
             self.assertLessEqual(elapsed, 10_000_000_000)
 
+    def test_actual_counter_rejects_silent_fallback_and_drift(self):
+        # 31..0, request the last key. Five partition tests plus final equality.
+        keys = list(range(42, 10, -1))
+        witness = struct.pack("<35I", 32, *keys, 11, 7)
+        record = struct.pack("<36I", 32, *keys, 11, 13, 7)
+        self.assertEqual(idx.observed_queries(witness, record),
+                         dict(hits=1, binary=6, fallback=0))
+        for altered in (witness, record[:-4], record[:-8] + struct.pack("<II", 0, 7),
+                        record[:-8] + struct.pack("<II", 11, 7),
+                        record[:-4] + struct.pack("<I", 6)):
+            with self.assertRaises(ValueError):
+                idx.observed_queries(witness, altered)
+
+    def test_mandatory_arms_and_samples(self):
+        with patch.object(Path, "read_bytes") as read, patch.object(idx, "check_subjects"):
+            for arms in ({"old": "a", "observer": "b"},
+                         {role: "same" for role in idx.ROLES}):
+                manifest = idx.json.dumps(dict(schema="aac-text-controls/1",
+                                               samples=[dict(name="at", arms=arms)])).encode()
+                read.return_value = manifest
+                with self.assertRaisesRegex(ValueError, "arm set|aliased"):
+                    idx.controls(idx.REPO, idx.sha(manifest))
+            blank = b'{"schema":"aac-text-controls/1","samples":[]}'
+            read.return_value = blank
+            with self.assertRaisesRegex(ValueError, "incomplete samples"):
+                idx.controls(idx.REPO, idx.sha(blank))
+            with self.assertRaisesRegex(ValueError, "changed controls"):
+                idx.controls(idx.REPO, "0" * 64)
+
     def test_threshold_and_sparse_rows(self):
         for size in (0, 1, 31, 32, 33, 65522):
             keys = list(reversed(range(size)))
@@ -42,6 +71,19 @@ class TestOrdinals(unittest.TestCase):
             self.assertEqual(got, positions)
             self.assertEqual(fallback["hits"], 0)
             self.assertEqual(fallback["fallback"], fallback["linear"])
+
+    def test_relabelled_generator_arms(self):
+        arms = dict(old="t01/g-old/out.abc", observer="t01/g-diag0/out.abc",
+                    on="t01/g-on/out.abc", off="t01/g-off/out.abc",
+                    candidate_observer="t01/g-diag1/out.abc", counted="t01/g-diag2/out.abc")
+        sample = dict(name="generator", arms=arms, owner="aac1508.auto-parser-auto")
+        idx.check_bindings(sample, False)
+        arms["on"], arms["off"] = arms["off"], arms["on"]
+        with self.assertRaisesRegex(ValueError, "switched"):
+            idx.check_bindings(sample, False)
+        del arms["counted"]
+        with self.assertRaisesRegex(ValueError, "arm set"):
+            idx.check_bindings(sample, False)
 
     def test_first_row_not_text_equality(self):
         wire = b"abc"

@@ -33,7 +33,7 @@ LIMIT_NS = 10_000_000_000
 CASES = (
     "scalar", "single", "empty", "escaped", "unicode", "duplicate",
     "before", "at", "after", "raw", "collection", "wrong-ordinal", "wrong-type", "missing",
-    "edit", "text-edit", "recover", "fuel-low", "fuel-probe", "fuel",
+    "key-miss", "raw-key-miss", "edit", "text-edit", "recover", "fuel-low", "fuel-probe", "fuel",
 )
 
 
@@ -82,6 +82,12 @@ def requests(case: str, threshold: int, steps: int | None) -> list[Request]:
     }
     if case in small:
         return [expression(*small[case])]
+    if case in ("key-miss", "raw-key-miss"):
+        # Only for explicitly staged missing_key subjects. The same valid
+        # source succeeds on all ordinary compilers.
+        req, = requests("at", threshold, steps)
+        return [Request(req.main, None, mode="mir" if case == "key-miss" else "mir-raw",
+                        error="mir.reference", steps=steps)]
     if case == "raw":
         req, = requests("at", threshold, steps)
         return [Request(req.main, req.value, mode="mir-raw", steps=steps)]
@@ -172,6 +178,10 @@ def check_report(req: Request, report: bytes, abc: bytes | None) -> None:
             require(encoded in abc, "missing or reordered text literal records")
         return
     require(req.error is not None, f"missing ABC, report {report!r}")
+    if req.error == "mir.reference":
+        expected = f"ERROR mir.reference 0 0..{len(req.main.rstrip().encode())}\n".encode()
+        require(report == expected, f"first diagnostic {report!r}")
+        return
     if req.error == "mir.type":
         require(report == b"ERROR mir.type 0 0..75\n", f"first diagnostic {report!r}")
         return
@@ -203,6 +213,20 @@ def identity(path: Path) -> str:
         return digest.hexdigest()
 
 
+def mn_counters(err: str, label: str) -> dict:
+    """Hosted MN must provide the complete resource record exactly once."""
+    counts = assert_zero_mn_coll_leaks(err, label)
+    for key in ("guest", "live", "bytes", "invalid", "arena_live", "arena_invalid",
+                "peak", "arena_peak", "allocs", "frees", "managed_commit_peak"):
+        fields = [s for s in err.splitlines() if s.startswith(f"MN-COLL {key}=")]
+        require(len(fields) == 1 and key in counts and counts[key] >= 0,
+                f"{label} missing, invalid or duplicate {key}")
+    require(all(counts[k] == 0 for k in
+                ("guest", "live", "bytes", "invalid", "arena_live", "arena_invalid"))
+            and counts["allocs"] == counts["frees"], f"{label} incomplete cleanup")
+    return counts
+
+
 def invoke(argv: list[Path | str], cwd: Path, env: dict[str, str], log: Path, deadline: int) -> bytes:
     remaining = deadline - time.monotonic_ns()
     require(remaining > 0, "case deadline exceeded")
@@ -211,7 +235,10 @@ def invoke(argv: list[Path | str], cwd: Path, env: dict[str, str], log: Path, de
     log.with_suffix(".stdout").write_bytes(result.stdout)
     log.with_suffix(".stderr").write_bytes(result.stderr)
     require(result.returncode == 0, f"{argv[0]} exited {result.returncode}: {result.stderr[:300]!r}")
-    assert_zero_mn_coll_leaks(result.stderr.decode(), str(log))
+    if "AAC1047_HIR" in env:
+        mn_counters(result.stderr.decode(), str(log))
+    else:
+        assert_zero_mn_coll_leaks(result.stderr.decode(), str(log))
     return result.stdout
 
 

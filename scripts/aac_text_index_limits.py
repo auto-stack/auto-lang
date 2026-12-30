@@ -2,8 +2,8 @@
 """PLAN-1540. Materialize the Auto boundary probe OR exercise prepared ELF files.
 
 Compile and link the emitted --project separately. The fast tests never build
-their own tools. The two byte-limit tests supply lengths at the guard inputs;
-they do not allocate a giant ABC or stand in for a full encoder run.
+their own tools. The byte-limit tests populate real pages up to the guard inputs. They
+do not claim to synthesize a loadable 8 MiB program.
 """
 from __future__ import annotations
 
@@ -49,8 +49,7 @@ def probe_source(abc: str, paged: str, binding: str, ir: str) -> str:
     helpers = one(r"^fn text_ordinal\((?s:.*?)(?=^fn write_text_const\()", abc)
     guards = [one(r"^ +if \(paged_len\(out\) > 8388608 - " + tail + r" \|\| .+$", abc)
               for tail in ("1032", r"paged_len\(sidecar\) - 12")]
-    instruction, final = [guard.strip().replace("paged_len(out)", "output_len")
-                          .replace("paged_len(sidecar)", "span_len") for guard in guards]
+    instruction, final = (guard.strip() for guard in guards)
 
     return "\n\n".join([
         "use std.time.mono_ms",
@@ -71,12 +70,12 @@ def probe_source(abc: str, paged: str, binding: str, ir: str) -> str:
     return ordinal
 }}
 
-fn admit_instruction(output_len int, fuel List<int>, deadline i64) int {{
+fn admit_instruction(out List<List<int>>, fuel List<int>, deadline i64) int {{
     {instruction}
     return 0
 }}
 
-fn admit_final(output_len int, span_len int, fuel List<int>, deadline i64) int {{
+fn admit_final(out List<List<int>>, sidecar List<List<int>>, fuel List<int>, deadline i64) int {{
     {final}
     return 0
 }}""",
@@ -181,10 +180,23 @@ fn main() int {
     let deadline = clock + 8000i64
     var fuel = List<int>.new()
     fuel.push(18)
-    if (admit_instruction(8387577, fuel, deadline) != -13 || fuel.get(0) != 18) { return 2 }
-    if (admit_instruction(8387576, fuel, deadline) != 0 || fuel.get(0) != 17) { return 3 }
-    if (admit_final(8388581, 16, fuel, deadline) != -13 || fuel.get(0) != 17) { return 4 }
-    if (admit_final(8388580, 16, fuel, deadline) != 0 || fuel.get(0) != 0) { return 5 }
+    var output = paged_new()
+    var sidecar = paged_new()
+    for (output.len() < 255) {
+        var page = List<int>.new()
+        for (page.len() < 32768) { page.push(0) }
+        output.push(page.move)
+    }
+    for (paged_len(output) < 8387576) { paged_push(output, 0) }
+    for (paged_len(sidecar) < 16) { paged_push(sidecar, 1) }
+    if (admit_instruction(output, fuel, deadline) != 0 || fuel.get(0) != 17) { return 3 }
+    paged_push(output, 0)
+    if (admit_instruction(output, fuel, deadline) != -13 || fuel.get(0) != 17) { return 2 }
+    for (paged_len(output) < 8388580) { paged_push(output, 0) }
+    if (admit_final(output, sidecar, fuel, deadline) != 0 || fuel.get(0) != 0) { return 5 }
+    paged_push(output, 0)
+    fuel.set(0, 17)
+    if (admit_final(output, sidecar, fuel, deadline) != -13 || fuel.get(0) != 17) { return 4 }
     var small = table_of(32)
     if (!table_case(small, 32, clock, -13, 32, 0)) { return 6 }
     if (!table_case(small, 31, deadline, -13, 0, 31)) { return 7 }
@@ -228,7 +240,7 @@ def run_probe(exe: Path) -> dict:
     result = subprocess.run([exe], env={"A2X_RT_BUDGET": controls.RT_BUDGET}, cwd=exe.parent,
                             stdin=subprocess.DEVNULL, capture_output=True, timeout=9)
     require(result.returncode == 42, f"boundary probe status {result.returncode}: {result.stderr[:300]!r}")
-    leaks = controls.assert_zero_mn_coll_leaks(result.stderr.decode(), "boundary probe")
+    leaks = controls.mn_counters(result.stderr.decode(), "boundary probe")
     return dict(status=result.returncode, counters=leaks, rows=[65522, 65523],
                 totals=[65536, 65537], projected_bytes=[8388608, 8388609], fuel=[31, 32])
 
@@ -267,7 +279,7 @@ def run_cancel(compiler: Path, av: Path, root: Path, deadline: int) -> dict:
             require(not list(outputs.iterdir()), "partial publication after cancellation")
             continue
         require(row["rc"] == 0 and not row["cancelled"], f"{phase}: {err[:300]!r}")
-        controls.assert_zero_mn_coll_leaks(err.decode(), phase)
+        controls.mn_counters(err.decode(), phase)
         require(set(outputs.iterdir()) == {abc, report}, "unexpected output")
         pair = report.read_bytes(), abc.read_bytes()
         controls.check_report(req, *pair)
