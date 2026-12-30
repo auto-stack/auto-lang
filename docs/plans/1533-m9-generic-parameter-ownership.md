@@ -1,10 +1,10 @@
 ---
 plan_id: PLAN-1533
-status: executing
+status: execution_done
 feature_name: m9-generic-parameter-ownership
 author: [Codex]
 created_at: 2026-12-30
-updated_at: 2026-12-30
+updated_at: 2026-12-31
 plan_revision: 4
 priority: P1
 milestone: v0.6-M9
@@ -13,7 +13,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-ac/aac-instantiation-and-cte, auto-ac/aac-complete-semantics]
-current_step: 4
+current_step: 5
 total_steps: 7
 ---
 
@@ -95,7 +95,7 @@ cargo test --offline --locked -p ace-aac-gen1-conformance --features spark-integ
 - [x] T-02 work · 接 T-01。在 `tests/m9/product/1533/` 新增 `replay.py` 及所需专测，贯通展开、重解析、工作表与实际 ABC，验证 V-01/05 能检错，AC-01/02。
 - [x] T-03 work · 接 T-02。修正 `aac/semantics/instances/instances_expand.at` 的 `concrete_fn_text` 和必要的同目录判定，复验 V-01/03/04，AC-01。
 - [x] T-04 work · 接 T-03。补齐 V-02/05 编辑、恢复、同源对照与跨层交接，核 D-1528-01，AC-02。
-- [ ] T-05 work · 接 T-04。实跑 §6 及共同门禁，提交并冻结，§9 记录逐项结果和限制，AC-01/02。
+- [x] T-05 work · 接 T-04。实跑 §6 及共同门禁，提交并冻结，§9 记录逐项结果和限制，AC-01/02。
 - [ ] T-06 review · 接 T-05。停写，在原树独立复核 AC-03，核定规范影响与交接版本。
 - [ ] T-07 merge · 接 T-06。按共同门禁完成 AC-04，交 1534、1538，归档并经守卫清理专树和材料，核终态。
 
@@ -180,6 +180,9 @@ cargo test --offline --locked -p ace-aac-gen1-conformance --features spark-integ
 **2026-12-31 · 冻结 v10。** 1535 的 v9 在制备 Gen1 release 时失败（30.36 秒，整命令 48.782 秒，退出 1）。对保留的 generated-compile/main.rs 执行 `rustc --edition=2021 --emit=metadata` 重现 E0308（22.008 秒，退出 1）。generated.rs:134966 要求 A2xStr，返回了借入的 &str。源函数 writeback_type 显式克隆类型文本，未改生成物或放宽检验。两案同一基面 `97e1ca695d3bb01e83508efe312e4dfb2656b84f`，候选 `e62a11a4807b37ee246a5a6b1359ed755ccbf8f9`，核对各自 `$P/v10/m7-c1`、`pair08`、`gen2-08`、`joint-09`、`g2-08`、`m7-closures-08`、`final08`。两树 Gen2 编译器 SHA-256 `c90e526f511d76e77802173f46ae26a24969ddee4db125760b0b09e53520f5d2`。实跑命令与 v6 相同，路径按本段替换。下述秒数按实际分段记，整命令含启动与写盘。
 - Gen1 99.02，Gen2 编译/Boot 287.52/296.50。CLI、AAV、CLI 测试 4/4、隔离 0.405/10.561/0.284/3.886。trace09 构建/制备/编译 3.240/41.359/26.439。debug/release 冷建 36.493/70.085。debug 与 Gen2 组包/验证 0.546/0.110 和 0.517/0.115。RACE 默认检查 0.082。
 - debug 和 Gen2 各 55 例、5 反控。内计 6.448/6.008，准备 0.170/0.176，发现 0.0006/0.0006，最慢 mixed-shadow 2.656/2.464，总 6.538/6.082。六个 M7 闭包 119.43，总 123.639。Spark 编译 4.62、5/5 运行 7.72，总 12.384。final08-prep 14.008。均退出 0。
+
+**T-05 · v10 认证。** 冻结联合提交 `f46de70b785664ddb8a081b2e6fdd898caeb49e9`，相对 e62a11a480 仅为 1535 的 M4 独立测试夹具补四行实模块输入，不涉及编译器源码、依赖、语料、SDK、1533 所选测试或自举。上述输入相同的收据沿用。两树均核 `cmp` Gen2/3 编译器、Boot ELF 及两份 ABC，逐字节一致，分代迁移探针各 12/12。三代每代 821 行原顺序，实跑 752、复用 0，14 个字段跨代一致。646 PASS（含两条 SSE 及 1089 两条生成器正例），4 个既有 1084 FAIL，102 named_gap、69 无配对，均不补绿。与 1509 相同输入的 821 行仅 1346、1086 和两条 1145 的移动诊断阶段从 mir 提前至 verify。AMP 57/26，1338 的 AV、原生和宿主分别 8/7/6，Spark 142 次、源拒绝 8、实际返回 133、观察拒绝 1、宽退出 1。
+- Gen3 编译/Boot 1348.98/1392.46 秒。三代 CL 内计 246.003/342.594/343.138 秒。C1 总 2597.607 秒，收据 SHA-256 `91fa5dbb5473ed7e10a86f924a1037c28a3718d1682a6c79fe36736c71d3790c`。final08-run 的三组列 123、执行并通过 110，Gen1 原忽略 13 与 v6 相同。按语法、Gen1、桥顺序，组墙钟 2.736/15.736/1.130 秒，nextest 1.684/11.058/0.188 秒，驱动 19.643 秒，总 20.155 秒。清理未另计，C1 与固定组退出均 0。
 
 ## 10. 待澄清事项
 

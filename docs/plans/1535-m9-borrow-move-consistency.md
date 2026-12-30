@@ -1,10 +1,10 @@
 ---
 plan_id: PLAN-1535
-status: executing
+status: execution_done
 feature_name: m9-borrow-move-consistency
 author: [Codex]
 created_at: 2026-12-30
-updated_at: 2026-12-30
+updated_at: 2026-12-31
 plan_revision: 5
 priority: P1
 milestone: v0.6-M9
@@ -13,7 +13,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-ac/aac-complete-semantics, auto-ac/aac-mir-lowering]
-current_step: 4
+current_step: 5
 total_steps: 7
 ---
 
@@ -101,7 +101,7 @@ r1 获确认后从含 1532 的最新 `master` 建 `~/autostack/.wt/lang-1535/aut
 - [x] T-02 work · 接 T-01，在 binding.at、typecheck.at、resources.at 和 core_hir.at 落实整次调用检查和写权限，核 V-01、02、06，AC-01。
 - [x] T-03 work · 接 T-02，在 lower_base.at、verify_base.at 补代次、清理和拒绝定位，核 V-03、04、06，AC-02。
 - [x] T-04 work · 接 T-02、03，在 semantic_driver.at 两路接入并交出 §5 的捕获入口，核 V-01～05，AC-01～03。
-- [ ] T-05 work · 接 T-04，重建候选跑 §6，提交用例与实现，记录交件和剩余边界，AC-01～03。
+- [x] T-05 work · 接 T-04，重建候选跑 §6，提交用例与实现，记录交件和剩余边界，AC-01～03。
 - [ ] T-06 review · 接 T-05，停写独审冻结提交及证据，问题回原树修复再审，AC-04。
 - [ ] T-07 merge · 接 T-06，按 AC-05 复验、合回、更新规范和路线，归档后核对清理实况并结清。
 
@@ -215,6 +215,10 @@ r1 获确认后从含 1532 的最新 `master` 建 `~/autostack/.wt/lang-1535/aut
 - Gen1 102.59，Gen2 编译/Boot 286.93/295.71。以完整 Gen1 release、`AAC1054_CL_SUITE` 仅取两篇 SSE 原文及其预期，`ac_gen1::tests::gen1_cl_matrix_replay` 实跑 2/2，源码与预期 SHA-256、结果、通道、代码及阶段均与 v6 相同，收据可信，总 1.307，退出 0。另列产品差异 [D-1535-03](KNOWN-DEBT-AND-RISKS.md#L8675)。
 - CLI、AAV、CLI 测试 4/4、隔离 7.819/10.555/4.673/3.016。1542 构建 PID 3845744 占用时检查退出 72，错开后 debug/release 冷建 32.367/69.398。debug 组包/验证 0.535/0.122，Gen2 0.519/0.103。RACE 默认 0.073。各 113 日常及反控、38 原生均通过。debug 内计 7.357/2.521，最慢 3.736/0.623，总 7.439/2.603。Gen2 内计 6.294/2.099，最慢 2.934/0.540，总 6.373/2.166。B4 full 与复核 28.724/0.054，误接收、存活、第二阶段外调和两种回退均零，报告 SHA-256 `55c6b3a49b723a6946203295393658fd3716c79a1c1b1eeace2f1754d0a73c5b`。
 - M4 工具 3.115，scalar/auto 包 23.101/27.881，六个同版原生观察包 0.083～0.191，`M4_GENERATED_REPLAY_ROOT=$P/v10/generated-replay`。六个 M7 闭包 122.10，总 124.942。Spark 编译 5.16，5/5 与 4/4 执行 7.83/1.37，总 14.420。final08-prep 18.514。上述实跑退出 0。
+
+**T-05 · v10 认证。** 冻结联合提交 `f46de70b785664ddb8a081b2e6fdd898caeb49e9`，相对 e62a11a480 仅为 1535 的 M4 独立测试夹具补四行实模块输入，不涉及编译器源码、依赖、语料、SDK、1533 所选测试或自举。上述输入相同的收据沿用。两树均核 `cmp` Gen2/3 编译器、Boot ELF 及两份 ABC，逐字节一致，分代迁移探针各 12/12。三代每代 821 行原顺序，实跑 752、复用 0，14 个字段跨代一致。646 PASS（含两条 SSE 及 1089 两条生成器正例），4 个既有 1084 FAIL，102 named_gap、69 无配对，均不补绿。与 1509 相同输入的 821 行仅 1346、1086 和两条 1145 的移动诊断阶段从 mir 提前至 verify。AMP 57/26，1338 的 AV、原生和宿主分别 8/7/6，Spark 142 次、源拒绝 8、实际返回 133、观察拒绝 1、宽退出 1。
+- Gen3 编译/Boot 1345.74/1394.46 秒，CL 三代内计 248.438/341.931/341.111 秒。C1 总 2609.639 秒，退出 0，收据 SHA-256 `6ab2e1d3cd895d588a3e4be6739370fbc42e1ef31e67df6bad1620bbf1fbb37b`。final08-run 56.431 秒退出 1，仅前端 `core_records_registers_witness_enums_and_skips_zero_witness_specs` 因未装入 core_ops 报 source.module-missing。M4 的 spec_param_hir.rs 加真实 core_ops 与 numeric_literal 内容，未改断言。rustfmt 整文件检查仍报既有格式差异，比较前后格式化文本差异仍恰为这四行，新增行无格式偏差。专测 1/1（169 未选）运行 1.63，总 4.867 秒。
+- 同四组重建 `fixture08-prep` 4.049 秒，`fixture08-run` 列 293，实跑并通过 277，原 Gen1 忽略 13、前端忽略 3 与 v6 相同。语法/Gen1/前端/桥分别 13/84/167/13，组墙钟 2.539/15.390/36.224/1.116 秒，nextest 1.616/10.826/35.451/0.190 秒。驱动 55.330 秒，总 55.828 秒，清理未另计，均退出 0。
 
 ## 10. 待澄清事项
 
