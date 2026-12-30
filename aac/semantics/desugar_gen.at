@@ -165,9 +165,9 @@ fn dg_iter_elem_text(pg List<int>, ast List<List<int>>, links List<List<int>>, s
     return ""
 }
 
-// This is the same iterator type test used by the lowering pass. The
-// resource checker must see the declaration and transfer before the list
-// representation strips both the parameter mode and the argument suffix.
+// Use the same iterator type test for the original bound call and for
+// lowering. The source check can diagnose a missing transfer at its own
+// location, before a generator body or a consumer is rewritten.
 pub fn gen_iterator_transfer(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, mode int) bool {
     if (mode < 0 || !role_is(pg, ast, mode, "mode")) { return false }
     if (!kind_is(pg, ast, mode, "r-move") && !kind_is(pg, ast, mode, "move")) { return false }
@@ -658,40 +658,6 @@ fn dg_compile_stmts(pg List<int>, ast List<List<int>>, links List<List<int>>, sr
     return 0
 }
 
-fn dg_strip_iter_moves(expr_txt Str, fn_names List<List<int>>, fn_names_arena List<List<int>>, fn_count int, iter_var_names List<List<int>>, iter_var_arena List<List<int>>, iv_count int) Str {
-    var out = expr_txt.clone()
-    var vi = 0
-    for (vi < iv_count) {
-        let vnm = dg_str_at(iter_var_names, iter_var_arena, vi)
-        out = dg_replace_ident(out, vnm + ".move", vnm)
-        vi = vi + 1
-    }
-    var fi = 0
-    for (fi < fn_count) {
-        let gnm = dg_str_at(fn_names, fn_names_arena, fi)
-        if (dg_contains(out.clone(), gnm + "(")) {
-            var pos = 0
-            for (pos + 6 <= out.len()) {
-                if (out.slice(pos, pos + 6).clone() == ").move") {
-                    var ok_after = true
-                    if (pos + 6 < out.len()) {
-                        let ac = out.slice(pos + 6, pos + 7).clone()
-                        if (dg_is_ident_char(ac, false)) { ok_after = false }
-                    }
-                    if (ok_after) {
-                        out = out.slice(0, pos + 1) + out.slice(pos + 6, out.len())
-                        continue
-                    }
-                }
-                pos = pos + 1
-            }
-            break
-        }
-        fi = fi + 1
-    }
-    return out
-}
-
 pub fn desugar_generators(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, edits List<List<int>>, arena List<List<int>>, mod_extras List<List<int>>, extras_arena List<List<int>>, fuel List<int>, deadline i64) int {
     // Quick exit when no `tilde-ty` `~Iter<...>` and no `yield-stmt` exist.
     var has_any = false
@@ -897,7 +863,7 @@ pub fn desugar_generators(pg List<int>, ast List<List<int>>, links List<List<int
     var hdr_his = List<int>.new()
     dg_phase_b4_for_in(pg, ast, links, src, edits, arena, fn_rows, fn_is_scoped, fn_group, fn_names, fn_names_arena, grp_mangle, grp_mangle_arena, iter_var_names, iter_var_arena, iter_var_grp, iv_count, hdr_los, hdr_his, fuel, deadline)
 
-    return dg_phase_b4_postfix_calls(pg, ast, links, src, edits, arena, fn_rows, fn_names, fn_names_arena, grp_mangle, grp_mangle_arena, iter_var_names, iter_var_arena, iter_var_grp, iv_count, hdr_los, hdr_his, fuel, deadline)
+    return dg_phase_b4_postfix_calls(pg, ast, links, src, edits, arena, grp_mangle, grp_mangle_arena, iter_var_names, iter_var_arena, iter_var_grp, iv_count, hdr_los, hdr_his, fuel, deadline)
 }
 
 fn dg_phase_b1_collect_fields(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, gi int, fn_rows List<int>, fn_is_gen List<int>, fn_is_scoped List<int>, fn_group List<int>, total_fields_before List<List<int>>, total_fields_arena List<List<int>>, total_tys List<List<int>>, total_tys_arena List<List<int>>, gen_field_start List<int>, gen_field_end List<int>) Str {
@@ -1380,8 +1346,9 @@ fn dg_phase_b2_b3_imports_and_types(pg List<int>, ast List<List<int>>, links Lis
         r = r + 1
     }
 
-    // Phase B3: translate ~Iter<E> to its list handle. The original
-    // move arguments have already been checked against the bound modes.
+    // Phase B3: translate only the iterator type. Keep move parameters and
+    // .move expressions on the list handle so MIR tracks the original
+    // transfer across subsequent reads, resets and control-flow joins.
     r = 0
     for (r < row_count(ast)) {
         if (kind_is(pg, ast, r, "tilde-ty")) {
@@ -1389,13 +1356,6 @@ fn dg_phase_b2_b3_imports_and_types(pg List<int>, ast List<List<int>>, links Lis
             if (elem.len() > 0) {
                 let mangle = dg_mangle_ty(elem)
                 let status = dg_insert_edit(edits, arena, start_of(ast, r), end_of(ast, r), "List<__IterS_" + mangle + ">", fuel, deadline)
-                if (status != 0) { return status }
-            }
-        }
-        if (kind_is(pg, ast, r, "param")) {
-            let mode = child_with_role(pg, ast, links, r, "mode")
-            if (gen_iterator_transfer(pg, ast, links, src, mode)) {
-                let status = dg_insert_edit(edits, arena, start_of(ast, mode), end_of(ast, mode), "", fuel, deadline)
                 if (status != 0) { return status }
             }
         }
@@ -1453,7 +1413,7 @@ fn dg_phase_b2_b3_imports_and_types(pg List<int>, ast List<List<int>>, links Lis
 
 fn dg_phase_b4_for_in(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, edits List<List<int>>, arena List<List<int>>, fn_rows List<int>, fn_is_scoped List<int>, fn_group List<int>, fn_names List<List<int>>, fn_names_arena List<List<int>>, grp_mangle List<List<int>>, grp_mangle_arena List<List<int>>, iter_var_names List<List<int>>, iter_var_arena List<List<int>>, iter_var_grp List<int>, iv_count int, hdr_los List<int>, hdr_his List<int>, fuel List<int>, deadline i64) int {
     // Phase B4: First rewrite `for x in iter_expr { body }` into non-overlapping Header + Footer edits,
-    // then strip `.move` on iterator variables/calls and rewrite `it.next()` / `it.close()` outside rewritten headers!
+    // then rewrite `it.next()` / `it.close()` outside rewritten headers.
     var r = 0
     var fi = 0
     for (r < row_count(ast)) {
@@ -1490,7 +1450,7 @@ fn dg_phase_b4_for_in(pg List<int>, ast List<List<int>>, links List<List<int>>, 
                     let var_s = spelling(src, ast, var_n)
                     let id_s = from_int(r)
                     var pre_scope = ""
-                    var final_it_expr = dg_strip_iter_moves(it_txt, fn_names, fn_names_arena, fn_rows.len(), iter_var_names, iter_var_arena, iv_count)
+                    var final_it_expr = it_txt.clone()
                     if (scoped_fi >= 0) {
                         let gf_row = fn_rows.get(scoped_fi)
                         let gtail = child_with_kind(pg, ast, links, gf_row, "fn-tail")
@@ -1626,9 +1586,8 @@ fn dg_phase_b4_for_in(pg List<int>, ast List<List<int>>, links List<List<int>>, 
     return 0
 }
 
-fn dg_phase_b4_postfix_calls(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, edits List<List<int>>, arena List<List<int>>, fn_rows List<int>, fn_names List<List<int>>, fn_names_arena List<List<int>>, grp_mangle List<List<int>>, grp_mangle_arena List<List<int>>, iter_var_names List<List<int>>, iter_var_arena List<List<int>>, iter_var_grp List<int>, iv_count int, hdr_los List<int>, hdr_his List<int>, fuel List<int>, deadline i64) int {
+fn dg_phase_b4_postfix_calls(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, edits List<List<int>>, arena List<List<int>>, grp_mangle List<List<int>>, grp_mangle_arena List<List<int>>, iter_var_names List<List<int>>, iter_var_arena List<List<int>>, iter_var_grp List<int>, iv_count int, hdr_los List<int>, hdr_his List<int>, fuel List<int>, deadline i64) int {
     var r = 0
-    var fi = 0
     for (r < row_count(ast)) {
         var in_hdr = false
         var hi_i = 0
@@ -1638,41 +1597,7 @@ fn dg_phase_b4_postfix_calls(pg List<int>, ast List<List<int>>, links List<List<
             hi_i = hi_i + 1
         }
         if (in_hdr) { r = r + 1; continue }
-        let rk = kind(pg, ast, r)
-        if (rk == "postfix-expr") {
-            let pa = first_child(links, r)
-            let ps = next_sibling(links, pa)
-            if (pa >= 0 && ps >= 0 && kind_is(pg, ast, ps, "postfix-step") && next_sibling(links, ps) < 0) {
-                let mtok = child_with_role(pg, ast, links, ps, "member")
-                if (mtok >= 0 && (kind_is(pg, ast, mtok, "move") || kind_is(pg, ast, mtok, "r-move"))) {
-                    var pid = pa
-                    if (kind_is(pg, ast, pid, "atom-expr")) { pid = first_child(links, pid) }
-                    var strip_mv = false
-                    if (pid >= 0 && kind_is(pg, ast, pid, "ident")) {
-                        let vnm = spelling(src, ast, pid)
-                        var vi = 0
-                        for (vi < iv_count) {
-                            if (dg_str_at(iter_var_names, iter_var_arena, vi) == vnm) { strip_mv = true; break }
-                            vi = vi + 1
-                        }
-                    }
-                    if (!strip_mv && pid >= 0 && kind_is(pg, ast, pid, "call")) {
-                        let cnm = dg_direct_call_name(pg, ast, links, src, pid)
-                        if (cnm.len() > 0) {
-                            fi = 0
-                            for (fi < fn_rows.len()) {
-                                if (dg_str_at(fn_names, fn_names_arena, fi) == cnm) { strip_mv = true; break }
-                                fi = fi + 1
-                            }
-                        }
-                    }
-                    if (strip_mv) {
-                        dg_insert_edit(edits, arena, start_of(ast, ps), end_of(ast, ps), "", fuel, deadline)
-                    }
-                }
-            }
-        }
-        if (rk == "call") {
+        if (kind_is(pg, ast, r, "call")) {
             let pf = call_postfix(pg, ast, links, r)
             if (pf >= 0) {
                 let pa = first_child(links, pf)

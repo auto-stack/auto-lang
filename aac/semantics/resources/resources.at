@@ -520,14 +520,49 @@ fn normalize_mut_argument(pg List<int>, ast List<List<int>>, links List<List<int
     return insert_edit_str(edits, arena, start_of(ast, written), end_of(ast, written), spelling(src, ast, expr), fuel, deadline)
 }
 
+// Choose a leading underscore count absent from every source identifier,
+// including references that a temporary could shadow. All three generated
+// stems start with a letter after the prefix. Their AST row or formal slot
+// suffixes then distinguish calls, result types and inputs respectively.
+fn writeback_prefix(pg List<int>, ast List<List<int>>, src List<List<int>>, fuel List<int>, deadline i64) Str {
+    var occupied = paged_new()
+    let count = row_count(ast)
+    var row = 0
+    for (row < count) {
+        if (!take_step(fuel, deadline)) { return "" }
+        if (kind_is(pg, ast, row, "ident")) {
+            let lo = start_of(ast, row)
+            let hi = end_of(ast, row)
+            var at = lo
+            for (at < hi && paged_get(src, at) == 95) {
+                if (!take_step(fuel, deadline)) { return "" }
+                at = at + 1
+            }
+            let width = at - lo
+            // At most count identifiers can occupy widths 2..count+1.
+            if (width >= 2 && width <= count + 1) {
+                for (paged_len(occupied) <= width) { paged_push(occupied, 0) }
+                paged_set(occupied, width, 1)
+            }
+        }
+        row = row + 1
+    }
+    var prefix = "__"
+    for (prefix.len() < paged_len(occupied) && paged_get(occupied, prefix.len()) != 0) {
+        if (!take_step(fuel, deadline)) { return "" }
+        prefix = prefix + "_"
+    }
+    return prefix
+}
+
 // A direct, void call borrowing several plain record roots returns one
 // write-back aggregate. Only bound call sites enter here. Reading all
 // inputs before writing any of them preserves the group transaction.
-fn rewrite_group_call(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, declarations List<List<int>>, uses List<List<int>>, mappings List<List<int>>, call int, begin int, end int, target int, params List<List<int>>, edits List<List<int>>, arena List<List<int>>, fuel List<int>, deadline i64) int {
+fn rewrite_group_call(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, declarations List<List<int>>, uses List<List<int>>, mappings List<List<int>>, call int, begin int, end int, target int, params List<List<int>>, prefix Str, edits List<List<int>>, arena List<List<int>>, fuel List<int>, deadline i64) int {
     let stmt = enclosing_stmt_of(pg, ast, call)
     if (stmt < 0 || !kind_is(pg, ast, stmt, "expr-stmt") || start_of(ast, call) != start_of(ast, stmt)) { return resource_unknown() }
     if (end - begin != paged_len(params) * call_mapping_stride()) { return resource_unknown() }
-    let tmp = "__mut_result_" + from_int(call)
+    let tmp = prefix + "mut_result_" + from_int(call)
     let name = spelling(src, ast, decl_name(declarations, target))
     var invoke = "let " + tmp + " = " + name + "("
     var writes = ""
@@ -545,7 +580,7 @@ fn rewrite_group_call(pg List<int>, ast List<List<int>>, links List<List<int>>, 
             let root = postfix_borrow_target(pg, ast, links, src, uses, expr, "mut")
             if (root < 0) { return resource_unknown() }
             let actual = spelling(src, ast, decl_name(declarations, root))
-            invoke = invoke + "__in_" + from_int(slot) + ": " + actual
+            invoke = invoke + prefix + "in_" + from_int(slot) + ": " + actual
             writes = writes + "; " + actual + " = " + tmp + ".wb" + from_int(slot)
         } else {
             // Keep a shared input in its original parameter and position
@@ -562,7 +597,7 @@ fn rewrite_group_call(pg List<int>, ast List<List<int>>, links List<List<int>>, 
     return insert_edit_str(edits, arena, start_of(ast, call), end_of(ast, call), invoke + ")" + writes, fuel, deadline)
 }
 
-fn rewrite_group_definition(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, target int, params List<List<int>>, edits List<List<int>>, arena List<List<int>>, extras List<List<int>>, bytes List<List<int>>, fuel List<int>, deadline i64) int {
+fn rewrite_group_definition(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, target int, params List<List<int>>, prefix Str, edits List<List<int>>, arena List<List<int>>, extras List<List<int>>, bytes List<List<int>>, fuel List<int>, deadline i64) int {
     let body = child_with_role(pg, ast, links, target, "body")
     let ret = child_with_role(pg, ast, links, target, "ty")
     if (body < 0 || (ret >= 0 && spelling(src, ast, ret) != "void")) { return resource_unknown() }
@@ -570,7 +605,7 @@ fn rewrite_group_definition(pg List<int>, ast List<List<int>>, links List<List<i
     let lb = child_with_kind(pg, ast, links, body, "lbrace")
     let rb = child_with_kind(pg, ast, links, body, "rbrace")
     if (lb < 0 || rb < 0) { return resource_unknown() }
-    let result = "__MutResult_" + from_int(target)
+    let result = prefix + "MutResult_" + from_int(target)
     var shape = "type " + result + " { "
     var before = " "
     var after = "; return " + result + "("
@@ -586,7 +621,7 @@ fn rewrite_group_definition(pg List<int>, ast List<List<int>>, links List<List<i
         if (!is_type_item_named(pg, ast, links, src, lane.clone()) || record_needs_move(pg, ast, links, src, lane.clone())) { return resource_unknown() }
         if (!param_is_mut(pg, ast, links, param)) { index = index + 1; continue }
         let local = spelling(src, ast, name)
-        let input = "__in_" + from_int(index)
+        let input = prefix + "in_" + from_int(index)
         if (outputs > 0) { shape = shape + "; "; after = after + ", " }
         outputs = outputs + 1
         shape = shape + "wb" + from_int(index) + " " + lane
@@ -610,6 +645,7 @@ fn rewrite_group_definition(pg List<int>, ast List<List<int>>, links List<List<i
 
 pub fn rewrite_mut_groups(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, declarations List<List<int>>, uses List<List<int>>, mappings List<List<int>>, edits List<List<int>>, arena List<List<int>>, extras List<List<int>>, bytes List<List<int>>, errors List<int>, fuel List<int>, deadline i64) int {
     var seen = paged_new()
+    var prefix = ""
     var at = 0
     for (at < paged_len(mappings)) {
         let begin = at
@@ -636,7 +672,11 @@ pub fn rewrite_mut_groups(pg List<int>, ast List<List<int>>, links List<List<int
         // Leave yield lifetime and direct-consumer checks to the generator
         // pass, which also performs the prefix writes before suspension.
         if (gen_has_borrowed_prefix(pg, ast, links, src, target)) { continue }
-        let status = rewrite_group_call(pg, ast, links, src, declarations, uses, mappings, call, begin, at, target, params, edits, arena, fuel, deadline)
+        if (prefix.len() == 0) {
+            prefix = writeback_prefix(pg, ast, src, fuel, deadline)
+            if (prefix.len() == 0) { errors.push(call); return bind_budget() }
+        }
+        let status = rewrite_group_call(pg, ast, links, src, declarations, uses, mappings, call, begin, at, target, params, prefix.clone(), edits, arena, fuel, deadline)
         if (status != 0) { errors.push(call); return status }
         var prev = 0
         for (prev < paged_len(seen) && paged_get(seen, prev) != target) {
@@ -644,7 +684,7 @@ pub fn rewrite_mut_groups(pg List<int>, ast List<List<int>>, links List<List<int
             prev = prev + 1
         }
         if (prev == paged_len(seen)) {
-            let converted = rewrite_group_definition(pg, ast, links, src, target, params, edits, arena, extras, bytes, fuel, deadline)
+            let converted = rewrite_group_definition(pg, ast, links, src, target, params, prefix.clone(), edits, arena, extras, bytes, fuel, deadline)
             if (converted != 0) { errors.push(target); return converted }
             paged_push(seen, target)
         }
