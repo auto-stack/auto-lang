@@ -155,5 +155,15 @@ T-02 继续。基线 eb838c9be3，执行 b6fc02af45，配套 auto-ui 3a5e841af�
 
 Jade 盘符路径在两种实现都触发草稿 err:path，用斜杠根路径打开同一实际文件后均保存成功。手动保存及重开验证通过。[路径对照](D:/autostack/plan-artifacts/desktop-ac-roots/session/latest/jade-paths/results.json) · [命令、构建和完整结果](D:/autostack/plan-artifacts/desktop-ac-roots/session/验证报告.md) · [交付物校验](D:/autostack/plan-artifacts/desktop-ac-roots/session/latest/windows-x64/SHA256SUMS.txt)。仅在本机验证，未合并、未上传。
 
+### 2026-12-30 异步桌面读取与可选类型验证
+
+T-02 继续，stage: work，plan_revision: 1。工作树 D:/autostack/.wt/desktop-ac-roots/auto-lang，分支 local/desktop-ac-roots，基线 ec55ca25a2，提交 5a9e37a87e，配套 auto-ui 593505439 和 5189e4245。可选状态在集合读取协议上标明 optional，不再把 None、空字符串、零和 false 混为同一种状态。未修改 Cranelift 发射器和优化选项。12 组实链程序验证，前后 156 个 AC 目标逐个校验一致，972 项既有状态读回声明不变。运行记录与语法边界见[静态 ABI](D:/autostack/plan-artifacts/desktop-ac-roots/pulse/records/README.md)。
+
+保留 ?T 原有写法，Option<Entry> 与 ?float 等仍有已知前端限制。直接记录的列表字段、任意可选成员投影和通用异步方法尚未完成。T-02 与 V-02 保持进行中。
+
+V-03 与 AC-03 由此次独立发布构建复查。使用 finalbuild.py、matched_regen.py、matched_a2r_build.py 和 verify_emit.py 编译与复核。两端逐一比对 16、12 和 58 份应用输入。Jade 在本轮授权下修复两个应用文件，源码冻结 e49aefe，Edit 输入保持上轮，Calendar 保持 da2bd5ee。78 项桌面回归通过。启动和退出 42 次，交互分两批每项合并 12 次，另做 Edit 36 组对照和三款紧凑版开窗。
+
+标准 AC 与 A2R 对比，Calendar 六步 14.16 / 16.15 ms，Edit 切换百次带一次保存 21.96 / 25.32 ms，Jade 查找百次 53.74 / 70.14 ms。构建时有外部并发负载，耗时只供参考。编译、链接与交互分阶段执行。命令、原始记录与已知限制见[本机报告](D:/autostack/plan-artifacts/desktop-ac-roots/pulse/验证报告.md)及[校验和](D:/autostack/plan-artifacts/desktop-ac-roots/pulse/latest/windows-x64/SHA256SUMS.txt)。未发布、未合入，独立复审、合并门禁及主线回归尚未执行。
+
 ## 10. 待澄清事项
 正式编号待 Spark 分配。未授权上传或主线合入。
