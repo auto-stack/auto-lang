@@ -420,8 +420,8 @@ def native_case(args, item, manifest):
     project.mkdir(parents=True)
     (project / 'main.at').write_bytes(text.encode())
     if key in ('resource-move', 'resource-fresh'):
-        # The M8 CLI sends an empty capabilities vector on build. Use the
-        # capability-aware SDK bridge with the exact CLI run artifact.
+        # Check the independent B4 bridge on the run artifact, then require
+        # the product CLI to build and execute exactly the same ABC.
         rc, rec, _, binaries = run_cli(args, base, project, 'run', manifest)
         abc, = binaries
         data = abc.read_bytes()
@@ -432,7 +432,6 @@ def native_case(args, item, manifest):
         require(result['passed'] and result['value'] == result['exit_code'] == expected and
                 result['live_allocs'] == 0 and result['capabilities'] == ['ac.runtime.text.v1']
                 and result['elf_static_aarch64'], result)
-        return key, perf_counter() - start
     artifact = base / 'app.elf'
     argv = [args.cli, '--ace-impl=auto', '--sdk-root', args.sdk, '--cache-dir', base / 'cache',
             'build', '--project', project, '--out', artifact, '--verify-run']
@@ -444,6 +443,9 @@ def native_case(args, item, manifest):
             and rec['race_invocations'] == rec['project_rs_invocations'] == 0
             and rec['elf_static_aarch64'] and rec['elf_sha256'] == sha(artifact.read_bytes())
             and rec['verify_run_result'] == rec['verify_run_exit_code'] == expected, (key, rec))
+    if key in ('resource-move', 'resource-fresh'):
+        native_abc, = (base / 'cache').rglob('s.abc')
+        require(native_abc.read_bytes() == data and rec['abc_sha256'] == sha(data), key)
     return key, perf_counter() - start
 
 
