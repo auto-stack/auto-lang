@@ -396,6 +396,10 @@ SDK 成功行 AAC 的相同口径上界 1035675 µs。arity 与 missing 止于 A
 - 16:41:07 +08:00，专树执行 `taskset -c 15-18 python3 -B "$P/t04/check_long_window.py"`，15.831314 s 后退出 75。32 次采样，最大间隔 512.059226 ms。末次外部 Python 进程 PID 2039562 占 0.970 核，超过单进程 0.8 核门槛，外部合计 1.675 核。`P/t04/post-e-availability.json` SHA-256 `48a871a1a4d8fcc32d1cc46ce852f8112cd0b2b003c8f7c8dcb1142234f9e167`。
 - 预检未启动正式 A/A，不新增排除对。D 仍为 10/10 对、200 次观测，Boot 0/1，B 每臂 0/6。未更改 900 s 基线、三次超时记录、3600 s 独立制备或三对受扰记录。复核 `continuation.json` 摘要与上节相同，待独占且身份重核通过后从 Boot01-004 续跑。M9 制备在预检释放窗口后开始。
 
+### 2026-12-30 · 晚间 T-04 独占复核
+
+`stage: work` · r2 · T-04 / V-04 / AC-03 · `outcome: skipped`（正式计量）。21:17:03 +08:00 核原专树 `f993ad1461` 无修改，`continuation.json` SHA-256 仍为 `33808721653c28e7ab28d111f390c47abae597a766adc6e4a75989fa49edf7e1`。在该树以 `taskset -c 15-18 python3 -B "$P/t04/check_long_window.py"` 取得并释放原锁，首样本 0.017493637 s 即退出 75。1535 的 gen-next PID 2954709/2954710 与 1533 的 2960434/2960435 正在制备，另见 cargo、rustc、cc1。预检文件 `P/t04/middle-availability-20261230-211703.json` SHA-256 `549bb397a7cac40c9b0bac156d8670c6471a4aed4c7df490389e61e0a39483bd`。未启动正式配对，未新增排除。仍从 Boot01-004 续跑，D 10/10、Boot 0/1、B 每臂 0/6，预算及输入不变。
+
 ## 10. 待澄清事项
 
 **V-02 后代制备条件已确认。** 若独立制备仍失败，保留准确失败点，继续不依赖该结果的工作，不自动扩大上限。
