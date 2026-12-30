@@ -13,7 +13,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-av/language-parity]
-current_step: 0
+current_step: 1
 total_steps: 7
 ---
 
@@ -90,7 +90,7 @@ cargo t ace-av ace-spark-av
 
 确认后自 Spark 已验 `master` 建 `~/autostack/.wt/lang-1537/auto-lang`、`plan-1537-dev`。登记 `P="$HOME/autostack/plan-artifacts/plan-1537"` 归属、用途与在途状态。每步独立记录命令、结果和证据。
 
-- [ ] T-01 · work · 接 1532。核 460 对照、首拒指令及生产归属，V-01 / AC-01。若源不再产生合法 ABC，按 §10 分流。
+- [x] T-01 · work · 接 1532。核 460 对照、首拒指令及生产归属，V-01 / AC-01。若源不再产生合法 ABC，按 §10 分流。
 - [ ] T-02 · work · 接 T-01。在 `abc_decode.at` 及新增重放入口核必需指令准入与负控，V-01/02 / AC-01。
 - [ ] T-03 · work · 接 T-02。接入 `exec.at` 的受检等待、恢复与结果移交，V-03 / AC-02。
 - [ ] T-04 · work · 接 T-03。核 `value.at` 清理、受限执行与真实调度差分，V-04/05 / AC-02/03。
@@ -103,6 +103,11 @@ cargo t ace-av ace-spark-av
 2026-12-30 · `stage: new` · PLAN-1537 r1 · `outcome: pass`（仅计划起草）。用户同意首批产品立项，执行方案待确认。未建树、未实施、未运行上述测试。`next: work` 须在用户确认本版后启动 T-01。
 
 2026-12-30 · `stage: work` · r1（用户批准 `54d07862eb` §1～8）进入执行。基线 `54d07862eb`，`~/autostack/.wt/lang-1537/auto-lang` / `plan-1537-dev`。同组只读 Parser `ec94e23571`、Down `ec81459e1b`。材料和可删缓存 `~/autostack/plan-artifacts/plan-1537` 已登记。独立终审和合入门待执行。
+
+**T-01 改前实测。** Spark aarch64，rustc 1.100.1，Cargo.lock SHA-256 `4b2c13cc23f5244fa4b8c0a67fb325b1fead0e404c27512b9e91932f10a3bdb9`。签收参照 `plan-1510/sdk-v1` 经 `scripts/m8_sdk_package.py --validate-sdk` 通过，清单 SHA-256 `ed24607fd9ba26e3808c8b1ee4abce67ee95211d36bc42c20461fe10d15ce447`。专树 `CARGO_PROFILE_DEV_DEBUG=0 CARGO_BUILD_JOBS=10 RUSTC_WRAPPER= cargo --config 'profile.dev.package.sha2.opt-level=2' build --offline --locked -p auto-lang-ace-host --example m8-aace-cli` 退出 0，38.574 s，CLI SHA-256 `ac0f92542638a0face75adf7f70e10b5b372263a619674fbf9180e043160e83a`。原有 Rust 告警另核。
+
+- V-01 · 460 原文 SHA-256 `95c4063ae43ed6c648431befafc67229a2e47c4495790389fe1ee780a1302839`，SDK mir 0.134505 s，ABC 794 B SHA-256 `ecd40164fc30f0682dc59394898d7873fbeadb3ed68eff72c0b37d5631c02ba3`。旧 AAV 0.007911 s，退出 3 / abc.decode.opcode，0 步、零存活。Rust 探针制备 1.510 s，verify_abc_bytes 和 execute_sched 0.008 s，33 步 42，挂起、唤醒、文本分配各 1，存活 0。源 n 是 i32，Move 捕获。SchedFuture 0x54 在 285，await 303，sleep 377。解码修正后确实执行到第 11 步才报 av.trap.unsupported。
+- `54aee24328` Rust 对照，test 制备 `cargo test --offline --locked -p ace-av --test m7_aav_core_diff --test m7_aav_full_diff --no-run` 41.206 s，增量 2.283 s。运行各 test 二进制筛选 `m9_1537_` 命名项，`M7_AAV_BIN=$P/prep/task1/aav`。实物 ABC（`M9_1537_ABC=$P/baseline/460.abc`）与源码重降两条路径各通过 2/2。正常及 CT 0.027/0.088 s，非法操作数 0.023/0.066 s，均含启动清理，未分开计时。这是中间版本的定向结果，待冻结复验。
 
 ## 10. 待澄清事项
 

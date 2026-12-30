@@ -13,7 +13,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-ac/aac-complete-semantics, auto-ac/aac-mir-lowering]
-current_step: 0
+current_step: 1
 total_steps: 7
 ---
 
@@ -97,7 +97,7 @@ cargo test --offline --locked -p ace-aac-gen1-conformance --features spark-integ
 
 r1 获确认后从含 1532 的最新 `master` 建 `~/autostack/.wt/lang-1535/auto-lang`、`plan-1535-dev`。登记 §6 的 P 和依赖，主检出只做簿记。各步按 §6 同号用例执行，在 §9 记实。
 
-- [ ] T-01 work · 核基线、依赖和 SDK，建 §6 驱动，复现 V-01～04、06 旧结果，锁原文和预期，AC-01～03。
+- [x] T-01 work · 核基线、依赖和 SDK，建 §6 驱动，复现 V-01～04、06 旧结果，锁原文和预期，AC-01～03。
 - [ ] T-02 work · 接 T-01，在 binding.at、typecheck.at、resources.at 和 core_hir.at 落实整次调用检查和写权限，核 V-01、02、06，AC-01。
 - [ ] T-03 work · 接 T-02，在 lower_base.at、verify_base.at 补代次、清理和拒绝定位，核 V-03、04、06，AC-02。
 - [ ] T-04 work · 接 T-02、03，在 semantic_driver.at 两路接入并交出 §5 的捕获入口，核 V-01～05，AC-01～03。
@@ -110,6 +110,10 @@ r1 获确认后从含 1532 的最新 `master` 建 `~/autostack/.wt/lang-1535/aut
 2026-12-30 · `stage: new` · PLAN-1535 r1 · `outcome: pass`（仅计划制订）· `next: work` 待确认。用户已同意首批立项。未建实施树、制备或运行产品验证。
 
 2026-12-30 · `stage: work` · r1（用户批准 `54d07862eb` §1～8）进入执行。基线 `54d07862eb`，`~/autostack/.wt/lang-1535/auto-lang` / `plan-1535-dev`。同组只读 Parser `ec94e23571`、Down `ec81459e1b`。材料和可删缓存 `~/autostack/plan-artifacts/plan-1535` 已登记。独立终审和合入门待执行。
+
+**T-01 改前实测。** Spark aarch64，rustc 1.100.1，Cargo.lock SHA-256 `4b2c13cc23f5244fa4b8c0a67fb325b1fead0e404c27512b9e91932f10a3bdb9`。签收参照 `plan-1510/sdk-v1` 经 `scripts/m8_sdk_package.py --validate-sdk` 通过，清单 SHA-256 `ed24607fd9ba26e3808c8b1ee4abce67ee95211d36bc42c20461fe10d15ce447`。专树 `CARGO_PROFILE_DEV_DEBUG=0 CARGO_BUILD_JOBS=10 RUSTC_WRAPPER= cargo --config 'profile.dev.package.sha2.opt-level=2' build --offline --locked -p auto-lang-ace-host --example m8-aace-cli` 退出 0，42.749 s，CLI SHA-256 `ac0f92542638a0face75adf7f70e10b5b372263a619674fbf9180e043160e83a`。原有 Rust 告警另核。
+
+- V-01～04、06 · `tests/m9/product/1535/replay.py` 改前探查共 12 项 × check/run 24 次，4.647467 s。1086 合法 check 报 hir.mutability 36..49，run 42。冲突正确拒于 121..126。1338 返回 12、20，不可变写入拒于 35..36，移动后再读 check 漏报，run 报 semantic / mir.use-after-move 44..143。具体只读版两次 42，显式 move 形参接裸实参一次通过、两次执行中止。普通记录 .move 在 check 漏报，run 误归 0..79。按 D-04 与 1533 分工，保持声明模式，在绑定后区分复制、借入和转移。执行器的结果不用于推导源码是否合法。
 
 ## 10. 待澄清事项
 

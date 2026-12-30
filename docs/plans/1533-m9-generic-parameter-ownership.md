@@ -13,7 +13,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-ac/aac-instantiation-and-cte, auto-ac/aac-complete-semantics]
-current_step: 0
+current_step: 1
 total_steps: 7
 ---
 
@@ -90,7 +90,7 @@ cargo test --offline --locked -p ace-aac-gen1-conformance --features spark-integ
 
 确认后从最新已核 `master` 建 `~/autostack/.wt/lang-1533/auto-lang`，分支 `plan-1533-dev`，登记 P 的 owner、用途与在途状态。专树不建链接，主检出仅簿记。
 
-- [ ] T-01 work · 接 1532。核基面、1528 冻结输入和工具，按 §6 复现 V-01/02 的改前差异并核 §10，AC-01。
+- [x] T-01 work · 接 1532。核基面、1528 冻结输入和工具，按 §6 复现 V-01/02 的改前差异并核 §10，AC-01。
 - [ ] T-02 work · 接 T-01。在 `tests/m9/product/1533/` 新增 `replay.py` 及所需专测，贯通展开、重解析、工作表与实际 ABC，验证 V-01/05 能检错，AC-01/02。
 - [ ] T-03 work · 接 T-02。修正 `aac/semantics/instances/instances_expand.at` 的 `concrete_fn_text` 和必要的同目录判定，复验 V-01/03/04，AC-01。
 - [ ] T-04 work · 接 T-03。补齐 V-02/05 编辑、恢复、同源对照与跨层交接，核 D-1528-01，AC-02。
@@ -103,6 +103,11 @@ cargo test --offline --locked -p ace-aac-gen1-conformance --features spark-integ
 2026-12-30 · `stage: new` · PLAN-1533 r1 · `outcome: pass`（仅编制）。用户同意立项，`next: work` 待确认 §1～8。产品实施、验证和独立复审均未执行。
 
 2026-12-30 · `stage: work` · r1（用户批准 `54d07862eb` §1～8）进入执行。基线 `54d07862eb`，`~/autostack/.wt/lang-1533/auto-lang` / `plan-1533-dev`。同组只读 Parser `ec94e23571`、Down `ec81459e1b`。材料和可删缓存 `~/autostack/plan-artifacts/plan-1533` 已登记。独立终审和合入门待执行。
+
+**T-01 改前实测。** Spark aarch64，rustc 1.100.1，Cargo.lock SHA-256 `4b2c13cc23f5244fa4b8c0a67fb325b1fead0e404c27512b9e91932f10a3bdb9`。签收参照 `plan-1510/sdk-v1` 经 `scripts/m8_sdk_package.py --validate-sdk` 通过，清单 SHA-256 `ed24607fd9ba26e3808c8b1ee4abce67ee95211d36bc42c20461fe10d15ce447`。专树 `CARGO_PROFILE_DEV_DEBUG=0 CARGO_BUILD_JOBS=10 RUSTC_WRAPPER= cargo --config 'profile.dev.package.sha2.opt-level=2' build --offline --locked -p auto-lang-ace-host --example m8-aace-cli` 退出 0，43.058 s，CLI SHA-256 `ac0f92542638a0face75adf7f70e10b5b372263a619674fbf9180e043160e83a`。原有 Rust 告警另核。
+
+- V-01/02 · 从 `ad2ea38388` 读取冻结输入，用本案 `$P/baseline.py` 逐次对照 29 个程序的 run 与 build（人工探查总 15.178 s，单项最高 0.869064 s）。只读具体版两次 42，泛型两次 AAV 第 12 步失败，原文第 19 步失败，原生 42。测试探针初版选错编译入口，拒绝生成式前端。改用与 prepare-gen1 一致的组装后 dev 编译 2.824 s、A2R 制备 40.543 s、rustc 31.914 s。七次观测共 5.703 s，每项 0.195～3.041 s。裸形参展开为 `fn get_A(move a A)`，显式形参变成 `move move a A`，后者重解析即拒。1364 两实例均有误插。
+- 与 1535 对照 `copy_record_parameter`、`plan_arg` 以及 data-resource-contract D-04。合法显式消费要求原文转移，普通只读形参保留借用，返回及写字段的普通可复制值由已绑定路径取得副本。1535 负责共享改动，整合前不能签收。CLI 对含资源的四个原生样本以 bridge.capability 拒绝。一次诊断性实验证明按实际 ABC 表交给原桥接、链接并执行可得 42/2/4/4（0.297 s），尚未证明 CLI build 通过。
 
 ## 10. 待澄清事项
 
