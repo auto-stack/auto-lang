@@ -151,7 +151,7 @@ use app.desugar_sched.sched_singleton_error
 use app.desugar_sched.sched_capture_unsupported_error
 use app.desugar_sched.ds_has_sched_syntax
 use app.desugar_source.run_pre_desugar_pass
-use app.desugar_source.rewrite_mut_groups
+use app.resources.rewrite_mut_groups
 use app.resources.resource_needs_rewrite
 use app.desugar_source.run_desugar_pass
 use app.desugar_source.desugar_assemble_bytes
@@ -250,7 +250,7 @@ use std.time.mono_ms
 fn diagnostic_stage(code int) Str {
     if (code == use_after_move_mir_slot()) { return " verify cannot read a binding after it was moved" }
     if (code == ownership_required_mir()) { return " verify a value without owned fields cannot be moved" }
-    if (code == resource_transfer_required()) { return " verify a named argument to a move parameter requires an explicit transfer" }
+    if (code == resource_transfer_required()) { return " verify expected an owned value or an explicit transfer from its owner" }
     if (code == resource_unknown()) { return " verify missing resource or mutable place" }
     if (code == mismatch_list_element()) { return " resolve expected list element to match the List element lane" }
     if (code == mismatch_inference()) { return " resolve arguments disagree on the inferred type parameter" }
@@ -287,7 +287,7 @@ fn diagnostic_stage(code int) Str {
     if (code == inference_error()) { return " resolve unannotated parameter type inference failed" }
     if (code == bind_immutable()) { return " verify a let binding cannot be assigned" }
     if (code == propagate_incompatible()) { return " resolve a question propagation outside a function has nothing to propagate into" }
-    if (code == mut_conflict_verify()) { return " verify cannot pass two mutable borrows of the same binding" }
+    if (code == mut_conflict_verify()) { return " verify conflicting accesses to one binding in the same call" }
     if (code == mut_conflict_mir()) { return " verify cannot move a binding while a view borrowed from it is still live" }
     if (code == borrow_escape_mir()) { return " verify cannot return a view rooted at this frame" }
     if (code == view_escape_error()) { return " resolve a whole owned or mutable-list record element is a view, not a value" }
@@ -610,10 +610,6 @@ fn observe(pg List<int>, src List<List<int>>, ast List<List<int>>, bases List<Li
     if (std_source.len() > 0) { return std_source }
     var links = paged_new()
     if (!build_child_index(ast, links)) { return "ERROR resource.ast\n" }
-    var declarations = paged_new()
-    var uses = paged_new()
-    var mappings = paged_new()
-    var errors = List<int>.new()
     var fuel = List<int>.new()
     fuel.push( steps)
     let started = mono_ms()
@@ -623,6 +619,29 @@ fn observe(pg List<int>, src List<List<int>>, ast List<List<int>>, bases List<Li
     // fixed 5s flat-era window refuses large sources mid-phase.
     var deadline = started + 5000i64 + paged_len(src).to(i64) * 64i64
     if (ct_deadline > 0i64 && ct_deadline < deadline) { deadline = ct_deadline }
+    return observe_bound(pg, src, ast, bases, roots, modules, links, package_source, ct_deadline, fuel, deadline, false, List<int>.new())
+}
+
+fn transfer_control(pg List<int>, ast List<List<int>>, fuel List<int>, deadline i64) int {
+    let move_kind = find_ast_kind(pg, "r-move")
+    var scan = 0
+    for (scan < row_count(ast)) {
+        if (!take_step(fuel, deadline)) { return bind_budget() }
+        if (kind_code(ast, scan) == move_kind) { return 14 }
+        scan = scan + 1
+    }
+    return 0
+}
+
+// Before mutable writeback rewrites the module, use the original syntax
+// to check transfers. Only a resource failure is definitive at this point:
+// constructs requiring expansion must still be checked after reparsing.
+// This pass never publishes a document, globals transcript or executable.
+fn observe_bound(pg List<int>, src List<List<int>>, ast List<List<int>>, bases List<List<int>>, roots List<List<int>>, modules List<List<int>>, links List<List<int>>, package_source bool, ct_deadline i64, fuel List<int>, deadline i64, before_rewrite bool, rejected List<int>) Str {
+    var declarations = paged_new()
+    var uses = paged_new()
+    var mappings = paged_new()
+    var errors = List<int>.new()
     var metadata = paged_new()
     var pending = paged_new()
     let cataloged = collect_declaration_inputs(pg, ast, links, src, metadata, pending, errors, fuel, deadline)
@@ -645,7 +664,8 @@ fn observe(pg List<int>, src List<List<int>>, ast List<List<int>>, bases List<Li
     var foreign_layouts = paged_new()
     var foreign_page = paged_new()
     var foreign_decls = paged_new()
-    let hir_mode = get("AAC1047_HIR")
+    var hir_mode = get("AAC1047_HIR")
+    if (before_rewrite) { hir_mode = "verify" }
     if (paged_len(pending) > 0) {
         let imports = admit_imports(pg, ast, links, src, bases, pending, foreign_names, foreign_signatures, foreign_layouts, foreign_page, foreign_decls, fuel, deadline)
         if (imports == "pending") {
@@ -711,6 +731,7 @@ fn observe(pg List<int>, src List<List<int>>, ast List<List<int>>, bases List<Li
         var resources = List<Str>.new()
         let access_status = checked_accesses(pg, ast, links, src, bases, declarations, uses, mappings, facts, trace, resources, errors, fuel, deadline)
         if (access_status != 0) {
+            if (before_rewrite) { rejected.push(access_status) }
             return "ERROR " + diagnostic_name(access_status) + " " + location(ast, errors.get(0), bases) + diagnostic_stage(access_status) + "\n"
         }
         var layouts = paged_new()
@@ -732,13 +753,8 @@ fn observe(pg List<int>, src List<List<int>>, ast List<List<int>>, bases List<Li
             // Check the same CFG as MIR compilation for projects with a
             // transfer. Keep the HIR report, never encode or publish ABC.
             if (hir_mode == "verify" || trace) {
-                let move_kind = find_ast_kind(pg, "r-move")
-                var scan = 0
-                for (scan < row_count(ast)) {
-                    if (!take_step(fuel, deadline)) { return "ERROR resource.semantic\n" }
-                    if (kind_code(ast, scan) == move_kind) { control = 14; break }
-                    scan = scan + 1
-                }
+                control = transfer_control(pg, ast, fuel, deadline)
+                if (control < 0) { return "ERROR resource.semantic\n" }
             }
             if (hir_mode == "owner") { control = 1 }
             if (hir_mode == "defref") { control = 2 }
@@ -761,8 +777,10 @@ fn observe(pg List<int>, src List<List<int>>, ast List<List<int>>, bases List<Li
             let document = checked_core_atom_with_foreign(pg, ast, links, src, roots, modules, declarations, uses, mappings, facts, types, layouts, foreign_signatures, foreign_page, foreign_decls, fuel, deadline, errors, control, abc, entry_name, globals_out)
             if (document.len() == 0) {
                 let code = errors.get(1)
+                if (before_rewrite && (code == use_after_move_mir_slot() || code == ownership_required_mir() || code == resource_transfer_required() || code == mut_conflict_mir() || code == bind_budget())) { rejected.push(code) }
                 return "ERROR " + diagnostic_name(code) + " " + location(ast, errors.get(0), bases) + diagnostic_stage(code) + "\n"
             }
+            if (before_rewrite) { return "" }
             if (caps_stated()) {
                 var r = 0
                 for (r < row_count(ast)) {
@@ -1530,6 +1548,14 @@ fn project(steps int) Str {
         var mappings = paged_new()
         var original = before_resource_rewrite(pg, ast, bound_links, src, bases, roots, names, directory.len() > 0, decls, uses, mappings, origin_errors, origin_fuel, original_deadline)
         if (original == 0 && mode != "resources" && resource_needs_rewrite(pg, ast, src, mappings)) {
+            let control = transfer_control(pg, ast, origin_fuel, original_deadline)
+            if (control < 0) { return "ERROR resource.semantic\n" }
+            if (control == 14) {
+                var rejected = List<int>.new()
+                let checked = observe_bound(pg, src, ast, bases, roots, names, bound_links, directory.len() > 0, ct_deadline, origin_fuel, original_deadline, true, rejected)
+                if (rejected.len() > 0) { return checked }
+                if (!take_step(origin_fuel, original_deadline)) { return "ERROR resource.semantic\n" }
+            }
             mode = "mir"
             var edits = paged_new()
             var arena = paged_new()

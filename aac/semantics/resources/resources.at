@@ -22,6 +22,15 @@ use app.binding.local_var_decl
 use app.binding.param_is_mut
 use app.binding.parameter_decl
 use app.binding.resolved_function
+use app.desugar_source.append_to_module
+use app.desugar_source.enclosing_stmt_of
+use app.desugar_source.has_descendant_kind
+use app.desugar_source.insert_edit_str
+use app.desugar_source.is_type_item_named
+use app.desugar_source.record_copy_ctor
+use app.desugar_source.record_needs_move
+use app.semantic_tree.child_with_kind
+use app.semantic_tree.source_id
 use app.facts_report.location
 use app.semantic_tree.kind_is
 use app.semantic_tree.next_sibling
@@ -482,4 +491,107 @@ pub fn resource_needs_rewrite(pg List<int>, ast List<List<int>>, src List<List<i
 pub fn resource_rewrite_diagnostic(status int, span Str) Str {
     if (status == resource_unknown()) { return "ERROR verify.resource-unknown " + span + " verify missing resource or mutable place\n" }
     return ""
+}
+
+// A direct, void call borrowing several plain record roots returns one
+// write-back aggregate. Only bound call sites enter here. Reading all
+// inputs before writing any of them preserves the group transaction.
+fn rewrite_group_call(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, declarations List<List<int>>, uses List<List<int>>, mappings List<List<int>>, call int, begin int, end int, target int, params List<List<int>>, edits List<List<int>>, arena List<List<int>>, fuel List<int>, deadline i64) int {
+    let stmt = enclosing_stmt_of(pg, ast, call)
+    if (stmt < 0 || !kind_is(pg, ast, stmt, "expr-stmt") || start_of(ast, call) != start_of(ast, stmt)) { return resource_unknown() }
+    if (end - begin != paged_len(params) * call_mapping_stride()) { return resource_unknown() }
+    let tmp = "__mut_result_" + from_int(call)
+    let name = spelling(src, ast, decl_name(declarations, target))
+    var invoke = "let " + tmp + " = " + name + "("
+    var writes = ""
+    var at = begin
+    for (at < end) {
+        if (!take_step(fuel, deadline)) { return bind_budget() }
+        let arg = paged_get(mappings, at + 1)
+        let slot = paged_get(mappings, at + 2)
+        let root = postfix_borrow_target(pg, ast, links, src, uses, arg, "mut")
+        if (root < 0) { return resource_unknown() }
+        let actual = spelling(src, ast, decl_name(declarations, root))
+        if (at > begin) { invoke = invoke + ", " }
+        invoke = invoke + "__in_" + from_int(slot) + ": " + actual
+        writes = writes + "; " + actual + " = " + tmp + ".wb" + from_int(slot)
+        at = at + call_mapping_stride()
+    }
+    return insert_edit_str(edits, arena, start_of(ast, call), end_of(ast, call), invoke + ")" + writes, fuel, deadline)
+}
+
+fn rewrite_group_definition(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, target int, params List<List<int>>, edits List<List<int>>, arena List<List<int>>, extras List<List<int>>, bytes List<List<int>>, fuel List<int>, deadline i64) int {
+    let body = child_with_role(pg, ast, links, target, "body")
+    let ret = child_with_role(pg, ast, links, target, "ty")
+    if (body < 0 || (ret >= 0 && spelling(src, ast, ret) != "void")) { return resource_unknown() }
+    if (has_descendant_kind(pg, ast, body, "return-stmt") || has_descendant_kind(pg, ast, body, "try-stmt")) { return resource_unknown() }
+    let lb = child_with_kind(pg, ast, links, body, "lbrace")
+    let rb = child_with_kind(pg, ast, links, body, "rbrace")
+    if (lb < 0 || rb < 0) { return resource_unknown() }
+    let result = "__MutResult_" + from_int(target)
+    var shape = "type " + result + " { "
+    var before = " "
+    var after = "; return " + result + "("
+    var index = 0
+    for (index < paged_len(params)) {
+        if (!take_step(fuel, deadline)) { return bind_budget() }
+        let param = paged_get(params, index)
+        let ty = child_with_role(pg, ast, links, param, "ty")
+        let name = child_with_role(pg, ast, links, param, "name")
+        if (ty < 0 || name < 0 || !param_is_mut(pg, ast, links, param)) { return resource_unknown() }
+        let lane = spelling(src, ast, ty)
+        if (!is_type_item_named(pg, ast, links, src, lane.clone()) || record_needs_move(pg, ast, links, src, lane.clone())) { return resource_unknown() }
+        let local = spelling(src, ast, name)
+        let input = "__in_" + from_int(index)
+        if (index > 0) { shape = shape + "; "; after = after + ", " }
+        shape = shape + "wb" + from_int(index) + " " + lane
+        before = before + "var " + local + " = " + record_copy_ctor(pg, ast, links, src, lane.clone(), input.clone()) + "; "
+        after = after + local
+        let status = insert_edit_str(edits, arena, start_of(ast, param), end_of(ast, param), input + " " + lane, fuel, deadline)
+        if (status != 0) { return status }
+        index = index + 1
+    }
+    var start = start_of(ast, body)
+    if (ret >= 0) { start = start_of(ast, ret) }
+    let sig = insert_edit_str(edits, arena, start, start_of(ast, body), " " + result + " ", fuel, deadline)
+    if (sig != 0) { return sig }
+    let head = insert_edit_str(edits, arena, end_of(ast, lb), end_of(ast, lb), before, fuel, deadline)
+    if (head != 0) { return head }
+    let tail = insert_edit_str(edits, arena, start_of(ast, rb), start_of(ast, rb), after + ") ", fuel, deadline)
+    if (tail != 0) { return tail }
+    return append_to_module(extras, bytes, source_id(ast, target), shape + " }\n")
+}
+
+pub fn rewrite_mut_groups(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, declarations List<List<int>>, uses List<List<int>>, mappings List<List<int>>, edits List<List<int>>, arena List<List<int>>, extras List<List<int>>, bytes List<List<int>>, errors List<int>, fuel List<int>, deadline i64) int {
+    var seen = paged_new()
+    var at = 0
+    for (at < paged_len(mappings)) {
+        let begin = at
+        let call = paged_get(mappings, begin)
+        for (at < paged_len(mappings) && paged_get(mappings, at) == call) {
+            if (!take_step(fuel, deadline)) { errors.push(call); return bind_budget() }
+            at = at + call_mapping_stride()
+        }
+        if (!kind_is(pg, ast, call, "call")) { continue }
+        let target = resolved_function(pg, ast, links, declarations, uses, call)
+        if (target < 0) { continue }
+        let params = call_parameter_slots(pg, ast, links, target)
+        if (paged_len(params) < 2) { continue }
+        var idx = 0
+        for (idx < paged_len(params) && !param_is_mut(pg, ast, links, paged_get(params, idx))) { idx = idx + 1 }
+        if (idx == paged_len(params)) { continue }
+        let status = rewrite_group_call(pg, ast, links, src, declarations, uses, mappings, call, begin, at, target, params, edits, arena, fuel, deadline)
+        if (status != 0) { errors.push(call); return status }
+        var prev = 0
+        for (prev < paged_len(seen) && paged_get(seen, prev) != target) {
+            if (!take_step(fuel, deadline)) { errors.push(call); return bind_budget() }
+            prev = prev + 1
+        }
+        if (prev == paged_len(seen)) {
+            let converted = rewrite_group_definition(pg, ast, links, src, target, params, edits, arena, extras, bytes, fuel, deadline)
+            if (converted != 0) { errors.push(target); return converted }
+            paged_push(seen, target)
+        }
+    }
+    return 0
 }
