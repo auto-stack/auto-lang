@@ -48,7 +48,7 @@ Spark Linux ARM64，AAC、Auto AAV、显式 AACE CLI、中立宿主许可与本�
 
 签收后预研专树的**代码 → 复审**为 [1527](1527-m9-spark-constraint-prototype.md) `3b8c7c3649 → f184a29439`、[1528](1528-m9-spark-instance-edits.md) `ad2ea38388 → 2d58ec9aa8`、[1529](1529-m9-spark-borrow-boundaries.md) `c65faf209c → 763ed5ec93`、[1530 §9](1530-m9-spark-fact-handoff.md#9-复审记录) `6db5486f87 → caa1ebeacd`。从 Git 核 `tests/m9/facts/{sources,queries}.json` 所指输入，取六版语料和冷暖反例。模型给出 42、43、42，旧 AAC 的 18 项求值均缺证，旧 AAV 在 1364 第 19 步中止。禁止沿用人工纯度、借用、脚本缓存或旧 SDK 作为产品结果。
 
-待 [1537](1537-m9-aav-borrowed-task-execution.md) 的纯 Auto 等待执行与 [1538](1538-m9-checked-instance-facts.md) 的实际事实落到同一已核主线。只改语言仓，不动预研树、签收包、五份手写语法、RACE 默认和双轨策略。
+待 [1537](archive/1537-m9-aav-borrowed-task-execution.md) 的纯 Auto 等待执行与 [1538](1538-m9-checked-instance-facts.md) 的实际事实落到同一已核主线。只改语言仓，不动预研树、签收包、五份手写语法、RACE 默认和双轨策略。
 
 ## 5. 详细设计
 
