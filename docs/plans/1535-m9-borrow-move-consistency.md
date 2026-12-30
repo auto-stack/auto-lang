@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1535
-status: drafting
+status: executing
 feature_name: m9-borrow-move-consistency
 author: [Codex]
 created_at: 2026-12-30
@@ -108,6 +108,8 @@ r1 获确认后从含 1532 的最新 `master` 建 `~/autostack/.wt/lang-1535/aut
 ## 9. 复审记录
 
 2026-12-30 · `stage: new` · PLAN-1535 r1 · `outcome: pass`（仅计划制订）· `next: work` 待确认。用户已同意首批立项。未建实施树、制备或运行产品验证。
+
+2026-12-30 · `stage: work` · r1（用户批准 `54d07862eb` §1～8）进入执行。基线 `54d07862eb`，`~/autostack/.wt/lang-1535/auto-lang` / `plan-1535-dev`。同组只读 Parser `ec94e23571`、Down `ec81459e1b`。材料和可删缓存 `~/autostack/plan-artifacts/plan-1535` 已登记。独立终审和合入门待执行。
 
 ## 10. 待澄清事项
 

@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1537
-status: drafting
+status: executing
 feature_name: m9-aav-borrowed-task-execution
 author: [Codex]
 created_at: 2026-12-30
@@ -101,6 +101,8 @@ cargo t ace-av ace-spark-av
 ## 9. 复审记录
 
 2026-12-30 · `stage: new` · PLAN-1537 r1 · `outcome: pass`（仅计划起草）。用户同意首批产品立项，执行方案待确认。未建树、未实施、未运行上述测试。`next: work` 须在用户确认本版后启动 T-01。
+
+2026-12-30 · `stage: work` · r1（用户批准 `54d07862eb` §1～8）进入执行。基线 `54d07862eb`，`~/autostack/.wt/lang-1537/auto-lang` / `plan-1537-dev`。同组只读 Parser `ec94e23571`、Down `ec81459e1b`。材料和可删缓存 `~/autostack/plan-artifacts/plan-1537` 已登记。独立终审和合入门待执行。
 
 ## 10. 待澄清事项
 

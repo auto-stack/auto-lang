@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1533
-status: drafting
+status: executing
 feature_name: m9-generic-parameter-ownership
 author: [Codex]
 created_at: 2026-12-30
@@ -101,6 +101,8 @@ cargo test --offline --locked -p ace-aac-gen1-conformance --features spark-integ
 ## 9. 复审记录
 
 2026-12-30 · `stage: new` · PLAN-1533 r1 · `outcome: pass`（仅编制）。用户同意立项，`next: work` 待确认 §1～8。产品实施、验证和独立复审均未执行。
+
+2026-12-30 · `stage: work` · r1（用户批准 `54d07862eb` §1～8）进入执行。基线 `54d07862eb`，`~/autostack/.wt/lang-1533/auto-lang` / `plan-1533-dev`。同组只读 Parser `ec94e23571`、Down `ec81459e1b`。材料和可删缓存 `~/autostack/plan-artifacts/plan-1533` 已登记。独立终审和合入门待执行。
 
 ## 10. 待澄清事项
 
