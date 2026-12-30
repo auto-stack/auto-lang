@@ -13,7 +13,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-ac/aac-complete-semantics, auto-ac/aac-mir-lowering]
-current_step: 4
+current_step: 1
 total_steps: 7
 ---
 
@@ -98,9 +98,9 @@ cargo test --offline --locked -p ace-aac-gen1-conformance --features spark-integ
 r1 获确认后从含 1532 的最新 `master` 建 `~/autostack/.wt/lang-1535/auto-lang`、`plan-1535-dev`。登记 §6 的 P 和依赖，主检出只做簿记。各步按 §6 同号用例执行，在 §9 记实。
 
 - [x] T-01 work · 核基线、依赖和 SDK，建 §6 驱动，复现 V-01～04、06 旧结果，锁原文和预期，AC-01～03。
-- [x] T-02 work · 接 T-01，在 binding.at、typecheck.at、resources.at 和 core_hir.at 落实整次调用检查和写权限，核 V-01、02、06，AC-01。
-- [x] T-03 work · 接 T-02，在 lower_base.at、verify_base.at 补代次、清理和拒绝定位，核 V-03、04、06，AC-02。
-- [x] T-04 work · 接 T-02、03，在 semantic_driver.at 两路接入并交出 §5 的捕获入口，核 V-01～05，AC-01～03。
+- [ ] T-02 work · 接 T-01，在 binding.at、typecheck.at、resources.at 和 core_hir.at 落实整次调用检查和写权限，核 V-01、02、06，AC-01。
+- [ ] T-03 work · 接 T-02，在 lower_base.at、verify_base.at 补代次、清理和拒绝定位，核 V-03、04、06，AC-02。
+- [ ] T-04 work · 接 T-02、03，在 semantic_driver.at 两路接入并交出 §5 的捕获入口，核 V-01～05，AC-01～03。
 - [ ] T-05 work · 接 T-04，重建候选跑 §6，提交用例与实现，记录交件和剩余边界，AC-01～03。
 - [ ] T-06 review · 接 T-05，停写独审冻结提交及证据，问题回原树修复再审，AC-04。
 - [ ] T-07 merge · 接 T-06，按 AC-05 复验、合回、更新规范和路线，归档后核对清理实况并结清。
@@ -128,6 +128,10 @@ r1 获确认后从含 1532 的最新 `master` 建 `~/autostack/.wt/lang-1535/aut
 
 - 新空根 `$P/v2/m7-c1` 中 release Gen1 96.48 s、Gen2 Compiler/Boot 并行各 283.52/292.20 s。用静态 Gen2 Compiler SHA-256 `ae03dff4311f57698f8b8b325048e311a3faf10347a66be74bc6e34fb400cb23` 重建独立包 `$P/gen2-01/sdk` 0.573 s、校验 0.105 s。同组 46 例及 controls 总 6.022 s，另 9 原生总 0.659 s，均退出 0。
 - `it04/sdk` 的 B4 原入口 291.854 s、报告 `--validate-report` 0.055 s，无回落。AA2R 用与 SDK 同字节的 `plan-1510/prep/aa2r/aa2r`，以同目录恢复件执行恢复测试。外部工程输出在本案 B4 内。AV 1338 8、M6 6、CTE 57、AAV 9、ForeignView 7、AA2R 10 实跑通过。Windows PE 1338 七例在当前主机早退，不把包装报告的 7 计为实跑，Spark 原生以独立 1338 入口为准。
+
+**补查后重开 T-02～04，原候选不签收。** 第二轮三代制备中，Gen3 编译器和 Boot 分别 1374.58/1422.32 s，Gen2/Gen3 编译器、Boot 及两份 ABC 逐字节相同，编译器 ABC `0e9070c535cac1b87f63617b99475a023ab89ee11282790b9eaddce91ae4959b`，Boot ELF `146dd6f67f11adae9b7bdb74be23863b472d9bd4947d970319b8bffc7cbf2b02`。it04 和 gen2-01 另查源码（3.04 / 2.66 s），均复现赋值右侧读取被提前记为新代、无 move 的可变工程错位 135..136（原 93..94）、具名或带括号单参数写回得 40（应为 42）、成组带括号拒绝。为避免认证混用新源码，完成两代比对后停止本案 v2 剩余制备，1828.649 s，退出 143，无认证收据。新候选从空目录重做。
+
+- m7-closures-02 126.172 s。单跑语法/可移植前端/桥三组，制备 13.864 s，执行 204.501 s。语法 13/13、桥 13/13，前端 154/167，条件排除 3。13 处缺少显式制备的 M4 重放包。用 `m4-generated-replay` 补准备时又发现 scalar 核心闭包未装配新增的 app.resources 依赖（15.764 s 拒绝）。共用诊断码应放到已有共享依赖，并完整重放。
 
 ## 10. 待澄清事项
 
