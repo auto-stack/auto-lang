@@ -1,11 +1,11 @@
 ---
 plan_id: PLAN-1537
-status: execution_done
+status: executing
 feature_name: m9-aav-borrowed-task-execution
 author: [Codex]
 created_at: 2026-12-30
 updated_at: 2026-12-30
-plan_revision: 2
+plan_revision: 3
 priority: P1
 milestone: v0.6-M9
 depends_on: [PLAN-1532]
@@ -13,7 +13,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-av/language-parity]
-current_step: 5
+current_step: 3
 total_steps: 7
 ---
 
@@ -91,10 +91,10 @@ cargo t ace-av ace-spark-av
 确认后自 Spark 已验 `master` 建 `~/autostack/.wt/lang-1537/auto-lang`、`plan-1537-dev`。登记 `P="$HOME/autostack/plan-artifacts/plan-1537"` 归属、用途与在途状态。每步独立记录命令、结果和证据。
 
 - [x] T-01 · work · 接 1532。核 460 对照、首拒指令及生产归属，V-01 / AC-01。若源不再产生合法 ABC，按 §10 分流。
-- [x] T-02 · work · 接 T-01。在 `abc_decode.at` 及新增重放入口核必需指令准入与负控，V-01/02 / AC-01。
+- [ ] T-02 · work · 接 T-01。在 `abc_decode.at` 及新增重放入口核必需指令准入与负控，V-01/02 / AC-01。
 - [x] T-03 · work · 接 T-02。接入 `exec.at` 的受检等待、恢复与结果移交，V-03 / AC-02。
 - [x] T-04 · work · 接 T-03。核 `value.at` 清理、受限执行与真实调度差分，V-04/05 / AC-02/03。
-- [x] T-05 · work · 接 T-04。执行 §6 全部适用命令，列出实跑、排除和首次失败，冻结提交及 ABC 交件，AC-01～03。
+- [ ] T-05 · work · 接 T-04。执行 §6 全部适用命令，列出实跑、排除和首次失败，冻结提交及 ABC 交件，AC-01～03。
 - [ ] T-06 · review · 接 T-05。独立重放并提交 `docs/reviews/plan-1537.md`，AC-04。
 - [ ] T-07 · merge · 接 T-06 通过。核候选、合入、向 1539 给出版本与制备方式、归档和清理，AC-05。
 
@@ -132,6 +132,12 @@ cargo t ace-av ace-spark-av
 - fix4 `prepare_m7_aav` 10.144 s，375 单元、2103496 B，AAV SHA-256 `0668ea02b11496591c263c5a4ad9e68652a42ff3c5a3ce4e465306fc76437eab`。新包 `$P/sdk-fix4` 组包及校验 0.535/0.103 s，digest `5fb4fd4bbf9bf120c41cf2644e20416f491fb9c2c912e9b1e420271c7aac5d4d`。初跑 74/74（发现 0.005563 s，2.120854 s，整命令 2.207 s），21 项对照 0.272 s。单槽 326 项 3.322 s，276 同拒，38 同成功，另 12 项 AAV 0 步拒绝而 Rust 仍放行，详记 [D-1537-01](KNOWN-DEBT-AND-RISKS.md)。未改 Rust AV 产品。
 - 冻结后实核包内外同件、SDK 校验 0.113 s、`replay-r2-final` 74/74 无排除，1.969323 s（最慢 0.331295 s），总 2.065 s。依赖与隔离 3.546 s。原 `m7_aav_core_diff` 9/9（1.31 s）与 `m7_aav_full_diff` 11/11（1.13 s），含编译整命令 5.106 s。命名 Rust 测试再制备 0.197 s，原件 0.019/0.021 s、源码 0.083/0.086 s，两路各 2/2，发现和清理含各命令内。
 - B4 末项 PID 2672783 约等 25 s。确认只有本调度 1535 独立的 Gen3 自举两路且无其它组后，工作阶段单跑 `cargo t ace-spark-av`。制备 6.283 s（整 6.458 s），驱动 40.793 s（整 41.336 s），组 4/4、排除 0、40.417 s，发现及清理未单列。混合组仍按 r1 所列平台拆分，Rust 库和 conformance 无代码变化，保留原证据和未跑边界。T-05 完成，交独立 r2 复审。
+
+### r2 独立复审 · needs_fix
+
+独立复审人 final_review_1537 对 `7d88e8f36c` 追加[第二轮记录](../reviews/plan-1537.md)（`01f6b30e4f48786dc85f59d8e2c44a33ae4cef96`）。74/74 重放 2.108151 s，Rust 两路 4/4，F-01 九个反例全部关闭。F-02 仍阻断 AC-01/04。SDK 460 原件在 View 至 BorrowEnd 之间的 Drop、Move 未被拒，源码重降的同步借用闭包还会被复制、提前失去来源或漏调。T-02、05 重开，T-06 待重审。
+
+前两轮遗漏源于先测操作数结构、再核定义使用，均未保留借用和来源之间的生存关系。r3 在同一控制流上区分所有前驱都已定义与任一前驱可能持有的借用，关联视图别名及来源，核对持有期间移走、释放和重写的冲突，另按同步闭包的移动、调用与清理约定检查。两种真实形态各需合法释放后操作与非法提前操作的对照，防止放宽或过度拒绝。
 
 ## 10. 待澄清事项
 
