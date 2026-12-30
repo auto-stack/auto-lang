@@ -25,7 +25,7 @@ def instrument(runtime: str) -> str:
     # and put_f calls inside apply() carry a host opcode. This attribution
     # does not depend on which host call ran last, even across nested calls.
     before, sep, after = runtime.partition("fn compare<T: PartialOrd>")
-    if not sep or before.count("self.put_s(") != 5 or before.count("self.put_f(") != 7:
+    if not sep or before.count("self.put_s(") != 5 or before.count("self.put_f(") != 8:
         raise ValueError("unexpected Arena allocation sites")
     before = _once(before, "struct Arena {", """struct Arena {
     perf_string_bytes: usize,
@@ -165,7 +165,7 @@ mod app_perf {
             3 => "string_literal", 4 => "float_literal",
             5 => "string_concat", 6 => "string_slice", 7 => "string_length",
             8 => "int_to_string", 9 => "float_to_string", 10 => "float_floor",
-            11 => "storage_read", 12 => "storage_write",
+            11 => "storage_read", 12 => "storage_write", 13 => "float_round", 14 => "print",
             20..=25 => "string_compare", 30..=35 => "float_compare",
             40..=45 => "float_math", 50 => "cross_module_arg", 51 => "status",
             52 | 60..=64 => "integer_check", LINK => "cross_module", _ => "other",

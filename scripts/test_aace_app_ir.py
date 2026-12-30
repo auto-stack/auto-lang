@@ -130,6 +130,105 @@ class AppIR(unittest.TestCase):
         self.assertIn(f"ahost(20, v0, {-p.strings['四']}, 0)", p.units[0])
         self.assertNotIn("ahost(3,", p.units[0])
 
+    def widget_program(self, body):
+        src = ("widget App {\n" + body + "\n}\n").encode()
+        with tempfile.TemporaryDirectory(dir=os.environ["AUTO_PLAN_ARTIFACTS"]) as folder:
+            path = Path(folder) / "app.at"
+            path.write_bytes(src)
+            run = subprocess.run([os.environ["AACE_UI_FRONTEND"], path], check=True,
+                                 capture_output=True, cwd=folder, timeout=5)
+            tree = read_tree(src, run.stdout.decode().split("\nEND_AST")[0])
+        return Program({"app": tree}, "app", {"app": {}})
+
+    def test_static_model_is_executable(self):
+        p = self.widget_program("""
+    model { var value str = "Test" }
+    view { button "Label" { style: "bg-card" } }
+""")
+        self.assertTrue(p.no_action)
+        self.assertTrue(p.functions[0].initializer)
+        self.assertIn("ahost(2, 0, -1, 0)", p.units[0])
+        for backend in ("aav", "aac", "aa2r"):
+            src = bindings(p, [range(1)], backend)
+            self.assertIn("fn __init_fields", src)
+            self.assertIn("AppMsg::__NoAction => true", src)
+            self.assertNotIn("AppMsg::__init_fields", src)
+
+    def test_inline_numeric_value_precedes_body(self):
+        p = self.widget_program("""
+    model {
+        var source double = 0.0
+        var target double = 0.0
+    }
+    view {
+        input (value: .source) {
+            oninput: () => { .target = math.round(.source * 5.0) }
+        }
+    }
+""")
+        self.assertEqual(p.fields["source"], ("float", "0"))
+        body = p.units[0]
+        self.assertLess(body.index("ahost(2, 0, v0"), body.index("ahost(1, 0,"))
+        self.assertIn("ahost(2, 1, ahost(13,", body)
+        src = bindings(p, [range(1)], "aac")
+        self.assertIn("AppMsg::__Input_source(x0)", src)
+        self.assertIn("parse::<f64>()", src)
+        self.assertIn("is_finite()", src)
+
+    def test_inline_condition_bare_input_and_inferred_payload(self):
+        p = self.widget_program("""
+    msg { Save(str) }
+    model {
+        var note str = ""
+        var tag str = ""
+        var ready bool = false
+    }
+    view {
+        col {
+            textarea { value: .note }
+            input (value: .tag) {
+                oninput: () => { if .tag != "" { .ready = true } }
+            }
+        }
+    }
+    on { .Save(value) -> { print(value) } }
+""")
+        self.assertEqual(p.functions[0].params, [("value", "str")])
+        self.assertIn("ahost(14, v0,", p.units[0])
+        self.assertIn("ahost(2, 0, v0", p.units[1])
+        self.assertIn("if (ahost(1, 1, 0, 0) != 0)", p.units[2])
+        self.assertIn("ahost(2, 2, 1,", p.units[2])
+
+    def test_click_uses_checked_compound_assignment(self):
+        p = self.widget_program("""
+    model { var n int = 0 }
+    view {
+        col {
+            button "-" { onclick: () => { .n -= 1 } }
+            button "+" { onclick: () => { .n += 1 } }
+        }
+    }
+""")
+        self.assertEqual([f.name for f in p.functions], ["__Click0", "__Click1"])
+        self.assertIn("au3(ahost(1, 0, 0, 0), 1)", p.units[0])
+        self.assertIn("au2(ahost(1, 0, 0, 0), 1)", p.units[1])
+        self.assertIn("return ahost(52,", next(partition(p))[1])
+
+    def test_readonly_data_is_not_a_scalar(self):
+        body = """
+    msg { Save }
+    model {
+        var notes = [{ q: "Question", a: "Answer" }]
+        var ready bool = false
+    }
+    on { .Save -> { .ready = true } }
+"""
+        p = self.widget_program(body)
+        self.assertEqual(p.fields, {"ready": ("bool", "0")})
+        self.assertIn("notes", p.static_data)
+        with self.assertRaisesRegex(ValueError, "cannot assign static data field"):
+            self.widget_program(body.replace(".ready = true", '.notes = ""'))
+
     def test_mismatched_payload(self):
         from copy import deepcopy
         trees = deepcopy(self.trees)

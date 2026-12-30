@@ -21,6 +21,17 @@ fn storage_set(_: &str, _: &str) {
 }
 
 #[test]
+fn round_preserves_handle_types_and_rounds_ties_away_from_zero() {
+    let mut arena = Arena::default();
+    for (input, expected) in [(2.5, 3.0), (-2.5, -3.0), (4.49, 4.0), (-4.49, -4.0)] {
+        let original = arena.put_f(input);
+        let rounded = arena.apply(13, original, 0, 0);
+        assert_eq!(arena.f(rounded), expected);
+        assert_eq!(arena.f(original), input);
+    }
+}
+
+#[test]
 fn constants_are_canonical_across_producers() {
     let mut a = Arena::default();
     assert_eq!(a.put_s("".into()), 0);

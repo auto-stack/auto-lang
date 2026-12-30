@@ -40,6 +40,7 @@ def bindings(p, groups, backend, sources=None):
         if op < 100 { return heap(|a| a.apply(op,x,y,z)); }
         match op - 100 {""")
     exported, handlers = [], []
+    initializer = None
     for unit, group in enumerate(groups):
         for local, i in enumerate(group):
             f = p.functions[i]
@@ -55,19 +56,39 @@ def bindings(p, groups, backend, sources=None):
                 lines.append(f"{i} => {{ {read}{call(args[:len(f.params)])} }},")
             params = ", ".join(f"x{j}:{TY[t]}" for j, (_, t) in enumerate(f.params))
             args = [encode(t, f"x{j}") for j, (_, t) in enumerate(f.params)]
-            if f.handler:
+            if f.initializer:
+                initializer = call([])
+            elif f.handler:
+                require(len(f.params) <= 1, f"unsupported payload arity: {f.name}")
                 value = "(x0)" if f.params else ""
-                handlers.append(f"AppMsg::{f.name}{value} => {call(args)},")
+                expr = call(args)
+                # Keep the bound model unchanged during incomplete numeric edits.
+                if f.input_field and f.params[0][1] != "str":
+                    ty = TY[f.params[0][1]]
+                    finite = "if !x0.is_finite() { return false; }" if ty == "f64" else ""
+                    expr = (f"{{ let Ok(x0) = x0.parse::<{ty}>() else {{ return false; }}; "
+                            f"{finite} {expr} }}")
+                handlers.append(f"AppMsg::{f.name}{value} => {expr},")
             else:
                 exported.append(f"pub fn {f.name}({params}) -> {TY[f.result]} {{\n"
                                 f"invoke(|| {{ let v = {call(args)}; if heap(|a| a.failed) {{ return Default::default(); }} {decode(f.result, 'v')} }})\n}}")
     lines.append('_ => unreachable!("bad link {op}") } }')
     lines.extend(exported)
-    lines.append("impl App { fn handle(&mut self, msg: AppMsg) -> bool { invoke(|| {")
+    if initializer:
+        action = " AppMsg::__NoAction => true " if p.no_action else ""
+        lines.append("impl App { fn handle(&mut self, msg: AppMsg) -> bool { match msg {"
+                     + action + "} } fn __init_fields(&mut self) -> bool { invoke(|| {")
+    else:
+        lines.append("impl App { fn handle(&mut self, msg: AppMsg) -> bool { invoke(|| {")
+        if p.no_action:
+            handlers.append("AppMsg::__NoAction => return true,")
     initial = [encode(ty, f"self.{field}.clone()") for field, (ty, _) in p.fields.items()]
     lines.append("let fields = vec![" + ", ".join(initial) + "];")
     lines.append("heap(|a| a.model = fields);")
-    lines.append("match msg {" + "\n".join(handlers) + "};")
+    if initializer:
+        lines.append(initializer + ";")
+    else:
+        lines.append("match msg {" + "\n".join(handlers) + "};")
     lines.append("if heap(|a| a.failed) { return false; }")
     lines.append("let fields = heap(|a| std::mem::take(&mut a.model));")
     for field, (ty, i) in p.fields.items():
