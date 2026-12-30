@@ -146,6 +146,10 @@ cargo test --offline --locked -p ace-aac-gen1-conformance --features spark-integ
 
 - 六个 M7 闭包冷制备 121.99 s，总 125.230 s。Spark `spark_gen1` 编译 4.59 s、执行 5/5 7.79 s，总 12.434 s。三组 `final05-prep` 14.418 s。候选 CLI 的计数改动只在 example，`ace-facade` 的两个库及测试输入与 `facade05` 无变化。宿主入口、CLI 示例和 SDK 测试分列。
 
+**v5 自举与首败。** Gen3 编译器 1360.42 s、Boot 1413.24 s，Gen2/3 的两个 ELF 及各自 ABC 逐字节相同。分代迁移探针 12/12。Gen1 CL 250.43 s，运行 246.513448 s。
+
+- 对照已签收的 PLAN-1509 `cl-full/gen1-cl-rows.jsonl` 核 821/821 原序。752 实跑，复用 0。PASS 从 646 降至 644，named_gap 从 102 升至 104。原有四 FAIL 均为 1084（wrong-object-value-type、missing-object-key、nil-arithmetic-script、null-boxed-callee），另 69 项无配对 AV。1346 move-then-read-rejected、1086 use-after-move、1145 move-transfer-value 及 repeat-move-keeps-source-live 的阶段由 mir 前移到 verify，未改判据或状态。1089 的 borrow-mut-prefix 与 branch-forwarded-iterator 由通过改为编译拒绝。两树均在确认该回归后主动撤回 Gen2/3 语料重放（SIGTERM），固定组未执行，不签收 v5。
+
 ## 10. 待澄清事项
 
 T-01 由本案与 1535 负责人用具体声明、既有所有权合同和实际调用指令核定裸实参传 `move` 形参的消费及再用规则。原生返回 42 或 AAV 中止均不能证明合法。若现有语义不能裁决，列出最小差异交语言负责人裁定，再实施依赖该决定的路径。

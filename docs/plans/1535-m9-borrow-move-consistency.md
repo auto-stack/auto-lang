@@ -5,7 +5,7 @@ feature_name: m9-borrow-move-consistency
 author: [Codex]
 created_at: 2026-12-30
 updated_at: 2026-12-30
-plan_revision: 3
+plan_revision: 4
 priority: P1
 milestone: v0.6-M9
 depends_on: [PLAN-1532]
@@ -13,7 +13,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-ac/aac-complete-semantics, auto-ac/aac-mir-lowering]
-current_step: 4
+current_step: 2
 total_steps: 7
 ---
 
@@ -77,7 +77,7 @@ cargo test --offline --locked -p ace-aac-gen1-conformance --features spark-integ
 | 用例 | 实际判据与反控 | 验收 |
 |---|---|---|
 | V-01 | 1086 `mut-reborrow` 检查 clean，调用 `83..94` 对 `88..93` 独占、结束后回读，AAV 得 42。普通只读参数和不可变局部不能因此获写权 | AC-01 |
-| V-02 | `mut-alias-rejected` 首参 `114..119`，第二参 `121..126` 报 verify / `verify.mut-conflict`。对照两个不同绑定、可写与只读形参混用和具名重排。用同一 Auto 检查函数注入第二参缺失、已有独占、重复借用，核拒前后所有者、读者、独占和末用完全一致，解除冲突后可重试 | AC-01、AC-03 |
+| V-02 | `mut-alias-rejected` 首参 `114..119`，第二参 `121..126` 报 verify / `verify.mut-conflict`。对照两个不同绑定、可写与只读形参混用和具名重排。核 1089 生成器的可变前缀和分支转交各得 42，借用越过 yield、逃逸、缺显式转移、不可变绑定均须拒绝。用同一 Auto 检查函数注入第二参缺失、已有独占、重复借用，核拒前后所有者、读者、独占和末用完全一致，解除冲突后可重试 | AC-01、AC-03 |
 | V-03 | `s1338_move_reinit` 两代分别消费后得 12。`s1338_try_finally_cleanup` 得 20，核 try 失败、catch、finally 的 g、e、tail 清理归属。三条合法原例均核 AAV 零存活 | AC-02 |
 | V-04 | `s1338_neg_use_after_move` 的 `msg.len()` 报 verify / `mir.use-after-move 132..141`，`s1338_neg_immutable_write` 保持 verify / `verify.immutable-write 35..36`。再核分支仅一路重置仍拒、两路重置可读。补无 move 标记的拥有值赋值后再读。独立 MIR 反控须实际进入槽位检查 | AC-02、AC-03 |
 | V-05 | 在拒例前加入多字节注释，核模块和字节位置随动。合法后改错再恢复，核无旧事实冒用。降低检查预算至确实耗尽，未知及耗尽不获授权。验证 1536 可取得改写前节点及映回位置 | AC-03 |
@@ -98,9 +98,9 @@ cargo test --offline --locked -p ace-aac-gen1-conformance --features spark-integ
 r1 获确认后从含 1532 的最新 `master` 建 `~/autostack/.wt/lang-1535/auto-lang`、`plan-1535-dev`。登记 §6 的 P 和依赖，主检出只做簿记。各步按 §6 同号用例执行，在 §9 记实。
 
 - [x] T-01 work · 核基线、依赖和 SDK，建 §6 驱动，复现 V-01～04、06 旧结果，锁原文和预期，AC-01～03。
-- [x] T-02 work · 接 T-01，在 binding.at、typecheck.at、resources.at 和 core_hir.at 落实整次调用检查和写权限，核 V-01、02、06，AC-01。
+- [ ] T-02 work · 接 T-01，在 binding.at、typecheck.at、resources.at 和 core_hir.at 落实整次调用检查和写权限，核 V-01、02、06，AC-01。
 - [x] T-03 work · 接 T-02，在 lower_base.at、verify_base.at 补代次、清理和拒绝定位，核 V-03、04、06，AC-02。
-- [x] T-04 work · 接 T-02、03，在 semantic_driver.at 两路接入并交出 §5 的捕获入口，核 V-01～05，AC-01～03。
+- [ ] T-04 work · 接 T-02、03，在 semantic_driver.at 两路接入并交出 §5 的捕获入口，核 V-01～05，AC-01～03。
 - [ ] T-05 work · 接 T-04，重建候选跑 §6，提交用例与实现，记录交件和剩余边界，AC-01～03。
 - [ ] T-06 review · 接 T-05，停写独审冻结提交及证据，问题回原树修复再审，AC-04。
 - [ ] T-07 merge · 接 T-06，按 AC-05 复验、合回、更新规范和路线，归档后核对清理实况并结清。
@@ -170,6 +170,11 @@ r1 获确认后从含 1532 的最新 `master` 建 `~/autostack/.wt/lang-1535/aut
 - Gen2 B4 重新实跑及校验 14.659/0.077 s，报告 SHA-256 `f8a401d76c26d6e52da3335f72558102a56877e0ba849a2f89a6d0d02d6e192e`，三阶段通过，错误放行、最大存活、RACE 调用和 project.rs 调用均为零。
 
 **T-05 · 覆盖复核。** Gen2 记录 178 份 CLI 收据，check 29 合 / 38 拒、run 33 合 / 40 拒、build 38 拒，含独立编辑与恢复，另有正向原生 16 例。六个 M7 闭包重制总 126.996 s。Spark 编译 4.75 s，`spark_gen1` 5/5 7.78 s、`spec_param_hir` 4/4 1.43 s，总 14.012 s。四组 `final05-prep` 18.627 s。
+
+**v5 自举与首败。** Gen3 编译器 1363.31 s、Boot 1415.17 s，Gen2/3 的两个 ELF 及各自 ABC 逐字节相同。分代迁移探针 12/12。Gen1 CL 251.60 s，运行 247.671149 s。
+
+- 对照已签收的 PLAN-1509 `cl-full/gen1-cl-rows.jsonl` 核 821/821 原序。752 实跑，复用 0。PASS 从 646 降至 644，named_gap 从 102 升至 104。原有四 FAIL 均为 1084（wrong-object-value-type、missing-object-key、nil-arithmetic-script、null-boxed-callee），另 69 项无配对 AV。1346 move-then-read-rejected、1086 use-after-move、1145 move-transfer-value 及 repeat-move-keeps-source-live 的阶段由 mir 前移到 verify，未改判据或状态。1089 的 borrow-mut-prefix 与 branch-forwarded-iterator 由通过改为编译拒绝。两树均在确认该回归后主动撤回 Gen2/3 语料重放（SIGTERM），固定组未执行，不签收 v5。
+- r4 重开 T-02、04。`$P/iter-base`、`iter-controls` 直跑 Gen2 SDK。前者可变前缀误进同步多参改写，`verify.resource-unknown 235..255`。分支转交的迭代器实参 move 在生成器改写中丢失，run 报 `verify.ownership-required 304..309`。在资源模块划清写回责任，由 `aac/semantics/desugar_gen.at` 处理生成器，原绑定仍须检查。保留原 CL 分母、状态门及拒绝对照。
 
 ## 10. 待澄清事项
 
