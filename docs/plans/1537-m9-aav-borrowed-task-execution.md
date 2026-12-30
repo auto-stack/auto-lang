@@ -13,7 +13,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-av/language-parity]
-current_step: 1
+current_step: 4
 total_steps: 7
 ---
 
@@ -91,9 +91,9 @@ cargo t ace-av ace-spark-av
 确认后自 Spark 已验 `master` 建 `~/autostack/.wt/lang-1537/auto-lang`、`plan-1537-dev`。登记 `P="$HOME/autostack/plan-artifacts/plan-1537"` 归属、用途与在途状态。每步独立记录命令、结果和证据。
 
 - [x] T-01 · work · 接 1532。核 460 对照、首拒指令及生产归属，V-01 / AC-01。若源不再产生合法 ABC，按 §10 分流。
-- [ ] T-02 · work · 接 T-01。在 `abc_decode.at` 及新增重放入口核必需指令准入与负控，V-01/02 / AC-01。
-- [ ] T-03 · work · 接 T-02。接入 `exec.at` 的受检等待、恢复与结果移交，V-03 / AC-02。
-- [ ] T-04 · work · 接 T-03。核 `value.at` 清理、受限执行与真实调度差分，V-04/05 / AC-02/03。
+- [x] T-02 · work · 接 T-01。在 `abc_decode.at` 及新增重放入口核必需指令准入与负控，V-01/02 / AC-01。
+- [x] T-03 · work · 接 T-02。接入 `exec.at` 的受检等待、恢复与结果移交，V-03 / AC-02。
+- [x] T-04 · work · 接 T-03。核 `value.at` 清理、受限执行与真实调度差分，V-04/05 / AC-02/03。
 - [ ] T-05 · work · 接 T-04。执行 §6 全部适用命令，列出实跑、排除和首次失败，冻结提交及 ABC 交件，AC-01～03。
 - [ ] T-06 · review · 接 T-05。独立重放并提交 `docs/reviews/plan-1537.md`，AC-04。
 - [ ] T-07 · merge · 接 T-06 通过。核候选、合入、向 1539 给出版本与制备方式、归档和清理，AC-05。
@@ -108,6 +108,14 @@ cargo t ace-av ace-spark-av
 
 - V-01 · 460 原文 SHA-256 `95c4063ae43ed6c648431befafc67229a2e47c4495790389fe1ee780a1302839`，SDK mir 0.134505 s，ABC 794 B SHA-256 `ecd40164fc30f0682dc59394898d7873fbeadb3ed68eff72c0b37d5631c02ba3`。旧 AAV 0.007911 s，退出 3 / abc.decode.opcode，0 步、零存活。Rust 探针制备 1.510 s，verify_abc_bytes 和 execute_sched 0.008 s，33 步 42，挂起、唤醒、文本分配各 1，存活 0。源 n 是 i32，Move 捕获。SchedFuture 0x54 在 285，await 303，sleep 377。解码修正后确实执行到第 11 步才报 av.trap.unsupported。
 - `54aee24328` Rust 对照，test 制备 `cargo test --offline --locked -p ace-av --test m7_aav_core_diff --test m7_aav_full_diff --no-run` 41.206 s，增量 2.283 s。运行各 test 二进制筛选 `m9_1537_` 命名项，`M7_AAV_BIN=$P/prep/task1/aav`。实物 ABC（`M9_1537_ABC=$P/baseline/460.abc`）与源码重降两条路径各通过 2/2。正常及 CT 0.027/0.088 s，非法操作数 0.023/0.066 s，均含启动清理，未分开计时。这是中间版本的定向结果，待冻结复验。
+
+**V-01～05 · 工作候选 `185d7408d5261506d7a3e088ef3b32fd26dee74f`。** Rust 对照 `54aee24328`。按 §6 显式制备，专树 runtime-dev 1.118 s、prepare_m7_aav 与 av-worker 编译 29.875 s、`target/debug/examples/prepare_m7_aav "$P/prep/aav"` 9.70 s（364 单元，2,049,840 B）。AAV SHA-256 `a2c32e87ffc2804d755f6f489c473bc6ed315286d617e69ee57d413e8d4264e6`。以 1510 签收四项未改工具、专树 runtime-dev 和新 AAV 独立重装 `$P/sdk-02`，制备和验证 0.517/0.115 s，SDK `9763cb370cafedad68adc82ac4961d3a55c1eb6582d9c7c0d52116a3a18a89b4`。
+
+- `M7_AAV_BIN=$P/prep/aav/aav`，§6 replay.py 的 `--abc "$P/baseline/460.abc" --out "$P/replay-02"` 通过 45/45、零排除，墙钟 1.910 s 含包装，发现 0.005857 s，脚本主体合计 1.805580 s，清理含在各项。原始 ABC 在新包 CLI 与直跑一致。保留捕获第 11 步，13 挂起，14 开始任务，15 计时，16 恢复，19 发布并释放，20 唤醒且同一步取值 42，21 关闭，存活均 0。两个任务逆序等待时虚拟时钟 3→28。四阶段耗尽、任务失败和恢复、strict CT 和默认轨均符合预期。只覆盖延迟启动的无参标量任务，首次 await 先挂起，结果已发布的恢复轮次不重复挂起。
+- §6 原 core/full 差分合计 2.657 s，执行 9/9（1.30 s）和 11/11（1.07 s），无排除，未拆其余阶段。`scripts/aace-module-dependencies.py --check --check-m8-isolation` 3.960 s 退出 0。Rust 格式及 git diff --check 通过。固定组、独立复审与合入仍待核。
+- 各例秒数（含子进程，首次 43 例版本 1.58 s 另存）。unknown 0.006753、future.src 0.008449、future.dst 0.008284、wait.src 0.008367、wait.dst 0.008231、sleep.src 0.008491、future.not-closure 0.008744、future.not-int 0.008839、wait.not-int 0.009053、wait.not-port 0.008886、wait.dst-not-int 0.005453、sleep.type 0.009011、closure.borrow 0.009144、closure.capture-type 0.009077、closure.field 0.005690、closure.callee 0.008518、dead.sleep 0.005396、future.short 0.005727、wait.short 0.005819、sleep.short 0.004126、data.valid 0.003629、data.84 0.002112、data.71 0.003219、data.70 0.002015、original 0.287113、complete 0.007889、missing-wake 0.000006、duplicate-release 0.000004、edited 0.290842、edit 0.018744、without-timer 0.240811、immediate-return 0.007487、unstarted 0.278582、never-polled 0.011345、reverse-waits 0.314635、reverse-timers 0.018089、negative-delay 0.012867、exhaust-retain 0.011073、exhaust-park 0.011378、exhaust-sleep 0.007475、exhaust-publish 0.012421、task-error 0.012146、cte 0.006414、recover 0.012368、race 0.073282。
+
+固定组平台分工按 [PLAN-1394 SD-01](../specs/auto-test-case/fixed-regression-baseline-and-ownership.md#L137)。`cargo t --list` 0.256 s 和 `cargo t ace-av ace-spark-av --select-only` 0.110 s 均退出 0，未执行用例。`cargo t ace-av ace-spark-av --prepare-only --debug-tools --out "$P/union01-prep"` 128.221 s 后退出 2，0 执行。两份归档已编，trace-runtime 构建 0.14 s 成功，Spark 产出 libace_trace_runtime.a，[工具清单](../../scripts/test-governance/toolchains.json#L128) 仍要求 Windows ace_trace_runtime.lib，且 av-providers 仅在 Windows 提供。保留原失败，禁止造同名文件。按既有 `mixed_split_required` 分类分列 Spark 固定组、同源调度和库级对照，Windows 专项留原平台，通用组不记 PASS。
 
 ## 10. 待澄清事项
 
