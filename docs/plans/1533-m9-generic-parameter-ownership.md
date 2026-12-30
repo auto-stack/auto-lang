@@ -13,7 +13,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-ac/aac-instantiation-and-cte, auto-ac/aac-complete-semantics]
-current_step: 3
+current_step: 4
 total_steps: 7
 ---
 
@@ -94,7 +94,7 @@ cargo test --offline --locked -p ace-aac-gen1-conformance --features spark-integ
 - [x] T-01 work · 接 1532。核基面、1528 冻结输入和工具，按 §6 复现 V-01/02 的改前差异并核 §10，AC-01。
 - [x] T-02 work · 接 T-01。在 `tests/m9/product/1533/` 新增 `replay.py` 及所需专测，贯通展开、重解析、工作表与实际 ABC，验证 V-01/05 能检错，AC-01/02。
 - [x] T-03 work · 接 T-02。修正 `aac/semantics/instances/instances_expand.at` 的 `concrete_fn_text` 和必要的同目录判定，复验 V-01/03/04，AC-01。
-- [ ] T-04 work · 接 T-03。补齐 V-02/05 编辑、恢复、同源对照与跨层交接，核 D-1528-01，AC-02。
+- [x] T-04 work · 接 T-03。补齐 V-02/05 编辑、恢复、同源对照与跨层交接，核 D-1528-01，AC-02。
 - [ ] T-05 work · 接 T-04。实跑 §6 及共同门禁，提交并冻结，§9 记录逐项结果和限制，AC-01/02。
 - [ ] T-06 review · 接 T-05。停写，在原树独立复核 AC-03，核定规范影响与交接版本。
 - [ ] T-07 merge · 接 T-06。按共同门禁完成 AC-04，交 1534、1538，归档并经守卫清理专树和材料，核终态。
@@ -124,6 +124,10 @@ cargo test --offline --locked -p ace-aac-gen1-conformance --features spark-integ
 - 两树再同步 `e0aca3a19ffa19bf4c265d8c4d051a31bcaf00f2`，仅加 1535 两个资源用例的 CLI 原生验证并核与 B4 同一 ABC。三代制备的源码、锁和工具输入相同。
 
 **联合验收一。** 本树同级双模式 `pair04/{debug,release}` 冷备 42.734/78.567 s。各树分别用本案工具制备，CLI SHA-256 `31257a9d33f1713406aa4bcf765657198f4d2876952d349a1b2141f26be8fbe9`、AAV `960613f0b71a5041a8e2bee0435e3af893e661f3bb2da8e975b599847dba0136` 与 1535 一致。CLI 和 AAV 制备器构建 7.548 s、AAV 制备 10.420 s，CLI 单测 2/2 总 4.862 s，模块及隔离 3.809 s。显式探针构建 3.116 s、Auto 闭包 41.178 s、rustc 30.613 s。debug SDK 组包 0.664 s、校验 0.134 s，joint-01-replay 43/43，5.228289 s，整命令 5.314 s。此次已核展开前绑定和重解析形参 AST，后者的绑定表仍需直接观测。
+
+**T-04 · 同源交接。** `f893d237ecf510202eb664220e62711fa83dc8b4` 仅补测试。探针在真实 bind_source 成功处记录 uses，核重解析原文和 AST 一致，逐形参追到声明，mixed-shadow 同名局部另核。五个反控含交换同名绑定的目标。1535 树同步同一提交，产品代码和自举输入相对 `d53e7bc8d8` 不变。更新探针 cargo 构建、生成、rustc 编译 3.024/41.287/30.563 s，`$P/trace05/trace/probe` SHA-256 `43da28a0a0ec787feaba4a00e54b60926e463e3026a261bd1b2525652df6bbdf`。debug 重放 43/43 及五反控，总 5.011 s。
+
+- 自举 `$P/v4/m7-c1`，Gen1 release 105.97 s，Gen2 Compiler/Boot 289.86/297.21 s。新制备的静态 Gen2 SHA-256 `b4685fdcda9083350b7a39569c828f71bae3bf2ee56cb1fed800963dfff94260` 与 1535 同字节。SDK `$P/gen2-04/sdk` 组装/校验 0.526/0.119 s，清单 SHA-256 `4fe912a2f8b73b9429ed1213ea878f01ffb4a36483543b1b74c19343489d863c`。用新探针及此 SDK，43/43（31 CLI、12 拒绝）和五反控，4.638397 s，整命令 4.716 s。D-1528-01 保留至合入。
 
 ## 10. 待澄清事项
 
