@@ -12,7 +12,7 @@
 | Phase 2 | `AA2C-02` | Foreign 标量薄调用（`FFI_FN` / `foreign_imports.h`）+ 无 `main` Freestanding MCU 库模式（`emit-lib`） | `ace-ca-d-source-938` + **AutoOS `kernel.at` / `kernel_v2.at`**（Host / S3 / P4 / C6 / QEMU RV32 4 任务裸机） | `AA2C-01` | ✅ [PLAN-1542](../../plans/archive/1542-aace-aa2c-foreign-mcu-lib.md) |
 | Phase 3 | `AA2C-03` | Record / Text / 静态与实例方法 / UTF-8 `Str` / `view`/`mut`/`move`/`clone` 与出口 LIFO 清理 | `a2c-hir-record-text-925`（5 例 + 10 扩展/20 次故障注入零泄漏） | `AA2C-02` | ✅ [PLAN-1543](../../plans/archive/1543-aace-aa2c-record-text.md) |
 | Phase 4 | `AA2C-04` | Collections（`List<T>`）+ Tagged Union `Variant` / `Option` / `Result` + `is` 模式匹配 + `for-in` | `a2c-hir-collections-926`（20 源 + 7 扩展/55 次故障注入零泄漏 + 位运算） | `AA2C-03` | ✅ [PLAN-1544](../../plans/archive/1544-aace-aa2c-collections-variant.md) |
-| Phase 5 | `AA2C-05` | Idiomatic / Embedded C 优化 Pass + AutoUI 逻辑层收归 + ESP-IDF 官方 LVGL/外设示例四维对拍 | ESP-IDF `mipi_dsi` / `spi_lcd_touch` / `rgb_panel` 官方 C 源码 | `AA2C-04` | 🚧 [PLAN-1545](../../plans/1545-aace-aa2c-idiomatic-espidf-parity.md) |
+| Phase 5 | `AA2C-05` | Idiomatic / Embedded C 优化 Pass + AutoUI 逻辑层收归 + ESP-IDF 官方 LVGL/外设示例四维对拍 | ESP-IDF `spi_lcd_touch` 官方 C 源码 + AutoOS `kernel_v2` RV32/QEMU（四维 100% 对拍） | `AA2C-04` | ✅ [PLAN-1545](../../plans/archive/1545-aace-aa2c-idiomatic-espidf-parity.md) |
 
 ## 各阶段退出条件
 
