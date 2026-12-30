@@ -20,8 +20,6 @@ use app.instances_core.collect_type_decls
 use app.instances_core.concrete_application_name
 use app.instances_core.concrete_name
 use app.instances_core.concrete_type_spelling
-use app.instances_core.resolve_type_code
-use app.instances_core.ty_record_base
 use app.instances_core.decl_kind
 use app.instances_core.decl_name_token
 use app.instances_core.hex_text
@@ -232,7 +230,7 @@ fn concretize_annotation(pg List<int>, ast List<List<int>>, links List<List<int>
     return 0
 }
 
-fn concrete_fn_text(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, tpls List<List<int>>, decl_order List<List<int>>, decl_names List<List<int>>, tpl int, values List<List<int>>, constant_uses List<List<int>>, tts List<List<int>>, dir List<List<int>>, rec_dir List<List<int>>, rec_args List<List<int>>, rec_arena List<List<int>>, fuel List<int>, deadline i64) Str {
+fn concrete_fn_text(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, tpls List<List<int>>, decl_order List<List<int>>, decl_names List<List<int>>, tpl int, values List<List<int>>, constant_uses List<List<int>>, tts List<List<int>>, rec_dir List<List<int>>, rec_arena List<List<int>>, fuel List<int>, deadline i64) Str {
     let fn_row = paged_get(tpls, tpl * tpl_stride())
     let sig_start = paged_get(tpls, tpl * tpl_stride() + 3)
     let sig_end = paged_get(tpls, tpl * tpl_stride() + 4)
@@ -262,6 +260,11 @@ fn concrete_fn_text(pg List<int>, ast List<List<int>>, links List<List<int>>, sr
         let inserted = insert_edit(edits, start_of(ast, name), end_of(ast, name), ofs, bytes.len(), fuel, deadline)
         if (inserted != 0) { return "" }
     }
+    // Substitute only the annotation. The original mode belongs to this
+    // parameter, not its concrete type. In particular an unmarked record is
+    // a view, even when a bound use needs a value at a return or constructor
+    // boundary. Lowering materializes that use after binding. A source move
+    // parameter already carries its own token in the unchanged prefix.
     var slots = call_parameter_slots(pg, ast, links, paged_get(sig, 0))
     var slot = 0
     for (slot < paged_len(slots)) {
@@ -270,25 +273,6 @@ fn concrete_fn_text(pg List<int>, ast List<List<int>>, links List<List<int>>, sr
         if (ann >= 0) {
             let status = concretize_annotation(pg, ast, links, src, tpls, decl_order, decl_names, tpl, values, ann, edits, arena, rec_dir, rec_arena, fuel, deadline)
             if (status != 0) { return "" }
-            // A parameter bound to a record instance is an owning parameter:
-            // the lowered view slot would fail the MIR admission when the
-            // value is returned or moved into a field.
-            let lane = resolve_type_code(pg, ast, links, src, dir, ann, tpls, tpl_stride(), tpl, decl_order, decl_names, values, rec_dir, rec_args, rec_arena, 0, fuel, deadline)
-            if (lane == -100) { return "" }
-            if (lane >= ty_record_base()) {
-                let pname = child_with_role(pg, ast, links, paged_get(slots, slot), "name")
-                if (pname >= 0) {
-                    let ofs = paged_len(arena)
-                    let bytes = utf8_bytes("move ")
-                    var b = 0
-                    for (b < bytes.len()) {
-                        paged_push(arena, bytes.get(b))
-                        b = b + 1
-                    }
-                    let inserted = insert_edit(edits, start_of(ast, pname), start_of(ast, pname), ofs, bytes.len(), fuel, deadline)
-                    if (inserted != 0) { return "" }
-                }
-            }
         }
         slot = slot + 1
     }
@@ -760,7 +744,7 @@ pub fn run_instance_pass(pg List<int>, ast List<List<int>>, links List<List<int>
         if (first < 0) { return instance_arity() }
         var values = paged_new()
         demand_values_into(demands, first, values)
-        let text = concrete_fn_text(pg, ast, links, src, tpls, decl_order, decl_names, tpl, values, constant_uses, tts, tdecls, rec_dir, rec_args, rec_arena, fuel, deadline)
+        let text = concrete_fn_text(pg, ast, links, src, tpls, decl_order, decl_names, tpl, values, constant_uses, tts, rec_dir, rec_arena, fuel, deadline)
         if (text.len() == 0) { return instance_arity() }
         let ofs = paged_len(inst_texts)
         let bytes = utf8_bytes(text)

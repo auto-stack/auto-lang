@@ -1,0 +1,137 @@
+"""Single-file Auto programs for the two parameter modes and the edit sequence."""
+from dataclasses import dataclass
+from hashlib import sha256
+from pathlib import Path
+
+LANGUAGE = Path(__file__).resolve().parents[4] / "crates/auto-lang/test/cases/language"
+RECORDS = "15_generics/record-templates.case.ad"
+METHODS = "15_generics/spec-methods.case.ad"
+BORROWS = "12_ownership/borrows-moves.case.ad"
+ARRAYS = "07_collections/array-type-syntax.case.ad"
+
+MINIMAL = """type A { n int
+ fn value() int { return .n } }
+fn get<T>(a T) int { return a.value() }
+fn main() int { let a = A { n: 42 }
+ let x = get(a)
+ return get(a) }
+"""
+
+
+@dataclass(frozen=True)
+class Case:
+    name: str
+    source: str
+    expected: int | str
+    params: tuple[tuple[str, bool], ...] = ()
+
+
+def require(ok, message):
+    if not ok:
+        raise AssertionError(message)
+
+
+def fixture(path, key):
+    text = (LANGUAGE / path).read_bytes()
+    marker = f'id: "av.parity.{key}"'.encode()
+    require(text.count(marker) == 1, key)
+    body = text.split(marker)[1].split(b"## Case:")[0]
+    source = body.split(b'```auto\n')[1].split(b'```')[0]
+    require(source.endswith(b"\n"), key)
+    return source.decode("utf-8")
+
+
+def modes():
+    for kind in ("generic", "concrete"):
+        for mode in ("unmarked", "move"):
+            for calls in (1, 2):
+                generic, move = kind == "generic", mode == "move"
+                decl = "get<T>(a T)" if generic else "get(a A)"
+                if move:
+                    decl = decl.replace("(a ", "(move a ")
+                src = MINIMAL.replace("get<T>(a T)", decl)
+                if calls == 1:
+                    src = src.replace(" let x = get(a)\n", "")
+                yield Case(f"{kind}-{mode}-{calls}", src,
+                           "verify.ownership-required" if move else 42,
+                           (("a", move),) if generic else ())
+
+
+def edits():
+    base = fixture(RECORDS, "1364.multi-bound-alternating-instances")
+    require(sha256(base.encode()).hexdigest() ==
+            "b06a09cbee3de21eddf2760f2fa9f4173161a8677f54024859fdae2104bc394e",
+            "1364 bytes changed")
+    yield Case("base", base, 42)
+    yield Case("shift", base.replace("    let x", "\n    let x"), 42)
+    yield Case("body", base.replace("b.second()", "b.second() + 1"), 0)
+    yield Case("signature", base.replace("b U)", "b U, pad int)")
+               .replace("choose(a, b)", "choose(a, b, 0)")
+               .replace("choose(b, a)", "choose(b, a, 0)"), 42)
+    missing = base.replace("type Beta as First, Second", "type Beta as Second")
+    yield Case("missing", missing, "source.instances-bound")
+    restored = missing.replace("type Beta as Second", "type Beta as First, Second")
+    require(restored == base, "restore failed")
+    yield Case("restore", restored, 42)
+    yield Case("plain", "fn main() int { return 42 }\n", 42)
+
+
+def boundaries():
+    base = next(edits()).source
+    for pair, value in (("a, b", 42), ("b, a", 43)):
+        src = base.split("    let x")[0] + f"    return choose({pair})\n}}\n"
+        yield Case(f"isolated-{value}", src, value)
+    for name in ("local-generic-alias-explicit", "generic-record-nested-from-parameter",
+                 "generic-record-owner"):
+        yield Case(name, fixture(RECORDS, "1088." + name), 42)
+    for name, value in (("owned-text-instance", 4), ("typed-list-instance", 42),
+                        ("generic-enum-owned-payload", 4)):
+        yield Case(name, fixture(METHODS, "1088." + name), value)
+    src = fixture(RECORDS, "1088.local-generic-alias-explicit")
+    yield Case("retained-copy", src.replace("value: 42", "value: 21")
+               .replace("return b.value", "return v.value + b.value"), 42)
+    yield Case("nominal-param", """type A { n int }
+fn same<T>(a A, x T) int { return a.n + x }
+fn main() int { let a = A { n: 40 }
+    let n = same(a, 1)
+    return same(a, 2) }
+""", 42, (("a", False), ("x", False)))
+    for reverse, shadow in ((False, False), (True, False), (False, True)):
+        names = (("a", False), ("b", True))
+        if reverse:
+            names = names[::-1]
+        decl = "move b T, a T" if reverse else "a T, move b T"
+        args = "y.move, x" if reverse else "x, y.move"
+        body = "return a.tags.len() + b.tags.len()"
+        if shadow:
+            body = """let n = a.tags.len()
+    if n == 2 { let a = b.tags.len(); return n + a }
+    return 0"""
+        source = f"""type Res {{ tags []int }}
+fn both<T>({decl}) int {{
+    {body}
+}}
+fn main() int {{
+    let x = Res {{ tags: [1, 2] }}
+    let y = Res {{ tags: [3] }}
+    let n = both<Res>({args})
+    return n + x.tags.len()
+}}
+"""
+        name = "mixed-shadow" if shadow else "mixed-reverse" if reverse else "mixed"
+        yield Case(name, source, 5, names)
+
+
+def transfers():
+    for path, name, result in (
+        (BORROWS, "1145.move-transfer-value", "mir.ownership-required"),
+        (BORROWS, "1145.repeat-move-keeps-source-live", "mir.ownership-required"),
+        (ARRAYS, "1346.move-resource-record-ok", 2),
+        (ARRAYS, "1346.move-then-read-rejected", "mir.use-after-move"),
+    ):
+        src = fixture(path, name)
+        yield Case(name, src, result)
+        fn, arg, ty = ("sink", "r", "Res") if path == ARRAYS else ("consume", "b", "Boxed")
+        generic = src.replace(f"{fn}(move {arg} {ty})", f"{fn}<T>(move {arg} T)")
+        generic = generic.replace(f"{fn}({arg}.move)", f"{fn}<{ty}>({arg}.move)")
+        yield Case(name + "-generic", generic, result, ((arg, True),))
