@@ -1,0 +1,133 @@
+// AA2C Driver: pure Auto CLI for the AACE C11 transpiler (PLAN-1541 / AA2C-01).
+//
+// Usage:
+//   aa2c emit <hir-file> <out-dir>
+//   aa2c check <hir-file>
+//   aa2c version
+//
+// Environment fallback (when invoked without positional args):
+//   AA2C_CMD=emit|check|version, AA2C_INPUT=<hir-file>, AA2C_OUT_DIR=<out-dir>
+
+use app.project_emit.check_hir_file
+use app.project_emit.emit_c_fileset_from_file
+use std.bytes.decode_utf8
+use std.env.get
+use std.file.exists
+use std.process.args
+
+fn is_ok_status(res Str) bool {
+    if (res.len() < 3) { return false }
+    if (res.char_at(0).to_codepoint() != 79) { return false }
+    if (res.char_at(1).to_codepoint() != 75) { return false }
+    if (res.char_at(2).to_codepoint() != 32) { return false }
+    return true
+}
+
+fn read_full_argv() List<Str> {
+    var out = List<Str>.new()
+    let reg = mem_alloc(65536)
+    if (reg < 0) { return out }
+    let n = proc_cmdline_fill_bytes(reg, 65536, 0)
+    if (n <= 0 || n >= 65536) {
+        let _free = mem_free(reg)
+        if (n == -10) { return args() }
+        return out
+    }
+    var pos = 0
+    for (pos < n) {
+        var bs = List<int>.new()
+        for (pos < n) {
+            let b = mem_read_u8(reg, pos)
+            pos = pos + 1
+            if (b == 0) { break }
+            bs.push(b)
+        }
+        let dec = decode_utf8(bs)
+        is dec {
+            Some(s) -> { out.push(s.move) }
+            None -> {
+                let _bad = mem_free(reg)
+                return List<Str>.new()
+            }
+        }
+    }
+    let _done = mem_free(reg)
+    return out
+}
+
+fn run_emit(in_path Str, out_dir Str) int {
+    if (in_path.len() == 0 || out_dir.len() == 0) {
+        eprint("AA2C_REJECT:USAGE:expected `aa2c emit <hir-file> <out-dir>`")
+        return 2
+    }
+    if (!exists(in_path.clone())) {
+        eprint("AA2C_REJECT:IO_MISSING:input file not found: " + in_path)
+        return 2
+    }
+    let res = emit_c_fileset_from_file(in_path, out_dir)
+    if (is_ok_status(res.clone())) {
+        print(res)
+        return 0
+    }
+    eprint(res)
+    return 1
+}
+
+fn run_check(in_path Str) int {
+    if (in_path.len() == 0) {
+        eprint("AA2C_REJECT:USAGE:expected `aa2c check <hir-file>`")
+        return 2
+    }
+    if (!exists(in_path.clone())) {
+        eprint("AA2C_REJECT:IO_MISSING:input file not found: " + in_path)
+        return 2
+    }
+    let res = check_hir_file(in_path)
+    if (is_ok_status(res.clone())) {
+        print(res)
+        return 0
+    }
+    eprint(res)
+    return 1
+}
+
+fn main() int {
+    let argv = read_full_argv()
+    if (argv.len() == 0) {
+        eprint("AA2C_REJECT:USAGE:missing, oversized or invalid argv")
+        return 2
+    }
+    var cmd = ""
+    var arg1 = ""
+    var arg2 = ""
+    var idx = 0
+    for (argv.len() > 0) {
+        let tok = argv.remove(0)
+        if (idx == 1) { cmd = tok } else {
+            if (idx == 2) { arg1 = tok } else {
+                if (idx == 3) { arg2 = tok }
+            }
+        }
+        idx = idx + 1
+    }
+
+    if (cmd.len() == 0) {
+        cmd = get("AA2C_CMD")
+        arg1 = get("AA2C_INPUT")
+        arg2 = get("AA2C_OUT_DIR")
+    }
+
+    if (cmd == "version" || cmd == "--version") {
+        print("aa2c/1 pure-auto-scalar")
+        return 0
+    }
+    if (cmd == "emit") {
+        return run_emit(arg1, arg2)
+    }
+    if (cmd == "check") {
+        return run_check(arg1)
+    }
+
+    eprint("AA2C_REJECT:USAGE:unknown command `" + cmd + "` (expected emit|check|version)")
+    return 2
+}

@@ -1,0 +1,388 @@
+// AA2C Core: Deterministic C11 fileset generator (`a2x_c_runtime.h`, `generated.c`, `main.c`, `manifest.json`).
+// Pure Auto implementation (PLAN-1541 / AA2C-01).
+//
+// Two-pass fail-closed architecture:
+//   - Pass 1 parses, validates Checked HIR structure AND verifies every type/def/body is
+//     within the admitted Phase 1 scalar subset BEFORE creating `<out-dir>` or writing a single byte.
+//   - Pass 2 collects deterministic C prototypes + function definitions, then writes the
+//     complete fileset with SHA-256 hashes in `manifest.json` (`auto.a2x.c.aa2c.fileset/1`).
+
+use app.c_emit.c_fn_name_for_def
+use app.c_emit.emit_c_function
+use app.c_emit.validate_scalar_body
+use app.c_emit.validate_scalar_top_level
+use app.c_runtime.emit_c_runtime_h
+use app.c_runtime.emit_main_c
+use app.hir_input.dk_intrinsic
+use app.hir_input.fast_sha256_finalize_hex
+use app.hir_input.fast_sha256_new
+use app.hir_input.fast_sha256_update
+use app.hir_input.parse_and_validate_file
+use app.hir_input.parse_pass2_line
+use app.hir_input.reset_body_scratch
+use app.hir_input.strtab_get
+use std.bytes.byte_of
+use std.bytes.utf8_len
+use std.conv.from_int
+use std.file.create_dir
+use std.file.is_dir
+use std.sysplat_lnx.OPEN_CREATE
+use std.sysplat_lnx.OPEN_READ
+use std.sysplat_lnx.OPEN_TRUNCATE
+use std.sysplat_lnx.OPEN_WRITE
+use std.sysplat_lnx.buf_alloc
+use std.sysplat_lnx.buf_free
+use std.sysplat_lnx.pf_close
+use std.sysplat_lnx.pf_open
+use std.sysplat_lnx.pf_read_some
+use std.sysplat_lnx.pf_write_some
+
+fn ensure_dir(path Str) int {
+    if (is_dir(path.clone())) { return 0 }
+    return create_dir(path)
+}
+
+fn flush_reg_bytes(h int, reg int, len int) int {
+    var off = 0
+    for (off < len) {
+        let w = pf_write_some(h, reg, off, len - off)
+        if (w <= 0) { return -1 }
+        off = off + w
+    }
+    return 0
+}
+
+fn write_str_all(h int, reg int, s Str) int {
+    let n = s.len()
+    if (n <= 0) { return 0 }
+    var base = 0
+    for (base < n) {
+        var stop = base + 128
+        if (stop > n) { stop = n }
+        let seg = s.slice(base, stop).to(Str)
+        let slen = seg.len()
+        var pos = 0
+        var i = 0
+        for (i < slen) {
+            let cp = seg.char_at(i).to_codepoint()
+            if (cp < 128) {
+                let _w = mem_write_u8(reg, pos, cp)
+                pos = pos + 1
+            } else {
+                let bl = utf8_len(cp)
+                var k = 0
+                for (k < bl) {
+                    let _w = mem_write_u8(reg, pos, byte_of(cp, k))
+                    pos = pos + 1
+                    k = k + 1
+                }
+            }
+            i = i + 1
+        }
+        if (pos > 0) {
+            if (flush_reg_bytes(h, reg, pos) != 0) { return -1 }
+        }
+        base = stop
+    }
+    return 0
+}
+
+fn write_checked(path Str, content Str) int {
+    let _tb = transfer_begin(1073741824)
+    let h = pf_open(path, OPEN_WRITE() + OPEN_CREATE() + OPEN_TRUNCATE())
+    if (h <= 0) {
+        let _te0 = transfer_end()
+        return -1
+    }
+    let reg = buf_alloc(2048)
+    if (reg < 0) {
+        let _c0 = pf_close(h)
+        let _te1 = transfer_end()
+        return -1
+    }
+    let rc = write_str_all(h, reg, content)
+    let _bf = buf_free(reg)
+    let c = pf_close(h)
+    let _te = transfer_end()
+    if (rc != 0 || c < 0) { return -1 }
+    return 0
+}
+
+fn sha256_str(s Str) Str {
+    var st = fast_sha256_new()
+    var chunk = List<int>.new()
+    let n = s.len()
+    var i = 0
+    for (i < n) {
+        let cp = s.char_at(i).to_codepoint()
+        if (cp < 128) {
+            chunk.push(cp)
+        } else {
+            let bl = utf8_len(cp)
+            var k = 0
+            for (k < bl) {
+                chunk.push(byte_of(cp, k))
+                k = k + 1
+            }
+        }
+        if (chunk.len() >= 1024) {
+            let _u = fast_sha256_update(st, chunk)
+            chunk.clear()
+        }
+        i = i + 1
+    }
+    if (chunk.len() > 0) {
+        let _u2 = fast_sha256_update(st, chunk)
+    }
+    return fast_sha256_finalize_hex(st)
+}
+
+fn join_str_list(parts List<Str>) Str {
+    var out = ""
+    for (parts.len() > 0) {
+        out = out + parts.remove(0)
+    }
+    return out
+}
+
+fn collect_c_bodies(
+    in_path Str,
+    hdr List<int>,
+    types List<int>,
+    defs List<int>,
+    exts List<int>,
+    arena List<List<int>>,
+    offs List<int>,
+    protos_out List<Str>,
+    bodies_out List<Str>,
+    err_out List<Str>
+) int {
+    let _tb = transfer_begin(1073741824)
+    let h = pf_open(in_path.clone(), OPEN_READ())
+    if (h <= 0) {
+        let _te0 = transfer_end()
+        err_out.set(0, "AA2C_REJECT:IO_OPEN:failed to reopen input file")
+        return -1
+    }
+    let reg = buf_alloc(16384)
+    if (reg < 0) {
+        let _fc0 = pf_close(h)
+        let _te1 = transfer_end()
+        err_out.set(0, "AA2C_REJECT:IO_BUF:failed to allocate pass2 read buffer")
+        return -1
+    }
+
+    let keep_offs = hdr.get(13)
+    let keep_exts = hdr.get(14)
+
+    var st = List<int>.new()
+    var si = 0
+    for (si < 36) {
+        st.push(0)
+        si = si + 1
+    }
+
+    var cur_body = List<int>.new()
+    var locals = List<int>.new()
+    var places = List<int>.new()
+    var exprs = List<int>.new()
+    var expr_a1 = List<int>.new()
+    var expr_a2 = List<int>.new()
+    var expr_a3 = List<int>.new()
+    var expr_psid = List<int>.new()
+    var blocks = List<int>.new()
+    var stmts = List<int>.new()
+
+    var fstarts = List<int>.new()
+    var fends = List<int>.new()
+    var ok_box = List<int>.new()
+    ok_box.push(0)
+    var tmp_bs = List<int>.new()
+
+    var chunk = List<int>.new()
+    var line_bs = List<int>.new()
+    var rc_err = 0
+    var done = false
+
+    for (!done) {
+        let n = pf_read_some(h, reg, 0, 16384)
+        if (n < 0) {
+            err_out.set(0, "AA2C_REJECT:IO_READ:failed reading input in pass2")
+            rc_err = -1
+            done = true
+        } else {
+            if (n == 0) {
+                done = true
+            } else {
+                chunk.clear()
+                var ri = 0
+                for (ri < n) {
+                    chunk.push(mem_read_u8(reg, ri))
+                    ri = ri + 1
+                }
+                var ci = 0
+                for (ci < chunk.len()) {
+                    let b = chunk.get(ci)
+                    if (b == 10) {
+                        let llen = line_bs.len()
+                        if (llen > 0 && line_bs.get(llen - 1) == 13) {
+                            let _cr = line_bs.remove(llen - 1)
+                        }
+                        if (line_bs.len() > 0) {
+                            let prc = parse_pass2_line(line_bs, fstarts, fends, ok_box, tmp_bs, st, hdr, cur_body, locals, places, exprs, expr_a1, expr_a2, expr_a3, expr_psid, blocks, stmts, exts, arena, offs)
+                            line_bs.clear()
+                            if (prc < 0) {
+                                err_out.set(0, "AA2C_REJECT:PASS2_PARSE:pass2 parse error")
+                                rc_err = -1
+                                done = true
+                                break
+                            }
+                            if (prc == 2) {
+                                done = true
+                                break
+                            }
+                            if (prc == 1) {
+                                let verr = validate_scalar_body(cur_body, places, exprs, expr_a1, expr_psid, stmts, arena, offs)
+                                if (verr.len() > 0) {
+                                    err_out.set(0, verr.move)
+                                    rc_err = -1
+                                    done = true
+                                    break
+                                }
+                                let _ec = emit_c_function(cur_body, protos_out, bodies_out, types, defs, locals, places, exprs, expr_a1, expr_a2, expr_psid, blocks, stmts, arena, offs)
+                                let _rb = reset_body_scratch(locals, places, exprs, expr_a1, expr_a2, expr_a3, expr_psid, blocks, stmts, exts, keep_exts, arena, offs, keep_offs)
+                            }
+                        }
+                    } else {
+                        line_bs.push(b)
+                    }
+                    ci = ci + 1
+                }
+            }
+        }
+    }
+
+    let _bf = buf_free(reg)
+    let _fc = pf_close(h)
+    let _te = transfer_end()
+    return rc_err
+}
+
+pub fn check_hir_file(in_path Str) Str {
+    var sha_sid_out = List<int>.new()
+    var hdr = List<int>.new()
+    var mods = List<int>.new()
+    var types = List<int>.new()
+    var type_items = List<int>.new()
+    var defs = List<int>.new()
+    var exts = List<int>.new()
+    var arena = List<List<int>>.new()
+    var offs = List<int>.new()
+
+    let rc = parse_and_validate_file(in_path.clone(), sha_sid_out, hdr, mods, types, type_items, defs, exts, arena, offs)
+    if (rc != 0 || hdr.get(0) != 1) {
+        return strtab_get(arena, offs, hdr.get(7))
+    }
+    let terr = validate_scalar_top_level(hdr, types, defs, exts, arena, offs)
+    if (terr.len() > 0) {
+        return terr
+    }
+    var protos_out = List<Str>.new()
+    var bodies_out = List<Str>.new()
+    var err_out = List<Str>.new()
+    err_out.push("")
+    if (collect_c_bodies(in_path, hdr, types, defs, exts, arena, offs, protos_out, bodies_out, err_out) != 0) {
+        return err_out.remove(0)
+    }
+    let pkg = strtab_get(arena, offs, hdr.get(1))
+    let in_sha = strtab_get(arena, offs, sha_sid_out.get(0))
+    return "OK checked package=" + pkg + " defs=" + from_int(hdr.get(5)) + " input_sha256=" + in_sha
+}
+
+pub fn emit_c_fileset_from_file(in_path Str, out_dir Str) Str {
+    var sha_sid_out = List<int>.new()
+    var hdr = List<int>.new()
+    var mods = List<int>.new()
+    var types = List<int>.new()
+    var type_items = List<int>.new()
+    var defs = List<int>.new()
+    var exts = List<int>.new()
+    var arena = List<List<int>>.new()
+    var offs = List<int>.new()
+
+    let rc = parse_and_validate_file(in_path.clone(), sha_sid_out, hdr, mods, types, type_items, defs, exts, arena, offs)
+    if (rc != 0 || hdr.get(0) != 1) {
+        return strtab_get(arena, offs, hdr.get(7))
+    }
+    let terr = validate_scalar_top_level(hdr, types, defs, exts, arena, offs)
+    if (terr.len() > 0) {
+        return terr
+    }
+
+    var protos_out = List<Str>.new()
+    var bodies_out = List<Str>.new()
+    var err_out = List<Str>.new()
+    err_out.push("")
+    if (collect_c_bodies(in_path, hdr, types, defs, exts, arena, offs, protos_out, bodies_out, err_out) != 0) {
+        return err_out.remove(0)
+    }
+
+    var has_mark_a = false
+    var has_mark_b = false
+    let ndefs = hdr.get(5)
+    var di = 0
+    for (di < ndefs) {
+        if (defs.get(di * 6) == dk_intrinsic()) {
+            let sym = strtab_get(arena, offs, defs.get(di * 6 + 2))
+            if (sym == "hir.test.mark_a") { has_mark_a = true }
+            if (sym == "hir.test.mark_b") { has_mark_b = true }
+        }
+        di = di + 1
+    }
+
+    let entry_def = hdr.get(2)
+    let entry_c = c_fn_name_for_def(entry_def, defs, arena, offs)
+    let pkg = strtab_get(arena, offs, hdr.get(1))
+    let in_sha = strtab_get(arena, offs, sha_sid_out.get(0))
+
+    let rt_h = emit_c_runtime_h(has_mark_a, has_mark_b)
+    let main_c = emit_main_c(entry_c)
+    var gen_c = "// AUTO-GENERATED by AA2C (PLAN-1541 AA2C-01, pure Auto) -- package `" + pkg + "`\n\n"
+    gen_c = gen_c + "#include \"a2x_c_runtime.h\"\n\n"
+    gen_c = gen_c + join_str_list(protos_out) + "\n"
+    gen_c = gen_c + join_str_list(bodies_out)
+
+    let rt_sha = sha256_str(rt_h.clone())
+    let gen_sha = sha256_str(gen_c.clone())
+    let main_sha = sha256_str(main_c.clone())
+
+    var manifest = "{\n"
+    manifest = manifest + "  \"schema\": \"auto.a2x.c.aa2c.fileset/1\",\n"
+    manifest = manifest + "  \"recipe\": \"aace-aa2c/hir-scalar-emit-v1\",\n"
+    manifest = manifest + "  \"package\": \"" + pkg + "\",\n"
+    manifest = manifest + "  \"input_sha256\": \"" + in_sha.clone() + "\",\n"
+    manifest = manifest + "  \"files\": [\n"
+    manifest = manifest + "    {\"path\": \"a2x_c_runtime.h\", \"sha256\": \"" + rt_sha + "\"},\n"
+    manifest = manifest + "    {\"path\": \"generated.c\", \"sha256\": \"" + gen_sha.clone() + "\"},\n"
+    manifest = manifest + "    {\"path\": \"main.c\", \"sha256\": \"" + main_sha + "\"}\n"
+    manifest = manifest + "  ]\n"
+    manifest = manifest + "}\n"
+
+    if (ensure_dir(out_dir.clone()) != 0) {
+        return "AA2C_REJECT:IO_DIR:failed to create output directory: " + out_dir
+    }
+    if (write_checked(out_dir.clone() + "/a2x_c_runtime.h", rt_h) != 0) {
+        return "AA2C_REJECT:IO_WRITE:failed to write a2x_c_runtime.h"
+    }
+    if (write_checked(out_dir.clone() + "/generated.c", gen_c) != 0) {
+        return "AA2C_REJECT:IO_WRITE:failed to write generated.c"
+    }
+    if (write_checked(out_dir.clone() + "/main.c", main_c) != 0) {
+        return "AA2C_REJECT:IO_WRITE:failed to write main.c"
+    }
+    if (write_checked(out_dir.clone() + "/manifest.json", manifest) != 0) {
+        return "AA2C_REJECT:IO_WRITE:failed to write manifest.json"
+    }
+
+    return "OK emitted out=" + out_dir + " defs=" + from_int(ndefs) + " generated_sha256=" + gen_sha + " input_sha256=" + in_sha
+}

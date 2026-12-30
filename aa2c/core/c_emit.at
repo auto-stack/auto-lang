@@ -1,0 +1,647 @@
+// AA2C Core: Deterministic pure-Auto Checked HIR -> C11 scalar & statement emitter (PLAN-1541).
+// Zero callbacks into Rust `crates/a2x-c`.
+//
+// Phase 1 (`AA2C-01`) coverage:
+//   - Scalar types: `i32` (`int32_t`), `bool` (`bool`), `unit` (`int32_t` 0)
+//   - Hygienic C11 naming (`fn_<ident>`, `l<id>_<ident>`, `t<n>`) avoiding all C keywords
+//   - Checked arithmetic (`a2x_add/sub/mul/div/rem/neg`) with `INT32_MIN` constant safety
+//   - Comparisons (`==`, `!=`, `<`, `<=`, `>`, `>=`) and unary `!`
+//   - Branch-guarded short-circuit `and` / `or` (unevaluated RHS never executes or traps)
+//   - Source-order argument materialization for calls (`eval_args` + `bindings`)
+//   - Statements: `let`, `assign`, `eval`, `return`, `if`/`else`, `loop`/`break`/`continue`
+//   - Authorized trace marks (`hir.test.mark_a`, `hir.test.mark_b`)
+//   - Fail-closed rejection of unsupported Phase 2+ types/ops before writing any files
+
+use app.hir_input.dk_fn
+use app.hir_input.dk_intrinsic
+use app.hir_input.expr_op
+use app.hir_input.expr_tid
+use app.hir_input.lr_param
+use app.hir_input.op_binary
+use app.hir_input.op_call
+use app.hir_input.op_const_bool
+use app.hir_input.op_const_i32
+use app.hir_input.op_const_unit
+use app.hir_input.op_logical
+use app.hir_input.op_read_local
+use app.hir_input.op_unary
+use app.hir_input.st_assign
+use app.hir_input.st_break
+use app.hir_input.st_continue
+use app.hir_input.st_eval
+use app.hir_input.st_if
+use app.hir_input.st_let
+use app.hir_input.st_loop
+use app.hir_input.st_return
+use app.hir_input.strtab_get
+use app.hir_input.tk_bool
+use app.hir_input.tk_fn
+use app.hir_input.tk_i32
+use app.hir_input.tk_unit
+use std.conv.from_int
+use std.conv.to_int
+
+fn substr_range(s Str, lo int, hi int) Str {
+    if (lo < 0 || hi < lo || hi > s.len()) { return "" }
+    return s.slice(lo, hi).to(Str)
+}
+
+fn indent_str(depth int) Str {
+    var out = ""
+    var i = 0
+    for (i < depth) {
+        out = out + "    "
+        i = i + 1
+    }
+    return out
+}
+
+fn emit_push(parts List<Str>, s Str) int {
+    parts.push(s.move)
+    return 0
+}
+
+fn sanitize_c_ident(raw Str) Str {
+    var out = ""
+    var i = 0
+    for (i < raw.len()) {
+        let cp = raw.char_at(i).to_codepoint()
+        let ok = (cp >= 48 && cp <= 57) || (cp >= 65 && cp <= 90) || (cp >= 97 && cp <= 122) || cp == 95
+        if (ok) {
+            out = out + substr_range(raw.clone(), i, i + 1)
+        } else {
+            out = out + "_"
+        }
+        i = i + 1
+    }
+    if (out.len() == 0) { return "id" }
+    return out
+}
+
+pub fn c_fn_name_for_def(did int, defs List<int>, arena List<List<int>>, offs List<int>) Str {
+    let raw = strtab_get(arena, offs, defs.get(did * 6 + 2))
+    let clean = sanitize_c_ident(raw)
+    return "fn_" + clean
+}
+
+fn c_local_name(lid int, locals List<int>, arena List<List<int>>, offs List<int>) Str {
+    let raw = strtab_get(arena, offs, locals.get(lid * 5 + 4))
+    return "l" + from_int(lid) + "_" + sanitize_c_ident(raw)
+}
+
+fn c_scalar_type(tid int, types List<int>) Str {
+    let tk = types.get(tid * 6)
+    if (tk == tk_bool()) { return "bool" }
+    return "int32_t"
+}
+
+fn is_supported_scalar_tk(tk int) bool {
+    return tk == tk_i32() || tk == tk_bool() || tk == tk_unit() || tk == tk_fn()
+}
+
+fn is_supported_mark(sym Str) bool {
+    return sym == "hir.test.mark_a" || sym == "hir.test.mark_b"
+}
+
+// Fail-closed Phase 1 top-level admission check (zero files written if rejected).
+// Returns "" on accept or "AA2C_REJECT:UNSUPPORTED:..." on reject.
+pub fn validate_scalar_top_level(
+    hdr List<int>,
+    types List<int>,
+    defs List<int>,
+    exts List<int>,
+    arena List<List<int>>,
+    offs List<int>
+) Str {
+    if (exts.len() > 0) {
+        return "AA2C_REJECT:UNSUPPORTED:Phase 1 scalar backend does not accept GLOBAL/FFI/AGE extensions yet"
+    }
+    let ntypes = hdr.get(4)
+    var ti = 0
+    for (ti < ntypes) {
+        let tk = types.get(ti * 6)
+        if (!is_supported_scalar_tk(tk)) {
+            return "AA2C_REJECT:UNSUPPORTED:non-scalar type kind=" + from_int(tk) + " at tid=" + from_int(ti)
+        }
+        ti = ti + 1
+    }
+    let ndefs = hdr.get(5)
+    var di = 0
+    for (di < ndefs) {
+        let dk = defs.get(di * 6)
+        let dname = strtab_get(arena, offs, defs.get(di * 6 + 2))
+        if (dk == dk_intrinsic()) {
+            if (!is_supported_mark(dname.clone())) {
+                return "AA2C_REJECT:UNSUPPORTED:unsupported intrinsic in Phase 1: " + dname
+            }
+        } else {
+            if (dk != dk_fn()) {
+                return "AA2C_REJECT:UNSUPPORTED:foreign def requires Phase 2 (AA2C-02): " + dname
+            }
+        }
+        di = di + 1
+    }
+    return ""
+}
+
+// Fail-closed Phase 1 body admission check before emitting any C code for this body.
+pub fn validate_scalar_body(
+    cur_body List<int>,
+    places List<int>,
+    exprs List<int>,
+    expr_a1 List<int>,
+    expr_psid List<int>,
+    stmts List<int>,
+    arena List<List<int>>,
+    offs List<int>
+) Str {
+    let nplc = cur_body.get(3)
+    var pi = 0
+    for (pi < nplc) {
+        if (places.get(pi * 4 + 3) >= 0) {
+            return "AA2C_REJECT:UNSUPPORTED:field-path place requires Phase 3 (AA2C-03)"
+        }
+        pi = pi + 1
+    }
+    let nexp = cur_body.get(4)
+    var ei = 0
+    for (ei < nexp) {
+        let eop = expr_op(exprs, ei)
+        let ok = eop == op_const_i32() || eop == op_const_bool() || eop == op_const_unit() || eop == op_read_local() || eop == op_binary() || eop == op_unary() || eop == op_logical() || eop == op_call()
+        if (!ok) {
+            return "AA2C_REJECT:UNSUPPORTED:unsupported expr op=" + from_int(eop) + " in Phase 1"
+        }
+        if (eop == op_binary()) {
+            let op_s = strtab_get(arena, offs, expr_psid.get(ei))
+            let bok = op_s == "add" || op_s == "add_i32" || op_s == "sub" || op_s == "sub_i32" || op_s == "mul" || op_s == "mul_i32" || op_s == "div" || op_s == "div_i32" || op_s == "rem" || op_s == "rem_i32" || op_s == "eq" || op_s == "eq_i32" || op_s == "eq_bool" || op_s == "ne" || op_s == "ne_i32" || op_s == "ne_bool" || op_s == "lt" || op_s == "lt_i32" || op_s == "le" || op_s == "le_i32" || op_s == "gt" || op_s == "gt_i32" || op_s == "ge" || op_s == "ge_i32"
+            if (!bok) {
+                return "AA2C_REJECT:UNSUPPORTED:unsupported binary op in Phase 1: " + op_s
+            }
+        }
+        if (eop == op_unary()) {
+            let uop = strtab_get(arena, offs, expr_psid.get(ei))
+            if (uop != "neg" && uop != "neg_i32" && uop != "not" && uop != "not_bool") {
+                return "AA2C_REJECT:UNSUPPORTED:unsupported unary op in Phase 1: " + uop
+            }
+        }
+        ei = ei + 1
+    }
+    let nstmts = stmts.len() / 4
+    var si = 0
+    for (si < nstmts) {
+        let sop = stmts.get(si * 4)
+        let sok = sop == st_let() || sop == st_assign() || sop == st_eval() || sop == st_return() || sop == st_if() || sop == st_loop() || sop == st_break() || sop == st_continue()
+        if (!sok) {
+            return "AA2C_REJECT:UNSUPPORTED:unsupported stmt op=" + from_int(sop) + " in Phase 1"
+        }
+        si = si + 1
+    }
+    let _u = expr_a1.len()
+    return ""
+}
+
+fn parse_int_or(s Str, fallback int) int {
+    let r = to_int(s)
+    is r {
+        Some(v) -> { return v }
+        None -> { return fallback }
+    }
+}
+
+fn parse_int_csv(csv Str, out List<int>) int {
+    if (csv.len() == 0 || csv == "-") { return 0 }
+    var start = 0
+    var i = 0
+    for (i <= csv.len()) {
+        var at_end = false
+        if (i == csv.len()) {
+            at_end = true
+        } else {
+            if (csv.char_at(i).to_codepoint() == 44) { at_end = true }
+        }
+        if (at_end) {
+            let tok = substr_range(csv.clone(), start, i)
+            out.push(parse_int_or(tok, 0))
+            start = i + 1
+        }
+        i = i + 1
+    }
+    return out.len()
+}
+
+fn parse_bindings(csv Str, slots List<int>, arg_idxs List<int>) int {
+    if (csv.len() == 0 || csv == "-") { return 0 }
+    var start = 0
+    var i = 0
+    for (i <= csv.len()) {
+        var at_end = false
+        if (i == csv.len()) {
+            at_end = true
+        } else {
+            if (csv.char_at(i).to_codepoint() == 44) { at_end = true }
+        }
+        if (at_end) {
+            let tok = substr_range(csv.clone(), start, i)
+            var colon = -1
+            var j = 0
+            for (j < tok.len()) {
+                if (tok.char_at(j).to_codepoint() == 58) {
+                    colon = j
+                    break
+                }
+                j = j + 1
+            }
+            if (colon > 0) {
+                slots.push(parse_int_or(substr_range(tok.clone(), 0, colon), 0))
+                arg_idxs.push(parse_int_or(substr_range(tok, colon + 1, tok.len()), 0))
+            }
+            start = i + 1
+        }
+        i = i + 1
+    }
+    return slots.len()
+}
+
+fn split_pipe_left(s Str) Str {
+    var i = 0
+    for (i < s.len()) {
+        if (s.char_at(i).to_codepoint() == 124) { return substr_range(s, 0, i) }
+        i = i + 1
+    }
+    return s
+}
+
+fn split_pipe_right(s Str) Str {
+    var i = 0
+    for (i < s.len()) {
+        if (s.char_at(i).to_codepoint() == 124) { return substr_range(s, i + 1, s.len()) }
+        i = i + 1
+    }
+    return ""
+}
+
+fn next_tmp_id(tmp_seq List<int>) int {
+    let n = tmp_seq.get(0)
+    tmp_seq.set(0, n + 1)
+    return n
+}
+
+fn next_tmp(tmp_seq List<int>) Str {
+    return "t" + from_int(next_tmp_id(tmp_seq))
+}
+
+// Evaluate expression `eid`, appending all prerequisite C statements to `code_parts`,
+// and returning the pure C expression (either a literal, local name, or materialized temp `tN`).
+fn lower_expr(
+    eid int,
+    depth int,
+    tmp_seq List<int>,
+    code_parts List<Str>,
+    types List<int>,
+    defs List<int>,
+    locals List<int>,
+    exprs List<int>,
+    expr_a1 List<int>,
+    expr_a2 List<int>,
+    expr_psid List<int>,
+    arena List<List<int>>,
+    offs List<int>
+) Str {
+    let ind = indent_str(depth)
+    let etid = expr_tid(exprs, eid)
+    let eop = expr_op(exprs, eid)
+    let a1 = expr_a1.get(eid)
+    let a2 = expr_a2.get(eid)
+    let psid = expr_psid.get(eid)
+
+    if (eop == op_const_i32()) {
+        if (a1 == -2147483647 - 1) {
+            return "(int32_t)(-2147483647 - 1)"
+        }
+        return "(int32_t)(" + from_int(a1) + ")"
+    }
+    if (eop == op_const_bool()) {
+        if (a1 != 0) { return "true" }
+        return "false"
+    }
+    if (eop == op_const_unit()) {
+        return "(int32_t)0"
+    }
+    if (eop == op_read_local()) {
+        return c_local_name(a1, locals, arena, offs)
+    }
+    if (eop == op_unary()) {
+        let sub = lower_expr(a1, depth, tmp_seq, code_parts, types, defs, locals, exprs, expr_a1, expr_a2, expr_psid, arena, offs)
+        let uop = strtab_get(arena, offs, psid)
+        if (uop == "not" || uop == "not_bool") {
+            let tv = next_tmp(tmp_seq)
+            let _p = emit_push(code_parts, ind + "bool " + tv.clone() + " = (!(" + sub + "));\n")
+            return tv
+        }
+        let tr = next_tmp(tmp_seq)
+        let _p1 = emit_push(code_parts, ind.clone() + "a2x_result " + tr.clone() + " = a2x_neg(" + sub + ");\n")
+        let _p2 = emit_push(code_parts, ind + "if (" + tr.clone() + ".trap != A2X_TRAP_NONE) { return " + tr.clone() + "; }\n")
+        return tr + ".value"
+    }
+    if (eop == op_binary()) {
+        let op_s = strtab_get(arena, offs, psid)
+        let lval = lower_expr(a1, depth, tmp_seq, code_parts, types, defs, locals, exprs, expr_a1, expr_a2, expr_psid, arena, offs)
+        let ltid = expr_tid(exprs, a1)
+        let tl = next_tmp(tmp_seq)
+        let _p1 = emit_push(code_parts, ind.clone() + c_scalar_type(ltid, types) + " " + tl.clone() + " = " + lval + ";\n")
+
+        let rval = lower_expr(a2, depth, tmp_seq, code_parts, types, defs, locals, exprs, expr_a1, expr_a2, expr_psid, arena, offs)
+        let rtid = expr_tid(exprs, a2)
+        let tr_rhs = next_tmp(tmp_seq)
+        let _p2 = emit_push(code_parts, ind.clone() + c_scalar_type(rtid, types) + " " + tr_rhs.clone() + " = " + rval + ";\n")
+
+        var helper = ""
+        if (op_s == "add" || op_s == "add_i32") { helper = "a2x_add" }
+        if (op_s == "sub" || op_s == "sub_i32") { helper = "a2x_sub" }
+        if (op_s == "mul" || op_s == "mul_i32") { helper = "a2x_mul" }
+        if (op_s == "div" || op_s == "div_i32") { helper = "a2x_div" }
+        if (op_s == "rem" || op_s == "rem_i32") { helper = "a2x_rem" }
+        if (helper.len() > 0) {
+            let tres = next_tmp(tmp_seq)
+            let _p3 = emit_push(code_parts, ind.clone() + "a2x_result " + tres.clone() + " = " + helper + "(" + tl + ", " + tr_rhs + ");\n")
+            let _p4 = emit_push(code_parts, ind + "if (" + tres.clone() + ".trap != A2X_TRAP_NONE) { return " + tres.clone() + "; }\n")
+            return tres + ".value"
+        }
+        var cmp = "=="
+        if (op_s == "ne" || op_s == "ne_i32" || op_s == "ne_bool") { cmp = "!=" }
+        if (op_s == "lt" || op_s == "lt_i32") { cmp = "<" }
+        if (op_s == "le" || op_s == "le_i32") { cmp = "<=" }
+        if (op_s == "gt" || op_s == "gt_i32") { cmp = ">" }
+        if (op_s == "ge" || op_s == "ge_i32") { cmp = ">=" }
+        let tcmp = next_tmp(tmp_seq)
+        let _p5 = emit_push(code_parts, ind + "bool " + tcmp.clone() + " = (" + tl + " " + cmp + " " + tr_rhs + ");\n")
+        return tcmp
+    }
+    if (eop == op_logical()) {
+        let lop = strtab_get(arena, offs, psid)
+        let lval = lower_expr(a1, depth, tmp_seq, code_parts, types, defs, locals, exprs, expr_a1, expr_a2, expr_psid, arena, offs)
+        let tl = next_tmp(tmp_seq)
+        let tres = next_tmp(tmp_seq)
+        let _p1 = emit_push(code_parts, ind.clone() + "bool " + tl.clone() + " = " + lval + ";\n")
+        if (lop == "and") {
+            let _p2 = emit_push(code_parts, ind.clone() + "bool " + tres.clone() + " = false;\n")
+            let _p3 = emit_push(code_parts, ind.clone() + "if (" + tl + ") {\n")
+            let rval = lower_expr(a2, depth + 1, tmp_seq, code_parts, types, defs, locals, exprs, expr_a1, expr_a2, expr_psid, arena, offs)
+            let _p4 = emit_push(code_parts, indent_str(depth + 1) + tres.clone() + " = " + rval + ";\n")
+            let _p5 = emit_push(code_parts, ind + "}\n")
+        } else {
+            let _p2 = emit_push(code_parts, ind.clone() + "bool " + tres.clone() + " = true;\n")
+            let _p3 = emit_push(code_parts, ind.clone() + "if (!" + tl + ") {\n")
+            let rval = lower_expr(a2, depth + 1, tmp_seq, code_parts, types, defs, locals, exprs, expr_a1, expr_a2, expr_psid, arena, offs)
+            let _p4 = emit_push(code_parts, indent_str(depth + 1) + tres.clone() + " = " + rval + ";\n")
+            let _p5 = emit_push(code_parts, ind + "}\n")
+        }
+        return tres
+    }
+    if (eop == op_call()) {
+        let callee_did = a1
+        let argc = a2
+        let dk = defs.get(callee_did * 6)
+        if (dk == dk_intrinsic()) {
+            let sym = strtab_get(arena, offs, defs.get(callee_did * 6 + 2))
+            let tm = next_tmp(tmp_seq)
+            if (sym == "hir.test.mark_a") {
+                let _p = emit_push(code_parts, ind + "int32_t " + tm.clone() + " = a2x_mark_a();\n")
+                return tm
+            }
+            let _p = emit_push(code_parts, ind + "int32_t " + tm.clone() + " = a2x_mark_b();\n")
+            return tm
+        }
+        var eval_ids = List<int>.new()
+        var slots = List<int>.new()
+        var arg_idxs = List<int>.new()
+        if (argc > 0) {
+            let pay = strtab_get(arena, offs, psid)
+            let _e = parse_int_csv(split_pipe_left(pay.clone()), eval_ids)
+            let _b = parse_bindings(split_pipe_right(pay), slots, arg_idxs)
+        }
+        var arg_tids = List<int>.new()
+        var i = 0
+        for (i < eval_ids.len()) {
+            let aeid = eval_ids.get(i)
+            let aval = lower_expr(aeid, depth, tmp_seq, code_parts, types, defs, locals, exprs, expr_a1, expr_a2, expr_psid, arena, offs)
+            let atid = expr_tid(exprs, aeid)
+            let tid_num = next_tmp_id(tmp_seq)
+            let ta = "t" + from_int(tid_num)
+            let _p = emit_push(code_parts, ind.clone() + c_scalar_type(atid, types) + " " + ta + " = " + aval + ";\n")
+            arg_tids.push(tid_num)
+            i = i + 1
+        }
+        let cname = c_fn_name_for_def(callee_did, defs, arena, offs)
+        var call_args = ""
+        var p = 0
+        for (p < argc) {
+            if (p > 0) { call_args = call_args + ", " }
+            var found_arg = p
+            var bi = 0
+            for (bi < slots.len()) {
+                if (slots.get(bi) == p) {
+                    found_arg = arg_idxs.get(bi)
+                    break
+                }
+                bi = bi + 1
+            }
+            call_args = call_args + "t" + from_int(arg_tids.get(found_arg))
+            p = p + 1
+        }
+        let tc = next_tmp(tmp_seq)
+        let _p1 = emit_push(code_parts, ind.clone() + "a2x_result " + tc.clone() + " = " + cname + "(" + call_args + ");\n")
+        let _p2 = emit_push(code_parts, ind.clone() + "if (" + tc.clone() + ".trap != A2X_TRAP_NONE) { return " + tc.clone() + "; }\n")
+        if (types.get(etid * 6) == tk_bool()) {
+            let tb = next_tmp(tmp_seq)
+            let _p3 = emit_push(code_parts, ind + "bool " + tb.clone() + " = (" + tc + ".value != 0);\n")
+            return tb
+        }
+        return tc + ".value"
+    }
+    return "(int32_t)0"
+}
+
+fn lower_block(
+    bid int,
+    depth int,
+    cur_loop int,
+    tmp_seq List<int>,
+    code_parts List<Str>,
+    types List<int>,
+    defs List<int>,
+    locals List<int>,
+    places List<int>,
+    exprs List<int>,
+    expr_a1 List<int>,
+    expr_a2 List<int>,
+    expr_psid List<int>,
+    blocks List<int>,
+    stmts List<int>,
+    arena List<List<int>>,
+    offs List<int>
+) int {
+    let ind = indent_str(depth)
+    let first = blocks.get(bid * 2)
+    let count = blocks.get(bid * 2 + 1)
+    var i = 0
+    for (i < count) {
+        let sb = (first + i) * 4
+        let sop = stmts.get(sb)
+        let a1 = stmts.get(sb + 1)
+        let a2 = stmts.get(sb + 2)
+        let a3 = stmts.get(sb + 3)
+        if (sop == st_let()) {
+            let val = lower_expr(a2, depth, tmp_seq, code_parts, types, defs, locals, exprs, expr_a1, expr_a2, expr_psid, arena, offs)
+            let lname = c_local_name(a1, locals, arena, offs)
+            let _p = emit_push(code_parts, ind.clone() + lname + " = " + val + ";\n")
+        } else {
+            if (sop == st_assign()) {
+                let loc = places.get(a1 * 4)
+                let val = lower_expr(a2, depth, tmp_seq, code_parts, types, defs, locals, exprs, expr_a1, expr_a2, expr_psid, arena, offs)
+                let lname = c_local_name(loc, locals, arena, offs)
+                let _p = emit_push(code_parts, ind.clone() + lname + " = " + val + ";\n")
+            } else {
+                if (sop == st_eval()) {
+                    let val = lower_expr(a1, depth, tmp_seq, code_parts, types, defs, locals, exprs, expr_a1, expr_a2, expr_psid, arena, offs)
+                    let _p = emit_push(code_parts, ind.clone() + "(void)(" + val + ");\n")
+                } else {
+                    if (sop == st_return()) {
+                        if (a1 >= 0) {
+                            let val = lower_expr(a1, depth, tmp_seq, code_parts, types, defs, locals, exprs, expr_a1, expr_a2, expr_psid, arena, offs)
+                            let rtid = expr_tid(exprs, a1)
+                            if (types.get(rtid * 6) == tk_bool()) {
+                                let _p = emit_push(code_parts, ind.clone() + "return a2x_value((" + val + ") ? 1 : 0);\n")
+                            } else {
+                                let _p = emit_push(code_parts, ind.clone() + "return a2x_value(" + val + ");\n")
+                            }
+                        } else {
+                            let _p = emit_push(code_parts, ind.clone() + "return a2x_value(0);\n")
+                        }
+                    } else {
+                        if (sop == st_if()) {
+                            let cval = lower_expr(a1, depth, tmp_seq, code_parts, types, defs, locals, exprs, expr_a1, expr_a2, expr_psid, arena, offs)
+                            let tc = next_tmp(tmp_seq)
+                            let _p1 = emit_push(code_parts, ind.clone() + "bool " + tc.clone() + " = " + cval + ";\n")
+                            let _p2 = emit_push(code_parts, ind.clone() + "if (" + tc + ") {\n")
+                            let _t = lower_block(a2, depth + 1, cur_loop, tmp_seq, code_parts, types, defs, locals, places, exprs, expr_a1, expr_a2, expr_psid, blocks, stmts, arena, offs)
+                            if (a3 >= 0) {
+                                let _p3 = emit_push(code_parts, ind.clone() + "} else {\n")
+                                let _e = lower_block(a3, depth + 1, cur_loop, tmp_seq, code_parts, types, defs, locals, places, exprs, expr_a1, expr_a2, expr_psid, blocks, stmts, arena, offs)
+                            }
+                            let _p4 = emit_push(code_parts, ind.clone() + "}\n")
+                        } else {
+                            if (sop == st_loop()) {
+                                let _p1 = emit_push(code_parts, ind.clone() + "for (;;) {\n")
+                                let _lb = lower_block(a2, depth + 1, a1, tmp_seq, code_parts, types, defs, locals, places, exprs, expr_a1, expr_a2, expr_psid, blocks, stmts, arena, offs)
+                                let _p2 = emit_push(code_parts, ind.clone() + "}\n")
+                            } else {
+                                if (sop == st_break()) {
+                                    let _p = emit_push(code_parts, ind.clone() + "break;\n")
+                                } else {
+                                    if (sop == st_continue()) {
+                                        let _p = emit_push(code_parts, ind.clone() + "continue;\n")
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        i = i + 1
+    }
+    return 0
+}
+
+// Emit one function's prototype (pushed into `protos_out`) and full C11 definition (pushed into `bodies_out`).
+pub fn emit_c_function(
+    cur_body List<int>,
+    protos_out List<Str>,
+    bodies_out List<Str>,
+    types List<int>,
+    defs List<int>,
+    locals List<int>,
+    places List<int>,
+    exprs List<int>,
+    expr_a1 List<int>,
+    expr_a2 List<int>,
+    expr_psid List<int>,
+    blocks List<int>,
+    stmts List<int>,
+    arena List<List<int>>,
+    offs List<int>
+) int {
+    let owner = cur_body.get(0)
+    let entry_blk = cur_body.get(1)
+    let nloc = cur_body.get(2)
+    let fname = c_fn_name_for_def(owner, defs, arena, offs)
+
+    var pcnt = 0
+    var li = 0
+    for (li < nloc) {
+        if (locals.get(li * 5 + 1) == lr_param()) {
+            pcnt = pcnt + 1
+        }
+        li = li + 1
+    }
+
+    var params_s = ""
+    if (pcnt == 0) {
+        params_s = "void"
+    } else {
+        var pi = 0
+        for (pi < pcnt) {
+            if (pi > 0) { params_s = params_s + ", " }
+            var found_lid = -1
+            var lj = 0
+            for (lj < nloc) {
+                if (locals.get(lj * 5 + 1) == lr_param() && locals.get(lj * 5 + 2) == pi) {
+                    found_lid = lj
+                    break
+                }
+                lj = lj + 1
+            }
+            if (found_lid >= 0) {
+                let ptid = locals.get(found_lid * 5)
+                params_s = params_s + c_scalar_type(ptid, types) + " " + c_local_name(found_lid, locals, arena, offs)
+            }
+            pi = pi + 1
+        }
+    }
+
+    let sig = "a2x_result " + fname + "(" + params_s + ")"
+    let _pp = emit_push(protos_out, sig.clone() + ";\n")
+
+    var parts = List<Str>.new()
+    let _ph = emit_push(parts, sig + " {\n")
+    li = 0
+    for (li < nloc) {
+        let ltid = locals.get(li * 5)
+        let role = locals.get(li * 5 + 1)
+        let lname = c_local_name(li, locals, arena, offs)
+        if (role == lr_param()) {
+            let _pu = emit_push(parts, "    (void)" + lname + ";\n")
+        } else {
+            if (types.get(ltid * 6) == tk_bool()) {
+                let _pd = emit_push(parts, "    bool " + lname.clone() + " = false;\n")
+            } else {
+                let _pd = emit_push(parts, "    int32_t " + lname.clone() + " = 0;\n")
+            }
+            let _pu = emit_push(parts, "    (void)" + lname + ";\n")
+        }
+        li = li + 1
+    }
+
+    var tmp_seq = List<int>.new()
+    tmp_seq.push(0)
+    let _lb = lower_block(entry_blk, 1, -1, tmp_seq, parts, types, defs, locals, places, exprs, expr_a1, expr_a2, expr_psid, blocks, stmts, arena, offs)
+    let _pe = emit_push(parts, "}\n\n")
+
+    var body_str = ""
+    for (parts.len() > 0) {
+        body_str = body_str + parts.remove(0)
+    }
+    let _pb = emit_push(bodies_out, body_str)
+    return 0
+}
