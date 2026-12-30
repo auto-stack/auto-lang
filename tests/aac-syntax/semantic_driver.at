@@ -151,6 +151,8 @@ use app.desugar_sched.sched_singleton_error
 use app.desugar_sched.sched_capture_unsupported_error
 use app.desugar_sched.ds_has_sched_syntax
 use app.desugar_source.run_pre_desugar_pass
+use app.desugar_source.rewrite_mut_groups
+use app.resources.resource_needs_rewrite
 use app.desugar_source.run_desugar_pass
 use app.desugar_source.desugar_assemble_bytes
 use app.nominal_layout.type_recursive_layout_error
@@ -1325,7 +1327,7 @@ fn checked_event_report(pg List<int>, ast List<List<int>>, links List<List<int>>
 
 fn project(steps int) Str {
     var ct_deadline = 0i64
-    let mode = get("AAC1047_HIR")
+    var mode = get("AAC1047_HIR")
     if (mode == "frontend-id") {
         return frontend_id() + "\n" + frontend_grammar_name() + "\n"
     }
@@ -1522,7 +1524,31 @@ fn project(steps int) Str {
         var origin_errors = List<int>.new()
         var origin_fuel = List<int>.new()
         origin_fuel.push(steps)
-        let original = before_resource_rewrite(pg, ast, bound_links, src, bases, roots, names, directory.len() > 0, origin_errors, origin_fuel, mono_ms() + 5000i64 + paged_len(src).to(i64) * 64i64)
+        let original_deadline = mono_ms() + 5000i64 + paged_len(src).to(i64) * 64i64
+        var decls = paged_new()
+        var uses = paged_new()
+        var mappings = paged_new()
+        var original = before_resource_rewrite(pg, ast, bound_links, src, bases, roots, names, directory.len() > 0, decls, uses, mappings, origin_errors, origin_fuel, original_deadline)
+        if (original == 0 && mode != "resources" && resource_needs_rewrite(pg, ast, src, mappings)) {
+            mode = "mir"
+            var edits = paged_new()
+            var arena = paged_new()
+            var extras = paged_new()
+            var extra_bytes = paged_new()
+            original = rewrite_mut_groups(pg, ast, bound_links, src, decls, uses, mappings, edits, arena, extras, extra_bytes, origin_errors, origin_fuel, original_deadline)
+            if (original == 0 && paged_len(edits) > 0) {
+                var wr_src = paged_new()
+                var wr_ast = paged_new()
+                var wr_bases = paged_new()
+                var wr_roots = paged_new()
+                let rebuilt = reparse_resource_edits(pg, src, ast, bases, roots, wr_src, wr_ast, wr_bases, wr_roots, firsts, nullable, edits, arena, extras, extra_bytes)
+                if (rebuilt.len() > 0) { return rebuilt }
+                src = wr_src
+                ast = wr_ast
+                bases = wr_bases
+                roots = wr_roots
+            }
+        }
         if (original != 0) {
             if (origin_errors.len() == 0) { return "ERROR resource.semantic\n" }
             let span = location(ast, origin_errors.get(0), bases)
@@ -1629,6 +1655,10 @@ fn run_desugar_once(pg List<int>, src List<List<int>>, ast List<List<int>>, base
     if (status == sched_singleton_error()) { return "ERROR source.sched-singleton 0 0..0 resolve ordinary task cannot be accessed statically without #[single]\n" }
     if (status == sched_capture_unsupported_error()) { return "ERROR source.closure-capture-unsupported 0 0..0 resolve borrowed parameter cannot cross async suspension\n" }
     if (status != 0) { return "ERROR " + diagnostic_name(status) + "\n" }
+    return reparse_resource_edits(pg, src, ast, bases, roots, new_src, new_ast, new_bases, new_roots, firsts, nullable, edits, arena, mod_extras, extras_arena)
+}
+
+fn reparse_resource_edits(pg List<int>, src List<List<int>>, ast List<List<int>>, bases List<List<int>>, roots List<List<int>>, new_src List<List<int>>, new_ast List<List<int>>, new_bases List<List<int>>, new_roots List<List<int>>, firsts List<List<int>>, nullable List<List<int>>, edits List<List<int>>, arena List<List<int>>, mod_extras List<List<int>>, extras_arena List<List<int>>) Str {
     if (paged_len(edits) == 0 && paged_len(mod_extras) == 0) { return "none" }
     let src_len = paged_len(src)
     var module = 0

@@ -410,6 +410,17 @@ fn block_has_view_locals(view_locals List<List<int>>, block_id int) bool {
     return false
 }
 
+fn release_argument_loans(slots List<List<int>>, instrs List<List<int>>, block int, borrowed List<List<int>>, expr int) int {
+    var at = paged_len(borrowed)
+    for (at >= 2) {
+        let held = paged_get(borrowed, at - 1)
+        let source = paged_get(borrowed, at - 2)
+        release_borrow(slots, instrs, block, held, source, expr)
+        at = at - 2
+    }
+    return 0
+}
+
 fn emit_invoke_if_guarded(owner int, current List<List<int>>, slots List<List<int>>, blocks List<List<int>>, instrs List<List<int>>, try_ctx List<List<int>>, active_hir int, block_parents List<List<int>>, view_locals List<List<int>>, borrowed List<List<int>>, expr int) int {
     let n = paged_len(try_ctx)
     if (n < 6) { return 0 }
@@ -427,13 +438,7 @@ fn emit_invoke_if_guarded(owner int, current List<List<int>>, slots List<List<in
     var edge_unwind = unwind_bb
     if (need_tramp) {
         let tramp_bb = add_block(blocks, owner, active_hir)
-        var bi = paged_len(borrowed)
-        for (bi >= 2) {
-            let b_held = paged_get(borrowed, bi - 1)
-            let b_src = paged_get(borrowed, bi - 2)
-            release_borrow(slots, instrs, tramp_bb, b_held, b_src, expr)
-            bi = bi - 2
-        }
+        release_argument_loans(slots, instrs, tramp_bb, borrowed, expr)
         var cb2 = active_hir
         for (cb2 >= 0 && cb2 != try_hir) {
             emit_block_view_ends(view_locals, cb2, tramp_bb, instrs, -1)
@@ -464,15 +469,6 @@ fn find_catch_slot(views List<List<int>>, functions List<List<int>>, slots List<
     }
     if (best_ast < 0) { return -1 }
     return declared_slot(views, slots, owner, best_ast, local_rows, fuel, deadline)
-}
-
-// A plain record parameter has a RecordView slot. Only an owning
-// boundary materializes the record. Local reads and method dispatch must
-// retain the original view, and explicit move-in slots are already owned.
-fn record_parameter_view(recs List<List<int>>, slots List<List<int>>, slot int) bool {
-    if (paged_get(slots, slot * slot_stride() + 2) != parameter_slot()) { return false }
-    let shape = record_at(recs, slot_lane(slots, slot))
-    return shape >= 0 && paged_get(recs, shape + 2) >= 0
 }
 
 // PLAN-1143 T-02B: the call-shaped tail of `lower_expression` (platform,
@@ -626,11 +622,9 @@ fn lower_call_instruction(owner int, current List<List<int>>, views List<List<in
             let inv_st = emit_invoke_if_guarded(owner, current, slots, blocks, instrs, try_ctx, active_hir, block_parents, view_locals, borrowed, expr)
             if (inv_st != 0) { return inv_st }
             block = paged_get(current, 0)
-            for (paged_len(borrowed) > 0) {
-                let held = paged_pop(borrowed)
-                let source = paged_pop(borrowed)
-                release_borrow(slots, instrs, block, held, source, expr)
-            }
+            // The unwind trampoline and the normal continuation must
+            // release the exact same argument loans in reverse order.
+            release_argument_loans(slots, instrs, block, borrowed, expr)
         } else {
             if (op == record_constructor_op()) {
                 let origin = record_at(recs, data)
@@ -651,13 +645,7 @@ fn lower_call_instruction(owner int, current List<List<int>>, views List<List<in
                     let at = paged_get(views, range.get(0) + evaluated)
                     let field = paged_get(args, at + 2)
                     if (field < 0 || field >= fields) { return invalid_mir_reference() }
-                    var operand = paged_get(results, first + evaluated)
-                    if (record_parameter_view(recs, slots, operand)) {
-                        let held = temp_slot(slots, owner, slot_lane(slots, operand), spare, bound)
-                        add_instruction(instrs, block, clone_instruction(), held, operand, -1, -1, expr)
-                        operand = held
-                    }
-                    paged_set(operands, begin + field, operand)
+                    paged_set(operands, begin + field, paged_get(results, first + evaluated))
                     evaluated = evaluated + 1
                 }
                 add_instruction(instrs, block, aggregate_instruction(), dst, data, begin, fields, expr)
@@ -1092,10 +1080,36 @@ fn lower_expression(id int, owner int, current List<List<int>>, views List<List<
                 add_instruction(instrs, block, str_to_owned_instruction(), dst, source_view, -1, -1, expr)
                 release_borrow(slots, instrs, block, source_view, source_slot, expr)
             } else {
-                if (list_element_uses_place(recs, lane) || record_parameter_view(recs, slots, source_slot)) {
-                    add_instruction(instrs, block, clone_instruction(), dst, source_slot, -1, -1, expr)
+                let rec_pos = record_at(recs, lane)
+                let record_view_param = rec_pos >= 0 && paged_get(recs, rec_pos + 2) >= 0 && paged_get(slots, source_slot * slot_stride() + 2) == parameter_slot()
+                var plain_parameter = false
+                if (record_view_param) {
+                    let owned = record_owns_resources(recs, lane, fuel, deadline)
+                    if (owned < 0) { return owned }
+                    plain_parameter = owned == 0
+                }
+                if (plain_parameter) {
+                    // A RecordView cannot be assigned directly to a Record.
+                    // CLONE is an owned operation on native targets. Read
+                    // each copyable field once and build an ordinary value.
+                    let begin = paged_len(operands)
+                    let fields = paged_get(recs, rec_pos + 1)
+                    if (!account(fuel, deadline, fields)) { return bind_budget() }
+                    var field = 0
+                    for (field < fields) {
+                        let field_lane = paged_get(recs, rec_pos + 4 + field * 2)
+                        let part = temp_slot(slots, owner, field_lane, spare, bound)
+                        add_instruction(instrs, block, field_get_instruction(), part, source_slot, -1, field, expr)
+                        paged_push(operands, part)
+                        field = field + 1
+                    }
+                    add_instruction(instrs, block, aggregate_instruction(), dst, lane, begin, fields, expr)
                 } else {
-                    add_instruction(instrs, block, copy_instruction(), dst, source_slot, -1, -1, expr)
+                    if (list_element_uses_place(recs, lane) || record_view_param) {
+                        add_instruction(instrs, block, clone_instruction(), dst, source_slot, -1, -1, expr)
+                    } else {
+                        add_instruction(instrs, block, copy_instruction(), dst, source_slot, -1, -1, expr)
+                    }
                 }
             }
             for (paged_len(results) > first) { paged_pop(results) }
@@ -1565,7 +1579,7 @@ fn lower_hir_block(source int, owner int, entry_bb int, next int, stop int, repe
             } else {
                 value = lower_expression(result, owner, current, views, exprs, expr_pos, arg_index, args, recs, functions, slots, blocks, instrs, operands, constants, const_index, globals, spare, bound, try_ctx, source, block_parents, view_locals, fuel, deadline)
                 if (value < 0) { return value }
-                if (record_parameter_view(recs, slots, value) || (paged_get(slots, value * slot_stride() + 3) == place_borrow_origin() && !is_list(recs, slot_lane(slots, value)))) {
+                if (paged_get(slots, value * slot_stride() + 3) == place_borrow_origin() && !is_list(recs, slot_lane(slots, value))) {
                     let val_lane = slot_lane(slots, value)
                     let owned = temp_slot(slots, owner, val_lane, spare, bound)
                     if (val_lane == owned_text_type()) {

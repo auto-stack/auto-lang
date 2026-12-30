@@ -191,6 +191,8 @@ use app.core_records.option_marker
 use app.core_records.option_payload
 use app.core_records.record_at
 use app.core_records.record_shape_at
+use app.core_records.record_owns_resources
+use app.resources.resource_transfer_required
 use app.core_records.record_field_number
 use app.core_records.record_next
 use app.core_records.record_slot
@@ -1918,7 +1920,29 @@ fn build_mapping_index(mappings List<List<int>>, count int) List<List<int>> {
     return index.move
 }
 
-fn lower_record_arguments(rows int, facts List<List<int>>, records List<List<int>>, mappings List<List<int>>, map_index List<List<int>>, expressions List<List<int>>, exprs List<List<int>>, expr_pos List<List<int>>, args List<List<int>>, row int, owner int, lane int, fuel List<int>, deadline i64, errors List<int>) int {
+// A read of a parameter is a view unless it came in through a move
+// slot. Only copy a plain record at an owning position. A transitive
+// resource in any field keeps the view borrowed and prevents escape.
+fn materialize_record_param(pg List<int>, ast List<List<int>>, links List<List<int>>, records List<List<int>>, exprs List<List<int>>, expr_pos List<List<int>>, args List<List<int>>, value int, owner int, source int, fuel List<int>, deadline i64) int {
+    if (value < 0) { return value }
+    let at = paged_map_get(expr_pos, value)
+    if (at < 0 || paged_get(exprs, at + 2) != read_op()) { return value }
+    let local = paged_get(exprs, at + 4)
+    if (local < 0 || local >= row_count(ast) || !kind_is(pg, ast, local, "param") || param_is_move(pg, ast, links, local)) { return value }
+    let lane = paged_get(exprs, at + 3)
+    if (record_shape_at(records, lane) < 0) { return value }
+    let owned = record_owns_resources(records, lane, fuel, deadline)
+    if (owned < 0) { return owned }
+    if (owned != 0) { return resource_transfer_required() }
+    let copied = row_count(ast) * 583 + source
+    append_expression(exprs, expr_pos, copied, owner, clone_op(), lane, value)
+    paged_push(args, copied)
+    paged_push(args, value)
+    paged_push(args, 0)
+    return copied
+}
+
+fn lower_record_arguments(pg List<int>, ast List<List<int>>, links List<List<int>>, rows int, facts List<List<int>>, records List<List<int>>, mappings List<List<int>>, map_index List<List<int>>, expressions List<List<int>>, exprs List<List<int>>, expr_pos List<List<int>>, args List<List<int>>, row int, owner int, lane int, fuel List<int>, deadline i64, errors List<int>) int {
     let shape = record_shape_at(records, lane)
     if (shape < 0) { return failed(errors, row, hir_unsupported()) }
     let stride = call_mapping_stride()
@@ -1934,7 +1958,9 @@ fn lower_record_arguments(rows int, facts List<List<int>>, records List<List<int
         let field = record_slot(records, shape, slot)
         if (evaluation < 0 || field < 0) { return failed(errors, row, hir_reference_error()) }
         let wanted = paged_get(records, field + 1)
-        let operand = owned_text_position(rows, facts, exprs, expr_pos, args, wanted, evaluation, owner, source, fuel, deadline)
+        let raw = owned_text_position(rows, facts, exprs, expr_pos, args, wanted, evaluation, owner, source, fuel, deadline)
+        let operand = materialize_record_param(pg, ast, links, records, exprs, expr_pos, args, raw, owner, source, fuel, deadline)
+        if (operand < 0) { return failed(errors, source, operand) }
         paged_push(args, row)
         paged_push(args, operand)
         paged_push(args, slot)
@@ -2993,7 +3019,7 @@ fn lower_expressions(pg List<int>, ast List<List<int>>, links List<List<int>>, s
             }
             let constructor = node_kind == "ctor-expr" || (node_kind == "call" && record_constructor(pg, ast, links, declarations, uses, facts, types, row) >= 0)
             if (constructor) {
-                let status = lower_record_arguments(count, facts, records, mappings, map_index, expressions, exprs, expr_pos, args, row, owner, t, fuel, deadline, errors)
+                let status = lower_record_arguments(pg, ast, links, count, facts, records, mappings, map_index, expressions, exprs, expr_pos, args, row, owner, t, fuel, deadline, errors)
                 if (status != 0) { return status }
                 register_call(exprs, expr_pos, expressions, row, row, owner, record_constructor_op(), t, t)
                 row = row - 1
@@ -5349,6 +5375,8 @@ fn lower_blocks(pg List<int>, ast List<List<int>>, links List<List<int>>, src Li
                 var value = owned_text_position(row_count(ast), facts, exprs, expr_pos, args, paged_get(facts, owner), paged_get(expression_ids, result), owner, statement, fuel, deadline)
                 value = spec_witness_pack_value(pg, ast, links, types, records, exprs, expr_pos, args, paged_get(facts, owner), value, owner, row_count(ast) * 581 + statement, row_count(ast) * 582 + statement, fuel, deadline)
                 if (value < 0) { return failed(errors, statement, hir_type_error()) }
+                value = materialize_record_param(pg, ast, links, records, exprs, expr_pos, args, value, owner, result, fuel, deadline)
+                if (value < 0) { return failed(errors, result, value) }
                 append_block(blocks, block, owner, return_exit(), -1, value)
                 break
             }
