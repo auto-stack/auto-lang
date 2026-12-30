@@ -5,9 +5,9 @@ feature_name: aace-hello
 author: [Codex]
 created_at: 2026-12-30
 updated_at: 2026-12-30
-plan_revision: 4
-current_step: 14
-total_steps: 14
+plan_revision: 5
+current_step: 18
+total_steps: 18
 depends_on: []
 supersedes_spec_components: []
 new_spec_components: []
@@ -48,7 +48,10 @@ V-07 对照完整 Calc 入口、模块和语法负例。V-08 AAV 原始应用交
 - V-05 检查 Windows 窗口 PID、事件序列、模型、标题像素变化及重复状态，另测乱序、失败回滚和 1,000 次无窗递增。
 - V-06 用相同文件及独立缓存执行 `--ace-impl=auto` 的 build、emit-rust 与普通 run。补测主题依赖和整数阳性对照。
 
+V-10 Windows x64，使用 r4 原应用，编译单元、UI 清单、图标和调色板一致。预建依赖与应用制备分别报告。原始程序和性能探针分开。用交错顺序重放同一输入，区分事件、视图及首帧显示。
+
 ## 7. 验收标准
+AC-10 对齐七个性能维度及计算正确性，注明样本、分位口径、操作系统干扰和宿主归因边界。仅本地，不改应用和 Cranelift。
 AC-07 解析不再超时，原文件未变。AC-08 四种语法完整用于 Calc，先通过 AAV。AC-09 AAC 与 AA2R 独立运行，不含 AAV、源码与运行时编译。明确统计宿主分工。
 
 - AC-01 完成 V-01 并保留原始失败，区分 UI 入口与普通 run。
@@ -75,6 +78,11 @@ AC-07 解析不再超时，原文件未变。AC-08 四种语法完整用于 Calc
 - [x] T-12 生成完整窗口及事件、计算逻辑，执行 V-08。
 - [x] T-13 用同一输入构建两路本机原生程序。
 - [x] T-14 执行 V-09，记录差异与限制。
+
+- [x] T-15 固定原文、SDK 与缓存状态，串行轮换重建三路，核验可执行文件与阶段时间。
+- [x] T-16 在独立存储下实测无插桩窗口的启动、空闲和交互内存、按键到像素更新。
+- [x] T-17 在独立测量构建中分开记录执行、事件、视图和宿主调用，用等值输入和结果做归因。
+- [x] T-18 按实测值排序后续优化项，保留原始样本、未覆盖项和复现命令。
 
 ## 9. 复审记录
 stage: new · LOCAL-LANG-AACE-HELLO r1 · outcome: pass · next: work。用户已授权本地验证。
@@ -133,6 +141,17 @@ stage: work · revision: 3 · next: review。分支保留在本地，未合入�
 - T-14 / V-09 三路每路真窗 10 个独立场景、74 条事件、12 张截图，另有 16 条隔离自检记录。对照完整模型、消息参数、持久化、渲染树和 PNG 一致。按 AutoUI 测试协议驱动，未做物理指针测试。单个窗口场景最长 4.552 秒。语言侧 25 项、UI 侧 23 项、Hello 17 项和组件 6 项通过。早期制备出现大单元索引失败和深嵌套资源上限，最慢约 99 秒。最终拆为 10 个单元，简化逻辑链、受检整数运算和跨单元调用，原样重放。见[验证报告及命令](D:/autostack/plan-artifacts/fix-aace-hello/calc/final/验证报告.md)和[对照矩阵](D:/autostack/plan-artifacts/fix-aace-hello/calc/final/matrix.json)。
 
 stage: work · revision: 4 · outcome: pass · next: review。仅 Windows x64 专用工程驱动。普通 M8 CLI、全部语法和平台、长时间内存和性能回归另行验证。单次调用对字符串与浮点临时值设 64 MiB 估算预算。分号后无空白的写法沿用原文法。
+
+### r5 · AutoCalc 三路性能与宿主边界
+
+两仓沿用 `D:/autostack/.wt/fix-aace-hello` 的 `fix-aace-hello` 分支。auto-lang `d6e3b6b26e` → `1f2875f874`，auto-ui `92defc16a` → `e79984aba`。原应用 `e3b63e935c`，包与 r4 一致。Windows x64 SDK `5136ca30ce5a`，rustc 1.98.0。[本机实测](D:/autostack/plan-artifacts/fix-aace-hello/calc/perf/性能报告.md)附[复现命令](D:/autostack/plan-artifacts/fix-aace-hello/calc/perf/复现.md)、[逐例耗时](D:/autostack/plan-artifacts/fix-aace-hello/calc/perf/cases.csv)与[追加对照](D:/autostack/plan-artifacts/fix-aace-hello/calc/perf/other-cases.csv)。
+
+- T-15 / V-10 / AC-10 同源 9 次串行构建，整包中位 54.82 / 48.87 / 48.41 s，46.36 / 44.36 / 44.22 MiB，顺序 AAV、AAC、AA2R。共享机器有同期任务。温热依赖下构建累计 463.96 s，探针制备 418.13 s，构建记录另计等待 79.26 s。早期负载等待超过 180 s 中断一次，已校验原文件后续跑。
+- T-16 每路 6 个独立进程，108 次投递按键后的像素掩码一致。首帧中位 975 / 970 / 953 ms。校准两次超预算和一次时钟校验失败。更换测量方式后正式窗口最长 5.440 s。另开 6 个跟踪和 6 个新旧文件复测进程。同一旧 EXE 的按键至捕获曾为 41 ms，复测约 433 ms。模型跟踪约 2–3 ms，无法把其余时间归给计算或某个后端。
+- T-17 三路主测 4,257 个样本。与单独计数、数字复用和内存对照合计 192 个非窗口用例，最长 2.570 s。模型、控件节点数、存储、计算结果、分类计数一致。隔离自检每路 16 条与 r4 相同，耗时 1.274 / 0.378 / 0.364 s。汇总检查 1.420 s。
+- T-18 原生数字复用对照省 17%–36%，AAV 待验证跨单元帧复用。语言侧先做字符串基本操作和有类型边界，桌面侧先做持久化与控件复用。设计与路线已记录分工。图表 8 组共 40 项切换逻辑、报告链接与源码摘要复核耗时 0.107 s。未改应用源码或 Cranelift，未上传、合入或替换本机安装。
+
+stage: work · revision: 5 · outcome: pass · next: review。冷缓存、长会话、物理输入、呈帧精确归因和跨平台均未验证，未宣告普通 CLI 或产品发布验收。
 
 ## 10. 待澄清事项
 正式取号、跨平台及纳入默认入口后置。Hello 的 AV 结果不用于认定 Calc、通用 UI 或 Release 性能已通过。
