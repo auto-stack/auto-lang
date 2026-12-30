@@ -23,6 +23,8 @@ use app.binding.param_is_mut
 use app.binding.parameter_decl
 use app.binding.resolved_function
 use app.binding.resource_transfer_required
+use app.desugar_gen.gen_has_borrowed_prefix
+use app.desugar_gen.gen_iterator_transfer
 use app.desugar_source.append_to_module
 use app.desugar_source.enclosing_stmt_of
 use app.desugar_source.has_descendant_kind
@@ -481,6 +483,7 @@ pub fn before_resource_rewrite(pg List<int>, ast List<List<int>>, links List<Lis
     for (row < row_count(ast)) {
         if (!take_step(fuel, deadline)) { return reject_access(errors, row, bind_budget()) }
         if (kind_is(pg, ast, row, "mut") && role_is(pg, ast, row, "mode")) { break }
+        if (kind_is(pg, ast, row, "r-move") && gen_iterator_transfer(pg, ast, links, src, row)) { break }
         row = row + 1
     }
     if (row == row_count(ast)) { return 0 }
@@ -629,6 +632,10 @@ pub fn rewrite_mut_groups(pg List<int>, ast List<List<int>>, links List<List<int
         var idx = 0
         for (idx < paged_len(params) && !param_is_mut(pg, ast, links, paged_get(params, idx))) { idx = idx + 1 }
         if (idx == paged_len(params)) { continue }
+        // The bound group already passed the alias and mutability checks.
+        // Leave yield lifetime and direct-consumer checks to the generator
+        // pass, which also performs the prefix writes before suspension.
+        if (gen_has_borrowed_prefix(pg, ast, links, src, target)) { continue }
         let status = rewrite_group_call(pg, ast, links, src, declarations, uses, mappings, call, begin, at, target, params, edits, arena, fuel, deadline)
         if (status != 0) { errors.push(call); return status }
         var prev = 0

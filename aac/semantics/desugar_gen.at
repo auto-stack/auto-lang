@@ -165,6 +165,29 @@ fn dg_iter_elem_text(pg List<int>, ast List<List<int>>, links List<List<int>>, s
     return ""
 }
 
+// This is the same iterator type test used by the lowering pass. The
+// resource checker must see the declaration and transfer before the list
+// representation strips both the parameter mode and the argument suffix.
+pub fn gen_iterator_transfer(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, mode int) bool {
+    if (mode < 0 || !role_is(pg, ast, mode, "mode")) { return false }
+    if (!kind_is(pg, ast, mode, "r-move") && !kind_is(pg, ast, mode, "move")) { return false }
+    let param = parent(ast, mode)
+    if (param < 0 || !kind_is(pg, ast, param, "param")) { return false }
+    let ty = child_with_role(pg, ast, links, param, "ty")
+    return dg_iter_elem_text(pg, ast, links, src, ty).len() > 0
+}
+
+// A generator runs its borrowed prefix at the scoped consumer. A regular
+// function forwarding an iterator has no such prefix.
+pub fn gen_has_borrowed_prefix(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, target int) bool {
+    let ty = child_with_role(pg, ast, links, target, "ty")
+    if (dg_iter_elem_text(pg, ast, links, src, ty).len() == 0) { return false }
+    var row = target
+    if (kind_is(pg, ast, target, "fn-tail")) { row = parent(ast, target) }
+    if (row < 0 || (!kind_is(pg, ast, row, "fn-item") && !kind_is(pg, ast, row, "nested-fn-stmt"))) { return false }
+    return dg_has_direct_yield(pg, ast, row)
+}
+
 fn dg_is_user_type_named(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, nm Str) bool {
     var r = 0
     for (r < row_count(ast)) {
@@ -868,6 +891,7 @@ pub fn desugar_generators(pg List<int>, ast List<List<int>>, links List<List<int
     var iter_var_arena = paged_new()
     var iter_var_grp = List<int>.new()
     let iv_count = dg_phase_b2_b3_imports_and_types(pg, ast, links, src, edits, arena, fn_rows, fn_group, fn_names, fn_names_arena, grp_elems, grp_elems_arena, grp_mangle, grp_mangle_arena, grp_owner_mod, grp_count, iter_var_names, iter_var_arena, iter_var_grp, fuel, deadline)
+    if (iv_count < 0) { return iv_count }
 
     var hdr_los = List<int>.new()
     var hdr_his = List<int>.new()
@@ -1356,24 +1380,23 @@ fn dg_phase_b2_b3_imports_and_types(pg List<int>, ast List<List<int>>, links Lis
         r = r + 1
     }
 
-    // Phase B3: Rewrite all `tilde-ty` `~Iter<E>` -> `List<__IterS_<M>>` and strip `move` on `~Iter` params.
+    // Phase B3: translate ~Iter<E> to its list handle. The original
+    // move arguments have already been checked against the bound modes.
     r = 0
     for (r < row_count(ast)) {
         if (kind_is(pg, ast, r, "tilde-ty")) {
             let elem = dg_iter_elem_text(pg, ast, links, src, r)
             if (elem.len() > 0) {
                 let mangle = dg_mangle_ty(elem)
-                dg_insert_edit(edits, arena, start_of(ast, r), end_of(ast, r), "List<__IterS_" + mangle + ">", fuel, deadline)
-                let pr = parent(ast, r)
-                if (pr >= 0 && kind_is(pg, ast, pr, "param")) {
-                    var mc = first_child(links, pr)
-                    for (mc >= 0) {
-                        if (role_is(pg, ast, mc, "mode") && kind_is(pg, ast, mc, "move")) {
-                            dg_insert_edit(edits, arena, start_of(ast, mc), end_of(ast, mc), "", fuel, deadline)
-                        }
-                        mc = next_sibling(links, mc)
-                    }
-                }
+                let status = dg_insert_edit(edits, arena, start_of(ast, r), end_of(ast, r), "List<__IterS_" + mangle + ">", fuel, deadline)
+                if (status != 0) { return status }
+            }
+        }
+        if (kind_is(pg, ast, r, "param")) {
+            let mode = child_with_role(pg, ast, links, r, "mode")
+            if (gen_iterator_transfer(pg, ast, links, src, mode)) {
+                let status = dg_insert_edit(edits, arena, start_of(ast, mode), end_of(ast, mode), "", fuel, deadline)
+                if (status != 0) { return status }
             }
         }
         r = r + 1
