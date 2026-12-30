@@ -123,6 +123,19 @@ def oracle_cases(seed):
         'return p.n', 'return p.n + q.n')
     yield 'distinct', distinct, 45
     yield 'named', distinct.replace('p.mut, q.mut', 'b: q.mut, a: p.mut'), 45
+    mixed = ('type P { n int }\nfn bump(mut p P, b P) { p.n = p.n + b.n }\n'
+             'fn main() int { var p = P(40); let q = P(2); bump(p.mut, q); return p.n }\n')
+    yield 'mixed', mixed, 42
+    readback = mixed.replace('return p.n', 'return p.n + 10 * q.n')
+    first = readback.replace('mut p P, b P', 'b P, mut p P')
+    yield 'mixed-read-first', first.replace('p.mut, q', 'q, p.mut'), 62
+    yield 'mixed-named', readback.replace('p.mut, q', 'b: (q), p: (p.mut)'), 62
+    yield 'mixed-named-mut-first', first.replace('p.mut, q', 'p: p.mut, b: q'), 62
+    yield 'mixed-alias', mixed.replace('p.mut, q', 'p.mut, p'), ('verify.mut-conflict', 116, 117)
+    yield 'mixed-read-alias', first.replace('p.mut, q', 'p, p.mut'), ('verify.mut-conflict', 112, 117)
+    yield 'mixed-named-alias', mixed.replace('p.mut, q', 'b: p, p: (p.mut)'), ('verify.mut-conflict', 118, 125)
+    yield 'mixed-readonly-write', mixed.replace('p.n = p.n + b.n', 'b.n = b.n + p.n'), (
+        'verify.immutable-write', 41, 42)
     yield 'single-named', mut.replace('p.mut', 'p: p.mut'), 42
     yield 'single-group', mut.replace('p.mut', '(p.mut)'), 42
     disambiguate = mut.replace('bump(p.mut); return p.n',
@@ -145,6 +158,8 @@ def oracle_cases(seed):
     escape = mut.replace('fn main()', 'type A { s Str }\nfn wrap(x A) A { return x }\nfn main()')
     yield 'mut-escape', escape, ('verify.ownership-required', 93, 94)
     yield 'utf8-mut-escape', '// 中文\n' + escape, ('verify.ownership-required', 103, 104)
+    yield 'implicit-transfer', 'fn main() int { let x = "abc".clone(); let y = x; return x.len() }\n', (
+        'mir.use-after-move', 57, 64)
     after_move = seed['s1338_neg_use_after_move']
     # The writeback pass changes the size of the function and call. A later
     # transfer diagnostic still belongs to the original source.
@@ -248,6 +263,13 @@ def check_trace(key, trace, text):
             expected.extend([('ACCESS', copy, '2'), ('RESET', '', '3')])
         expected.append(('ACCESS', get, '2' if key == 'copy-before-reset' else '3'))
         require(events == expected and trace.count(' shared ') == len(expected) // 2 + 1, trace)
+    if key in ('mixed', 'mixed-read-first', 'mixed-named', 'mixed-named-mut-first'):
+        p = re.search(r'^DECL (\d+) 4 p ', trace, re.M)[1]
+        q = re.search(r'^DECL (\d+) 3 q ', trace, re.M)[1]
+        actual = re.findall(r'^ACCESS .*?slot=(\d+) .*?root=(\d+) gen=1 (shared|exclusive) ', trace, re.M)
+        slot = 1 if key in ('mixed-read-first', 'mixed-named-mut-first') else 0
+        ordered = [(str(slot), p, 'exclusive'), (str(1 - slot), q, 'shared')]
+        require(actual == (ordered[::-1] if key in ('mixed-read-first', 'mixed-named') else ordered), trace)
     if key == 'single-named-group':
         root = re.search(r'DECL (\d+) 4 q ', trace)[1]
         require(f'root={root} gen=1 exclusive' in trace, trace)
@@ -475,7 +497,8 @@ def main():
         cases = [x for x in cases if x[0] in {'aggregate', 'identity', 'nested-aggregate',
                                               'nested-identity', 'distinct', 'named', 'retry',
                                               'resource-move', 'resource-fresh', 'copy-before-reset',
-                                              'single-named-group', 'paired-named-group'}]
+                                              'single-named-group', 'paired-named-group',
+                                              'mixed', 'mixed-read-first', 'mixed-named', 'mixed-named-mut-first'}]
     require(len({key for key, _, _ in cases}) == len(cases), 'duplicate case')
     with ThreadPoolExecutor(max_workers=6) as pool:
         futures = []

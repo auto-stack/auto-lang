@@ -533,14 +533,27 @@ fn rewrite_group_call(pg List<int>, ast List<List<int>>, links List<List<int>>, 
         if (!take_step(fuel, deadline)) { return bind_budget() }
         let arg = paged_get(mappings, at + 1)
         let slot = paged_get(mappings, at + 2)
+        if (slot < 0 || slot >= paged_len(params)) { return resource_unknown() }
+        let param = paged_get(params, slot)
         let expr = access_expression(pg, ast, links, arg, fuel, deadline)
         if (expr < 0) { return expr }
-        let root = postfix_borrow_target(pg, ast, links, src, uses, expr, "mut")
-        if (root < 0) { return resource_unknown() }
-        let actual = spelling(src, ast, decl_name(declarations, root))
         if (at > begin) { invoke = invoke + ", " }
-        invoke = invoke + "__in_" + from_int(slot) + ": " + actual
-        writes = writes + "; " + actual + " = " + tmp + ".wb" + from_int(slot)
+        if (param_is_mut(pg, ast, links, param)) {
+            let root = postfix_borrow_target(pg, ast, links, src, uses, expr, "mut")
+            if (root < 0) { return resource_unknown() }
+            let actual = spelling(src, ast, decl_name(declarations, root))
+            invoke = invoke + "__in_" + from_int(slot) + ": " + actual
+            writes = writes + "; " + actual + " = " + tmp + ".wb" + from_int(slot)
+        } else {
+            // Keep a shared input in its original parameter and position
+            // in the evaluation order. It never receives a writable local.
+            if (takes_ownership(pg, ast, links, param)) { return resource_unknown() }
+            let label = child_with_role(pg, ast, links, param, "name")
+            if (label < 0) { return resource_unknown() }
+            let root = unwrap_ident_use(pg, ast, links, uses, expr)
+            if (root < 0 && postfix_borrow_target(pg, ast, links, src, uses, expr, "view") < 0) { return resource_unknown() }
+            invoke = invoke + spelling(src, ast, label) + ": " + spelling(src, ast, arg)
+        }
         at = at + call_mapping_stride()
     }
     return insert_edit_str(edits, arena, start_of(ast, call), end_of(ast, call), invoke + ")" + writes, fuel, deadline)
@@ -558,18 +571,21 @@ fn rewrite_group_definition(pg List<int>, ast List<List<int>>, links List<List<i
     var shape = "type " + result + " { "
     var before = " "
     var after = "; return " + result + "("
+    var outputs = 0
     var index = 0
     for (index < paged_len(params)) {
         if (!take_step(fuel, deadline)) { return bind_budget() }
         let param = paged_get(params, index)
         let ty = child_with_role(pg, ast, links, param, "ty")
         let name = child_with_role(pg, ast, links, param, "name")
-        if (ty < 0 || name < 0 || !param_is_mut(pg, ast, links, param)) { return resource_unknown() }
+        if (ty < 0 || name < 0 || takes_ownership(pg, ast, links, param)) { return resource_unknown() }
         let lane = spelling(src, ast, ty)
         if (!is_type_item_named(pg, ast, links, src, lane.clone()) || record_needs_move(pg, ast, links, src, lane.clone())) { return resource_unknown() }
+        if (!param_is_mut(pg, ast, links, param)) { index = index + 1; continue }
         let local = spelling(src, ast, name)
         let input = "__in_" + from_int(index)
-        if (index > 0) { shape = shape + "; "; after = after + ", " }
+        if (outputs > 0) { shape = shape + "; "; after = after + ", " }
+        outputs = outputs + 1
         shape = shape + "wb" + from_int(index) + " " + lane
         before = before + "var " + local + " = " + record_copy_ctor(pg, ast, links, src, lane.clone(), input.clone()) + "; "
         after = after + local
@@ -577,6 +593,7 @@ fn rewrite_group_definition(pg List<int>, ast List<List<int>>, links List<List<i
         if (status != 0) { return status }
         index = index + 1
     }
+    if (outputs == 0) { return resource_unknown() }
     var start = start_of(ast, body)
     if (ret >= 0) { start = start_of(ast, ret) }
     let sig = insert_edit_str(edits, arena, start, start_of(ast, body), " " + result + " ", fuel, deadline)
