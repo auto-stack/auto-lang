@@ -123,7 +123,28 @@ def oracle_cases(seed):
         'return p.n', 'return p.n + q.n')
     yield 'distinct', distinct, 45
     yield 'named', distinct.replace('p.mut, q.mut', 'b: q.mut, a: p.mut'), 45
+    yield 'single-named', mut.replace('p.mut', 'p: p.mut'), 42
+    yield 'single-group', mut.replace('p.mut', '(p.mut)'), 42
+    disambiguate = mut.replace('bump(p.mut); return p.n',
+        'var q = P(1); bump(p: ((q.mut))); return p.n + 10 * q.n')
+    yield 'single-named-group', disambiguate, 70
+    yield 'immutable-group', mut.replace('var p', 'let p').replace(
+        'p.mut', 'p: ((p.mut))'), ('verify.immutable-write', 91, 100)
+    yield 'missing-group', mut.replace('p.mut', 'p: (p)'), ('verify.resource-unknown', 91, 94)
+    yield 'paired-group', distinct.replace('p.mut, q.mut', '(p.mut), q.mut'), 45
+    reversed_slots = distinct.replace('p.mut, q.mut', 'b: (q.mut), a: ((p.mut))').replace(
+        'b.n + 2', 'b.n + 5').replace('return p.n + q.n', 'return p.n + 10 * q.n')
+    yield 'paired-named-group', reversed_slots, 102
+    yield 'paired-group-conflict', alias.replace(
+        'p.mut, p.mut', 'b: (p.mut), a: ((p.mut))'), ('verify.mut-conflict', 129, 138)
     yield 'retry', distinct.replace('; return p.n', '; bump(q.mut, p.mut); return p.n'), 49
+    generation = ('type P { n int }\nfn copy(p P) P { return p }\nfn get(p P) int { return p.n }\n'
+                  'fn main() int { var p = P(42); p = copy(p); return get(p) }')
+    yield 'copy-before-reset', generation, 42
+    yield 'repeat-reset', generation.replace('return get(p)', 'p = copy(p); return get(p)'), 42
+    escape = mut.replace('fn main()', 'type A { s Str }\nfn wrap(x A) A { return x }\nfn main()')
+    yield 'mut-escape', escape, ('verify.ownership-required', 93, 94)
+    yield 'utf8-mut-escape', '// 中文\n' + escape, ('verify.ownership-required', 103, 104)
     after_move = seed['s1338_neg_use_after_move']
     # The writeback pass changes the size of the function and call. A later
     # transfer diagnostic still belongs to the original source.
@@ -217,12 +238,25 @@ def check_trace(key, trace, text):
                                  ('tail', '218..222', 'finally')]:
             root = re.search(rf'DECL (\d+) 3 {name} 0 {re.escape(span)}', trace)[1]
             require(re.search(rf'CLEANUP 0 {re.escape(span)} root={root} scope=\d+ edge={edge}', trace), trace)
-    if key in ('distinct', 'named'):
+    if key in ('copy-before-reset', 'repeat-reset'):
+        root = re.search(r'DECL (\d+) 4 p 0 96\.\.97', trace)[1]
+        copy = re.search(r'DECL (\d+) 1 copy ', trace)[1]
+        get = re.search(r'DECL (\d+) 1 get ', trace)[1]
+        events = re.findall(rf'^(ACCESS|RESET) .*?(?:def=(\d+) .*?)?root={root} gen=(\d+)', trace, re.M)
+        expected = [('ACCESS', copy, '1'), ('RESET', '', '2')]
+        if key == 'repeat-reset':
+            expected.extend([('ACCESS', copy, '2'), ('RESET', '', '3')])
+        expected.append(('ACCESS', get, '2' if key == 'copy-before-reset' else '3'))
+        require(events == expected and trace.count(' shared ') == len(expected) // 2 + 1, trace)
+    if key == 'single-named-group':
+        root = re.search(r'DECL (\d+) 4 q ', trace)[1]
+        require(f'root={root} gen=1 exclusive' in trace, trace)
+    if key in ('distinct', 'named', 'paired-group', 'paired-named-group'):
         roots = re.findall(r'^DECL (\d+) 4 [pq] ', trace, re.M)
         require(len(set(roots)) == 2, trace)
         assignments = re.findall(r'^ACCESS .*?slot=(\d+) arg=0 .*?root=(\d+) gen=1 exclusive ', trace, re.M)
         ordered = [('0', roots[0]), ('1', roots[1])]
-        require(assignments == (ordered if key == 'distinct' else ordered[::-1]), trace)
+        require(assignments == (ordered if key in ('distinct', 'paired-group') else ordered[::-1]), trace)
     if key == 'utf8-group-then-reset':
         root = re.search(r'DECL (\d+) 4 msg 0 202\.\.205', trace)[1]
         require('CHECKED-RESOURCES 14' in trace and
@@ -438,9 +472,10 @@ def main():
     if args.native:
         cases = [x for x in cases if x[0] in {'aggregate', 'identity', 'nested-aggregate',
                                               'nested-identity', 'distinct', 'named', 'retry',
-                                              'resource-move', 'resource-fresh'}]
+                                              'resource-move', 'resource-fresh', 'copy-before-reset',
+                                              'single-named-group', 'paired-named-group'}]
     require(len({key for key, _, _ in cases}) == len(cases), 'duplicate case')
-    with ThreadPoolExecutor(max_workers=5) as pool:
+    with ThreadPoolExecutor(max_workers=6) as pool:
         futures = []
         if not args.native and not args.baseline:
             futures.append(pool.submit(controls, args, seed, manifest))
