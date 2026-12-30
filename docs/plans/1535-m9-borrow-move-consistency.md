@@ -5,7 +5,7 @@ feature_name: m9-borrow-move-consistency
 author: [Codex]
 created_at: 2026-12-30
 updated_at: 2026-12-30
-plan_revision: 2
+plan_revision: 3
 priority: P1
 milestone: v0.6-M9
 depends_on: [PLAN-1532]
@@ -13,7 +13,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-ac/aac-complete-semantics, auto-ac/aac-mir-lowering]
-current_step: 4
+current_step: 2
 total_steps: 7
 ---
 
@@ -77,9 +77,9 @@ cargo test --offline --locked -p ace-aac-gen1-conformance --features spark-integ
 | 用例 | 实际判据与反控 | 验收 |
 |---|---|---|
 | V-01 | 1086 `mut-reborrow` 检查 clean，调用 `83..94` 对 `88..93` 独占、结束后回读，AAV 得 42。普通只读参数和不可变局部不能因此获写权 | AC-01 |
-| V-02 | `mut-alias-rejected` 首参 `114..119`，第二参 `121..126` 报 verify / `verify.mut-conflict`。对照两个不同绑定。用同一 Auto 检查函数注入第二参缺失、已有独占、重复借用，核拒前后所有者、读者、独占和末用完全一致，解除冲突后可重试 | AC-01、AC-03 |
+| V-02 | `mut-alias-rejected` 首参 `114..119`，第二参 `121..126` 报 verify / `verify.mut-conflict`。对照两个不同绑定、可写与只读形参混用和具名重排。用同一 Auto 检查函数注入第二参缺失、已有独占、重复借用，核拒前后所有者、读者、独占和末用完全一致，解除冲突后可重试 | AC-01、AC-03 |
 | V-03 | `s1338_move_reinit` 两代分别消费后得 12。`s1338_try_finally_cleanup` 得 20，核 try 失败、catch、finally 的 g、e、tail 清理归属。三条合法原例均核 AAV 零存活 | AC-02 |
-| V-04 | `s1338_neg_use_after_move` 的 `msg.len()` 报 verify / `mir.use-after-move 132..141`，`s1338_neg_immutable_write` 保持 verify / `verify.immutable-write 35..36`。再核分支仅一路重置仍拒、两路重置可读。独立 MIR 反控须实际进入槽位检查 | AC-02、AC-03 |
+| V-04 | `s1338_neg_use_after_move` 的 `msg.len()` 报 verify / `mir.use-after-move 132..141`，`s1338_neg_immutable_write` 保持 verify / `verify.immutable-write 35..36`。再核分支仅一路重置仍拒、两路重置可读。补无 move 标记的拥有值赋值后再读。独立 MIR 反控须实际进入槽位检查 | AC-02、AC-03 |
 | V-05 | 在拒例前加入多字节注释，核模块和字节位置随动。合法后改错再恢复，核无旧事实冒用。降低检查预算至确实耗尽，未知及耗尽不获授权。验证 1536 可取得改写前节点及映回位置 | AC-03 |
 | V-06 | [1528 §9](1528-m9-spark-instance-edits.md) 具体版 `get(a A)` 连续取同一槽，保留视图并得 42。对照 `get(move a A)`，区分裸实参与显式移动、一次与两次消费，依 §10 核准规则验收。消费后非法再用不得到 AAV 才中止 | AC-01、AC-02 |
 
@@ -98,9 +98,9 @@ cargo test --offline --locked -p ace-aac-gen1-conformance --features spark-integ
 r1 获确认后从含 1532 的最新 `master` 建 `~/autostack/.wt/lang-1535/auto-lang`、`plan-1535-dev`。登记 §6 的 P 和依赖，主检出只做簿记。各步按 §6 同号用例执行，在 §9 记实。
 
 - [x] T-01 work · 核基线、依赖和 SDK，建 §6 驱动，复现 V-01～04、06 旧结果，锁原文和预期，AC-01～03。
-- [x] T-02 work · 接 T-01，在 binding.at、typecheck.at、resources.at 和 core_hir.at 落实整次调用检查和写权限，核 V-01、02、06，AC-01。
+- [ ] T-02 work · 接 T-01，在 binding.at、typecheck.at、resources.at 和 core_hir.at 落实整次调用检查和写权限，核 V-01、02、06，AC-01。
 - [x] T-03 work · 接 T-02，在 lower_base.at、verify_base.at 补代次、清理和拒绝定位，核 V-03、04、06，AC-02。
-- [x] T-04 work · 接 T-02、03，在 semantic_driver.at 两路接入并交出 §5 的捕获入口，核 V-01～05，AC-01～03。
+- [ ] T-04 work · 接 T-02、03，在 semantic_driver.at 两路接入并交出 §5 的捕获入口，核 V-01～05，AC-01～03。
 - [ ] T-05 work · 接 T-04，重建候选跑 §6，提交用例与实现，记录交件和剩余边界，AC-01～03。
 - [ ] T-06 review · 接 T-05，停写独审冻结提交及证据，问题回原树修复再审，AC-04。
 - [ ] T-07 merge · 接 T-06，按 AC-05 复验、合回、更新规范和路线，归档后核对清理实况并结清。
