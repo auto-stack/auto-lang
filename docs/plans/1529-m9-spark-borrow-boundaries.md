@@ -4,7 +4,7 @@ status: reviewed
 feature_name: m9-spark-borrow-boundaries
 author: [Codex]
 created_at: 2026-12-28
-updated_at: 2026-12-29
+updated_at: 2026-12-30
 plan_revision: 1
 priority: P1
 milestone: v0.6-M9
@@ -163,6 +163,16 @@ AC-03/04 发现 F-01。模型 22+6 用时 0.059818155 s，9×2 CLI 及 5 次 AAV
 `stage: review` · PLAN-1529 r1 · `review_scope: final` · `outcome: pass`。复审人 Codex 独立上下文 `review_1529`，基面 `0bdc9c67ec`，`reviewed_commit` 为 `89c6f29aa2c8848274262d8f4430a7bb2a3ba4b4`。正式记录见专树文档提交 `git show a9a2198343326a12e1584b033992064525c18f46:docs/reviews/plan-1529.md`。
 
 F-01 已关闭，AC-01～04 通过。22+9 模型 0.047011621 s，Git 导出 0.045270334 s，额外 6 组 0.000896059 s。源与采集逻辑不变，复用首轮 18 条 CLI 和 5 次 AAV。规范无增量。保留分支与材料，T-06 等 M8.5-E 后的采用决定与复验。
+
+### 2026-12-30 · M8.5-E 后在原专树复验
+
+r1 · `stage: work` · `outcome: pass`（仅预研）。原专树合入 `v0.6-M8.5`（`8fa5460e5f`），双父保留原复审与签收历史，无冲突。组内 `auto-parser@ec94e23571`、`auto-down@ec81459e1b`。沿用 §9 环境，`D="$P/post-e"`，`SDK="$D/sdk"`。按[首批复验记录](../design/strategy/v06-m9-m13-delivery-roadmap.md#post-e)离线重建 CLI 28.69 s，复核 1510 签收输入并用 E 源重组 SDK 0.53 s，校验通过。旧包与重组包分列。无产品代码改动，构建仅既有告警。
+
+- 同步 `2d68783dc1`，复验提交 `c65faf209cbbaf0d531156b003044dfa9cda6179` 仅改 `replay.py` 的工具、清单和源码身份检查。旧脚本拒绝新 SDK、新 CLI 加 A 原包（0.07/0.12 s）。新版拒绝旧 SDK、错 CLI、清单追加 LF、错误或缺失目标。辅助目标反控首次传空样例触发 KeyError，改用真实样例后验证目标拒绝。
+- §6 两命令分别用 `--out "$D/final/model"` 和 `--out "$D/final/aac"`。22 例和 9 项反控本树、Git 导出各 0.04 s。AAC 预核 0.014135 s，主体 3.741562 s，整命令 3.78 s。均退出 0，无排除。9 源、18 次 CLI、23 次 AACE、5 份 ABC，零回落。辅助比对首次误要求路径变化后进程内存统计完全相等，改变参数总长 6 字节复现分配与释放各增 12。五份 ABC 与原诊断均保持，零存活。
+- 1338 四项原合同复现。1364 仍第 19 步中止，1086 合法再借用检查报错但运行得 42，1370 等待前消费仍在 ABC 解码时失败，捕获拒绝未达到期望诊断。保留 D-1528-01、D-1529-01，不据模型推断产品已给出借用事实。
+
+`stage: review` · r1 · `review_scope: final` · `outcome: pass`。独立复审 `review_e1529` 核 AC-01～04，审定上列复验提交。见专树 `git show 763ed5ec93663d1d6b652d85a1db06fa2ec7c2bc:docs/reviews/plan-1529.md`。另核 AC-05 的复验部分。模型 22+9 用时 0.070921 s，真实集成 3.749570 s，Git 取件新旧分别 0.046361/0.046215 s。24 项目标变异和 9 项 F-01 反控均命中。AAV 命令及 ABC 参数等长后五例计数一致。规范无增量。保留专树与登记，T-06 待采用决定。
 
 ## 10. 待澄清事项
 

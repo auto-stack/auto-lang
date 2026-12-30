@@ -190,7 +190,7 @@ M3.5 的 S 25、X 5、D 8、W 5、L 2 共 **45 个交付单元**（**45/45 已�
 
 M3～M5 可提前整理 FFI 使用清单、测试输入和性能基线。M2 的 Windows 承诺若仍有失败，须由原责任方解决。M6～M8 未签收时继续使用最后通过验证的实现，缺口回到对应责任方。直接 LLVM、完整 AGE Auto 化和所有原生库重写不进入本版必验范围。
 
-**2026-12-29 · [M9～M13 总体研发路线](design/strategy/v06-m9-m13-delivery-roadmap.md)**　[Design 86](design/86-v06-typed-instances-and-task-lifetimes.md)提出从具体实例到任务和消息的交接方式。Spark 上 1527～1530 预研均通过独立复审，已在[首批表](design/strategy/v06-m9-m13-delivery-roadmap.md#first)列明缺口与复验顺序。正式实施在 M8.5-E 双轨签收后，预研成果须在 M8.5-E 双轨签收基线上重新核验；M9+ 同步推进 AACE 与 RACE 的库级、`AA2R` 与真实应用齐平。
+**2026-12-30 · [M9～M13 总体研发路线](design/strategy/v06-m9-m13-delivery-roadmap.md)**　[1532](plans/archive/1532-m85-final-closure-and-dual-track-signoff.md) 已完成 M8.5-E 四站双轨签收并打标 `v0.6-M8.5`。Spark 已在该标签上完成 1527～1530 的[首批复验与独立复审](design/strategy/v06-m9-m13-delivery-roadmap.md#post-e)，保留四个独立分支，产品采用待定。依 [Design 86](design/86-v06-typed-instances-and-task-lifetimes.md) 继续推进实例和借用事实，优先查清记录参数在实例化后由借用变为移动的原因。M9+ 并行推进 AACE 与 RACE 的库级、`AA2R` 与真实应用齐平。
 
 **2026-12-28 · [AACE 原生优化专项](design/strategy/v06-ace-performance-roadmap.md#order)。** 1483、1490 已归档，Spark 已启动 [1520](plans/1520-aace-native-baseline.md)。此后直接优化 AAC 和共享后端，不单独优化 RACE。按 [Design 85](design/85-aace-native-optimization.md) 拟从 1520 的真实工程与自举基线出发，筛选 [Auto 中端](design/strategy/ace-middle-end-optimization.md)规则，核 [Bridge 机器码生成](design/strategy/ace-cranelift-optimization.md#aace-bridge)，经 1492 组合复验后由 1522 验证三代固定点、隔离工程和恢复。1520 之后的专项计划待确认。保持已签 M7/M8 和 M8.5 跨平台切换的独立边界。
 

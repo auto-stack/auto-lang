@@ -4,7 +4,7 @@ status: reviewed
 feature_name: m9-spark-constraint-prototype
 author: [Codex]
 created_at: 2026-12-28
-updated_at: 2026-12-29
+updated_at: 2026-12-30
 plan_revision: 1
 priority: P1
 milestone: v0.6-M9
@@ -127,6 +127,16 @@ python3 -B tests/m9/constraints/replay.py --cli "$CLI" --sdk "$SDK" --out "$P/re
 `stage: review` · PLAN-1527 r1 · `review_scope: final` · `outcome: pass`。复审人 Codex 独立上下文 `review_1527`，基面 `0bdc9c67ec`，`reviewed_commit` 为 `6a81dfe50f38f04d8866aca1fd47181844d1812d`。正式记录见专树文档提交 `git show 67013b4bfbe0a354592823ea45e40b8ef33449d1:docs/reviews/plan-1527.md`。
 
 AC-01～03 通过。单测 9/9 用时 0.051839176 s，集成 12+7 例 6.986971064 s，Git 导出锚点 1.971810937 s。错读槽、提前接受环均被检出。保留泛型嵌套、零跨度及 AAV 异常。规范无增量。保留分支与材料，T-06 等 M8.5-E 后的采用决定与复验。
+
+### 2026-12-30 · M8.5-E 后在原专树复验
+
+r1 · `stage: work` · `outcome: pass`（仅预研）。原专树合入 `v0.6-M8.5`（`8fa5460e5f`），双父保留原复审与签收历史，无冲突。组内 `auto-parser@ec94e23571`、`auto-down@ec81459e1b`。沿用 §9 环境，`D="$P/post-e"`，`SDK="$D/sdk"`。按[首批复验记录](../design/strategy/v06-m9-m13-delivery-roadmap.md#post-e)离线重建 CLI 28.86 s，复核 1510 签收输入并用 E 源重组 SDK 0.52 s，校验通过。旧包与重组包分列。无产品代码改动，构建仅既有告警。
+
+- 同步 `65b15f1b55`。复验提交 `3b8c7c3649c83ff58fb3df064b30637bfd246922` 更新 `replay.py` 的输入锁及来源标签，增加 CLI 校验，沿用求解器、语料与预期。旧脚本拒绝重组包（0.075677 s）。新版拒绝错误 CLI、A 原包（0.086435/0.122533 s），均退出 1。
+- `python3 -B "$P/time_units.py"` 跑 §6 单测 9/9（0.052488 s）。§6 集成增加 `--gen1 "$P/prep/gen1-1509"`，新 CLI 配原包和旧脚本 6.989336 s，配重组包和新脚本 `--out "$D/recheck"` 6.897245 s（准备与发现 0.090753 s，最长单例 2.186964 s）。两轮各 12 个程序、7 个图反控，均退出 0，无排除。比对 31 份收据、21 次调用与 7 个反控用时 0.015961 s，行为无差异。`D/recheck/facts.json` SHA-256 `decc7ae889c43c4940dde34c7202a7c94c722cf240edd78ed00e6d71fcf6837d`。
+- 仅第二处调用不满足约束时，实际位置仍为 `0..0`。交替实例 AAV 第 19 步中止，原生得 42。两条嵌套样本仍在 SDK 的 MIR 路径失败，独立 1509 Gen1 各得 42。保留 D-1527-01、D-1528-01。 E 标签的[语义驱动](../../tests/aac-syntax/semantic_driver.at#L996)在收到带消息的约束错误时直接输出 `0 0..0 resolve`。后续需核实例需求能否携带原始调用范围至诊断入口。
+
+`stage: review` · r1 · `review_scope: final` · `outcome: pass`。独立复审 `review_e1527` 核 AC-01～03，审定上列复验提交。见专树 `git show f184a29439bc95c49e5a18e8bae0a1cff9f0d46d:docs/reviews/plan-1527.md`。单元 9/9 用时 0.038333 s，12+7 集成 7.157443 s，四件 Git 导出锚点 1.990657 s，三项工具错配和三项模型变异均检出。规范无增量。保留专树与登记，T-06 待采用决定。
 
 ## 10. 待澄清事项
 

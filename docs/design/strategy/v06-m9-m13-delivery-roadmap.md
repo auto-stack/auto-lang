@@ -1,8 +1,8 @@
 # v0.6 · M9～M13 研发与交付路线
 
-2026-12-29 · 首批 r1 已确认 · [版本总表](../../roadmap-v0.6.md#joint-m4-m13) · [Design 86](../86-v06-typed-instances-and-task-lifetimes.md) · [各期平台责任](v06-m4-m13-platforms.md#stage)
+2026-12-30 · 首批 r1 签收后复验 · [版本总表](../../roadmap-v0.6.md#joint-m4-m13) · [Design 86](../86-v06-typed-instances-and-task-lifetimes.md) · [各期平台责任](v06-m4-m13-platforms.md#stage)
 
-**[PLAN-1520](../../plans/1520-aace-native-baseline.md) 正在 Spark 推进 T-02。M9 首批四案均已通过独立复审，保留四个专树，等待 M8.5-E 双轨签收后再决定采用范围。** [M8.5-C 的 1526](../../plans/1526-m85-windows-station-c-repair-and-revalidation.md) 由 Windows 继续，按原顺序交 D 和 E（**2026-12-29 裁定：M8.5-E 保留 RACE/AACE 双轨并行，暂不切默认、不删 RACE，正式替代后置至 M9+ 齐平或 v0.6 终局收官**）。预研结果单列，不作为 M9 签收依据，也不为 M8.5 增加前置。M10～M13 尚未立项。
+**[M8.5-E 已签收](../../plans/archive/1532-m85-final-closure-and-dual-track-signoff.md)，M9 首批四案在各自原分支完成[签收后复验](#post-e)和独立复审。** 保留 RACE 默认、RACE/AACE 双轨及五份手写语法源码。预研分支尚未合入，采用范围待定，M9 正式产品能力尚未签收。M10～M13 尚未立项。独立性能专项 [1520](../../plans/1520-aace-native-baseline.md) 已到 T-04，D 组完成，Boot 和 B 等待独占窗口，不阻塞 M9。
 
 <a id="order"></a>
 
@@ -21,12 +21,12 @@
 
 <a id="isolation"></a>
 
-## 2. Windows 验证期间的分支规则
+## 2. 预研分支隔离与签收后复验规则
 
 - 在 Spark 的 `master` 主检出取号和提交设计、路线及计划簿记。确认后从同一已核主线提交分出各案 `plan-<NNN>-dev`，在 `~/autostack/.wt/lang-<NNN>/auto-lang` 实施。若基线变化，先对源码、锁和语料做差异核对。按需在组内以 detached 方式固定只读依赖。各树无链接。
 - 各案只写自己的预研子目录。不得写入 1526 或 1520 的树、配置、制备缓存、冻结包和收据，不修改 `aace-dev`、RACE 默认、五份手写源码、产品入口、生成器、SDK、CI 或全仓固定组。使用独立 `~/autostack/plan-artifacts/plan-<NNN>`，登记 owner、状态、用途。原始证据不进仓。
 - 先在专树逐案提交和独立复审。E 前保持分支隔离，禁止将预研代码并入 `master` 或 C/D/E 候选。下游凭复审记录中的提交与文件摘要读取冻结输入，不能依赖其他方案的暂存目录、工作区或二进制。明确代码归属，保留未合入的专树和登记。
-- 1526 优先。若 Windows 修复改变语义、装配或工具，记录受影响的预研用例，等验收后对正式基面复测。不能用旧版预研结果签发新版本。E 后在各案原树核对已验主线，保留双方提交与冲突决策。采用前重放原案、更新受影响结论并独立复审。只合经批准的成果，改变产品合同另立实施案。放弃的原型记录否决和反例，依仓规确认处置后清理。
+- Windows 验证期间 1526 优先。Windows 修复改变语义、装配或工具时，记录受影响的预研用例，验收后对正式基面复测。不能用旧版预研结果签发新版本。E 后在各案原树核对已验主线，保留双方提交与冲突决策。采用前重放原案、更新受影响结论并独立复审。只合经批准的成果，改变产品合同另立实施案。放弃的原型记录否决和反例，依仓规确认处置后清理。
 
 <a id="first"></a>
 
@@ -36,27 +36,37 @@
 
 | 计划与独占目录 | 前置与可复核结果 | 当前状态 |
 |---|---|---|
-| [1527 · 泛型约束](../../plans/1527-m9-spark-constraint-prototype.md) · `tests/m9/constraints/` | 1509、1510 已交。Auto 有限求解原型定位同源三次调用中仅第二次违反约束的原因，附原始七例 | reviewed · 5/6 · `6a81dfe50f` |
-| [1528 · 实例和编辑](../../plans/1528-m9-spark-instance-edits.md) · `tests/m9/edits/` | 1509、1510 已交。只改体、签名、位置、撤销声明再恢复，分列工作表、实际运行和依赖失效模型 | reviewed · 5/6 · `f7331789d7` |
-| [1529 · 借用与移动](../../plans/1529-m9-spark-borrow-boundaries.md) · `tests/m9/borrows/` | 1510、1514 已交。移动与恢复、冲突借用、跨挂起和线程交接，区分准确拒绝、其他拒绝与模型假设 | reviewed · 5/6 · `89c6f29aa2` |
-| [1530 · 事实交接](../../plans/1530-m9-spark-fact-handoff.md) · `tests/m9/facts/` | 接 1527、1528、1529 各自通过复审的提交。M10 只读查询原型核缺证、错版与失效，另用 AAV 实测权限及预算 | reviewed · 5/6 · `7ae63d0523` |
+| [1527 · 泛型约束](../../plans/1527-m9-spark-constraint-prototype.md) · `tests/m9/constraints/` | 1509、1510 已交。Auto 有限求解原型定位同源三次调用中仅第二次违反约束的原因，附原始七例 | reviewed · 5/6 · `3b8c7c3649` → 复审 `f184a29439` |
+| [1528 · 实例和编辑](../../plans/1528-m9-spark-instance-edits.md) · `tests/m9/edits/` | 1509、1510 已交。只改体、签名、位置、撤销声明再恢复，分列工作表、实际运行和依赖失效模型 | reviewed · 5/6 · `ad2ea38388` → 复审 `2d58ec9aa8` |
+| [1529 · 借用与移动](../../plans/1529-m9-spark-borrow-boundaries.md) · `tests/m9/borrows/` | 1510、1514 已交。移动与恢复、冲突借用、跨挂起和线程交接，区分准确拒绝、其他拒绝与模型假设 | reviewed · 5/6 · `c65faf209c` → 复审 `763ed5ec93` |
+| [1530 · 事实交接](../../plans/1530-m9-spark-fact-handoff.md) · `tests/m9/facts/` | 接 1527、1528、1529 各自通过复审的提交。M10 只读查询原型核缺证、错版与失效，另用 AAV 实测权限及预算 | reviewed · 5/6 · `6db5486f87` → 复审 `caa1ebeacd` |
 
 **已确认的顺序**　先并行 1527、1528、1529 的独立实现与定向验证。1530 在三案达到 `reviewed` 后取定版输入。各案都在 E 前停于独立复审，合入、归档与产品采用分开决定。1530 的整十批量回归在实际交付时核对，取号不会触发该批次。
 
-### 2026-12-29 · 预研结论与 M8.5-E 双轨签收后复验顺序
+### 2026-12-30 · 签收后重放结果和正式实施缺口
 
-以本表各案 §9 的完整实现提交和复审记录为准，证据只覆盖当时的 Spark 基面。按下列顺序在 M8.5-E 双轨签收基线上重新核对。正式产品实现、公开查询接口与语言规范均未随预研交付。
+表中左侧提交是签收后各案的复验版本，右侧为独立复审文档。命令、实测、首败和反控见各案 §9。正式产品实现、公开查询接口与语言规范均未随预研交付。
 
 | 顺序 | 可复用的验证材料 | 接管后仍需证明的行为 |
 |---|---|---|
-| 1 · 1527 | 名义约束与单继承正反例、混合调用和顺序互换 | 移除 Beta 的 First 时，模型只判第二处冲突。SDK 拒绝整体，位置为 `0..0`，仍需准确归属。复核 1510 SDK 与 1509 独立编译器的嵌套样本差异。 |
-| 2 · 1528 | 两个实例、三处调用的工作表，编辑及撤销的七组对照 | 同一份 ABC，原生执行返回 42，AAV 第 19 步 `av.trap.unsupported`。用 §9 最小反例定位泛型重复使用记录的差异。重开与干净运行一致，实际缓存命中仍缺观测。 |
+| 1 · 1527 | 名义约束与单继承正反例、混合调用和顺序互换 | 移除 Beta 的 First 时，模型只判第二处冲突。SDK 拒绝整体，位置为 `0..0`，仍需准确归属。嵌套样本仍有 SDK 与独立 1509 Gen1 的差异。 |
+| 2 · 1528 | 两个实例、三处调用的工作表，编辑及撤销的七组对照 | 同一份 ABC，原生执行返回 42，AAV 第 19 步 `av.trap.unsupported`。最小反例中，泛型形参为 Record，具体形参为 RecordView。先查只读参数在实例展开时为何转换为移动。重开与干净运行一致，实际缓存命中仍缺观测。 |
 | 3 · 1529 | 22 组资源流及 9 项反控，包含调用被拒绝时状态不变 | 1338 的四项合同已复现。保留 1086 检查和运行差异、1370 解码和捕获拒绝缺口。需要真实借用、跨挂起与按资源释放的事实。 |
 | 4 · 1530 | 按审定 Git 输入重建关联，验证签名与求值读集、权限撤销、冷暖拒绝及恢复 | 模型可给出 42、43、42。当前 AAC 缺少逐调用的纯度和借用证明，不能授权求值。M10 接入真实接口后，再对照 AAV 的 42、禁止外调、耗尽指令预算三条实测。 |
 
 **共同对照**　取[1364 交替实例](../../../crates/auto-lang/test/cases/language/15_generics/record-templates.case.ad#L1043)的 `main.at` 原文，保留末尾 LF。三个调用按 UTF-8 半开区间 `453..465`、`478..490`、`503..515` 对齐。预期 42、43、42，首尾同实例。只去掉 Beta 对 First 的名义声明，保留方法，观察第二次拒绝和恢复。记录源码字节、声明及实参、诊断原文、模型预期和实际观测来源。没有真实事实时不能推断“安全”或“纯”。
 
 **共同制备**　按 [1510 指南](../../guides/m8-aace-cli-and-sdk.md)在各自 P 准备已核工具。旧示例中的路径必须替换，打包时向 [SDK 制备器](../../../scripts/m8_sdk_package.py) 显式传 `--aac --bridge --aav --aa2r --auto-parser-auto --runtime-dir` 的本案绝对路径，执行 `--validate-sdk "$SDK"`，记录工具、前端、目标、依赖锁与来源。缺件回到制备，测试不隐式构建。按案运行新增脚本及真实消费者验证。若触及产品语义、降层或 SDK，另案核定完整固定组和下游复验。
+
+<a id="post-e"></a>
+
+### 2026-12-30 · M8.5-E 签收后的 Spark 复验输入
+
+[1532 的 E 签收](../../plans/archive/1532-m85-final-closure-and-dual-track-signoff.md#9-复审记录)对应 `v0.6-M8.5`（`8fa5460e5fce13b05847b12bfd50068696ef8251`）。与首批旧基面 `0bdc9c67ec` 相比，三份同源语料未变，AAC 六份源、前端、标准库、CLI、制备器及 Cargo.lock 有变化。各原分支仅向内同步标签，分别固定组内 Parser `ec94e23571`、Down `ec81459e1b`，在自己的专树和材料目录制备。旧锁与首轮复审按原 Git 提交保留。
+
+- 每案以 `P="$HOME/autostack/plan-artifacts/plan-<编号>"`、`D="$P/post-e"`、`CARGO_TARGET_DIR="$PWD/target"` 独立重建。命令 `CARGO_PROFILE_DEV_DEBUG=0 CARGO_BUILD_JOBS=4 RUSTC_WRAPPER= cargo --config 'profile.dev.package.sha2.opt-level=2' build --offline --locked -p auto-lang-ace-host --example m8-aace-cli`。CLI SHA-256 `ac0f92542638a0face75adf7f70e10b5b372263a619674fbf9180e043160e83a`，Cargo.lock SHA-256 `4b2c13cc23f5244fa4b8c0a67fb325b1fead0e404c27512b9e91932f10a3bdb9`。
+- 1532 交接清单的 `plan_1510_offline_sdk` 是 A 站签收原包，SDK 摘要 `2d33ca91844c6757880b4a3da26598b2d65101c4aa275ea4fafca555bf127bf7`，清单 SHA-256 `ed24607fd9ba26e3808c8b1ee4abce67ee95211d36bc42c20461fe10d15ce447`。各案先执行 `python3 -B scripts/m8_sdk_package.py --validate-sdk "$S"`，其中 `S="$HOME/autostack/plan-artifacts/plan-1510/sdk-v1"`。
+- **本次复验包**使用 E 版前端和标准库。逐件复制并比对原包的 AAC、Bridge、AAV、AA2R、Auto Parser 和两份运行库至 `$D/inputs`。用同一脚本 `--build-sdk --target aarch64-unknown-linux-gnu --out "$D/sdk"`，显式传入 `--aac --bridge --aav --aa2r --auto-parser-auto --runtime-dir`，再校验输出。SDK 摘要 `722b21445bf03d18db59adeeb19839e192f8f4faa0b0ba1f6f86627d55f42130`，清单 SHA-256 `4b2e761bd835379fe30bb793f99b76a3dfddb50674ef83a8f956c2850b7c2c52`。此次复验没有从 E 源自举这七件，也未替换任何签收包。
 
 <a id="delivery"></a>
 

@@ -4,7 +4,7 @@ status: reviewed
 feature_name: m9-spark-instance-edits
 author: [Codex]
 created_at: 2026-12-28
-updated_at: 2026-12-29
+updated_at: 2026-12-30
 plan_revision: 1
 priority: P1
 milestone: v0.6-M9
@@ -145,6 +145,41 @@ be2bfd5877ed661293ec6e124f35a252fe6e071f5dbf74716f765983793f17b7  crates/auto-la
 `stage: review` · PLAN-1528 r1 · `review_scope: final` · `outcome: pass`。复审人 Codex 独立上下文 `review_1528`，基面 `0bdc9c67ec`，`reviewed_commit` 为 `f7331789d7440cac9eb75185ac6d713293ad0e2e`。正式记录见专树文档提交 `git show 457af4d3799f44e4ab976325ffb8be92c59f605c:docs/reviews/plan-1528.md`。
 
 AC-01～03 通过。单测 11/11 用时 0.037128341 s，7×2 重放 2.722351186 s，Git 导出四件重放 2.754464696 s。补验七个变异及缺件，泛型 12 步触发异常，具体类型得 42。零跨度及 AAV 差距保留。规范无增量。保留分支与材料，T-06 等 M8.5-E 后的采用决定与复验。
+
+### 2026-12-30 · M8.5-E 后在原专树复验
+
+r1 · `stage: work` · `outcome: pass`（仅预研）。原专树合入 `v0.6-M8.5`（`8fa5460e5f`），双父保留原复审与签收历史，无冲突。组内 `auto-parser@ec94e23571`、`auto-down@ec81459e1b`。沿用 §9 环境，`D="$P/post-e"`，`SDK="$D/sdk"`。按[首批复验记录](../design/strategy/v06-m9-m13-delivery-roadmap.md#post-e)离线重建 CLI 28.95 s，复核 1510 签收输入并用 E 源重组 SDK 0.52 s，校验通过。旧包与重组包分列。无产品代码改动，构建仅既有告警。
+
+- 同步提交 `0478566180`，复验提交 `ad2ea38388b60f2b7744760e35abee795fc08dbf` 只更新 `cases.json` 的 SDK 摘要。E CLI 与 A 原包跑旧脚本 2.88 s，新旧脚本各错配一次 SDK 均按预期退出 1（0.13/0.14 s）。§6 单元 11/11（0.03 s）。原树和 Git 四件导出各跑 7×2 路（各 2.79 s），退出 0，无排除。除计时外结果相同。`D/e-replay/facts.json` SHA-256 `acc47354692cd791d3285803706fd862990afc81378302cfe96a9509b132d795`。编辑与恢复结果维持，未证明真实缓存命中。
+- `python3 -B "$D/native-control.py"` 复核上述十组同 ABC 对照，5.83 s。原例原生 42、AAV 第 19 步中止，最小泛型例第 12 步中止，具体参数例第 15 步得 42。混合拒绝仍报 `0..0`。
+
+#### D-1528-01 · 重复调用的参数所有权
+
+用上节最小源码和仅将 `fn get<T>(a T)` 改为 `fn get(a A)` 的对照，各取 run、build 两路的 `s.abc`，核字节与收据一致。按 [ABC 解码](../../aav/core/abc_decode.at#L715)读类型表、签名、槽及调用，两个版本都从主调槽 0（类型 9）连续两次传同一实参，中间无重建。两份 ABC 的第 9、10 号类型分别是同一 `m.t14` 的 Record 与 RecordView。
+
+| 样本 | ABC SHA-256 | get 形参与首槽 | AAV 指令预算 11 / 12 / 15 |
+|---|---|---|---|
+| 泛型 | `7514ac17491885b85e4700c76ea569973a8b4d2cc8ec7666244b5708add817c6` | 9，Record | 步数耗尽 / 第 12 步 unsupported / 同前 |
+| 具体 | `0a2d26429e5fa5e18296fd05f286fb2e9da852de2f5648240a93a30fbc9dac98` | 10，RecordView | 步数耗尽 / 步数耗尽 / 42 |
+
+`python3 -B "$D/abc-inspect/read.py"`（脚本 SHA-256 `e04b3305e6b1612f2ea26be5701456f9205ac32eadb0d03b9890640af1740f43`）解码并运行六次 `"$SDK/bin/aav" "$ABC" - "$LIMIT"`，0.06 s，均零存活。按 [AAV 所有权分类](../../aav/core/exec.at#L875)和[调用传参](../../aav/core/exec.at#L1467)推演，泛型版首调时实参、形参均为所有权类型，清空槽 0。具体版形参是视图，保留原槽。第 12 步对应第二次进入 `value` 后[读取字段](../../aav/core/exec.at#L2218)。这是对照与代码推断，未直接观测运行时槽。优先核实例化后非 `move` 形参到 ABC 的转换，同时验证显式移动与原生路径。尚未判定所有后端的责任或修复产品。
+
+`stage: review` · r1 · `review_scope: final` · `outcome: pass`。独立复审 `review_e1528` 核 AC-01～03，审定上列复验提交。见专树 `git show 2d58ec9aa84b23ad79a7c7d42a58e3a16029a06a:docs/reviews/plan-1528.md`。另核 AC-04 的重放部分。单元 11/11 用时 0.037725 s，7×2 重放 2.737075 s，Git 导出 2.711763 s，旧锁 2.814604 s。12 项变异、4 项制备反控、10 份 ELF 和两版最小 ABC 及 6 次预算探测均复核。规范无增量。保留专树与登记，T-06 待采用决定。
+
+#### 追加对照 · 显式移动
+
+`python3 -B "$D/move-controls/probe.py"`（SHA-256 `27cef10026aa524899e6cf1efb54379dca8ee111c9faa54875fb0b18fa4636d6`）取最小例，交叉变换具体/泛型、有无显式 `move`，一次/两次调用（一次版去掉 `let x = get(a)`）。8 组各跑一次 CLI run、build --verify-run，共 3.33 s。独立复审人 `review_e1528` 补核 16 份收据，不改审定提交。
+
+| 形参 | 一次调用 | 两次调用 |
+|---|---|---|
+| `get(a A)` | AAV 9 步得 42 | 15 步得 42 |
+| `get(move a A)` | AAV 9 步得 42 | 第 12 步 `av.trap.unsupported` |
+| `get<T>(a T)` | AAV 9 步得 42 | 第 12 步 `av.trap.unsupported` |
+| `get<T>(move a T)` | `source.syntax`，无 ABC | `source.syntax`，无 ABC |
+
+六组可执行样本中，各组两路 ABC 一致，原生均得 42，AAV 均零存活。显式移动后再用是观察错误路径的反控，其原生退出值不能作为程序合法的判据。两组语法拒绝在 run、build 均退出 1，无新 ELF。所有调用均无回落。
+
+**优先核查的路径。** [实例展开](../../aac/semantics/instances/instances_expand.at#L273)给解析成记录的具名形参直接插入 `move `，此处未检查已有模式或函数体用途。随后 [HIR](../../aac/hir/core_hir.at#L6123) 以移动标记区分形参，[MIR](../../aac/mir/lower_base.at#L1760) 区分所有权槽与普通槽，[ABC 签名](../../aac/mir/base_abc.at#L1414)按槽决定是否用视图。尚未观测真实展开文本，不能断定泛型显式移动的语法错误由重复插入引起。实施案应先核展开文本及重解析后的模式，同时覆盖只读、显式移动、返回记录和移入字段四种用途，防止破坏原有所有权转移。
 
 ## 10. 待澄清事项
 
