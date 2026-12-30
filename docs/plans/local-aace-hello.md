@@ -5,9 +5,9 @@ feature_name: aace-hello
 author: [Codex]
 created_at: 2026-12-30
 updated_at: 2026-12-30
-plan_revision: 3
-current_step: 10
-total_steps: 10
+plan_revision: 4
+current_step: 14
+total_steps: 14
 depends_on: []
 supersedes_spec_components: []
 new_spec_components: []
@@ -31,12 +31,16 @@ Windows x64，M7 profile-age-package，M8 Windows SDK，Python 3，Auto，AutoUI
 [Design 78](../design/78-v06-aace-and-product-architecture.md#desktop-parity)与[双轨路线](../design/strategy/v06-m9-m13-delivery-roadmap.md#desktop-parity)。基线 66b953f4c6。原 m8-aace-cli 的 run 入口需要普通程序入口。aac/hir/core_hir.at 的事件程序入口不负责返回视图。 两仓为同组专树。M8.5 SDK 和 M7 前端离线只读复用。
 
 ## 5. 详细设计
+r4 在内存处理分隔符，保持 UTF-8 源跨度。依赖图、类型和消息参数进入组件编译。宿主负责窗口、字符串、存储与剪贴板，计算和处理器的控制流在三种目标中执行。
+
 `scripts/build_aav_ui.py` 调用 `--aav-ui-hir` 制备带受锁定 AGE 前端的 VM。`aav/driver/aav_ui_main.at` 提供一次性求值和 `--live` 会话。`aav/host/ui_session.at` 在内存词法缓冲区按等长引号处理反引号，保留原始 UTF-8 源跨度并解释简单字段插值。每次事件先复制一份模型，整组赋值和文本求值通过后再提交。`ui_eval.at` 构造内存指令交给 `exec_module` 做整数运算与逻辑非。该子集不具备通用类型检查、完整 ABC 降低、包依赖解析或动态视图结构。
 
 ### 规范增量
 本次仅更新显式实验入口，保留默认 SDK 和发行规范。
 
 ## 6. 测试设计
+V-07 对照完整 Calc 入口、模块和语法负例。V-08 AAV 原始应用交互。V-09 两种原生 Release 单进程运行，按键、渲染、状态和已知计算结果逐项复核。隔离本地存储，禁止上传。
+
 - V-01 用原始文件逐个直跑，另以普通字符串程序做阳性对照，定位最早诊断。
 - V-02 用两个最小示例和完整 001 原文验生成树、执行值、身份、可见标题、首图及关闭。中文函数和替换文本区分硬编码输出。
 - V-03 语法错误、类型错误、缺件、未知控件或事件不得显示旧结果。确认原文摘要未变。每项独立测时。
@@ -45,6 +49,8 @@ Windows x64，M7 profile-age-package，M8 Windows SDK，Python 3，Auto，AutoUI
 - V-06 用相同文件及独立缓存执行 `--ace-impl=auto` 的 build、emit-rust 与普通 run。补测主题依赖和整数阳性对照。
 
 ## 7. 验收标准
+AC-07 解析不再超时，原文件未变。AC-08 四种语法完整用于 Calc，先通过 AAV。AC-09 AAC 与 AA2R 独立运行，不含 AAV、源码与运行时编译。明确统计宿主分工。
+
 - AC-01 完成 V-01 并保留原始失败，区分 UI 入口与普通 run。
 - AC-02 V-02 取得真实 AAV 执行结果，旧实现调用数为零，无网页或 RACE 计算。
 - AC-03 V-03 按层拒绝，给出可复建步骤、未验项和下一阶段。
@@ -64,6 +70,11 @@ Windows x64，M7 profile-age-package，M8 Windows SDK，Python 3，Auto，AutoUI
 - [x] T-08 从受检组件构建 AAC 原生对象和 AA2R Rust，分别链接原生窗口。
 - [x] T-09 隔离所有开发工具，对两张窗口分别重放相同交互，核对三路结果。
 - [x] T-10 对比变体和首个诊断，记录验证边界，再判断 Calc 试点前提。
+
+- [x] T-11 定位解析超时，核验依赖图和语法树，执行 V-07。
+- [x] T-12 生成完整窗口及事件、计算逻辑，执行 V-08。
+- [x] T-13 用同一输入构建两路本机原生程序。
+- [x] T-14 执行 V-09，记录差异与限制。
 
 ## 9. 复审记录
 stage: new · LOCAL-LANG-AACE-HELLO r1 · outcome: pass · next: work。用户已授权本地验证。
@@ -111,6 +122,17 @@ stage: work · revision: 2 · next: review。未合入、未上传，未更改 C
 [本机报告与复现命令](D:/autostack/plan-artifacts/fix-aace-hello/native/验证报告.md) · [三路核对](D:/autostack/plan-artifacts/fix-aace-hello/native/matrix.json) · [原生程序](D:/autostack/plan-artifacts/fix-aace-hello/native/Release/) · [Calc 诊断](D:/autostack/plan-artifacts/fix-aace-hello/native/calc-input/view-diagnostics.json)
 
 stage: work · revision: 3 · next: review。分支保留在本地，未合入或上传。
+
+### r4 · 原始 AutoCalc 桌面试点
+
+本地 `D:/autostack/.wt/fix-aace-hello`，两仓分支均为 `fix-aace-hello`。auto-lang 从 `fb3f9eea43` 到 `91a5f68d3a`，auto-ui 从 `d45360b6f` 到 `20963cb72`。Calc 使用 `e3b63e93` 的原始七文件，源包摘要 `d551b21e27c37130a2287e1a0e8f060915391cae3e0f9cb83054ee83af332734`。仅本地，未上传，未修改应用源码或 Cranelift。
+
+- T-11 / V-07 初始超时来自嵌套分支消费分号后仍需换行，以及反复扫描 UTF-8。内存词法副本保留字节偏移。实测 98,392 字节入口耗时 3.88–4.28 秒。依赖闭包共 255,111 字节。七个模块原文与语法树在三路逐一核对。
+- T-12 / V-08 分单元转换 282 个工具函数和 109 个事件处理器，AAV 执行 ABC。核对 53 个样式、21 个带参消息、74 处条件视图、85 个计算属性和 52 个按键。宿主共享字符串、浮点、存储服务、生成的计算属性和原生视图。按事件失效缓存。加入整数越界与临时值预算保护。
+- T-13 / V-09 两个独立 Release 共用同一输入。AAC 链入 COFF，AA2R 使用实际发射的 Rust。图标和主题内置。限制一个进程，PATH 仅含 System32，单文件自检成功。无 AAV 执行核心及客户端编译。
+- T-14 / V-09 三路每路真窗 10 个独立场景、74 条事件、12 张截图，另有 16 条隔离自检记录。对照完整模型、消息参数、持久化、渲染树和 PNG 一致。按 AutoUI 测试协议驱动，未做物理指针测试。单个窗口场景最长 4.552 秒。语言侧 25 项、UI 侧 23 项、Hello 17 项和组件 6 项通过。早期制备出现大单元索引失败和深嵌套资源上限，最慢约 99 秒。最终拆为 10 个单元，简化逻辑链、受检整数运算和跨单元调用，原样重放。见[验证报告及命令](D:/autostack/plan-artifacts/fix-aace-hello/calc/final/验证报告.md)和[对照矩阵](D:/autostack/plan-artifacts/fix-aace-hello/calc/final/matrix.json)。
+
+stage: work · revision: 4 · outcome: pass · next: review。仅 Windows x64 专用工程驱动。普通 M8 CLI、全部语法和平台、长时间内存和性能回归另行验证。单次调用对字符串与浮点临时值设 64 MiB 估算预算。分号后无空白的写法沿用原文法。
 
 ## 10. 待澄清事项
 正式取号、跨平台及纳入默认入口后置。Hello 的 AV 结果不用于认定 Calc、通用 UI 或 Release 性能已通过。
