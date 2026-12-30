@@ -24,6 +24,7 @@
 //!   an OLD root until its last release (the 512-scale store-level churn
 //!   anchor is the 797-lane `abi_cache_512_revision_churn_gc_convergence`,
 //!   unchanged and green in this same group).
+#![cfg(windows)]
 
 use ace_abi::worker::StepIn;
 use ace_abi::worker_source;

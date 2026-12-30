@@ -456,6 +456,11 @@ fn process_abi_matches_native() {
     let sig = m.facts.functions[0].resource.as_mut().unwrap();
     sig.params[0] = ace_foreign_contract::resource::ResKind::ViewText;
     sig.validate().unwrap();
+    m.validate().unwrap();
+    let sig = m.facts.functions[0].resource.as_mut().unwrap();
+    sig.noescape = true;
+    sig.params[0] = ace_foreign_contract::resource::ResKind::Callback { ctx: false };
+    sig.validate().unwrap();
     assert!(m.validate().unwrap_err().contains("AAPCS64"));
     assert_eq!(Abi::for_target("x86_64-unknown-linux-musl"), None);
     let expected = if cfg!(windows) {

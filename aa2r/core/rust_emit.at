@@ -1764,26 +1764,44 @@ pub fn emit_main_entry_rs(
     let entry_ret_kind = types.get(entry_ret_tid * 6)
     let entry_call = def_rust_path(entry_def, entry_def, mods, defs, arena, offs) + "()"
     var out = "fn main() {\n"
-    out = out + "    match " + entry_call + " {\n"
     if (entry_mode == 1) {
+        out = out + "    let handle = std::thread::Builder::new()\n"
+        out = out + "        .name(\"aa2r-main\".to_string())\n"
+        out = out + "        .stack_size(64 * 1024 * 1024)\n"
+        out = out + "        .spawn(|| {\n"
+        out = out + "            match " + entry_call + " {\n"
         if (entry_ret_kind == tk_unit()) {
-            out = out + "        Ok(()) => {}\n"
+            out = out + "                Ok(()) => {}\n"
         } else {
-            out = out + "        Ok(code) => std::process::exit(code as i32),\n"
+            out = out + "                Ok(code) => std::process::exit(code as i32),\n"
         }
-        out = out + "        Err(t) => {\n"
-        out = out + "            eprintln!(\"trap:{}\", t.name());\n"
+        out = out + "                Err(t) => {\n"
+        out = out + "                    eprintln!(\"trap:{}\", t.name());\n"
+        out = out + "                    std::process::exit(101);\n"
+        out = out + "                }\n"
+        out = out + "            }\n"
+        out = out + "        });\n"
+        out = out + "    match handle {\n"
+        out = out + "        Ok(h) => {\n"
+        out = out + "            if h.join().is_err() {\n"
+        out = out + "                std::process::exit(101);\n"
+        out = out + "            }\n"
+        out = out + "        }\n"
+        out = out + "        Err(e) => {\n"
+        out = out + "            eprintln!(\"aa2r: failed to spawn main thread: {}\", e);\n"
         out = out + "            std::process::exit(101);\n"
         out = out + "        }\n"
+        out = out + "    }\n"
     } else {
+        out = out + "    match " + entry_call + " {\n"
         if (entry_ret_kind == tk_unit()) {
             out = out + "        Ok(()) => {}\n"
         } else {
             out = out + "        Ok(v) => println!(\"value:{}\", v),\n"
         }
         out = out + "        Err(t) => println!(\"trap:{}\", t.name()),\n"
+        out = out + "    }\n"
     }
-    out = out + "    }\n"
     out = out + "}\n"
     return out
 }
