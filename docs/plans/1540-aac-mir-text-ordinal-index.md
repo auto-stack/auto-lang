@@ -12,7 +12,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-ac/aac-mir-lowering, auto-ac/aac-service-boundary]
-current_step: 1
+current_step: 2
 total_steps: 6
 ---
 
@@ -94,7 +94,7 @@ cargo t ace-aac-gen1 ace-aac-frontend ace-aac-bridge --out "$P/frozen"
 批准后在 Spark 从已验 master 建 `~/autostack/.wt/lang-1540/auto-lang`、`plan-1540-dev`。登记同组依赖与唯一材料根 `~/autostack/plan-artifacts/plan-1540`，原树实施与复审，主检出只记计划和文档。依下列 ID 追踪。
 
 - [✅] T-01 work · 接 1490 和 1520 T-03 结论。重建旧路及当前生成器，核 base_abc 文本行、预算和计数，登记门槛、原始命令和身份，V-01、AC-01。
-- [ ] T-02 work · 接 T-01。先建真实正反例及小型差分核验，冻结关闭路径与计费行为，V-01/02、AC-01/02。
+- [✅] T-02 work · 接 T-01。先建真实正反例及小型差分核验，冻结关闭路径与计费行为，V-01/02、AC-01/02。
 - [ ] T-03 work · 接 T-02。仅在 aac/mir/base_abc.at 实施有界索引和退回原路，核实双路径、消费者及恢复，V-01～03、AC-01/02。
 - [ ] T-04 work · 接 T-03 和可复建的独占计量。执行 V-04，完整对照后给出保留或否决，AC-03。
 - [ ] T-05 review · 接 T-04。独立复核 V-01～05，审查 Spec 影响并记录判定，AC-04。
@@ -120,6 +120,12 @@ cargo t ace-aac-gen1 ace-aac-frontend ace-aac-bridge --out "$P/frozen"
 - `plan-1540-dev@e20bc2a6c1`。cargo build --offline --locked -p ace-aac-gen1-conformance --example aac-text-census，4.153 s，工具 `aa9031242c6a71383640cd1f571ffadb76c4cbe91f25dc60f8868441fcb29018`。AV decode、verify 后逐函数核每条指令位置与文本 Const 的线索引。未改动 Compiler-1 由前述种子冷编，父编译 451.683 s，7899047 B 的双入口快照 `ad3975eb3c414d66956a44e8bdd54411e6bd0f4a23d8eaf7db650feb7b43fa71`，ABC 7139565 B `918db240e6c5947982970fe84ca93b7c06bb6df534dc0e3cfa95e7a2f9f43c9f`。读取 1.803 s，3828 函数、190572 指令、62761 Const、7443 标量、13751 文本、11861 次引用，按成功路径推算 **80295293** 次线性行比较。此数没有验证器扫描或时间含义。制备期间单独调整本案低优先级亲和性，不入计量。
 - m8_c1_three_path_recovery.bridge_and_link_static_elf64，owner aac1054.gen-next，开发版 Bridge `24b99c0f398fb357754eb80cbb9f770791c1b2900173c7d857d55775245ee2fb`，hosted、180000 ms、LLD 23.1.5。原版 3831 个对象含启动器共 22174800 B，静态 ELF 13754048 B `cbd1bed0ad236ec67d3ea8842b01391f95e551262afbaa9de273b0f12e67ca8a`。观察副本仅改 base_abc.at（observer），ELF `292567f59ecfe5d6469193b5011577eaaa396ad9dac6ccb9a284a729c5c2a5e0`，两件均回报 generated-auto-av 且入口 42。
 - 生成器命令为上述 compile_auto_project 和 aac-text-census，owner aac1508.auto-parser-auto。历史种子、未改当前首代、观察版分别 19.335 / 59.158 / 59.236 s，ABC 776043 B 逐字节相同 `7cccd57208567b198c47c04c9195c150eba4e04d5f93140b30b968dbe64f67c3`。以第一份静态链接，420 对象 2739816 B，ELF 2458664 B `0bd3829079036c2e12fdc97c0609279c2d5f19ddae3da8febca703d6eac61c0c`。run_auto_parser_auto_emit_aac 校验 SHA-256("abc") 与前端 5/5。原始行证据 `19eeb266fec9c693f6d746f0b8523566973ecc96d879f62d72519f6b16668891`，末余 fuel 1976692292，1728 行严格递减无重复和负行。独立首现表逐条核 1675 个请求，与 ABC 一致。旧路 1492395 次，按阈值预测 1675 命中、19789 次查询比较（不含建表，未计节时）。无缓存复用、无运行库预算变更。仅完成 T-01，未启用候选。
+
+### 2026-12-30 · T-02 原路对照
+
+- `plan-1540-dev@d8d8a99ad2`，尚未修改产品。python3 -B scripts/test_aac_{mir_text_index,text_index_controls,text_index_limits}.py 逐项运行 5/5、6/6、3/3，测试体合计各 0.010 / 0.001 / 0.010 s，整命令 0.058 / 0.089 / 0.086 s。脚本无隐式构建。离线 `scripts/aac_mir_text_index.py --suite controls --root "$P" --sha256 dba8d871997cd46eb9721b999b54b8220b5c19e77acdb93307006708f8bbf937` 用独立绑定的原件及观察件重新解码 13 组，0.248 s，包装 0.274 s。拒绝工具、输入、错误首序号。旧表、键、候选开关的差异分开。
+- 源码集成 `scripts/aac_text_index_controls.py --case <case> --original <old> --candidate <old> --av <abc-av-run> --root <fresh>` 原版双路冷进程 19/19，按 scalar/single/empty/escaped/unicode/duplicate/before/at/after/raw/collection/wrong-ordinal/wrong-type/missing/edit/text-edit/recover/fuel-low/fuel 顺序，整命令毫秒 128/129/138/137/134/136/256/230/234/217/150/140/128/126/279/217/180/160/358。观察版 31/32/33 键各耗 32741/33770/34801 步。普通及 mir-raw 的 32 键 ABC 相同，后者耗 31941 步。33 键 34801 通过、34800 拒绝 resource.semantic 0 0..451，错类型 mir.type 0 0..75，未解析 bind.unresolved 1 29..42，错误无 ABC。双模块 42→43→42。--swap-text 1 0 及 Python 单字节变更重算校验，AV 仍通过，值 3→4，独立判断可检出。
+- `aac_text_index_limits.py` 先从生产函数提取原始循环、扣费、截止和容量守卫。以种子编译、hosted 链接小探针，扩充版分别准备 0.090 / 2.175 / 0.519 s，单独执行 0.193 s，返回 42，74 次分配均释放。含重复、稀疏、乱序、负行、缺行 −61、页边界、总量 65536/65537。8 MiB 仅验证实际守卫与输入长度值，未生成整张 8 MiB ABC。取消后原路径重开、AV 核值一致 0.375 s。发现/清理在各包装内。23:13:27 +08:00 空档另查 1520，live-preview 3438112 与 M9 gen-next 3548644/3548645 等在途，预检 75，未开样本。
 
 ## 10. 待澄清事项
 
