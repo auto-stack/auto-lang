@@ -51,6 +51,32 @@ def versions(results):
                  for key in results[name]["keys"].values()}) == 6, "reused old key")
 
 
+def trace_rows(path):
+    return [line.split(" ", 5) for line in path.read_text().splitlines()]
+
+
+def parameter_uses(rows, source, instance, name, shadow=False):
+    # Each traced fixture reads each parameter once. In mixed-shadow the
+    # second read of "a" must instead refer to the inner let declaration.
+    lo = source.index(instance)
+    declarations, reads = [], []
+    for row in rows:
+        parent, begin, end, _, kind, role = row
+        if kind != "ident" or not (lo <= int(begin) < int(end) <= lo + len(instance)):
+            continue
+        if source[int(begin):int(end)] != name.encode():
+            continue
+        if role == "name":
+            declarations.append(int(parent))
+        elif rows[int(parent)][4] in ("atom-expr", "condition-atom"):
+            reads.append(row)
+    kinds = ["param", "let-stmt"] if shadow else ["param"]
+    require([rows[d][4] for d in declarations] == kinds, f"wrong declarations for {name}")
+    targets = [int(row[3]) for row in reads]
+    require(targets == declarations, f"wrong binding for {name}: {targets} != {declarations}")
+    return reads
+
+
 def trace_modes(case, root):
     # inst_meta gives byte offsets in inst_texts. Inspect the actual reparsed
     # parameter AST under the concrete declaration, never words in a comment.
@@ -60,7 +86,7 @@ def trace_modes(case, root):
     expanded = (root / "expanded").read_bytes()
     require(expanded.count(texts) == 1, "wrong expanded text")
     lo = expanded.index(texts)
-    rows = [line.split(" ", 5) for line in (root / "reparsed").read_text().splitlines()]
+    rows = trace_rows(root / "reparsed")
     params = []
     for i, (_, begin, end, _, kind, _) in enumerate(rows):
         if kind != "param" or not (lo <= int(begin) < int(end) <= lo + len(texts)):
@@ -72,12 +98,19 @@ def trace_modes(case, root):
         params.append((name, bool(modes)))
     require(tuple(params) == case.params, f"reparsed modes {params}, source {case.params}")
     src = (root / "bound-source").read_bytes()
-    bound = [row.split(" ", 5) for row in (root / "bindings").read_text().splitlines()]
+    bound = trace_rows(root / "bindings")
+    rebound = trace_rows(root / "rebound")
+    # The single-round fixtures must reach bind_source with the same bytes
+    # and AST. Only the target column comes from the compiler's uses table.
+    require((root / "rebound-source").read_bytes() == expanded and len(rows) == len(rebound)
+            and all(a[:3] == b[:3] and a[4:] == b[4:] for a, b in zip(rows, rebound)),
+            "bound tree differs from reparsed instance")
     for name, _ in case.params:
         ident, = [i for i, r in enumerate(bound) if r[5] == "name" and
                   bound[int(r[0])][4] == "param" and src[int(r[1]):int(r[2])] == name.encode()]
         uses = [r for r in bound if int(r[3]) == ident]
         require(len(uses) == 1, f"wrong binding or shadow captured: {name}")
+        parameter_uses(rebound, expanded, texts, name, case.name == "mixed-shadow" and name == "a")
     return params
 
 
@@ -147,7 +180,7 @@ def argument_modes(case, data):
 
 
 def controls(cases, out):
-    """Prove four mutations of observed results actually fail their assertions."""
+    """Prove mutations of observed results actually fail their assertions."""
     from copy import deepcopy
     import json
     from time import monotonic
@@ -174,6 +207,14 @@ def controls(cases, out):
     rejected("wrong-final-key", lambda: worksheet(by_name["base"], report, "\n".join(lines)))
     failure = (out / "reopen/missing/typed/report").read_text()
     rejected("stale-after-rejection", lambda: worksheet(by_name["missing"], failure, sheet))
+    shadow = out / "boundaries/mixed-shadow/trace"
+    rows = trace_rows(shadow / "rebound")
+    src = (shadow / "rebound-source").read_bytes()
+    instance = (shadow / "instances").read_bytes()
+    # Preserve both names and use counts, but exchange the declaration IDs.
+    first, last = parameter_uses(rows, src, instance, "a", shadow=True)
+    first[3], last[3] = last[3], first[3]
+    rejected("swapped-shadow-targets", lambda: parameter_uses(rows, src, instance, "a", shadow=True))
     minimal = by_name["generic-unmarked-2"]
     actual = json.loads((out / "modes" / minimal.name / "wire.out").read_bytes())
     for mutation in ("view-slot-only", "old-owning-signature"):

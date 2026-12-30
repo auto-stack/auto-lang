@@ -1,4 +1,4 @@
-// Test-only observations on the two sides of source_rows in expand_instances.
+// Test-only observations around source_rows and after binding the result.
 // The fixtures are all single modules and fit in one expansion round.
 fn trace_rows(pg List<int>, ast List<List<int>>, bindings List<List<int>>) Str {
     var out = ""
@@ -31,4 +31,13 @@ fn trace_reparsed(pg List<int>, src List<List<int>>, ast List<List<int>>) bool {
     let root = get("AAC1533_TRACE")
     if (write_text(root + "/expanded", span_text(src, 0, paged_len(src))) != 0) { return false }
     return write_text(root + "/reparsed", trace_rows(pg, ast, paged_new())) == 0
+}
+
+// Unlike bind_instance_inputs, bind_source points uses at declaration
+// rows (param, let-stmt, ...), not at the name tokens inside those rows.
+fn trace_bound(pg List<int>, src List<List<int>>, ast List<List<int>>, uses List<List<int>>) bool {
+    let root = get("AAC1533_TRACE")
+    if (paged_len(uses) != row_count(ast)) { return false }
+    if (write_text(root + "/rebound-source", span_text(src, 0, paged_len(src))) != 0) { return false }
+    return write_text(root + "/rebound", trace_rows(pg, ast, uses)) == 0
 }

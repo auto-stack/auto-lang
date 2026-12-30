@@ -47,6 +47,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         r#"    if (!trace_reparsed(pg, new_src, new_ast)) { return "ERROR os.write\n" }
 "#,
     );
+    before(
+        &mut driver,
+        "    let promoted = promote_module_script(pg, ast, links, src, declarations, errors)",
+        r#"    if (!before_rewrite && !trace_bound(pg, src, ast, uses)) { return "ERROR os.write\n" }
+"#,
+    );
     modules.push(("main.at".into(), driver));
     let mut ctx =
         PackageAssemblyContext::new(AssemblyBackend::A2R, ProviderChoice::Auto, TargetOs::Linux);
