@@ -13,7 +13,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-ac/aac-instantiation-and-cte, auto-ac/aac-complete-semantics]
-current_step: 1
+current_step: 4
 total_steps: 7
 ---
 
@@ -92,9 +92,9 @@ cargo test --offline --locked -p ace-aac-gen1-conformance --features spark-integ
 确认后从最新已核 `master` 建 `~/autostack/.wt/lang-1533/auto-lang`，分支 `plan-1533-dev`，登记 P 的 owner、用途与在途状态。专树不建链接，主检出仅簿记。
 
 - [x] T-01 work · 接 1532。核基面、1528 冻结输入和工具，按 §6 复现 V-01/02 的改前差异并核 §10，AC-01。
-- [ ] T-02 work · 接 T-01。在 `tests/m9/product/1533/` 新增 `replay.py` 及所需专测，贯通展开、重解析、工作表与实际 ABC，验证 V-01/05 能检错，AC-01/02。
-- [ ] T-03 work · 接 T-02。修正 `aac/semantics/instances/instances_expand.at` 的 `concrete_fn_text` 和必要的同目录判定，复验 V-01/03/04，AC-01。
-- [ ] T-04 work · 接 T-03。补齐 V-02/05 编辑、恢复、同源对照与跨层交接，核 D-1528-01，AC-02。
+- [x] T-02 work · 接 T-01。在 `tests/m9/product/1533/` 新增 `replay.py` 及所需专测，贯通展开、重解析、工作表与实际 ABC，验证 V-01/05 能检错，AC-01/02。
+- [x] T-03 work · 接 T-02。修正 `aac/semantics/instances/instances_expand.at` 的 `concrete_fn_text` 和必要的同目录判定，复验 V-01/03/04，AC-01。
+- [x] T-04 work · 接 T-03。补齐 V-02/05 编辑、恢复、同源对照与跨层交接，核 D-1528-01，AC-02。
 - [ ] T-05 work · 接 T-04。实跑 §6 及共同门禁，提交并冻结，§9 记录逐项结果和限制，AC-01/02。
 - [ ] T-06 review · 接 T-05。停写，在原树独立复核 AC-03，核定规范影响与交接版本。
 - [ ] T-07 merge · 接 T-06。按共同门禁完成 AC-04，交 1534、1538，归档并经守卫清理专树和材料，核终态。
@@ -189,6 +189,11 @@ cargo test --offline --locked -p ace-aac-gen1-conformance --features spark-integ
 ### r5 第二轮复审修复
 
 保留 T-01 与前两轮全部记录。重开 T-02～05，T-06 独立重审。共享 HIR 修复归 1535，1533 验收具体与泛型、普通与资源、借入与显式移交，覆盖直接返回及中间封装。1535 将表达式写回放回求值点，核正序、换序、短路、循环及异常，查询验至改写后。两树同一修复版重建并分别复验。原门槛与预研四树不变。
+
+- **T-02 · F-02 变体。** 1533 专测提交 `c6117aecb3` 在 §6 的 replay.py 另加 `--variants` 和独立输出目录。44 项含第二轮 22 份失败原文和 6 份复制、移交正控，增补直接返回、转交、括号、显式视图、字段和具体 Result Err。旧 Gen2-08 正确判红 6.786 s，默认重放 55 项和 5 反控 5.684 s。it17 调试 SDK 的 26 份合法 ABC 在 AAV、原生均为 42，18 项精确拒绝无产物。CLI 与解码共 2.597 s，单项最大 0.497297 s。旧追踪器仅作初筛 0.037 s，同源追踪器待冻结实测。泛型 `Result<int,A>` 直接标注的 Err 仍在 type.unresolved，不计通过。
+- **相邻对照。** `$P/variants-r5/sdk-{1510,it17}` 各 8 份，3.657/4.260 s，1510 原包校验 0.112 s。无函数调用的局部记录嵌套后读原槽在两版同 ABC 分歧，另记 [D-1533-01](KNOWN-DEBT-AND-RISKS.md)。
+
+- **T-03/04。** 既有泛型模式与编辑恢复继续保留，共享层交付见 1535 的 `2031a095d4`，整合前候选 `11eaabae0e`。普通记录及借入资源按封装时的真实载荷核，显式转移沿用声明模式。T-05 联合重验尚未签收。
 
 ## 10. 待澄清事项
 

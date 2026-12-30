@@ -13,7 +13,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-ac/aac-complete-semantics, auto-ac/aac-mir-lowering]
-current_step: 1
+current_step: 4
 total_steps: 7
 ---
 
@@ -98,9 +98,9 @@ cargo test --offline --locked -p ace-aac-gen1-conformance --features spark-integ
 r1 获确认后从含 1532 的最新 `master` 建 `~/autostack/.wt/lang-1535/auto-lang`、`plan-1535-dev`。登记 §6 的 P 和依赖，主检出只做簿记。各步按 §6 同号用例执行，在 §9 记实。
 
 - [x] T-01 work · 核基线、依赖和 SDK，建 §6 驱动，复现 V-01～04、06 旧结果，锁原文和预期，AC-01～03。
-- [ ] T-02 work · 接 T-01，在 binding.at、typecheck.at、resources.at 和 core_hir.at 落实整次调用检查和写权限，核 V-01、02、06，AC-01。
-- [ ] T-03 work · 接 T-02，在 lower_base.at、verify_base.at 补代次、清理和拒绝定位，核 V-03、04、06，AC-02。
-- [ ] T-04 work · 接 T-02、03，在 semantic_driver.at 两路接入并交出 §5 的捕获入口，核 V-01～05，AC-01～03。
+- [x] T-02 work · 接 T-01，在 binding.at、typecheck.at、resources.at 和 core_hir.at 落实整次调用检查和写权限，核 V-01、02、06，AC-01。
+- [x] T-03 work · 接 T-02，在 lower_base.at、verify_base.at 补代次、清理和拒绝定位，核 V-03、04、06，AC-02。
+- [x] T-04 work · 接 T-02、03，在 semantic_driver.at 两路接入并交出 §5 的捕获入口，核 V-01～05，AC-01～03。
 - [ ] T-05 work · 接 T-04，重建候选跑 §6，提交用例与实现，记录交件和剩余边界，AC-01～03。
 - [ ] T-06 review · 接 T-05，停写独审冻结提交及证据，问题回原树修复再审，AC-04。
 - [ ] T-07 merge · 接 T-06，按 AC-05 复验、合回、更新规范和路线，归档后核对清理实况并结清。
@@ -225,6 +225,11 @@ r1 获确认后从含 1532 的最新 `master` 建 `~/autostack/.wt/lang-1535/aut
 ### r6 第二轮复审修复
 
 保留 T-01 与前两轮全部记录。重开 T-02～05，T-06 独立重审。共享 HIR 修复归 1535，1533 验收具体与泛型、普通与资源、借入与显式移交，覆盖直接返回及中间封装。1535 将表达式写回放回求值点，核正序、换序、短路、循环及异常，查询验至改写后。两树同一修复版重建并分别复验。原门槛与预研四树不变。
+
+- **F-02 / F-04 / F-05 · 开发对照。** 1535 专测提交 `540442dd53`。同 §6 另跑 `tests/m9/product/1535/regression.py` 及 `--native`，各用独立输出。旧 `gen2-08` 重现写回错序和拒绝后误发成功记录。it17 核旧 113 项和 38 原生，临时单批探查 37 个工程共 10.126 s，单项 1.42 s 内。先读再改 40，反序 42，短路假 0。计算实参、非空返回的拒绝在 resources 也生效。it17 仍漏循环、字段，it18 仍误拒临时记录及遗漏 else-if，it19 读写冲突、spec 与循环修复后新测 62 项 6.023 s、46 原生 3.049 s，单项最大 1.946722/0.439286 s，46 份 ABC 对齐。测试脚本自身 baseline 参数缺失和正则转义首败已改正。it20 复测同一根先借再经方法修改时仍漏拒，需在类型检查完成、成员已绑定后再查方法接收者。
+
+- **T-02～04 · `2031a095d4`。** Some、Ok、Err、枚举、spec 见证均在形成拥有值处检查。复制普通记录、拒绝借入资源、保留显式转移。写回改写为原文插入区间，重解析后按声明绑定，将所需语句留至 HIR 真正求值点，并校验恰好消费一次。按源码序求值，视图和写入目的地保留原根，循环头、短路、条件臂和异常路径各自生效。与原文绑定的资源查询结果只在改写、重解析、类型及槽检查通过后发布。显式 return 和复杂多参调用一致拒绝。
+- it21 方法由成员解析后再核，先借后写在原文 `157..158` 拒绝，不同根 42。调试编译与制备 5.667/31.867 s，组包校验 0.493/0.132 s，原 113 日常和反控、38 原生 6.770/2.455 s。九项相邻对照 3.051 s。新测初次因接收者名限定 parser 在 5.575 s 报错，按方法绑定修正，it21b 日常 64 项 5.494 s，原生 47 项 3.058 s。原始逐项计时各见 times.json。显式 try 的两项用同 ABC Rust AV 值 40/42 核求值，AAV 和 SDK 桥的既有拒绝另列，不计通过。
 
 ## 10. 待澄清事项
 
