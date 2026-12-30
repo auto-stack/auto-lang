@@ -276,6 +276,7 @@ use app.types.text_view_type
 use app.types.char_type
 use app.types.owned_text_type
 use app.verify_base.verify_base_with_blame
+use app.verify_base.verify_body_slots
 use std.bytes.byte_of
 use std.bytes.decode_utf8
 use std.bytes.utf8_len
@@ -621,6 +622,15 @@ fn lower_postfix_chain(pg List<int>, ast List<List<int>>, links List<List<int>>,
                 continue
             }
             if (shape != owned_text_type() && record_at(records, shape) < 0) { return 0 }
+            if (record_shape_at(records, shape) >= 0 && value >= 0) {
+                let at = paged_map_get(expr_pos, value)
+                if (at >= 0 && paged_get(exprs, at + 2) == read_op()) {
+                    let local = paged_get(exprs, at + 4)
+                    if (local >= 0 && local < row_count(ast) && kind_is(pg, ast, local, "param") && !param_is_move(pg, ast, links, local)) {
+                        return failed(errors, step, resource_transfer_required())
+                    }
+                }
+            }
             op = move_value_op()
         } else {
             let borrowed_step = child_with_kind(pg, ast, links, part, "r-view") >= 0
@@ -2080,7 +2090,12 @@ fn lower_call_mapped_arguments(pg List<int>, ast List<List<int>>, links List<Lis
                         mode_row = next_sibling(links, mode_row)
                     }
                 }
-                if (!is_move_param) {
+                if (is_move_param) {
+                    let val_pos = paged_map_get(expr_pos, evaluation)
+                    if (val_pos < 0) { return failed(errors, source_arg, hir_reference_error()) }
+                    let form = paged_get(exprs, val_pos + 2)
+                    if (form == read_op() || form == record_field_op() || form == record_view_op()) { return failed(errors, source_arg, resource_transfer_required()) }
+                } else {
                     let borrowed = count * 7 + source_arg
                     append_expression(exprs, expr_pos, borrowed, owner, record_view_op(), lane, evaluation)
                     paged_push(args, borrowed)
@@ -9028,7 +9043,7 @@ fn emit_base_mir(pg List<int>, out List<List<int>>, ast List<List<int>>, src Lis
         }
         at = at + 4
     }
-    if (entry < 0) { return outside_base_profile() }
+    if (entry < 0 && control != 14) { return outside_base_profile() }
     var functions = paged_new()
     var slots = paged_new()
     var blocks = paged_new()
@@ -9080,7 +9095,7 @@ fn emit_base_mir(pg List<int>, out List<List<int>>, ast List<List<int>>, src Lis
     }
     let platform = used_platform_operations(exprs)
     var status = 0
-    if (platform.len() > 0) {
+    if (platform.len() > 0 && control != 14) {
         var selected = paged_new()
         let remapped = reachable_definitions(defs, exprs, selected, entry, row_count(ast), fuel, deadline)
         if (remapped < 0) { return remapped }
@@ -9107,7 +9122,12 @@ fn emit_base_mir(pg List<int>, out List<List<int>>, ast List<List<int>>, src Lis
     if (control == 12) { return encode_base_abc_with_foreign(out, ast, src, declarations, records, texts, entry, functions, slots, blocks, instrs, operands, exact, foreign_page, foreign_decls, fuel, deadline, cell_family) }
     var vb_blame = List<int>.new()
     vb_blame.push(0)
-    let verified = verify_base_with_blame(entry, functions, slots, blocks, instrs, operands, exact, texts, records, cells, fuel, deadline, vb_blame)
+    var verified = 0
+    if (control == 14) {
+        verified = verify_body_slots(functions, slots, blocks, instrs, operands, exact, texts, records, cells, fuel, deadline, vb_blame)
+    } else {
+        verified = verify_base_with_blame(entry, functions, slots, blocks, instrs, operands, exact, texts, records, cells, fuel, deadline, vb_blame)
+    }
     if (verified != 0) {
         if (blame.len() > 0) { blame.set(0, source_origin(row_count(ast), vb_blame.get(0))) }
         return verified

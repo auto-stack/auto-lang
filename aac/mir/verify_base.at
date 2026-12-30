@@ -625,12 +625,13 @@ fn check_instruction(functions List<List<int>>, slots List<List<int>>, blocks Li
 pub fn check_base_shape(entry int, functions List<List<int>>, slots List<List<int>>, blocks List<List<int>>, instrs List<List<int>>, operands List<List<int>>, constants List<List<int>>, texts List<List<int>>, recs List<List<int>>, cells List<List<int>>, fuel List<int>, deadline i64) int {
     var views = index_open()
     index_add(views, slots_by_owner(), slots, slot_stride(), 0, fuel, deadline)
-    return check_indexed_shape(entry, functions, slots, blocks, instrs, views, operands, constants, texts, recs, cells, fuel, deadline, List<int>.new())
-}
-
-fn check_indexed_shape(entry int, functions List<List<int>>, slots List<List<int>>, blocks List<List<int>>, instrs List<List<int>>, views List<List<int>>, operands List<List<int>>, constants List<List<int>>, texts List<List<int>>, recs List<List<int>>, cells List<List<int>>, fuel List<int>, deadline i64, blame List<int>) int {
     if (!in_table(functions, function_stride(), entry)) { return invalid_mir_reference() }
     if (paged_get(functions, entry * function_stride() + 2) != 0) { return invalid_mir_type() }
+    return check_indexed_shape(functions, slots, blocks, instrs, views, operands, constants, texts, recs, cells, fuel, deadline, List<int>.new())
+}
+
+fn check_indexed_shape(functions List<List<int>>, slots List<List<int>>, blocks List<List<int>>, instrs List<List<int>>, views List<List<int>>, operands List<List<int>>, constants List<List<int>>, texts List<List<int>>, recs List<List<int>>, cells List<List<int>>, fuel List<int>, deadline i64, blame List<int>) int {
+
     var at = 0
     for (at < paged_len(slots)) {
         if (!account(fuel, deadline, 0)) { return bind_budget() }
@@ -1008,9 +1009,18 @@ fn verify_initialization(owner int, locals int, functions List<List<int>>, block
 }
 
 pub fn verify_base_with_blame(entry int, functions List<List<int>>, slots List<List<int>>, blocks List<List<int>>, instrs List<List<int>>, operands List<List<int>>, constants List<List<int>>, texts List<List<int>>, recs List<List<int>>, cells List<List<int>>, fuel List<int>, deadline i64, blame List<int>) int {
+    if (!in_table(functions, function_stride(), entry)) { return invalid_mir_reference() }
+    if (paged_get(functions, entry * function_stride() + 2) != 0) { return invalid_mir_type() }
+    return verify_body_slots(functions, slots, blocks, instrs, operands, constants, texts, recs, cells, fuel, deadline, blame)
+}
+
+// A check-only module can contain parameterized functions but no entry.
+// This never yields an executable. Entry validation remains mandatory
+// in check_base_shape and verify_base_with_blame before encoding.
+pub fn verify_body_slots(functions List<List<int>>, slots List<List<int>>, blocks List<List<int>>, instrs List<List<int>>, operands List<List<int>>, constants List<List<int>>, texts List<List<int>>, recs List<List<int>>, cells List<List<int>>, fuel List<int>, deadline i64, blame List<int>) int {
     var views = index_open()
     index_add(views, slots_by_owner(), slots, slot_stride(), 0, fuel, deadline)
-    let shape = check_indexed_shape(entry, functions, slots, blocks, instrs, views, operands, constants, texts, recs, cells, fuel, deadline, blame)
+    let shape = check_indexed_shape(functions, slots, blocks, instrs, views, operands, constants, texts, recs, cells, fuel, deadline, blame)
     if (shape != 0) { return shape }
     index_add(views, blocks_by_owner(), blocks, block_stride(), 0, fuel, deadline)
     index_add(views, instructions_by_block(), instrs, instruction_stride(), 0, fuel, deadline)

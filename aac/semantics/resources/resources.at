@@ -267,6 +267,29 @@ fn takes_ownership(pg List<int>, ast List<List<int>>, links List<List<int>>, par
     return false
 }
 
+// Ignore grouping parentheses only. Keep complete call and postfix
+// expressions intact so that fresh values and explicit access modes do not
+// inherit the binding of their callee or receiver.
+fn access_expression(pg List<int>, ast List<List<int>>, links List<List<int>>, arg int, fuel List<int>, deadline i64) int {
+    var current = arg
+    var row = arg
+    for (row >= 0) {
+        if (!take_step(fuel, deadline)) { return bind_budget() }
+        let tag = kind(pg, ast, row)
+        if (tag != "expr" && tag != "unary-expr" && tag != "atom-expr" && tag != "postfix-expr" && tag != "condition-expr" && tag != "condition-unary" && tag != "condition-postfix" && tag != "condition-atom") { break }
+        let child = first_child(links, row)
+        if (child < 0) { break }
+        let next = next_sibling(links, child)
+        if (next < 0) { row = child; continue }
+        if (!kind_is(pg, ast, child, "lparen")) { break }
+        let close = next_sibling(links, next)
+        if (close < 0 || !kind_is(pg, ast, close, "rparen") || next_sibling(links, close) >= 0) { break }
+        current = next
+        row = next
+    }
+    return current
+}
+
 // Members of one group are already ordered by the binder. Named arguments
 // carry their formal slots explicitly. Fresh computed values have no prior
 // root to invalidate. An exclusive argument always requires a mutable place.
@@ -282,15 +305,17 @@ fn bound_group(pg List<int>, ast List<List<int>>, links List<List<int>>, src Lis
         if (!take_step(fuel, deadline)) { return reject_access(errors, arg, bind_budget()) }
         if (slot < 0 || slot >= paged_len(params)) { return reject_access(errors, arg, resource_unknown()) }
         let param = paged_get(params, slot)
-        var root = unwrap_ident_use(pg, ast, links, uses, arg)
+        let actual = access_expression(pg, ast, links, arg, fuel, deadline)
+        if (actual < 0) { return reject_access(errors, arg, actual) }
+        var root = unwrap_ident_use(pg, ast, links, uses, actual)
         var mode = shared_access()
         if (root < 0) {
-            root = postfix_borrow_target(pg, ast, links, src, uses, arg, "move")
+            root = postfix_borrow_target(pg, ast, links, src, uses, actual, "move")
             if (root >= 0) { mode = transfer_access() }
             else {
-                root = postfix_borrow_target(pg, ast, links, src, uses, arg, "mut")
+                root = postfix_borrow_target(pg, ast, links, src, uses, actual, "mut")
                 if (root >= 0) { mode = exclusive_access() }
-                else { root = postfix_borrow_target(pg, ast, links, src, uses, arg, "view") }
+                else { root = postfix_borrow_target(pg, ast, links, src, uses, actual, "view") }
             }
         }
         if (param_is_mut(pg, ast, links, param)) {
@@ -308,8 +333,9 @@ fn bound_group(pg List<int>, ast List<List<int>>, links List<List<int>>, src Lis
             if (at == paged_len(states)) {
                 var generation = 1
                 if (trace) { generation = paged_get(generations, root) }
-                let owner = enclosing_frame_or_handler(pg, ast, declarations, call)
-                new_state(states, root, owner + 1, generation)
+                var owner = enclosing_frame_or_handler(pg, ast, declarations, root)
+                if (owner < 0) { owner = 0 }
+                new_state(states, root, owner, generation)
             }
             request_access(requests, at, mode, arg, slot)
         }
