@@ -8,6 +8,7 @@ import argparse
 import ast
 import hashlib
 import json
+import os
 import re
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -500,7 +501,10 @@ def main():
                                               'single-named-group', 'paired-named-group',
                                               'mixed', 'mixed-read-first', 'mixed-named', 'mixed-named-mut-first'}]
     require(len({key for key, _, _ in cases}) == len(cases), 'duplicate case')
-    with ThreadPoolExecutor(max_workers=6) as pool:
+    # Independent projects each have private check/run/build caches.
+    # Keep each project's edits and resource probes strictly ordered.
+    workers = 6 if args.baseline or args.native else min(10, os.cpu_count() or 1)
+    with ThreadPoolExecutor(max_workers=workers) as pool:
         futures = []
         if not args.native and not args.baseline:
             futures.append(pool.submit(controls, args, seed, manifest))
