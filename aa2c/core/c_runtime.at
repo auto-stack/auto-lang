@@ -149,3 +149,96 @@ pub fn emit_foreign_runtime_c() Str {
     out = out + "#endif\n"
     return out
 }
+
+pub fn emit_rt_runtime_h(has_mark_a bool, has_mark_b bool) Str {
+    var parts = List<Str>.new()
+    parts.push("// AUTO-GENERATED typed resource runtime by AA2C (PLAN-1543 AA2C-03, pure Auto) -- DO NOT EDIT.\n")
+    parts.push("#ifndef A2X_C_RT_RUNTIME_H\n#define A2X_C_RT_RUNTIME_H\n\n")
+    parts.push("#include <math.h>\n#include <stdbool.h>\n#include <stddef.h>\n#include <stdint.h>\n#include <stdio.h>\n#include <stdlib.h>\n#include <string.h>\n\n")
+    parts.push("typedef enum {\n")
+    parts.push("    A2X_TRAP_NONE = 0,\n    A2X_TRAP_OVERFLOW,\n    A2X_TRAP_DIV_BY_ZERO,\n    A2X_TRAP_DIV_OVERFLOW,\n")
+    parts.push("    A2X_TRAP_REM_BY_ZERO,\n    A2X_TRAP_REM_OVERFLOW,\n    A2X_TRAP_INVALID_SCALAR,\n    A2X_TRAP_TEXT_INDEX,\n    A2X_TRAP_RESOURCE\n} a2x_trap_code;\n\n")
+    parts.push("typedef struct { int32_t value; a2x_trap_code trap; } a2x_result;\n")
+    parts.push("typedef struct { uint32_t value; a2x_trap_code trap; } a2x_char_result;\n")
+    parts.push("typedef struct { float value; a2x_trap_code trap; } a2x_result_f32;\n")
+    parts.push("typedef struct { const uint8_t* data; size_t len; } a2x_str_view;\n")
+    parts.push("typedef struct { uint8_t* data; size_t len; } a2x_str;\n")
+    parts.push("typedef struct { a2x_str_view value; a2x_trap_code trap; } a2x_strv_result;\n")
+    parts.push("typedef struct { a2x_str value; a2x_trap_code trap; } a2x_stro_result;\n\n")
+    parts.push("static inline a2x_result a2x_value(int32_t v) { a2x_result r; r.value = v; r.trap = A2X_TRAP_NONE; return r; }\n")
+    parts.push("static inline a2x_char_result a2x_char_value(uint32_t c) { a2x_char_result r; r.value = c; r.trap = A2X_TRAP_NONE; return r; }\n")
+    parts.push("static inline a2x_result_f32 a2x_f32_value(float v) { a2x_result_f32 r; r.value = v; r.trap = A2X_TRAP_NONE; return r; }\n")
+    parts.push("static inline a2x_strv_result a2x_strv_value(a2x_str_view v) { a2x_strv_result r; r.value = v; r.trap = A2X_TRAP_NONE; return r; }\n")
+    parts.push("static inline a2x_stro_result a2x_stro_value(a2x_str v) { a2x_stro_result r; r.value = v; r.trap = A2X_TRAP_NONE; return r; }\n")
+    parts.push("static inline a2x_result a2x_fwd_i32(a2x_trap_code t) { a2x_result r; r.value = 0; r.trap = t; return r; }\n")
+    parts.push("static inline a2x_char_result a2x_fwd_char(a2x_trap_code t) { a2x_char_result r; r.value = 0; r.trap = t; return r; }\n")
+    parts.push("static inline a2x_result_f32 a2x_fwd_f32(a2x_trap_code t) { a2x_result_f32 r; r.value = 0.0f; r.trap = t; return r; }\n")
+    parts.push("static inline a2x_strv_result a2x_fwd_strv(a2x_trap_code t) { a2x_strv_result r; r.value.data = NULL; r.value.len = 0; r.trap = t; return r; }\n")
+    parts.push("static inline a2x_stro_result a2x_fwd_stro(a2x_trap_code t) { a2x_stro_result r; r.value.data = NULL; r.value.len = 0; r.trap = t; return r; }\n\n")
+    parts.push("static inline const char* a2x_trap_name(a2x_trap_code t) {\n")
+    parts.push("    static const char* const names[9] = { \"None\", \"Overflow\", \"DivByZero\", \"DivOverflow\", \"RemByZero\", \"RemOverflow\", \"InvalidScalar\", \"TextIndex\", \"Resource\" };\n")
+    parts.push("    return names[(int)t];\n}\n\n")
+    parts.push("static inline float a2x_f32_bits(uint32_t bits) { float out; memcpy(&out, &bits, sizeof out); return out; }\n")
+    parts.push("static inline double a2x_f64_bits(uint64_t bits) { double out; memcpy(&out, &bits, sizeof out); return out; }\n")
+    parts.push("static inline a2x_result_f32 a2x_div_f32(float a, float b) { if (b == 0.0f) return a2x_fwd_f32(A2X_TRAP_DIV_BY_ZERO); return a2x_f32_value(a / b); }\n")
+    parts.push("static inline a2x_result_f32 a2x_rem_f32(float a, float b) { return a2x_f32_value(fmodf(a, b)); }\n\n")
+    parts.push("static inline a2x_result a2x_add(int32_t a, int32_t b) { int64_t s = (int64_t)a + (int64_t)b; if (s < INT32_MIN || s > INT32_MAX) return a2x_fwd_i32(A2X_TRAP_OVERFLOW); return a2x_value((int32_t)s); }\n")
+    parts.push("static inline a2x_result a2x_sub(int32_t a, int32_t b) { int64_t s = (int64_t)a - (int64_t)b; if (s < INT32_MIN || s > INT32_MAX) return a2x_fwd_i32(A2X_TRAP_OVERFLOW); return a2x_value((int32_t)s); }\n")
+    parts.push("static inline a2x_result a2x_mul(int32_t a, int32_t b) { int64_t s = (int64_t)a * (int64_t)b; if (s < INT32_MIN || s > INT32_MAX) return a2x_fwd_i32(A2X_TRAP_OVERFLOW); return a2x_value((int32_t)s); }\n")
+    parts.push("static inline a2x_result a2x_neg(int32_t a) { if (a == INT32_MIN) return a2x_fwd_i32(A2X_TRAP_OVERFLOW); return a2x_value((int32_t)(-(int64_t)a)); }\n")
+    parts.push("static inline a2x_result a2x_div(int32_t a, int32_t b) { if (b == 0) return a2x_fwd_i32(A2X_TRAP_DIV_BY_ZERO); if (a == INT32_MIN && b == -1) return a2x_fwd_i32(A2X_TRAP_DIV_OVERFLOW); return a2x_value(a / b); }\n")
+    parts.push("static inline a2x_result a2x_rem(int32_t a, int32_t b) { if (b == 0) return a2x_fwd_i32(A2X_TRAP_REM_BY_ZERO); if (a == INT32_MIN && b == -1) return a2x_fwd_i32(A2X_TRAP_REM_OVERFLOW); return a2x_value(a % b); }\n\n")
+    parts.push("static long a2x_rt_cfg_state = 0;\nstatic long a2x_rt_cfg_fault = 0;\nstatic int a2x_rt_cfg_events = 0;\nstatic long a2x_rt_alloc_ordinal = 0;\nstatic long a2x_rt_free_count = 0;\n")
+    parts.push("static inline void a2x_rt_config(void) {\n    if (a2x_rt_cfg_state == 0) {\n        const char* fault = getenv(\"A2X_RT_FAULT_ALLOC\");\n        const char* events = getenv(\"A2X_RT_EVENTS\");\n")
+    parts.push("        if (fault != NULL) { long n = 0; int ok = 0; while (*fault >= '0' && *fault <= '9') { n = n * 10 + (long)(*fault - '0'); ok = 1; fault++; } if (ok && *fault == '\\0' && n > 0) a2x_rt_cfg_fault = n; }\n")
+    parts.push("        if (events != NULL && events[0] == '1' && events[1] == '\\0') a2x_rt_cfg_events = 1;\n        a2x_rt_cfg_state = 1;\n    }\n}\n")
+    parts.push("static inline int a2x_rt_reserve(size_t bytes) {\n    a2x_rt_config();\n    long n = ++a2x_rt_alloc_ordinal;\n    if (a2x_rt_cfg_fault == n) return 1;\n    if (a2x_rt_cfg_events) fprintf(stderr, \"rt:alloc:%llu\\n\", (unsigned long long)bytes);\n    return 0;\n}\n")
+    parts.push("static inline void a2x_rt_note_free(size_t bytes) {\n    a2x_rt_free_count++;\n    a2x_rt_config();\n    if (a2x_rt_cfg_events) fprintf(stderr, \"rt:free:%llu\\n\", (unsigned long long)bytes);\n}\n\n")
+    parts.push("static inline a2x_str_view a2x_str_view_of(const a2x_str* s) { a2x_str_view v; v.data = s->data; v.len = s->len; return v; }\n")
+    parts.push("static inline a2x_stro_result a2x_str_alloc(size_t len, const uint8_t* fill) {\n    a2x_stro_result r;\n    if (a2x_rt_reserve(len)) return a2x_fwd_stro(A2X_TRAP_RESOURCE);\n    r.value.data = (uint8_t*)malloc(len == 0 ? 1 : len);\n    if (r.value.data == NULL) return a2x_fwd_stro(A2X_TRAP_RESOURCE);\n    r.value.len = len;\n    if (len > 0) memcpy(r.value.data, fill, len);\n    r.trap = A2X_TRAP_NONE;\n    return r;\n}\n")
+    parts.push("static inline a2x_stro_result a2x_str_from_lit(a2x_str_view lit) { return a2x_str_alloc(lit.len, lit.data); }\n")
+    parts.push("static inline a2x_stro_result a2x_str_clone(a2x_str_view s) { return a2x_str_alloc(s.len, s.data); }\n")
+    parts.push("static inline a2x_stro_result a2x_str_to_owned(a2x_str_view s) { return a2x_str_alloc(s.len, s.data); }\n")
+    parts.push("static inline a2x_stro_result a2x_str_concat(a2x_str_view l, a2x_str_view r) {\n    a2x_stro_result out;\n    if (l.len > SIZE_MAX - r.len) return a2x_fwd_stro(A2X_TRAP_RESOURCE);\n    size_t tot = l.len + r.len;\n    if (a2x_rt_reserve(tot)) return a2x_fwd_stro(A2X_TRAP_RESOURCE);\n    uint8_t* buf = (uint8_t*)malloc(tot == 0 ? 1 : tot);\n    if (buf == NULL) return a2x_fwd_stro(A2X_TRAP_RESOURCE);\n    if (l.len > 0) memcpy(buf, l.data, l.len);\n    if (r.len > 0) memcpy(buf + l.len, r.data, r.len);\n    out.value.data = buf; out.value.len = tot; out.trap = A2X_TRAP_NONE; return out;\n}\n")
+    parts.push("static inline a2x_stro_result a2x_str_from_char(uint32_t u) {\n    uint8_t tmp[4]; size_t n = 0;\n    if (u > 0x10FFFFu || (u >= 0xD800u && u <= 0xDFFFu)) return a2x_fwd_stro(A2X_TRAP_INVALID_SCALAR);\n    if (u < 0x80u) { tmp[n++] = (uint8_t)u; }\n    else if (u < 0x800u) { tmp[n++] = (uint8_t)(0xC0u | (u >> 6)); tmp[n++] = (uint8_t)(0x80u | (u & 0x3Fu)); }\n    else if (u < 0x10000u) { tmp[n++] = (uint8_t)(0xE0u | (u >> 12)); tmp[n++] = (uint8_t)(0x80u | ((u >> 6) & 0x3Fu)); tmp[n++] = (uint8_t)(0x80u | (u & 0x3Fu)); }\n    else { tmp[n++] = (uint8_t)(0xF0u | (u >> 18)); tmp[n++] = (uint8_t)(0x80u | ((u >> 12) & 0x3Fu)); tmp[n++] = (uint8_t)(0x80u | ((u >> 6) & 0x3Fu)); tmp[n++] = (uint8_t)(0x80u | (u & 0x3Fu)); }\n    return a2x_str_alloc(n, tmp);\n}\n")
+    parts.push("static inline a2x_stro_result a2x_str_display_i32(int32_t v) {\n    char tmp[12]; int len = 0;\n    if (v == INT32_MIN) { const char* lit = \"-2147483648\"; while (lit[len] != 0) { tmp[len] = lit[len]; len++; } }\n    else { int neg = v < 0 ? 1 : 0; uint32_t m = neg ? (uint32_t)(-(int64_t)v) : (uint32_t)v; char d[11]; int nd = 0; do { d[nd++] = (char)('0' + (m % 10)); m /= 10; } while (m != 0); if (neg) tmp[len++] = '-'; while (nd > 0) tmp[len++] = d[--nd]; }\n    return a2x_str_alloc((size_t)len, (const uint8_t*)tmp);\n}\n")
+    parts.push("static inline void a2x_str_free(a2x_str* s) { if (s != NULL && s->data != NULL) { a2x_rt_note_free(s->len); free(s->data); s->data = NULL; s->len = 0; } }\n")
+    parts.push("static inline size_t a2x_utf8_step(uint8_t b) { if ((b & 0x80u) == 0u) return 1; if ((b & 0xE0u) == 0xC0u) return 2; if ((b & 0xF0u) == 0xE0u) return 3; if ((b & 0xF8u) == 0xF0u) return 4; return 0; }\n")
+    parts.push("static inline a2x_result a2x_str_len(a2x_str_view s) { size_t sc = 0, i = 0; while (i < s.len) { size_t st = a2x_utf8_step(s.data[i]); if (st == 0 || i + st > s.len) return a2x_fwd_i32(A2X_TRAP_TEXT_INDEX); i += st; sc++; } if ((int64_t)sc > INT32_MAX) return a2x_fwd_i32(A2X_TRAP_RESOURCE); return a2x_value((int32_t)sc); }\n")
+    parts.push("static inline a2x_result a2x_str_len_bytes(a2x_str_view s) { if ((int64_t)s.len > INT32_MAX) return a2x_fwd_i32(A2X_TRAP_RESOURCE); return a2x_value((int32_t)s.len); }\n")
+    parts.push("static inline bool a2x_str_eq(a2x_str_view l, a2x_str_view r) { return l.len == r.len && (l.len == 0 || memcmp(l.data, r.data, l.len) == 0); }\n")
+    parts.push("static inline bool a2x_str_ne(a2x_str_view l, a2x_str_view r) { return !a2x_str_eq(l, r); }\n")
+    parts.push("static inline a2x_char_result a2x_utf8_decode(a2x_str_view s, size_t i) {\n    uint8_t b = s.data[i]; uint32_t cp = 0;\n    if ((b & 0x80u) == 0u) { cp = b; }\n    else if ((b & 0xE0u) == 0xC0u) { if (i + 1 >= s.len || (s.data[i+1] & 0xC0u) != 0x80u) return a2x_fwd_char(A2X_TRAP_TEXT_INDEX); cp = ((uint32_t)(b & 0x1Fu) << 6) | (uint32_t)(s.data[i+1] & 0x3Fu); }\n    else if ((b & 0xF0u) == 0xE0u) { if (i + 2 >= s.len || (s.data[i+1] & 0xC0u) != 0x80u || (s.data[i+2] & 0xC0u) != 0x80u) return a2x_fwd_char(A2X_TRAP_TEXT_INDEX); cp = ((uint32_t)(b & 0x0Fu) << 12) | ((uint32_t)(s.data[i+1] & 0x3Fu) << 6) | (uint32_t)(s.data[i+2] & 0x3Fu); }\n    else if ((b & 0xF8u) == 0xF0u) { if (i + 3 >= s.len || (s.data[i+1] & 0xC0u) != 0x80u || (s.data[i+2] & 0xC0u) != 0x80u || (s.data[i+3] & 0xC0u) != 0x80u) return a2x_fwd_char(A2X_TRAP_TEXT_INDEX); cp = ((uint32_t)(b & 0x07u) << 18) | ((uint32_t)(s.data[i+1] & 0x3Fu) << 12) | ((uint32_t)(s.data[i+2] & 0x3Fu) << 6) | (uint32_t)(s.data[i+3] & 0x3Fu); }\n    else { return a2x_fwd_char(A2X_TRAP_TEXT_INDEX); }\n    return a2x_char_value(cp);\n}\n")
+    parts.push("static inline a2x_char_result a2x_str_char_at(a2x_str_view s, int32_t idx) {\n    if (idx < 0) return a2x_fwd_char(A2X_TRAP_TEXT_INDEX);\n    size_t sc = 0, i = 0;\n    while (i < s.len) { if (sc == (size_t)idx) return a2x_utf8_decode(s, i); size_t st = a2x_utf8_step(s.data[i]); if (st == 0 || i + st > s.len) return a2x_fwd_char(A2X_TRAP_TEXT_INDEX); i += st; sc++; }\n    return a2x_fwd_char(A2X_TRAP_TEXT_INDEX);\n}\n")
+    parts.push("static inline a2x_strv_result a2x_str_slice(a2x_str_view s, int32_t start, int32_t end) {\n    if (start < 0 || end < start) return a2x_fwd_strv(A2X_TRAP_TEXT_INDEX);\n    size_t sc = 0, i = 0, bs = 0, be = 0; int hs = 0, he = 0;\n    while (i < s.len) { if (sc == (size_t)start) { bs = i; hs = 1; } if (sc == (size_t)end) { be = i; he = 1; } size_t st = a2x_utf8_step(s.data[i]); if (st == 0 || i + st > s.len) return a2x_fwd_strv(A2X_TRAP_TEXT_INDEX); i += st; sc++; }\n    if (sc == (size_t)start) { bs = i; hs = 1; } if (sc == (size_t)end) { be = i; he = 1; }\n    if (!hs || !he) return a2x_fwd_strv(A2X_TRAP_TEXT_INDEX);\n    a2x_str_view v; v.data = s.data + bs; v.len = be - bs; return a2x_strv_value(v);\n}\n")
+    parts.push("static inline int32_t a2x_char_to_codepoint(uint32_t c) { return (int32_t)c; }\n")
+    parts.push("static inline a2x_char_result a2x_char_from_codepoint(int32_t n) { uint32_t u = (uint32_t)n; if (n < 0 || u > 0x10FFFFu || (u >= 0xD800u && u <= 0xDFFFu)) return a2x_fwd_char(A2X_TRAP_INVALID_SCALAR); return a2x_char_value(u); }\n")
+    if (has_mark_a) {
+        parts.push("\nstatic inline int32_t a2x_mark_a(void) { fprintf(stderr, \"mark_a\\n\"); return 1; }\n")
+    }
+    if (has_mark_b) {
+        parts.push("\nstatic inline int32_t a2x_mark_b(void) { fprintf(stderr, \"mark_b\\n\"); return 2; }\n")
+    }
+    parts.push("\n#endif /* A2X_C_RT_RUNTIME_H */\n")
+    var out = ""
+    for (parts.len() > 0) {
+        out = out + parts.remove(0)
+    }
+    return out
+}
+
+pub fn emit_rt_main_c(entry_c_name Str) Str {
+    var out = "// AUTO-GENERATED by AA2C (PLAN-1543 AA2C-03, pure Auto) -- DO NOT EDIT.\n"
+    out = out + "#include <inttypes.h>\n#include <stdint.h>\n#include <stdio.h>\n"
+    out = out + "#include \"a2x_c_rt_runtime.h\"\n\n"
+    out = out + "a2x_result " + entry_c_name.clone() + "(void);\n\n"
+    out = out + "int main(void) {\n"
+    out = out + "    a2x_result outcome = " + entry_c_name + "();\n"
+    out = out + "    if (outcome.trap == A2X_TRAP_NONE) {\n"
+    out = out + "        printf(\"value:%\" PRId32 \"\\n\", outcome.value);\n"
+    out = out + "    } else {\n"
+    out = out + "        printf(\"trap:%s\\n\", a2x_trap_name(outcome.trap));\n"
+    out = out + "    }\n"
+    out = out + "    return 0;\n}\n"
+    return out
+}

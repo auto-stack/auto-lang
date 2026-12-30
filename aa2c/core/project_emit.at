@@ -1,11 +1,12 @@
-// AA2C Core: Deterministic C11 fileset generator (`a2x_c_runtime.h`, `generated.c`, `main.c`, `manifest.json`).
-// Pure Auto implementation (PLAN-1541 / AA2C-01).
+// AA2C Core: Deterministic C11 fileset generator (PLAN-1541..1543).
+// Pure Auto implementation — zero callbacks into Rust `crates/a2x-c`.
 //
 // Two-pass fail-closed architecture:
 //   - Pass 1 parses, validates Checked HIR structure AND verifies every type/def/body is
-//     within the admitted Phase 1 scalar subset BEFORE creating `<out-dir>` or writing a single byte.
-//   - Pass 2 collects deterministic C prototypes + function definitions, then writes the
-//     complete fileset with SHA-256 hashes in `manifest.json` (`auto.a2x.c.aa2c.fileset/1`).
+//     within the admitted Phase 1-3 subset BEFORE creating `<out-dir>` or writing a single byte.
+//   - When Record/Text types are present (`is_rt_module`), emits `a2x_c_rt_runtime.h` +
+//     topologically ordered record table (`a2x_rec_*`) + LIFO cleanup; otherwise emits
+//     strict freestanding `a2x_c_runtime.h` (zero <stdio.h>/<stdlib.h>).
 
 use app.c_emit.c_fn_name_for_def
 use app.c_emit.emit_c_function
@@ -16,10 +17,15 @@ use app.c_emit.validate_scalar_top_level
 use app.c_runtime.emit_c_runtime_h
 use app.c_runtime.emit_foreign_runtime_c
 use app.c_runtime.emit_main_c
+use app.c_runtime.emit_rt_main_c
+use app.c_runtime.emit_rt_runtime_h
+use app.c_types.emit_record_table
+use app.c_types.is_rt_module
 use app.hir_input.dk_intrinsic
 use app.hir_input.fast_sha256_finalize_hex
 use app.hir_input.fast_sha256_new
 use app.hir_input.fast_sha256_update
+use app.hir_input.lr_param
 use app.hir_input.parse_and_validate_file
 use app.hir_input.parse_pass2_line
 use app.hir_input.reset_body_scratch
@@ -148,12 +154,106 @@ fn join_str_list(parts List<Str>) Str {
     return out
 }
 
+// Pre-scan BODY/LOCAL parameter flags so forward calls know callee View/Mut/Take ABI.
+fn collect_def_param_flags(
+    in_path Str,
+    hdr List<int>,
+    exts List<int>,
+    arena List<List<int>>,
+    offs List<int>,
+    def_pflags List<int>
+) int {
+    let _tb = transfer_begin(1073741824)
+    let h = pf_open(in_path.clone(), OPEN_READ())
+    if (h <= 0) {
+        let _te0 = transfer_end()
+        return -1
+    }
+    let reg = buf_alloc(16384)
+    if (reg < 0) {
+        let _fc0 = pf_close(h)
+        let _te1 = transfer_end()
+        return -1
+    }
+    let keep_offs = hdr.get(13)
+    let keep_exts = hdr.get(14)
+
+    var st = List<int>.new()
+    var si = 0
+    for (si < 36) { st.push(0); si = si + 1 }
+    var cur_body = List<int>.new()
+    var locals = List<int>.new()
+    var places = List<int>.new()
+    var exprs = List<int>.new()
+    var expr_a1 = List<int>.new()
+    var expr_a2 = List<int>.new()
+    var expr_a3 = List<int>.new()
+    var expr_psid = List<int>.new()
+    var blocks = List<int>.new()
+    var stmts = List<int>.new()
+    var fstarts = List<int>.new()
+    var fends = List<int>.new()
+    var ok_box = List<int>.new()
+    ok_box.push(0)
+    var tmp_bs = List<int>.new()
+    var chunk = List<int>.new()
+    var line_bs = List<int>.new()
+    var done = false
+
+    for (!done) {
+        let n = pf_read_some(h, reg, 0, 16384)
+        if (n <= 0) {
+            done = true
+        } else {
+            chunk.clear()
+            var ri = 0
+            for (ri < n) { chunk.push(mem_read_u8(reg, ri)); ri = ri + 1 }
+            var ci = 0
+            for (ci < chunk.len()) {
+                let b = chunk.get(ci)
+                if (b == 10) {
+                    let llen = line_bs.len()
+                    if (llen > 0 && line_bs.get(llen - 1) == 13) { let _cr = line_bs.remove(llen - 1) }
+                    if (line_bs.len() > 0) {
+                        let prc = parse_pass2_line(line_bs, fstarts, fends, ok_box, tmp_bs, st, hdr, cur_body, locals, places, exprs, expr_a1, expr_a2, expr_a3, expr_psid, blocks, stmts, exts, arena, offs)
+                        line_bs.clear()
+                        if (prc < 0 || prc == 2) { done = true; break }
+                        if (prc == 1) {
+                            let owner = cur_body.get(0)
+                            let nloc = cur_body.get(2)
+                            var li = 0
+                            for (li < nloc) {
+                                if (locals.get(li * 5 + 1) == lr_param()) {
+                                    def_pflags.push(owner)
+                                    def_pflags.push(locals.get(li * 5 + 2))
+                                    def_pflags.push(locals.get(li * 5 + 3))
+                                }
+                                li = li + 1
+                            }
+                            let _rb = reset_body_scratch(locals, places, exprs, expr_a1, expr_a2, expr_a3, expr_psid, blocks, stmts, exts, keep_exts, arena, offs, keep_offs)
+                        }
+                    }
+                } else {
+                    line_bs.push(b)
+                }
+                ci = ci + 1
+            }
+        }
+    }
+    let _bf = buf_free(reg)
+    let _fc = pf_close(h)
+    let _te = transfer_end()
+    return 0
+}
+
 fn collect_c_bodies(
     in_path Str,
+    rt_mode bool,
     hdr List<int>,
     types List<int>,
     type_items List<int>,
     defs List<int>,
+    def_pflags List<int>,
     exts List<int>,
     arena List<List<int>>,
     offs List<int>,
@@ -253,7 +353,7 @@ fn collect_c_bodies(
                                     done = true
                                     break
                                 }
-                                let _ec = emit_c_function(cur_body, protos_out, bodies_out, types, type_items, defs, exts, locals, places, exprs, expr_a1, expr_a2, expr_psid, blocks, stmts, arena, offs)
+                                let _ec = emit_c_function(cur_body, rt_mode, protos_out, bodies_out, types, type_items, defs, def_pflags, exts, locals, places, exprs, expr_a1, expr_a2, expr_a3, expr_psid, blocks, stmts, arena, offs)
                                 let _rb = reset_body_scratch(locals, places, exprs, expr_a1, expr_a2, expr_a3, expr_psid, blocks, stmts, exts, keep_exts, arena, offs, keep_offs)
                             }
                         }
@@ -291,11 +391,16 @@ pub fn check_hir_file(in_path Str) Str {
     if (terr.len() > 0) {
         return terr
     }
+    let rt_mode = is_rt_module(hdr, types)
+    var def_pflags = List<int>.new()
+    if (rt_mode) {
+        let _pf = collect_def_param_flags(in_path.clone(), hdr, exts, arena, offs, def_pflags)
+    }
     var protos_out = List<Str>.new()
     var bodies_out = List<Str>.new()
     var err_out = List<Str>.new()
     err_out.push("")
-    if (collect_c_bodies(in_path, hdr, types, type_items, defs, exts, arena, offs, protos_out, bodies_out, err_out) != 0) {
+    if (collect_c_bodies(in_path, rt_mode, hdr, types, type_items, defs, def_pflags, exts, arena, offs, protos_out, bodies_out, err_out) != 0) {
         return err_out.remove(0)
     }
     let pkg = strtab_get(arena, offs, hdr.get(1))
@@ -327,11 +432,17 @@ fn emit_c_fileset_mode(in_path Str, out_dir Str, lib_mode bool) Str {
         return terr
     }
 
+    let rt_mode = is_rt_module(hdr, types)
+    var def_pflags = List<int>.new()
+    if (rt_mode) {
+        let _pf = collect_def_param_flags(in_path.clone(), hdr, exts, arena, offs, def_pflags)
+    }
+
     var protos_out = List<Str>.new()
     var bodies_out = List<Str>.new()
     var err_out = List<Str>.new()
     err_out.push("")
-    if (collect_c_bodies(in_path, hdr, types, type_items, defs, exts, arena, offs, protos_out, bodies_out, err_out) != 0) {
+    if (collect_c_bodies(in_path, rt_mode, hdr, types, type_items, defs, def_pflags, exts, arena, offs, protos_out, bodies_out, err_out) != 0) {
         return err_out.remove(0)
     }
 
@@ -352,13 +463,27 @@ fn emit_c_fileset_mode(in_path Str, out_dir Str, lib_mode bool) Str {
     let pkg = strtab_get(arena, offs, hdr.get(1))
     let in_sha = strtab_get(arena, offs, sha_sid_out.get(0))
 
-    let rt_h = emit_c_runtime_h(has_mark_a, has_mark_b)
-    var gen_c = "// AUTO-GENERATED by AA2C (PLAN-1542 AA2C-02, pure Auto) -- package `" + pkg + "`\n\n"
-    gen_c = gen_c + "#include \"a2x_c_runtime.h\"\n"
+    var rt_fname = "a2x_c_runtime.h"
+    var rt_h = ""
+    if (rt_mode) {
+        rt_fname = "a2x_c_rt_runtime.h"
+        rt_h = emit_rt_runtime_h(has_mark_a, has_mark_b)
+    } else {
+        rt_h = emit_c_runtime_h(has_mark_a, has_mark_b)
+    }
+
+    var gen_c = "// AUTO-GENERATED by AA2C (PLAN-1543 AA2C-03, pure Auto) -- package `" + pkg + "`\n\n"
+    gen_c = gen_c + "#include \"" + rt_fname.clone() + "\"\n"
     if (has_foreign) {
         gen_c = gen_c + "#include \"foreign_imports.h\"\n"
     }
     gen_c = gen_c + "\n"
+    if (rt_mode) {
+        let rec_tbl = emit_record_table(hdr, types, type_items, arena, offs)
+        if (rec_tbl.len() > 0) {
+            gen_c = gen_c + rec_tbl
+        }
+    }
     gen_c = gen_c + join_str_list(protos_out) + "\n"
     gen_c = gen_c + join_str_list(bodies_out)
 
@@ -372,7 +497,11 @@ fn emit_c_fileset_mode(in_path Str, out_dir Str, lib_mode bool) Str {
     var main_c = ""
     if (!lib_mode) {
         let entry_c = c_fn_name_for_def(entry_def, defs, arena, offs)
-        main_c = emit_main_c(entry_c)
+        if (rt_mode) {
+            main_c = emit_rt_main_c(entry_c)
+        } else {
+            main_c = emit_main_c(entry_c)
+        }
     }
 
     let rt_sha = sha256_str(rt_h.clone())
@@ -380,6 +509,10 @@ fn emit_c_fileset_mode(in_path Str, out_dir Str, lib_mode bool) Str {
 
     var schema = "auto.a2x.c.aa2c.fileset/1"
     var recipe = "aace-aa2c/hir-scalar-emit-v1"
+    if (rt_mode) {
+        schema = "auto.a2x.c.aa2c.record-text.fileset/1"
+        recipe = "aace-aa2c/hir-record-text-emit-v1"
+    }
     if (lib_mode) {
         if (has_foreign) {
             schema = "auto.a2x.c.aa2c.foreign-library.fileset/1"
@@ -396,7 +529,7 @@ fn emit_c_fileset_mode(in_path Str, out_dir Str, lib_mode bool) Str {
     manifest = manifest + "  \"package\": \"" + pkg + "\",\n"
     manifest = manifest + "  \"input_sha256\": \"" + in_sha.clone() + "\",\n"
     manifest = manifest + "  \"files\": [\n"
-    manifest = manifest + "    {\"path\": \"a2x_c_runtime.h\", \"sha256\": \"" + rt_sha + "\"},\n"
+    manifest = manifest + "    {\"path\": \"" + rt_fname.clone() + "\", \"sha256\": \"" + rt_sha + "\"},\n"
     manifest = manifest + "    {\"path\": \"generated.c\", \"sha256\": \"" + gen_sha.clone() + "\"}"
     if (has_foreign) {
         let fh_sha = sha256_str(foreign_h.clone())
@@ -414,8 +547,8 @@ fn emit_c_fileset_mode(in_path Str, out_dir Str, lib_mode bool) Str {
     if (ensure_dir(out_dir.clone()) != 0) {
         return "AA2C_REJECT:IO_DIR:failed to create output directory: " + out_dir
     }
-    if (write_checked(out_dir.clone() + "/a2x_c_runtime.h", rt_h) != 0) {
-        return "AA2C_REJECT:IO_WRITE:failed to write a2x_c_runtime.h"
+    if (write_checked(out_dir.clone() + "/" + rt_fname, rt_h) != 0) {
+        return "AA2C_REJECT:IO_WRITE:failed to write runtime header"
     }
     if (write_checked(out_dir.clone() + "/generated.c", gen_c) != 0) {
         return "AA2C_REJECT:IO_WRITE:failed to write generated.c"

@@ -812,8 +812,8 @@ fn aa2c_fail_closed_negative_controls() {
         ("truncated", valid_hir.lines().take(6).collect::<Vec<_>>().join("\n") + "\n"),
         ("bad_entry", valid_hir.replace("ENTRY\t0\n", "ENTRY\t999\n")),
         (
-            "unsupported_str_type",
-            "AA2R_HIR\t1\nSCHEMA\tauto.hir.checked/1\nSTATUS\tchecked\nPACKAGE\tneg\nENTRY\t0\nMODULE\t0\tmain\nTYPE\t0\tStr\nTYPE\t1\tfn\t0\t0\nDEF\t0\tfn\t0\tmain\t1\t0\t0\nBODY\t0\t0\t0\t0\t0\t1\t1\t0\nEXPR\t0\t0\tstr_lit\t0\t0\t0\thello\nBLOCK\t0\t1\nSTMT\treturn\t0\t0\t0\nEND\t1\t2\n".to_string(),
+            "unsupported_fixed_array",
+            "AA2R_HIR\t1\nSCHEMA\tauto.hir.checked/1\nSTATUS\tchecked\nPACKAGE\tneg\nENTRY\t0\nMODULE\t0\tmain\nTYPE\t0\ti32\nTYPE\t1\tarray\t0\t4\nTYPE\t2\tfn\t0\t0\nDEF\t0\tfn\t0\tmain\t2\t0\t0\nBODY\t0\t0\t0\t0\t0\t1\t1\t0\nEXPR\t0\t0\tconst_i32\t7\t0\t0\t-\nBLOCK\t0\t1\nSTMT\treturn\t0\t0\t0\nEND\t1\t3\n".to_string(),
         ),
     ];
 

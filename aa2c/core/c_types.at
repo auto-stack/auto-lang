@@ -1,0 +1,349 @@
+// AA2C Core: Nominal Type Classification, C11 Value/Result Channel Mapping, and
+// Record Table Codegen (`a2x_rec_<Name>`, clone with fault rollback, idempotent free).
+// Pure Auto implementation (PLAN-1543 / AA2C-03). Zero callbacks into Rust `crates/a2x-c`.
+
+use app.hir_input.strtab_get
+use app.hir_input.tk_Str
+use app.hir_input.tk_bool
+use app.hir_input.tk_char
+use app.hir_input.tk_f32
+use app.hir_input.tk_f64
+use app.hir_input.tk_fn
+use app.hir_input.tk_i32
+use app.hir_input.tk_i64
+use app.hir_input.tk_i8
+use app.hir_input.tk_record
+use app.hir_input.tk_str
+use app.hir_input.tk_u32
+use app.hir_input.tk_u64
+use app.hir_input.tk_u8
+use app.hir_input.tk_unit
+use std.conv.from_int
+
+pub fn substr_range(s Str, lo int, hi int) Str {
+    if (lo < 0 || hi < lo || hi > s.len()) { return "" }
+    return s.slice(lo, hi).to(Str)
+}
+
+pub fn sanitize_c_ident(raw Str) Str {
+    var out = ""
+    var i = 0
+    for (i < raw.len()) {
+        let cp = raw.char_at(i).to_codepoint()
+        let ok = (cp >= 48 && cp <= 57) || (cp >= 65 && cp <= 90) || (cp >= 97 && cp <= 122) || cp == 95
+        if (ok) {
+            out = out + substr_range(raw.clone(), i, i + 1)
+        } else {
+            out = out + "_"
+        }
+        i = i + 1
+    }
+    if (out.len() == 0) { return "id" }
+    return out
+}
+
+pub fn c_record_name(tid int, types List<int>, arena List<List<int>>, offs List<int>) Str {
+    let raw = strtab_get(arena, offs, types.get(tid * 6 + 2))
+    return "a2x_rec_" + sanitize_c_ident(raw)
+}
+
+pub fn c_field_name(raw Str) Str {
+    return "f_" + sanitize_c_ident(raw)
+}
+
+pub fn is_supported_phase3_tk(tk int) bool {
+    return tk == tk_i32() || tk == tk_bool() || tk == tk_unit() || tk == tk_fn() || tk == tk_char() || tk == tk_f32() || tk == tk_f64() || tk == tk_i8() || tk == tk_u8() || tk == tk_u32() || tk == tk_i64() || tk == tk_u64() || tk == tk_str() || tk == tk_Str() || tk == tk_record()
+}
+
+pub fn is_rt_module(hdr List<int>, types List<int>) bool {
+    let ntypes = hdr.get(4)
+    var ti = 0
+    for (ti < ntypes) {
+        let tk = types.get(ti * 6)
+        if (tk == tk_char() || tk == tk_f32() || tk == tk_f64() || tk == tk_str() || tk == tk_Str() || tk == tk_record()) {
+            return true
+        }
+        ti = ti + 1
+    }
+    return false
+}
+
+pub fn type_needs_free(tid int, types List<int>, type_items List<int>, depth int) bool {
+    if (depth > 16 || tid < 0) { return false }
+    let tb = tid * 6
+    let tk = types.get(tb)
+    if (tk == tk_Str()) { return true }
+    if (tk == tk_record()) {
+        let fstart = types.get(tb + 4)
+        let fcnt = types.get(tb + 5)
+        var fi = 0
+        for (fi < fcnt) {
+            let ftid = type_items.get((fstart + fi) * 2 + 1)
+            if (type_needs_free(ftid, types, type_items, depth + 1)) { return true }
+            fi = fi + 1
+        }
+    }
+    return false
+}
+
+pub fn c_value_type(tid int, types List<int>, arena List<List<int>>, offs List<int>) Str {
+    let tk = types.get(tid * 6)
+    if (tk == tk_bool()) { return "bool" }
+    if (tk == tk_char()) { return "uint32_t" }
+    if (tk == tk_f32()) { return "float" }
+    if (tk == tk_f64()) { return "double" }
+    if (tk == tk_i8()) { return "int8_t" }
+    if (tk == tk_u8()) { return "uint8_t" }
+    if (tk == tk_u32()) { return "uint32_t" }
+    if (tk == tk_i64()) { return "int64_t" }
+    if (tk == tk_u64()) { return "uint64_t" }
+    if (tk == tk_str()) { return "a2x_str_view" }
+    if (tk == tk_Str()) { return "a2x_str" }
+    if (tk == tk_record()) { return c_record_name(tid, types, arena, offs) }
+    return "int32_t"
+}
+
+pub fn c_ret_type(tid int, types List<int>, arena List<List<int>>, offs List<int>) Str {
+    let tk = types.get(tid * 6)
+    if (tk == tk_char()) { return "a2x_char_result" }
+    if (tk == tk_f32()) { return "a2x_result_f32" }
+    if (tk == tk_str()) { return "a2x_strv_result" }
+    if (tk == tk_Str()) { return "a2x_stro_result" }
+    if (tk == tk_record()) { return "a2x_res_" + c_record_name(tid, types, arena, offs) }
+    return "a2x_result"
+}
+
+pub fn c_value_ctor(tid int, types List<int>, arena List<List<int>>, offs List<int>) Str {
+    let tk = types.get(tid * 6)
+    if (tk == tk_char()) { return "a2x_char_value" }
+    if (tk == tk_f32()) { return "a2x_f32_value" }
+    if (tk == tk_str()) { return "a2x_strv_value" }
+    if (tk == tk_Str()) { return "a2x_stro_value" }
+    if (tk == tk_record()) { return "a2x_" + c_record_name(tid, types, arena, offs) + "_value" }
+    return "a2x_value"
+}
+
+pub fn c_fwd_fn(tid int, types List<int>, arena List<List<int>>, offs List<int>) Str {
+    let tk = types.get(tid * 6)
+    if (tk == tk_char()) { return "a2x_fwd_char" }
+    if (tk == tk_f32()) { return "a2x_fwd_f32" }
+    if (tk == tk_str()) { return "a2x_fwd_strv" }
+    if (tk == tk_Str()) { return "a2x_fwd_stro" }
+    if (tk == tk_record()) { return "a2x_fwd_" + c_record_name(tid, types, arena, offs) }
+    return "a2x_fwd_i32"
+}
+
+pub fn param_is_ptr_record(tid int, flags int, types List<int>) bool {
+    let tk = types.get(tid * 6)
+    if (tk != tk_record()) { return false }
+    let is_mut = (flags / 2) % 2 == 1
+    let is_view = (flags / 4) % 2 == 1
+    return is_mut || is_view
+}
+
+pub fn param_is_str_view(tid int, flags int, types List<int>) bool {
+    let tk = types.get(tid * 6)
+    if (tk == tk_str()) { return true }
+    if (tk == tk_Str()) {
+        let is_mut = (flags / 2) % 2 == 1
+        let is_view = (flags / 4) % 2 == 1
+        return is_mut || is_view
+    }
+    return false
+}
+
+pub fn c_param_type(tid int, flags int, types List<int>, arena List<List<int>>, offs List<int>) Str {
+    let tk = types.get(tid * 6)
+    let is_mut = (flags / 2) % 2 == 1
+    let is_view = (flags / 4) % 2 == 1
+    if (tk == tk_record()) {
+        let rname = c_record_name(tid, types, arena, offs)
+        if (is_mut) { return rname + "*" }
+        if (is_view) { return "const " + rname + "*" }
+        return rname
+    }
+    if (tk == tk_Str()) {
+        if (is_mut || is_view) { return "a2x_str_view" }
+        return "a2x_str"
+    }
+    return c_value_type(tid, types, arena, offs)
+}
+
+pub fn c_free_stmt(tid int, lval Str, types List<int>, type_items List<int>, arena List<List<int>>, offs List<int>) Str {
+    if (!type_needs_free(tid, types, type_items, 0)) { return "" }
+    let tk = types.get(tid * 6)
+    if (tk == tk_Str()) {
+        return "a2x_str_free(&(" + lval + "));"
+    }
+    if (tk == tk_record()) {
+        return "a2x_rt_free_" + c_record_name(tid, types, arena, offs) + "(&(" + lval + "));"
+    }
+    return ""
+}
+
+pub fn c_zero_stmt(tid int, lval Str, types List<int>) Str {
+    let tk = types.get(tid * 6)
+    if (tk == tk_Str()) {
+        return lval.clone() + ".data = NULL; " + lval + ".len = 0;"
+    }
+    if (tk == tk_record()) {
+        return "memset(&(" + lval.clone() + "), 0, sizeof(" + lval + "));"
+    }
+    return ""
+}
+
+fn push_str(parts List<Str>, s Str) int {
+    parts.push(s.move)
+    return 0
+}
+
+fn emit_one_record(
+    tid int,
+    types List<int>,
+    type_items List<int>,
+    arena List<List<int>>,
+    offs List<int>,
+    parts List<Str>
+) int {
+    let tb = tid * 6
+    let rname = c_record_name(tid, types, arena, offs)
+    let res_ty = "a2x_res_" + rname.clone()
+    let fstart = types.get(tb + 4)
+    let fcnt = types.get(tb + 5)
+
+    // 1. typedef struct
+    let _p1 = push_str(parts, "typedef struct {\n")
+    if (fcnt == 0) {
+        let _pe = push_str(parts, "    int32_t _empty;\n")
+    } else {
+        var fi = 0
+        for (fi < fcnt) {
+            let fname = c_field_name(strtab_get(arena, offs, type_items.get((fstart + fi) * 2)))
+            let ftid = type_items.get((fstart + fi) * 2 + 1)
+            let fty = c_value_type(ftid, types, arena, offs)
+            let _pf = push_str(parts, "    " + fty + " " + fname + ";\n")
+            fi = fi + 1
+        }
+    }
+    let _p2 = push_str(parts, "} " + rname.clone() + ";\n\n")
+    let _p3 = push_str(parts, "typedef struct { " + rname.clone() + " value; a2x_trap_code trap; } " + res_ty.clone() + ";\n\n")
+
+    // 2. value / fwd helpers
+    let _p4 = push_str(parts, "static inline " + res_ty.clone() + " a2x_" + rname.clone() + "_value(" + rname.clone() + " v) {\n")
+    let _p5 = push_str(parts, "    " + res_ty.clone() + " r; r.value = v; r.trap = A2X_TRAP_NONE; return r;\n}\n")
+    let _p6 = push_str(parts, "static inline " + res_ty.clone() + " a2x_fwd_" + rname.clone() + "(a2x_trap_code t) {\n")
+    let _p7 = push_str(parts, "    " + res_ty.clone() + " r; memset(&r.value, 0, sizeof r.value); r.trap = t; return r;\n}\n")
+
+    // 3. idempotent free helper (reverse field order)
+    let _p8 = push_str(parts, "static inline void a2x_rt_free_" + rname.clone() + "(" + rname.clone() + "* r) {\n")
+    let _p9 = push_str(parts, "    if (r == NULL) return;\n")
+    var any_free = false
+    var rfi = fcnt - 1
+    for (rfi >= 0) {
+        let fname = c_field_name(strtab_get(arena, offs, type_items.get((fstart + rfi) * 2)))
+        let ftid = type_items.get((fstart + rfi) * 2 + 1)
+        let fstmt = c_free_stmt(ftid, "r->" + fname, types, type_items, arena, offs)
+        if (fstmt.len() > 0) {
+            let _pf = push_str(parts, "    " + fstmt + "\n")
+            any_free = true
+        }
+        rfi = rfi - 1
+    }
+    if (!any_free) {
+        let _pu = push_str(parts, "    (void)r;\n")
+    }
+    let _p10 = push_str(parts, "}\n")
+
+    // 4. deep clone helper with automatic rollback on mid-clone trap
+    let _p11 = push_str(parts, "static inline " + res_ty.clone() + " a2x_rt_clone_" + rname.clone() + "(const " + rname.clone() + "* src) {\n")
+    let _p12 = push_str(parts, "    " + rname.clone() + " out; memset(&out, 0, sizeof out);\n")
+    var fi2 = 0
+    for (fi2 < fcnt) {
+        let fname = c_field_name(strtab_get(arena, offs, type_items.get((fstart + fi2) * 2)))
+        let ftid = type_items.get((fstart + fi2) * 2 + 1)
+        let ftk = types.get(ftid * 6)
+        if (ftk == tk_Str()) {
+            let ct = "c" + from_int(fi2)
+            let _c1 = push_str(parts, "    a2x_stro_result " + ct.clone() + " = a2x_str_clone(a2x_str_view_of(&src->" + fname.clone() + "));\n")
+            let _c2 = push_str(parts, "    if (" + ct.clone() + ".trap != A2X_TRAP_NONE) { a2x_rt_free_" + rname.clone() + "(&out); return a2x_fwd_" + rname.clone() + "(" + ct.clone() + ".trap); }\n")
+            let _c3 = push_str(parts, "    out." + fname + " = " + ct + ".value;\n")
+        } else {
+            if (ftk == tk_record() && type_needs_free(ftid, types, type_items, 0)) {
+                let fr = c_record_name(ftid, types, arena, offs)
+                let ct = "c" + from_int(fi2)
+                let _c1 = push_str(parts, "    a2x_res_" + fr.clone() + " " + ct.clone() + " = a2x_rt_clone_" + fr + "(&src->" + fname.clone() + ");\n")
+                let _c2 = push_str(parts, "    if (" + ct.clone() + ".trap != A2X_TRAP_NONE) { a2x_rt_free_" + rname.clone() + "(&out); return a2x_fwd_" + rname.clone() + "(" + ct.clone() + ".trap); }\n")
+                let _c3 = push_str(parts, "    out." + fname + " = " + ct + ".value;\n")
+            } else {
+                let _c1 = push_str(parts, "    out." + fname.clone() + " = src->" + fname + ";\n")
+            }
+        }
+        fi2 = fi2 + 1
+    }
+    if (fcnt == 0) {
+        let _pu2 = push_str(parts, "    (void)src;\n")
+    }
+    let _p13 = push_str(parts, "    return a2x_" + rname + "_value(out);\n}\n\n")
+    return 0
+}
+
+fn topo_visit_record(
+    tid int,
+    types List<int>,
+    type_items List<int>,
+    visited List<int>,
+    order List<int>
+) int {
+    if (tid < 0 || visited.get(tid) != 0) { return 0 }
+    visited.set(tid, 1)
+    let tb = tid * 6
+    if (types.get(tb) == tk_record()) {
+        let fstart = types.get(tb + 4)
+        let fcnt = types.get(tb + 5)
+        var fi = 0
+        for (fi < fcnt) {
+            let ftid = type_items.get((fstart + fi) * 2 + 1)
+            if (ftid >= 0 && types.get(ftid * 6) == tk_record()) {
+                let _v = topo_visit_record(ftid, types, type_items, visited, order)
+            }
+            fi = fi + 1
+        }
+        order.push(tid)
+    }
+    return 0
+}
+
+pub fn emit_record_table(
+    hdr List<int>,
+    types List<int>,
+    type_items List<int>,
+    arena List<List<int>>,
+    offs List<int>
+) Str {
+    let ntypes = hdr.get(4)
+    var visited = List<int>.new()
+    var ti = 0
+    for (ti < ntypes) {
+        visited.push(0)
+        ti = ti + 1
+    }
+    var order = List<int>.new()
+    ti = 0
+    for (ti < ntypes) {
+        if (types.get(ti * 6) == tk_record()) {
+            let _v = topo_visit_record(ti, types, type_items, visited, order)
+        }
+        ti = ti + 1
+    }
+    var parts = List<Str>.new()
+    var oi = 0
+    for (oi < order.len()) {
+        let _e = emit_one_record(order.get(oi), types, type_items, arena, offs, parts)
+        oi = oi + 1
+    }
+    var out = ""
+    for (parts.len() > 0) {
+        out = out + parts.remove(0)
+    }
+    return out
+}

@@ -1550,7 +1550,7 @@ fn parse_body_item(
         let pidx = field_int_bytes(bs, fstarts, fends, 4, ok_box)
         if (ok_box.get(0) == 0) { return reject(hdr, arena, offs, "BAD_LOCAL_PARAM", "invalid LOCAL param") }
         let lflags = field_int_bytes(bs, fstarts, fends, 5, ok_box)
-        if (ok_box.get(0) == 0 || lflags < 0 || lflags > 3) { return reject(hdr, arena, offs, "BAD_LOCAL_FLAGS", "invalid LOCAL flags") }
+        if (ok_box.get(0) == 0 || lflags < 0 || lflags > 7) { return reject(hdr, arena, offs, "BAD_LOCAL_FLAGS", "invalid LOCAL flags") }
         let nlo = fstarts.get(6)
         let nhi = fends.get(6)
         if (nhi <= nlo) { return reject(hdr, arena, offs, "BAD_LOCAL_NAME", "empty LOCAL name") }

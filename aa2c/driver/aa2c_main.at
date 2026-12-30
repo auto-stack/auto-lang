@@ -137,7 +137,7 @@ fn main() int {
     }
 
     if (cmd == "version" || cmd == "--version") {
-        print("aa2c/2 pure-auto-foreign-lib")
+        print("aa2c/3 pure-auto-record-text")
         return 0
     }
     if (cmd == "emit") {
