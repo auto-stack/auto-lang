@@ -622,17 +622,6 @@ fn observe(pg List<int>, src List<List<int>>, ast List<List<int>>, bases List<Li
     return observe_bound(pg, src, ast, bases, roots, modules, links, package_source, ct_deadline, fuel, deadline, false, List<int>.new())
 }
 
-fn transfer_control(pg List<int>, ast List<List<int>>, fuel List<int>, deadline i64) int {
-    let move_kind = find_ast_kind(pg, "r-move")
-    var scan = 0
-    for (scan < row_count(ast)) {
-        if (!take_step(fuel, deadline)) { return bind_budget() }
-        if (kind_code(ast, scan) == move_kind) { return 14 }
-        scan = scan + 1
-    }
-    return 0
-}
-
 // Before mutable writeback rewrites the module, use the original syntax
 // to check transfers. Only a resource failure is definitive at this point:
 // constructs requiring expansion must still be checked after reparsing.
@@ -750,12 +739,10 @@ fn observe_bound(pg List<int>, src List<List<int>>, ast List<List<int>>, bases L
                 return admit_global_artifact(ast, src, modules, declarations, layouts, fuel, deadline)
             }
             var control = 0
-            // Check the same CFG as MIR compilation for projects with a
-            // transfer. Keep the HIR report, never encode or publish ABC.
-            if (hir_mode == "verify" || trace) {
-                control = transfer_control(pg, ast, fuel, deadline)
-                if (control < 0) { return "ERROR resource.semantic\n" }
-            }
+            // Assignments can implicitly transfer an owned value. Verify
+            // the same body slots as MIR even without an explicit move.
+            // Control 14 keeps the HIR report and never emits ABC.
+            if (hir_mode == "verify" || trace) { control = 14 }
             if (hir_mode == "owner") { control = 1 }
             if (hir_mode == "defref") { control = 2 }
             if (hir_mode == "immutable-global") { control = 3 }
@@ -1549,8 +1536,8 @@ fn project(steps int) Str {
         var original = before_resource_rewrite(pg, ast, bound_links, src, bases, roots, names, directory.len() > 0, decls, uses, mappings, origin_errors, origin_fuel, original_deadline)
         if (original == 0 && mode != "resources" && resource_needs_rewrite(pg, ast, src, mappings)) {
             // A borrowed return or field can escape without an explicit
-            // transfer token. Always check the original body and let the
-            // ordinary verifier decide whether MIR slot analysis is needed.
+            // transfer token. Check the original body before
+            // rewriting source positions and call arguments.
             var rejected = List<int>.new()
             let checked = observe_bound(pg, src, ast, bases, roots, names, bound_links, directory.len() > 0, ct_deadline, origin_fuel, original_deadline, true, rejected)
             if (rejected.len() > 0) { return checked }
