@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1540
-status: drafting
+status: executing
 plan_revision: 1
 feature_name: aac-mir-text-ordinal-index
 author: [Codex]
@@ -20,7 +20,7 @@ total_steps: 6
 
 ## 0. 变更摘要
 
-r1 待确认。2026-12-30 用户要求本会话继续空闲的优化专项，先中端再考虑后端。首案只试验 AAC 自身将 MIR 编成 ABC 时的文本常量查找。保持程序 MIR 和 ABC 逐字节一致，不申领用户程序执行提速。无净收益可以否决。
+r1 已确认，Spark 执行中。2026-12-30 用户要求本会话继续空闲的优化专项，先中端再考虑后端。首案只试验 AAC 自身将 MIR 编成 ABC 时的文本常量查找。保持程序 MIR 和 ABC 逐字节一致，不申领用户程序执行提速。无净收益可以否决。
 
 ## 1. 目标
 
@@ -103,6 +103,10 @@ cargo t ace-aac-gen1 ace-aac-frontend ace-aac-bridge --out "$P/frozen"
 ## 9. 复审记录
 
 2026-12-30 · `stage: new` · PLAN-1540 r1 · `outcome: pass`（编制）· Spark 取号 `0e6faecfd6`。用户已指定中端优先，当前只核历史证据与源码。尚无候选实现、性能收益或独立复审结论。`next: work` 待确认本版 §1～8 后按该提交与计划 blob 开工。
+
+### 2026-12-30 · 启动
+
+`stage: work` · PLAN-1540 r1 · executing · T-01。用户已确认 `cc26f4909a` 的 §1～8（计划 blob `61388ba2ce365afb3edda409334ce2a16da25a58`），授权本会话独立实施、验证、复审、合并、清理，先中端且不干扰 M9。专树与唯一材料根见 §8，已登记在途与缓存，本案单一写入。基面 `2159fd7c70d946ea57bdea96c06b9e9b2f7af44c`，批准后仅 M9 文档更新。组内只读 auto-parser@58dfaa8437、auto-down@ec81459e1b，初始三树干净、无链接。保留主检出 auto-ape 和 time_shims.rs 改动。1520 在其原树另行预检，不占用其工具或重签历史件。原 900 s 与 3600 s 两种结果保持分开。
 
 ## 10. 待澄清事项
 
