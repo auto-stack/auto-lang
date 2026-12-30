@@ -14,8 +14,6 @@ from oracle import argument_modes, controls, trace_modes, versions, worksheet
 
 ROOT = Path(__file__).resolve().parents[4]
 sys.path.insert(0, str(ROOT / "scripts"))
-import m8_b4_safety_amp_verify as b4
-import m8_c1_three_path_recovery as c1
 import m8_sdk_package as package
 
 
@@ -47,33 +45,6 @@ def identity(args):
         name: item["sha256"] for name, item in info["tools"].items()},
         cli=digest(args.cli), trace=digest(args.trace), inspect=digest(args.inspect),
         linker=digest(args.linker))
-
-
-def native_resource(args, abc, work, expected):
-    # M8 CLI sends an empty capabilities vector. Keep its actual refusal visible
-    # and admit the SAME ABC through the SDK's existing capability-aware bridge.
-    _, _, profile, caps = c1.parse_abc_header_caps(abc)
-    require(caps and profile in (3, 4), "unexpected native capabilities")
-    if profile == 3:
-        manifest = json.loads((args.sdk / "sdk-manifest.json").read_bytes())
-        result = b4.build_and_run_aac_static_elf(args.sdk, manifest, abc, work)
-        require(result["passed"] and result["value"] == result["exit_code"] == expected and
-                result["live_allocs"] == 0 and result["capabilities"] == caps and
-                result["elf_static_aarch64"], result)
-    else:
-        work.mkdir()
-        elf = work / "app.elf"
-        result = c1.bridge_and_link_static_elf64(
-            abc, args.sdk / "bin/ace-aac-bridge.exe", args.linker,
-            args.sdk / "lib/runtime-dev/libace_collections_runtime.a",
-            work / "objects", elf, "app.main",
-            lang_nonce=int.from_bytes(b4.blake3_hash(abc)[:8], "little") | 1)
-        run = invoke([elf], work, work / "exec")
-        counters = b4.assert_zero_mn_coll_leaks(run.stderr.decode(), "1533")
-        require(result["static_elf_aarch64"] and result["elf_sha256"] == digest(elf)
-                and run.returncode == expected, result)
-        result.update(exit_code=run.returncode, counters=counters, capabilities=caps)
-    save(work / "integration.json", result)
 
 
 def aac(args, project, out, trace=False):
@@ -149,17 +120,10 @@ def execution(args, case, project, cache, out):
             require(rc == 0 and r["ok"] and r["aav_result"] == f"i32:{case.expected}" and
                     r["aav_status"] == "OK" and r["aav_steps"] > 0 and r["aav_live_allocs"] == 0, r)
             continue
-        if rc == 0:
-            require(r["ok"] and r["elf_sha256"] == digest(elf) and r["elf_static_aarch64"]
-                    and r["verify_run_result"] == r["verify_run_exit_code"] == case.expected, r)
-            native = "cli"
-        else:
-            failure = r["error"]
-            require(rc == 3 and not r["ok"] and not elf.exists() and
-                    failure["code"] == "aace.bridge/rejected" and
-                    '"code":"bridge.capability"' in failure["message"], r)
-            native_resource(args, abc, out / "native", case.expected)
-            native = "sdk-bridge (CLI bridge.capability)"
+        require(rc == 0 and r["ok"] and r["elf_sha256"] == digest(elf)
+                and r["elf_static_aarch64"] and
+                r["verify_run_result"] == r["verify_run_exit_code"] == case.expected, r)
+        native = "cli"
     if not binaries:
         return None, None
     require(len(binaries) == 2 and binaries[0] == binaries[1], "different ABC paths")

@@ -542,6 +542,43 @@ fn route_abc_header(
     }
 }
 
+// AAC writes a counted capability table after the 32-byte header for
+// owned and collections ABC. Only forward pure record/text declarations.
+// The bridge still admits the module and checks the exact capability set.
+fn record_capabilities(abc: &[u8]) -> Result<Vec<String>, AaceCliError> {
+    let invalid = || AaceCliError::new("aace.abc/capabilities", "invalid record capability table");
+    let header = abc.get(..8).ok_or_else(invalid)?;
+    if !matches!(&header[4..], [2, 0, 3, 0] | [3, 0, 4, 0]) {
+        return Ok(Vec::new());
+    }
+    if &header[..4] != b"AVAD" {
+        return Err(invalid());
+    }
+    let mut table = abc.get(32..).ok_or_else(invalid)?;
+    let word = |bytes: &mut &[u8]| -> Result<usize, AaceCliError> {
+        let (n, rest) = bytes.split_first_chunk::<2>().ok_or_else(invalid)?;
+        *bytes = rest;
+        Ok(u16::from_le_bytes(*n) as usize)
+    };
+    let count = word(&mut table)?;
+    let mut caps = Vec::new();
+    for _ in 0..count {
+        let len = word(&mut table)?;
+        let (name, rest) = table.split_at_checked(len).ok_or_else(invalid)?;
+        table = rest;
+        let cap = match name {
+            b"ac.runtime.text.v1" => "ac.runtime.text.v1",
+            b"av.aggregates/1" => "av.aggregates/1",
+            _ => return Err(invalid()),
+        };
+        if caps.iter().any(|old| old == cap) {
+            return Err(invalid());
+        }
+        caps.push(cap.to_owned());
+    }
+    Ok(caps)
+}
+
 fn aq01_body_hash(metadata: &[u8], payload: &[u8]) -> [u8; 32] {
     let mut buf = Vec::with_capacity(8 + metadata.len() + payload.len());
     buf.extend_from_slice(&(metadata.len() as u32).to_le_bytes());
@@ -586,7 +623,7 @@ fn invoke_sdk_bridge(
             remaining_ms: 30_000,
             lang_nonce,
         },
-        capabilities: Vec::new(),
+        capabilities: record_capabilities(abc)?,
         globals: Vec::new(),
         initializers: Vec::new(),
     };
@@ -852,6 +889,26 @@ fn link_native(
     }
     if runtime_kind == "collections" {
         cmd.arg(&sdk.collections_runtime_path);
+    } else if runtime_kind == "text" {
+        // Link only an archive covered by validate_sdk_manifest. A sibling
+        // file on disk is not evidence that it belongs to this SDK.
+        let archive = if cfg!(windows) {
+            "lib/runtime-dev/ac_text_runtime.lib"
+        } else {
+            "lib/runtime-dev/libac_text_runtime.a"
+        };
+        if !sdk
+            .manifest
+            .runtime_archives
+            .iter()
+            .any(|e| e.rel_path == archive)
+        {
+            return Err(AaceCliError::new(
+                "aace.sdk/missing-file",
+                format!("SDK runtime_archives must include {archive}"),
+            ));
+        }
+        cmd.arg(sdk.sdk_root.join(archive));
     }
     let out = cmd.output().map_err(|e| {
         AaceCliError::new(
@@ -2672,4 +2729,53 @@ fn main() {
         AceImplChoice::Auto => run_aace_clean(selection.origin, cmd, opts, started),
     };
     std::process::exit(code);
+}
+
+#[cfg(test)]
+mod record_capability_tests {
+    use super::*;
+
+    fn header(version: u16, profile: u16, names: &[&str]) -> Vec<u8> {
+        let mut bytes = b"AVAD".to_vec();
+        bytes.extend(version.to_le_bytes());
+        bytes.extend(profile.to_le_bytes());
+        bytes.resize(32, 0);
+        bytes.extend((names.len() as u16).to_le_bytes());
+        for name in names {
+            bytes.extend((name.len() as u16).to_le_bytes());
+            bytes.extend(name.as_bytes());
+        }
+        bytes
+    }
+
+    #[test]
+    fn native_record_declarations_come_only_from_the_table() {
+        let text = "ac.runtime.text.v1";
+        let aggregate = "av.aggregates/1";
+        for (version, profile, name) in [(2, 3, text), (3, 4, aggregate)] {
+            let mut abc = header(version, profile, &[name]);
+            assert_eq!(record_capabilities(&abc).unwrap(), [name]);
+            for end in 0..abc.len() {
+                assert!(record_capabilities(&abc[..end]).is_err(), "length {end}");
+            }
+            abc = header(version, profile, &[]);
+            abc.extend(name.as_bytes());
+            assert!(record_capabilities(&abc).unwrap().is_empty());
+        }
+    }
+
+    #[test]
+    fn native_record_declarations_do_not_grant_host_effects() {
+        for caps in [
+            ["ac.runtime.text.v1", "foreign.scalar"],
+            ["console.stdout", "av.aggregates/1"],
+            ["av.aggregates/1", "av.aggregates/1"],
+        ] {
+            assert!(record_capabilities(&header(3, 4, &caps)).is_err());
+        }
+        // Other ABC families keep their own routing and admission.
+        assert!(record_capabilities(&header(5, 6, &["av.aggregates/1"]))
+            .unwrap()
+            .is_empty());
+    }
 }
