@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1541
-status: execution_done
+status: archived
 feature_name: "AA2C-01 · 纯 Auto C 后端奠基：受检 HIR 消费、基础语句与标量 C11 发射器及 RA2C 61 例双轨对拍"
 author: [Antigravity]
 created_at: 2026-12-30
@@ -101,7 +101,7 @@ Spark Linux ARM64（`aarch64-unknown-linux-gnu`）、Auto 语言（`aa2c/*.at`�
 ## 9. 复审记录
 
 - `stage: new` · `PLAN-1541 r1` · `outcome: pass` · `next: work`（基于已确认的 Design 87 与 `v06-aa2c-delivery-roadmap.md` Phase 1 立项）。
-- `stage: work` · `PLAN-1541 r1` · `impl_rev: 6590ed9797`（`plan-1541-dev`）· `outcome: execution_done` · `next: review`（AC-01..AC-04 全部自验通过：`prepare_aa2c_native` 静态 ARM64 ELF64 + `AA2C_SCALAR_PARITY_PASS cases=67/67 freestanding=ok ra2c_parity=100%` + `ace-a2x-c` 全量 `22 passed; 0 failed`）。
+- `stage: merge` · `PLAN-1541 r1` · `landed: ca574e1dfe`（`--ff-only` on `master`）· `report: docs/reports/plan-1541.md` · `worktree_cleaned: /home/zpm/autostack/.wt/lang-1541` · `outcome: archived`。
 
 ## 10. 待澄清事项
 
