@@ -3,14 +3,13 @@
 use app.paged.paged_new
 use app.paged.paged_get
 use app.paged.paged_len
-use app.aace_frontend_rt.rt_str_to_paged_bytes
-use app.aace_frontend_rt.paged_to_host_checked
+use app.paged.paged_set
 use app.semantic_frontend.frontend_id
 use app.semantic_frontend.frontend_grammar_name
-use app.semantic_frontend.frontend_observe_semantic_source
+use app.semantic_frontend.frontend_parse_semantic_source
+use app.semantic_frontend.frontend_max_source_bytes
 use app.semantic_frontend.frontend_ast_canonical
 use app.semantic_frontend.frontend_render_diagnostics
-use std.file.read_text
 use std.conv.from_int
 use app.paged.paged_push
 use std.bytes.decode_utf8
@@ -59,6 +58,35 @@ pub fn write_stdout(text Str) int {
     return 0
 }
 
+// Read bytes once. Going through Str.char_at(i) for each Unicode scalar
+// repeatedly walks the entire prefix in the AA2R runtime. The generated
+// parser validates UTF-8 before it lexes the paged bytes.
+fn read_source(path Str, src List<List<int>>) int {
+    let h = file_open_bytes(path, 1)
+    if (h < 0) { return -1 }
+    let reg = mem_alloc(32768)
+    if (reg < 0) {
+        let _close = file_close(h)
+        return -1
+    }
+    var total = 0
+    for (true) {
+        let n = file_read_some(h, reg, 0, 32768)
+        if (n < 0) { total = -1; break }
+        if (n == 0) { break }
+        total = total + n
+        if (total > frontend_max_source_bytes()) { total = -3; break }
+        var i = 0
+        for (i < n) {
+            let _b = paged_push(src, mem_read_u8(reg, i))
+            i = i + 1
+        }
+    }
+    let _free = mem_free(reg)
+    let _closed = file_close(h)
+    return total
+}
+
 // Keep one byte per input byte. The generated lexer knows quoted literals.
 // All AST slices and template evaluation use the original source exclusively.
 fn lexical_bytes(src List<List<int>>, dst List<List<int>>) bool {
@@ -83,6 +111,11 @@ fn lexical_bytes(src List<List<int>>, dst List<List<int>>) bool {
         } else if (c == 96 || c == 34 || c == 39) {
             quote = c
             if (c == 96) { b = 34 }
+        } else if ((c == 32 || c == 9) && i > 0 && paged_get(src, i - 1) == 59) {
+            // A branch assignment can consume its own semicolon before
+            // list-nl tests for a separator. Give the following trivia a
+            // line boundary while retaining the actual semicolon token.
+            b = 10
         }
         let _p = paged_push(dst, b)
         i = i + 1
@@ -96,22 +129,31 @@ fn parse_error(message Str) int {
 }
 
 pub fn parse_ui(path Str, pg List<int>, src List<List<int>>, rows List<List<int>>, emit bool) int {
-    let author = read_text(path)
-    var meta = List<int>.new()
-    meta.push(0)
-    var trees = paged_new()
-    var edges = paged_new()
-    var decls = paged_new()
+    let size = read_source(path, src)
     var diags = paged_new()
-    var caps = paged_new()
-    if (author.len_bytes() == 0) { return parse_error("missing or empty source") }
-    let input = rt_str_to_paged_bytes(author)
-    let _n = paged_to_host_checked(input, src)
+    var firsts = paged_new()
+    var nullable = paged_new()
+    if (size == -3) { return parse_error("source exceeds frontend byte limit") }
+    if (size <= 0) { return parse_error("missing or empty source") }
     var lexical = paged_new()
     if (!lexical_bytes(src, lexical)) { return parse_error("parser diagnostics: invalid quoted literal") }
-    let rc = frontend_observe_semantic_source(pg, 0, lexical, 0, 0, meta, trees, edges, decls, rows, diags, caps)
-    let diagnostics = frontend_render_diagnostics(diags)
-    if (rc <= 0 || diagnostics.len() > 0) { return parse_error("parser diagnostics: " + diagnostics) }
+    let rc = frontend_parse_semantic_source(pg, 0, lexical, 0, 0, rows, diags, firsts, nullable)
+    if (rc <= 0 || paged_len(diags) > 0) {
+        // Each failed alternative may add a diagnostic. Bound formatting,
+        // never the parse itself or the decision to reject the source.
+        var sample = paged_new()
+        var i = 0
+        for (i < paged_len(diags) && i < 32) {
+            let _d = paged_push(sample, paged_get(diags, i))
+            i = i + 1
+        }
+        return parse_error("parser diagnostics: RC=" + from_int(rc) + " total=" + from_int(paged_len(diags) / 4) + "\n" + frontend_render_diagnostics(sample))
+    }
+    // The generated parser stores item ranges relative to their declaration.
+    // A program can span multiple declarations. Its extent is the file
+    // validated by the strict frontend's gap-free CST leaf check.
+    let _start = paged_set(rows, 4, 0)
+    let _end = paged_set(rows, 5, size)
     if (emit) {
         let report = "FRONTEND=" + frontend_id() + "\nGRAMMAR=" + frontend_grammar_name() + "\nRC=" + from_int(rc) + "\nDIAGS\nAST\n" + frontend_ast_canonical(rows)
         let _status = write_stdout(report + "END_AST\n")

@@ -848,13 +848,13 @@ def project_aac_hir_to_aa2r(hir_text: str, package: str = "app") -> str:
                 rhs = expr_map[_extract_quoted_field(line, "rhs") or ""]
                 expr_children[eid] = [lhs, rhs]
                 op, a1, a2, a3, pay = "text_concat", lhs, rhs, 0, "-"
-            elif kind == "binary":
+            elif kind in ("binary", "logical"):
                 op_s = _extract_bare_field(line, "op") or ""
                 lhs = expr_map[_extract_quoted_field(line, "lhs") or ""]
                 rhs = expr_map[_extract_quoted_field(line, "rhs") or ""]
                 expr_children[eid] = [lhs, rhs]
                 ovf = 1 if "overflow: trap" in line else 0
-                op, a1, a2, a3, pay = "binary", lhs, rhs, ovf, op_s
+                op, a1, a2, a3, pay = kind, lhs, rhs, ovf, op_s
             elif kind == "unary":
                 op_s = _extract_bare_field(line, "op") or ""
                 sub = expr_map[_extract_quoted_field(line, "operand") or ""]
