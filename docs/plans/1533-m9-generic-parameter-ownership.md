@@ -5,7 +5,7 @@ feature_name: m9-generic-parameter-ownership
 author: [Codex]
 created_at: 2026-12-30
 updated_at: 2026-12-30
-plan_revision: 1
+plan_revision: 2
 priority: P1
 milestone: v0.6-M9
 depends_on: [PLAN-1532]
@@ -47,6 +47,7 @@ Spark Linux ARM64，Auto 语义模块，生成式前端，离线 AACE SDK，Pyth
 1. 改前复现最小泛型／具体、带／不带 `move`、一次／两次调用。专测读取 `run_instance_pass` 的 `inst_texts/inst_meta` 和同版前端重解析结果，按绑定核到实际 ABC。判明首次分歧，区分声明的 `move`、实参的 `.move` 和裸实参。
 2. 修正 `concrete_fn_text`。显式模式只出现一次，普通只读参数保留视图。按绑定逐槽区分返回参数本身、返回只读字段、将参数存入记录和仅作方法接收者。保持合法值传递，禁止按类型一律移动、按函数统一改为视图或在 AAV 强行保留实参。保留局部遮蔽、非泛型记录参数及枚举语义。
 3. 不改实例键和工作表格式。`verify` 入口的模板诊断交 1534，受检实例事实交 1538。合入后更新[产品分工](../design/strategy/v06-m9-m13-delivery-roadmap.md#m9-product)和[债务](KNOWN-DEBT-AND-RISKS.md) D-1528-01。
+4. r2 等价修正（§9 联调记录）。按 V-03/04 必需的 CLI 原生实跑，补全现有桥接请求与 SDK 文本库链接。仅对已支持的记录与文本能力按实际声明转交，保留原桥校验、RACE 默认和 SDK 格式。追加 CLI 单测、桥接及宿主回归，核其它能力与错误输入仍拒绝。
 
 ### 规范增量
 

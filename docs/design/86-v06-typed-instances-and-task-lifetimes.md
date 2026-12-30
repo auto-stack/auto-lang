@@ -1,6 +1,6 @@
 # Design 86 · v0.6 从泛型实例到任务和消息的生命周期
 
-2026-12-30 · 隔离预研已复验。M9 产品首批已立项，以下 §2.1 为待确认的接入提案。承接 [Design 78 的接管条件](78-v06-aace-and-product-architecture.md#cutover)、[Design 42 的语义交接](42-semantic-metadata-inference-and-comptime.md#amp-m9-m10)与[内存安全及 AMP](78-v06-aace-and-product-architecture.md#safety-amp)。[总体路线](strategy/v06-m9-m13-delivery-roadmap.md)维护批次、负责人和验收顺序。
+2026-12-30 · 隔离预研已复验。M9 产品首批七案已确认，分波实施 §2.1。承接 [Design 78 的接管条件](78-v06-aace-and-product-architecture.md#cutover)、[Design 42 的语义交接](42-semantic-metadata-inference-and-comptime.md#amp-m9-m10)与[内存安全及 AMP](78-v06-aace-and-product-architecture.md#safety-amp)。[总体路线](strategy/v06-m9-m13-delivery-roadmap.md)维护批次、负责人和验收顺序。
 
 ## 1. 从一个真实调用追到最后释放
 
@@ -28,7 +28,7 @@
 
 <a id="m9-product"></a>
 
-### 2.1 从已交付的实现补齐 M9 首批产品路径（提案，2026-12-30）
+### 2.1 从已交付的实现补齐 M9 首批产品路径（已确认，2026-12-30）
 
 **已找到的基础。** [1527～1530](strategy/v06-m9-m13-delivery-roadmap.md#first) 已在四个独立分支完成签收后复验，差异限于模型、用例、重放程序和复审记录。以下实现已在主线，直接沿用其职责和原始反例。
 
