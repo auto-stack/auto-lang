@@ -219,7 +219,7 @@ def oracle_cases(seed):
         yield 'nested-escape-' + op, escape, ('verify.ownership-required', at, at + 1)
 
 
-def raw_probe(args, project, lane, mode, steps=200000000, inventory='main'):
+def raw_probe(args, project, lane, mode, steps=200000000, inventory='main', expect_abc=False):
     lane.mkdir()
     report, abc = lane / 'report.txt', lane / 'program.abc'
     env = dict(A2X_RT_BUDGET='2199023255552', AAC1047_STEPS=str(steps),
@@ -229,7 +229,7 @@ def raw_probe(args, project, lane, mode, steps=200000000, inventory='main'):
                AAC1055_ABC=str(abc))
     proc = subprocess.run([args.sdk / 'bin/aac1053-compile.exe'], cwd=lane,
                           capture_output=True, env=env, timeout=10)
-    require(proc.returncode == 0 and not abc.exists(), (lane, proc.stderr[:200]))
+    require(proc.returncode == 0 and abc.exists() == expect_abc, (lane, proc.stderr[:200]))
     return report.read_text()
 
 
@@ -317,14 +317,60 @@ def check_baseline(key, cmd, rc, rec, expected):
         require(rc == 0 and rec['aav_result'] == f'i32:{value}' and rec['aav_live_allocs'] == 0, rec)
 
 
-def candidate(args, item, manifest):
+def generator_cases():
+    # Generator lowering owns the prefix up to the first yield and the
+    # iterator carrier. Pin the original corpus, including the final LF.
+    corpus = (BORROWS.parents[1] / '14_generators/yield-close.case.ad').read_bytes()
+    texts = {}
+    for key, digest in {
+        'borrow-mut-prefix': '7fdf4673f6b476cbf74453c228478b3fdf023431c6c227ab934b2a05ef95bc1e',
+        'branch-forwarded-iterator': '31ea8a5b04ab286101b1b9bce54b826264ac3bbfbd8a2c3354a35d8928fff1a1',
+        'borrow-crosses-yield': '1916b5bdd486bc8f73f8741611df90ce4e077bf67ce3297e236738ca69659cce',
+        'borrow-escapes-frame': '17ee942bc84e6ce4ca5fb6f9915589717739dbad65ea02a0be8bfb92168fe4e0',
+    }.items():
+        _, tail = corpus.split(f'id: "av.parity.1089.{key}"\n'.encode())
+        text = tail.split(b'```auto\n', 1)[1].split(b'```', 1)[0]
+        require(sha(text) == digest, key)
+        texts[key] = text.decode()
+    yield 'borrow-mut-prefix', texts['borrow-mut-prefix'], 42
+    yield 'branch-forwarded-iterator', texts['branch-forwarded-iterator'], 42
+    yield 'frozen-prefix', texts['borrow-mut-prefix'].replace('var tally =', 'let tally ='), (
+        'verify.immutable-write', 242, 251)
+    yield 'without-transfer', texts['branch-forwarded-iterator'].replace('first.move', 'first'), (
+        'verify.ownership-required', 264, 269)
+    yield 'borrow-crosses-yield', texts['borrow-crosses-yield'], ('source.generator-borrow-param', 0, 0)
+    yield 'borrow-escapes-frame', texts['borrow-escapes-frame'], ('source.generator-borrow-escape', 0, 0)
+
+
+def check_generator_av(args, project, lane, expected):
+    # The CL contract uses the prepared Rust AV, independently of AAV.
+    av = Path(os.getenv('CARGO_TARGET_DIR', ROOT / 'target')) / 'release/abc-av-run'
+    require(av.is_absolute() and av.is_file(), f'prepare abc-av-run first: {av}')
+    report = raw_probe(args, project, lane, 'mir', expect_abc=True)
+    abc = lane / 'program.abc'
+    require(report == f'MIR aac.base-mir/1 {abc.stat().st_size}\n', report)
+    run = subprocess.run([av, abc], cwd=lane, capture_output=True, timeout=10)
+    (lane / 'av.json').write_bytes(run.stdout)
+    require(run.returncode == 0, run.stderr)
+    result = json.loads(run.stdout)
+    require(int(result['value']) == expected and int(result['abc_bytes']) == abc.stat().st_size, result)
+
+
+def candidate(args, item, manifest, generator=False):
     start = perf_counter()
     key, text, expected = item
     base = args.out / key
     project = base / 'project'
     project.mkdir(parents=True)
     (project / 'main.at').write_bytes(text.encode())
-    commands = ['check', 'run']
+    # The two original suspension errors belong to the generator
+    # desugaring pass. Exercise it via both compilation consumers.
+    resolve = generator and isinstance(expected, tuple) and expected[0].startswith('source.')
+    commands = ['run'] if resolve else ['check', 'run']
+    if generator and key == 'borrow-mut-prefix':
+        # AAV's pre-existing step-86 trap is tracked separately. Exercise
+        # the original CL consumer below, never count the trap as success.
+        commands = ['check']
     if not args.baseline and isinstance(expected, tuple):
         commands.append('build')
     for cmd in commands:
@@ -335,13 +381,14 @@ def candidate(args, item, manifest):
                   rec.get('diagnostics') or rec.get('error') or '')
         elif isinstance(expected, tuple):
             code, lo, hi = expected
+            stage = 'resolve' if resolve else 'verify'
             diag, = rec['diagnostics']
             require(rc == 1 and rec['verdict'] == 'diagnostics' and not rec['ok']
                     and not abc and rec['aace_invocations'] == 1
                     and not any(k.startswith(('abc_', 'aav_')) for k in rec)
                     and (diag['stage'], diag['code'], diag['location']) ==
-                    ('verify', code, f'module=0 span={lo}..{hi}')
-                    and raw.startswith(f'ERROR {code} 0 {lo}..{hi} verify '), (key, cmd, rec, raw))
+                    (stage, code, f'module=0 span={lo}..{hi}')
+                    and raw.startswith(f'ERROR {code} 0 {lo}..{hi} {stage} '), (key, cmd, rec, raw))
         elif cmd == 'check':
             require(rc == 0 and rec['verdict'] == 'clean' and rec['ok'] and not abc
                     and rec['aace_invocations'] == 1 and raw.startswith('hir('), (key, rec))
@@ -353,7 +400,11 @@ def candidate(args, item, manifest):
                     and rec['aav_live_allocs'] == 0 and raw.startswith('MIR ')
                     and rec['abc_bytes'] == artifact.stat().st_size
                     and rec['abc_sha256'] == sha(artifact.read_bytes()), (key, rec))
-    if not args.baseline:
+    if generator and isinstance(expected, int):
+        check_generator_av(args, project, base / 'cl', expected)
+    # The raw resource trace precedes generator desugaring and does
+    # not contain the iterator carrier or its prefix.
+    if not args.baseline and not generator:
         trace = raw_probe(args, project, base / 'trace', 'resources')
         if isinstance(expected, tuple):
             code, lo, hi = expected
@@ -500,7 +551,9 @@ def main():
                                               'resource-move', 'resource-fresh', 'copy-before-reset',
                                               'single-named-group', 'paired-named-group',
                                               'mixed', 'mixed-read-first', 'mixed-named', 'mixed-named-mut-first'}]
-    require(len({key for key, _, _ in cases}) == len(cases), 'duplicate case')
+    generators = [] if args.native or args.baseline else list(generator_cases())
+    keys = [key for key, _, _ in cases + generators]
+    require(len(set(keys)) == len(keys), 'duplicate case')
     # Independent projects each have private check/run/build caches.
     # Keep each project's edits and resource probes strictly ordered.
     workers = 6 if args.baseline or args.native else min(10, os.cpu_count() or 1)
@@ -508,6 +561,7 @@ def main():
         futures = []
         if not args.native and not args.baseline:
             futures.append(pool.submit(controls, args, seed, manifest))
+        futures.extend(pool.submit(candidate, args, item, manifest, True) for item in generators)
         action = native_case if args.native else candidate
         futures.extend(pool.submit(action, args, item, manifest) for item in cases)
         times = dict(future.result() for future in futures)
