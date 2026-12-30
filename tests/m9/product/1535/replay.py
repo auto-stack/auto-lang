@@ -359,7 +359,19 @@ def check_trace(key, trace, text):
                 trace.count('ACCESS 0 174..192 ') == 2 and
                 f'arg=0 244..252 root={root} gen=1 move ' in trace and
                 f'RESET 0 258..261 root={root} gen=2' in trace, trace)
-    if key in ('view-2', 'shared-pair'):
+    if key == 'view-2':
+        method = re.search(r'^DECL (\d+) 9 value ', trace, re.M)[1]
+        receiver = re.search(r'^DECL (\d+) 2 a ', trace, re.M)[1]
+        local = re.search(r'^DECL (\d+) 3 a ', trace, re.M)[1]
+        callee = re.search(r'^DECL (\d+) 1 get ', trace, re.M)[1]
+        accesses = re.findall(r'^ACCESS 0 (\S+) def=(\d+) slot=(-?\d+) arg=0 (\S+) '
+                              r'root=(\d+) gen=1 shared ', trace, re.M)
+        require(trace.count('\nACCESS ') == 3 and accesses == [
+            ('72..81', method, '-1', '72..73', receiver),
+            ('129..135', callee, '0', '133..134', local),
+            ('144..150', callee, '0', '148..149', local),
+        ] and receiver != local, trace)
+    if key == 'shared-pair':
         roots = re.findall(r'root=(\d+) gen=1 shared', trace)
         require(len(roots) == 2 and len(set(roots)) == 1, trace)
     if key.startswith('store-'):
