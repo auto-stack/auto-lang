@@ -1,3 +1,9 @@
+## D-1537-01 · Rust AV 既有检查允许任务内二元运算读取未初始化槽（OPEN，2026-12-30）
+
+- **归属**　Rust AV 验证器。PLAN-1537 仅改纯 Auto AAV 受检等待，未更改既有 Rust 判据。
+- **复现**　在 Spark aarch64 的原例 460（ABC SHA-256 `ecd40164fc30f0682dc59394898d7873fbeadb3ed68eff72c0b37d5631c02ba3`）上逐项改写小端 u32，按原格式重算帧。偏移 383 置 0/1/3/4，390 置 0/1/2/4，404 或 408 置 1/4。前两组使任务体原操作数失去定义，后两组直接改变二元运算的源槽。Rust Verify 仍接受全部 12 项，执行返回 36 或 6。例见 `tests/m9/product/1537/replay.py` 的 `task.bin-uninitialized`。AAV 在执行前以 `abc.verify.scheduler-uninitialized` 拒绝，保持严格检查。
+- **关闭条件**　Rust AV 独立补齐二元运算的定义使用检查，复验上述 12 例与 460 合法原例、同步借用及分支控制，确认无过度拒绝。禁止将上述实测返回值作为成功期望。
+
 ## D-1532-01 · Spark 主检出 `fixed-tests.py all` 3 项既非 PLAN-1532 触面导致的前置失败（OPEN，2026-12-30，PLAN-1532 Station E 登记）
 
 在 `auto-lang@cb0a036d0a5a5a06720e992f0a5eacd1c185b3f2` 上执行 Spark ARM64 主检出单实例 `fixed-tests.py all`（`208.148s`）共 **32/35 组 PASS**（`infra-meter` `NOT_APPLICABLE`），下列 3 项失败均不涉及 `PLAN-1526`/`PLAN-1531`/`PLAN-1532` 改动文件，按诚实边界保留 `OPEN`、未作静默豁免或改绿：
