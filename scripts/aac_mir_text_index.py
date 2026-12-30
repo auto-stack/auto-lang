@@ -2,7 +2,6 @@
 
 import hashlib
 import json
-import os
 from pathlib import Path
 import shutil
 import struct
@@ -54,7 +53,10 @@ def observer(source):
 
 def stage(original, dest, transform):
     """Only base_abc.at may differ. The destination must be a fresh sibling."""
-    if original.parent != dest.parent or dest.exists() or dest.is_symlink():
+    scope = Path.home() / "autostack/plan-artifacts/plan-1540"
+    if (scope not in original.parents or original.resolve(strict=True) != original
+            or any(f.is_symlink() for f in original.rglob("*"))
+            or original.parent != dest.parent or dest.exists() or dest.is_symlink()):
         raise ValueError("expected fresh sibling")
     source = original / "base_abc.at"
     changed = transform(source.read_text(encoding="utf-8"))
@@ -133,3 +135,75 @@ def read_census(reader, digest, path, owner):
     result = subprocess.run([reader, path, owner], capture_output=True, check=True, timeout=8)
     require(sha(reader.read_bytes()) == digest, "reader changed")
     return json.loads(result.stdout)
+
+
+def disabled(source):
+    """Freeze the only experimental difference, in an isolated compiler subject."""
+    return once(source, "fn text_index_enabled() bool { return true }",
+                "fn text_index_enabled() bool { return false }")
+
+
+def controls(root, digest):
+    """Reread the pre-built evidence in a sealed input directory.
+
+    The caller pins controls.json independently. 'observer' is an instrumented
+    copy of original. All other entries are untouched products of the same
+    project, with a separate trace for each observed compilation.
+    """
+    require(root.is_absolute() and root.resolve(strict=True) == root, "controls root")
+    raw = (root / "controls.json").read_bytes()
+    require(sha(raw) == digest, "changed controls")
+    bound = json.loads(raw)
+    require(bound["schema"] == "aac-text-controls/1", "controls schema")
+
+    def read(rel):
+        path = root / rel
+        require(not Path(rel).is_absolute() and root in path.parents
+                and path.resolve(strict=True) == path, "controls path")
+        b = path.read_bytes()
+        require(sha(b) == bound["files"][rel], f"changed input {rel}")
+        return b
+
+    reader = REPO / "target/debug/examples/aac-text-census"
+    result = {}
+    for sample in bound["samples"]:
+        name = sample["name"]
+        require(name and name not in result, "duplicate sample")
+        arms = sample["arms"]
+        require(set(arms) in ({"old", "observer"}, {"old", "observer", "on", "off"}),
+                "arm set")
+        require(len(set(arms.values())) == len(arms), "aliased arm")
+        base = read(arms["old"])
+        for rel in arms.values():
+            require(read(rel) == base, "ABC mismatch")
+        census = read_census(reader, bound["reader"], root / arms["old"], sample["owner"])
+        facts = audit(census, read(arms["observer"] + ".rows"), base, sample["owner"])
+        if "candidate_observer" in sample:
+            rel = sample["candidate_observer"]
+            require("on" in arms and rel not in arms.values() and read(rel) == base,
+                    "candidate trace source")
+            other = audit(census, read(rel + ".rows"), base, sample["owner"])
+            require(other == facts, "row, query or fuel drift")
+        result[name] = facts
+    require(bool(result), "empty controls")
+    return result
+
+
+def main():
+    import argparse
+    import time
+
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--root", type=Path, required=True)
+    parser.add_argument("--suite", choices=["controls"], required=True)
+    parser.add_argument("--sha256", required=True, help="independent digest of controls.json")
+    args = parser.parse_args()
+    start = time.monotonic_ns()
+    result = controls(args.root, args.sha256)
+    elapsed = time.monotonic_ns() - start
+    require(elapsed <= 10_000_000_000, "controls over 10 seconds")
+    print(json.dumps(dict(samples=result, elapsed_ns=elapsed)))
+
+
+if __name__ == "__main__":
+    main()
