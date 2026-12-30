@@ -9,7 +9,7 @@
 | 阶段 | 标识 | 目标范围 | 核心对拍基准 | 依赖 | 状态 |
 |---|---|---|---|---|---|
 | Phase 1 | `AA2C-01` | 纯 Auto `aa2c/` 骨架 + 基础语句与标量 C11 发射器（`i32`/`bool`、`let`/`var`、算术/比较/短路、`if`/`for`/`break`/`continue`/`return`、函数调用、checked 陷阱） | `a2c-hir-scalar-921`（C01–C03）+ **61 例 `scalar_semantics`** + `legacy_a2c_parity_1297` | `aa2r`（已归档 `PLAN-1499/1503`） | ✅ [PLAN-1541](../../plans/archive/1541-aace-aa2c-scalar-foundation.md) |
-| Phase 2 | `AA2C-02` | Foreign 标量薄调用（`FFI_FN` / `foreign_imports.h`）+ 无 `main` Freestanding MCU 库模式（`emit-lib`） | `ace-ca-d-source-938` + **AutoOS `kernel.at` / `kernel_v2.at`**（Host / S3 / P4 / C6 / QEMU RV32 4 任务裸机） | `AA2C-01` | 📋 候选 |
+| Phase 2 | `AA2C-02` | Foreign 标量薄调用（`FFI_FN` / `foreign_imports.h`）+ 无 `main` Freestanding MCU 库模式（`emit-lib`） | `ace-ca-d-source-938` + **AutoOS `kernel.at` / `kernel_v2.at`**（Host / S3 / P4 / C6 / QEMU RV32 4 任务裸机） | `AA2C-01` | 🚧 [PLAN-1542](../../plans/1542-aace-aa2c-foreign-mcu-lib.md) |
 | Phase 3 | `AA2C-03` | Record / Text / 静态与实例方法 / UTF-8 `Str` / `view`/`mut`/`move`/`clone` 与出口 LIFO 清理 | `a2c-hir-record-text-925`（5 例 + 方法/资源反控） | `AA2C-02` | 📋 候选 |
 | Phase 4 | `AA2C-04` | Collections（`List<T>`）+ Tagged Union `Variant` / `Option` / `Result` + `is` 模式匹配 + `for-in` | `a2c-hir-collections-926`（20 源 + 变体/清理反控） | `AA2C-03` | 📋 候选 |
 | Phase 5 | `AA2C-05` | Idiomatic / Embedded C 优化 Pass + AutoUI 逻辑层收归 + ESP-IDF 官方 LVGL/外设示例四维对拍 | ESP-IDF `mipi_dsi` / `spi_lcd_touch` / `rgb_panel` 官方 C 源码 | `AA2C-04` | 📋 候选 |
