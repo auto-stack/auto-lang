@@ -748,7 +748,7 @@ fn collect_mut_method_calls(pg List<int>, ast List<List<int>>, links List<List<i
 // The result expression has already run before packing the new state.
 fn writeback_type(ty Str, owning bool) Str {
     if (owning) { return "List<" + ty + ">" }
-    return ty.move
+    return ty.clone()
 }
 
 fn pack_writeback(result_ty Str, value Str, ty Str, state Str, box_name Str, owning bool) Str {
