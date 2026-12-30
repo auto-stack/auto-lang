@@ -625,10 +625,10 @@ fn check_instruction(functions List<List<int>>, slots List<List<int>>, blocks Li
 pub fn check_base_shape(entry int, functions List<List<int>>, slots List<List<int>>, blocks List<List<int>>, instrs List<List<int>>, operands List<List<int>>, constants List<List<int>>, texts List<List<int>>, recs List<List<int>>, cells List<List<int>>, fuel List<int>, deadline i64) int {
     var views = index_open()
     index_add(views, slots_by_owner(), slots, slot_stride(), 0, fuel, deadline)
-    return check_indexed_shape(entry, functions, slots, blocks, instrs, views, operands, constants, texts, recs, cells, fuel, deadline)
+    return check_indexed_shape(entry, functions, slots, blocks, instrs, views, operands, constants, texts, recs, cells, fuel, deadline, List<int>.new())
 }
 
-fn check_indexed_shape(entry int, functions List<List<int>>, slots List<List<int>>, blocks List<List<int>>, instrs List<List<int>>, views List<List<int>>, operands List<List<int>>, constants List<List<int>>, texts List<List<int>>, recs List<List<int>>, cells List<List<int>>, fuel List<int>, deadline i64) int {
+fn check_indexed_shape(entry int, functions List<List<int>>, slots List<List<int>>, blocks List<List<int>>, instrs List<List<int>>, views List<List<int>>, operands List<List<int>>, constants List<List<int>>, texts List<List<int>>, recs List<List<int>>, cells List<List<int>>, fuel List<int>, deadline i64, blame List<int>) int {
     if (!in_table(functions, function_stride(), entry)) { return invalid_mir_reference() }
     if (paged_get(functions, entry * function_stride() + 2) != 0) { return invalid_mir_type() }
     var at = 0
@@ -721,7 +721,10 @@ fn check_indexed_shape(entry int, functions List<List<int>>, slots List<List<int
     for (at < paged_len(instrs)) {
         if (!account(fuel, deadline, 0)) { return bind_budget() }
         let status = check_instruction(functions, slots, blocks, instrs, views, operands, constants, texts, recs, cells, at, fuel, deadline)
-        if (status != 0) { return status }
+        if (status != 0) {
+            if (blame.len() > 0) { blame.set(0, paged_get(instrs, at + 6)) }
+            return status
+        }
         at = at + instruction_stride()
     }
     return 0
@@ -784,7 +787,7 @@ fn write_initialized(values List<List<int>>, base int, local int, initialized bo
 // `moved_matrix` tracks may-moved slots (OR across edges, cleared on re-init)
 // so reading a moved slot produces `mir.use-after-move` instead of
 // `mir.uninitialized`.
-fn verify_initialization(owner int, locals int, functions List<List<int>>, blocks List<List<int>>, instrs List<List<int>>, operands List<List<int>>, views List<List<int>>, slot_ids List<List<int>>, block_ids List<List<int>>, fuel List<int>, deadline i64) int {
+fn verify_initialization(owner int, locals int, functions List<List<int>>, blocks List<List<int>>, instrs List<List<int>>, operands List<List<int>>, views List<List<int>>, slot_ids List<List<int>>, block_ids List<List<int>>, fuel List<int>, deadline i64, blame List<int>) int {
     var owned_blocks = List<int>.new()
     owned_blocks.push(0)
     owned_blocks.push(0)
@@ -900,6 +903,9 @@ fn verify_initialization(owner int, locals int, functions List<List<int>>, block
             for (k < instructions) {
                 let at = paged_get(views, block_instructions.get(0) + k)
                 let op = paged_get(instrs, at + 1)
+                // The operation remembers the HIR expression that caused
+                // the read, even when its operand folded to a local slot.
+                if (blame.len() > 0) { blame.set(0, paged_get(instrs, at + 6)) }
                 if (op == variant_guard_instruction() || op == variant_project_instruction() || op == numeric_conversion_instruction() || op == text_display_instruction()) {
                     let err = read_slot_error(paged_get(instrs, at + 3), slot_ids, values, moved)
                     if (err != 0) { return err }
@@ -1004,7 +1010,7 @@ fn verify_initialization(owner int, locals int, functions List<List<int>>, block
 pub fn verify_base_with_blame(entry int, functions List<List<int>>, slots List<List<int>>, blocks List<List<int>>, instrs List<List<int>>, operands List<List<int>>, constants List<List<int>>, texts List<List<int>>, recs List<List<int>>, cells List<List<int>>, fuel List<int>, deadline i64, blame List<int>) int {
     var views = index_open()
     index_add(views, slots_by_owner(), slots, slot_stride(), 0, fuel, deadline)
-    let shape = check_indexed_shape(entry, functions, slots, blocks, instrs, views, operands, constants, texts, recs, cells, fuel, deadline)
+    let shape = check_indexed_shape(entry, functions, slots, blocks, instrs, views, operands, constants, texts, recs, cells, fuel, deadline, blame)
     if (shape != 0) { return shape }
     index_add(views, blocks_by_owner(), blocks, block_stride(), 0, fuel, deadline)
     index_add(views, instructions_by_block(), instrs, instruction_stride(), 0, fuel, deadline)
@@ -1026,11 +1032,9 @@ pub fn verify_base_with_blame(entry int, functions List<List<int>>, slots List<L
     if (blocks_numbered != 0) { return blocks_numbered }
     owner = 0
     for (owner < count) {
-        let initialized = verify_initialization(owner, paged_get(locals, owner), functions, blocks, instrs, operands, views, slot_ids, block_ids, fuel, deadline)
-        if (initialized != 0) {
-            if (blame.len() > 0) { blame.set(0, paged_get(functions, owner * function_stride())) }
-            return initialized
-        }
+        if (blame.len() > 0) { blame.set(0, paged_get(functions, owner * function_stride())) }
+        let initialized = verify_initialization(owner, paged_get(locals, owner), functions, blocks, instrs, operands, views, slot_ids, block_ids, fuel, deadline, blame)
+        if (initialized != 0) { return initialized }
         owner = owner + 1
     }
     return 0

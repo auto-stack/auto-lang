@@ -45,6 +45,7 @@ use app.binding.local_let_decl
 use app.binding.local_var_decl
 use app.binding.method_decl
 use app.binding.parameter_decl
+use app.binding.param_is_mut
 use app.binding.platform_signature
 use app.binding.prototype_decl
 use app.binding.resolved_function
@@ -3680,7 +3681,9 @@ fn lower_place_write(pg List<int>, ast List<List<int>>, links List<List<int>>, s
         append_expression(exprs, expr_pos, read_row, owner, read_op(), lane, place_local)
     }
     if (f0_node >= 0) {
-        if (!self_target && decl_category(declarations, target) != local_var_decl()) { return hir_mutability_error() }
+        if (!self_target && decl_category(declarations, target) != local_var_decl()) {
+            if (decl_category(declarations, target) != parameter_decl() || !param_is_mut(pg, ast, links, target)) { return hir_mutability_error() }
+        }
         let f0 = find_record_field_by_name(src, ast, declarations, records, lane, spelling(src, ast, f0_node))
         if (f0 < 0) { return hir_reference_error() }
         var field_lane = record_field_lane(records, lane, f0)
@@ -6123,13 +6126,16 @@ fn lower_core(pg List<int>, ast List<List<int>>, links List<List<int>>, src List
                 // PLAN-1142 T-05/T-06: a `move` parameter is an ordinary owned
                 // local — the call site already transfers the value (the
                 // argument transfer op is a MOVE for owned lanes). A `mut`
-                // parameter still needs the mutable-borrow carrier.
+                // parameter stays borrowed. Executable write-back is
+                // introduced by the source desugaring pass.
                 var is_move_param = false
                 var mode_row = child_with_role(pg, ast, links, param, "mode")
                 for (mode_row >= 0) {
                     if (role_is(pg, ast, mode_row, "mode")) {
-                        if (!kind_is(pg, ast, mode_row, "r-move")) { return failed(errors, param, hir_unsupported()) }
-                        is_move_param = true
+                        if (kind_is(pg, ast, mode_row, "r-move")) { is_move_param = true }
+                        else {
+                            if (!kind_is(pg, ast, mode_row, "mut")) { return failed(errors, param, hir_unsupported()) }
+                        }
                     }
                     mode_row = next_sibling(links, mode_row)
                 }
@@ -8814,7 +8820,7 @@ fn source_origin(rows int, row int) int {
 }
 
 fn mir_control(control int, functions List<List<int>>, blocks List<List<int>>, instrs List<List<int>>, operands List<List<int>>, exact List<List<int>>, fuel List<int>, deadline i64) int {
-    if (control == 4 || control == 12) { return 0 }
+    if (control == 4 || control == 12 || control == 14) { return 0 }
     if (control == 8) {
         var at = 0
         for (at < paged_len(exact)) {
@@ -9078,6 +9084,8 @@ fn emit_base_mir(pg List<int>, out List<List<int>>, ast List<List<int>>, src Lis
         if (blame.len() > 0) { blame.set(0, source_origin(row_count(ast), vb_blame.get(0))) }
         return verified
     }
+    // Verification-only resource checks must not produce any ABC bytes.
+    if (control == 14) { return 0 }
     let encoded = encode_base_abc_with_foreign(out, ast, src, declarations, records, texts, entry, functions, slots, blocks, instrs, operands, exact, foreign_page, foreign_decls, fuel, deadline, cell_family)
     if (encoded != 0) { return encoded }
     // PLAN-1142 T-05: the ABC wire carries no cell table (PLAN-960 keeps
@@ -9239,7 +9247,7 @@ pub fn checked_core_atom_with_foreign(pg List<int>, ast List<List<int>>, links L
                     failed(errors, mir_blame.get(0), status)
                     return ""
                 }
-                return "MIR aac.base-mir/1 " + from_int(paged_len(abc)) + "\n"
+                if (control != 14) { return "MIR aac.base-mir/1 " + from_int(paged_len(abc)) + "\n" }
             }
             return emit(checked, defs, parameters, exprs, args, blocks, statements, records, texts, exact, exact_type_decls.move, ast, src, declarations, modules, paged_len(layouts) > 0)
         }

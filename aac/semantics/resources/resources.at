@@ -8,6 +8,30 @@
 // drop/alias facts, cross-branch merging, loop back-edges, callbacks and
 // futures are named successors (1050/1053).
 
+use app.paged.paged_new
+use app.binding.bind_budget
+use app.binding.bind_immutable
+use app.binding.bind_source
+use app.binding.call_mapping_stride
+use app.binding.call_parameter_slots
+use app.binding.decl_category
+use app.binding.decl_name
+use app.binding.global_var_decl
+use app.binding.local_let_decl
+use app.binding.local_var_decl
+use app.binding.param_is_mut
+use app.binding.parameter_decl
+use app.binding.resolved_function
+use app.facts_report.location
+use app.semantic_tree.kind_is
+use app.semantic_tree.next_sibling
+use app.semantic_tree.parent
+use app.semantic_tree.role_is
+use app.typecheck.enclosing_frame_or_handler
+use app.typecheck.mut_conflict_verify
+use app.typecheck.postfix_borrow_target
+use app.typecheck.unwrap_ident_use
+use app.types.owned_text_type
 use app.paged.paged_get
 use app.paged.paged_len
 use app.paged.paged_push
@@ -113,4 +137,320 @@ pub fn use_after_move(pg List<int>, ast List<List<int>>, links List<List<int>>, 
         row = row + 1
     }
     return 0
+}
+
+// Checked synchronous call accesses. The legacy text audit above is a
+// separate inspection tool. Resources are keyed by declaration row, not
+// spelling. A generation denotes a definition site, not a loop trip count.
+// CFG reaching definitions and liveness are checked independently in MIR.
+pub fn resource_unknown() int { return -231 }
+pub fn resource_transfer_required() int { return -232 }
+fn shared_access() int { return 1 }
+fn exclusive_access() int { return 2 }
+fn transfer_access() int { return 3 }
+
+// One state per bound root: binding, owner, generation, active shared count,
+// exclusive handle, last use. A call request is (state offset, mode,
+// occurrence, formal slot). Reborrows end at return, so they don't overwrite
+// any outer shared handles. MOVE and last-use are committed atomically.
+fn state_stride() int { return 6 }
+
+fn new_state(states List<List<int>>, root int, owner int, generation int) int {
+    let at = paged_len(states)
+    paged_push(states, root)
+    paged_push(states, owner)
+    paged_push(states, generation)
+    paged_push(states, 0)
+    paged_push(states, -1)
+    paged_push(states, -1)
+    return at
+}
+
+fn request_access(requests List<List<int>>, at int, mode int, occurrence int, slot int) int {
+    paged_push(requests, at)
+    paged_push(requests, mode)
+    paged_push(requests, occurrence)
+    paged_push(requests, slot)
+    return 0
+}
+
+fn reject_access(errors List<int>, row int, status int) int {
+    errors.push(row)
+    return status
+}
+
+fn check_access_group(states List<List<int>>, requests List<List<int>>, errors List<int>, fuel List<int>, deadline i64) int {
+    if (paged_len(requests) % 4 != 0 || paged_len(states) % state_stride() != 0) { return reject_access(errors, 0, resource_unknown()) }
+    var i = 0
+    for (i < paged_len(requests)) {
+        let at = paged_get(requests, i)
+        let mode = paged_get(requests, i + 1)
+        let occurrence = paged_get(requests, i + 2)
+        if (!take_step(fuel, deadline)) { return reject_access(errors, occurrence, bind_budget()) }
+        if (at < 0 || at % state_stride() != 0 || at > paged_len(states) - state_stride() || mode < shared_access() || mode > transfer_access()) {
+            return reject_access(errors, occurrence, resource_unknown())
+        }
+        if (paged_get(states, at + 1) < 0 || paged_get(states, at + 2) < 1) { return reject_access(errors, occurrence, resource_unknown()) }
+        if (paged_get(states, at + 4) >= 0 || (mode != shared_access() && paged_get(states, at + 3) != 0)) {
+            return reject_access(errors, occurrence, mut_conflict_verify())
+        }
+        var prev = 0
+        for (prev < i) {
+            if (!take_step(fuel, deadline)) { return reject_access(errors, occurrence, bind_budget()) }
+            if (at == paged_get(requests, prev) && (mode != shared_access() || paged_get(requests, prev + 1) != shared_access() || occurrence == paged_get(requests, prev + 2))) {
+                return reject_access(errors, occurrence, mut_conflict_verify())
+            }
+            prev = prev + 4
+        }
+        i = i + 4
+    }
+    // No fallible operation or budget checkpoint after the first mutation.
+    i = 0
+    for (i < paged_len(requests)) {
+        let at = paged_get(requests, i)
+        if (paged_get(requests, i + 1) == transfer_access()) { paged_set(states, at + 1, -1) }
+        paged_set(states, at + 5, paged_get(requests, i + 2))
+        i = i + 4
+    }
+    return 0
+}
+
+// Exercise rejection and retry against the very same transaction used by
+// bound calls. No test mode can turn a rejected program into a success.
+pub fn resource_controls(deadline i64) Str {
+    var result = ""
+    var variant = 0
+    for (variant < 4) {
+        var states = paged_new()
+        let first = new_state(states, 7, 9, 1)
+        let second = new_state(states, 8, 9, 2)
+        var requests = paged_new()
+        var errors = List<int>.new()
+        var fuel = List<int>.new()
+        fuel.push(64)
+        request_access(requests, first, transfer_access(), 101, 1)
+        request_access(requests, second, shared_access(), 102, 0)
+        var expected = mut_conflict_verify()
+        if (variant == 0) { paged_set(requests, 4, -1); expected = resource_unknown() }
+        if (variant == 1) { paged_set(states, second + 4, 66) }
+        if (variant == 2) { paged_set(requests, 4, first) }
+        if (variant == 3) { fuel.set(0, 1); expected = bind_budget() }
+        var before = paged_new()
+        var j = 0
+        for (j < paged_len(states)) {
+            paged_push(before, paged_get(states, j))
+            j = j + 1
+        }
+        let status = check_access_group(states, requests, errors, fuel, deadline)
+        if (status != expected || errors.len() != 1 || errors.get(0) != 102 || paged_len(states) != paged_len(before)) { return "ERROR resource.control\n" }
+        j = 0
+        for (j < paged_len(states)) {
+            if (paged_get(before, j) != paged_get(states, j)) { return "ERROR resource.partial\n" }
+            j = j + 1
+        }
+        paged_set(requests, 4, second)
+        paged_set(states, second + 4, -1)
+        fuel.set(0, 64)
+        if (check_access_group(states, requests, errors, fuel, deadline) != 0 || paged_get(states, first + 1) != -1 || paged_get(states, first + 5) != 101 || paged_get(states, second + 5) != 102) { return "ERROR resource.retry\n" }
+        result = result + "REJECT " + from_int(status) + " UNCHANGED RETRY\n"
+        variant = variant + 1
+    }
+    return result
+}
+
+fn takes_ownership(pg List<int>, ast List<List<int>>, links List<List<int>>, param int) bool {
+    var child = first_child(links, param)
+    for (child >= 0) {
+        if (role_is(pg, ast, child, "mode") && kind_is(pg, ast, child, "r-move")) { return true }
+        child = next_sibling(links, child)
+    }
+    return false
+}
+
+// Members of one group are already ordered by the binder. Named arguments
+// carry their formal slots explicitly. Fresh computed values have no prior
+// root to invalidate. An exclusive argument always requires a mutable place.
+fn bound_group(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, bases List<List<int>>, declarations List<List<int>>, uses List<List<int>>, mappings List<List<int>>, begin int, end int, target int, generations List<List<int>>, trace bool, lines List<Str>, errors List<int>, fuel List<int>, deadline i64) int {
+    let call = paged_get(mappings, begin)
+    let params = call_parameter_slots(pg, ast, links, target)
+    var states = paged_new()
+    var requests = paged_new()
+    var i = begin
+    for (i < end) {
+        let arg = paged_get(mappings, i + 1)
+        let slot = paged_get(mappings, i + 2)
+        if (!take_step(fuel, deadline)) { return reject_access(errors, arg, bind_budget()) }
+        if (slot < 0 || slot >= paged_len(params)) { return reject_access(errors, arg, resource_unknown()) }
+        let param = paged_get(params, slot)
+        var root = unwrap_ident_use(pg, ast, links, uses, arg)
+        var mode = shared_access()
+        if (root < 0) {
+            root = postfix_borrow_target(pg, ast, links, src, uses, arg, "move")
+            if (root >= 0) { mode = transfer_access() }
+            else {
+                root = postfix_borrow_target(pg, ast, links, src, uses, arg, "mut")
+                if (root >= 0) { mode = exclusive_access() }
+                else { root = postfix_borrow_target(pg, ast, links, src, uses, arg, "view") }
+            }
+        }
+        if (param_is_mut(pg, ast, links, param)) {
+            if (root < 0 || mode != exclusive_access()) { return reject_access(errors, arg, resource_unknown()) }
+        }
+        if (root >= 0) {
+            let cat = decl_category(declarations, root)
+            if (mode == exclusive_access() && cat != local_var_decl() && cat != global_var_decl() && !(cat == parameter_decl() && param_is_mut(pg, ast, links, root))) { return reject_access(errors, arg, bind_immutable()) }
+            if (takes_ownership(pg, ast, links, param) && mode != transfer_access()) { return reject_access(errors, arg, resource_transfer_required()) }
+            var at = 0
+            for (at < paged_len(states) && paged_get(states, at) != root) {
+                if (!take_step(fuel, deadline)) { return reject_access(errors, arg, bind_budget()) }
+                at = at + state_stride()
+            }
+            if (at == paged_len(states)) {
+                var generation = 1
+                if (trace) { generation = paged_get(generations, root) }
+                let owner = enclosing_frame_or_handler(pg, ast, declarations, call)
+                new_state(states, root, owner + 1, generation)
+            }
+            request_access(requests, at, mode, arg, slot)
+        }
+        i = i + call_mapping_stride()
+    }
+    let status = check_access_group(states, requests, errors, fuel, deadline)
+    if (status != 0) { return status }
+    if (trace) {
+        i = 0
+        for (i < paged_len(requests)) {
+            let at = paged_get(requests, i)
+            let mode = paged_get(requests, i + 1)
+            let occurrence = paged_get(requests, i + 2)
+            var action = "shared"
+            if (mode == exclusive_access()) { action = "exclusive" }
+            if (mode == transfer_access()) { action = "move" }
+            let line = "ACCESS " + location(ast, call, bases) + " def=" + from_int(target) + " slot=" + from_int(paged_get(requests, i + 3)) + " arg=" + location(ast, occurrence, bases) + " root=" + from_int(paged_get(states, at)) + " gen=" + from_int(paged_get(states, at + 2)) + " " + action + " last=" + from_int(paged_get(states, at + 5)) + " owner=" + from_int(paged_get(states, at + 1)) + "\n"
+            lines.push(line.move)
+            i = i + 4
+        }
+    }
+    return 0
+}
+
+// A whole-root assignment creates a new generation. These are static sites;
+// a path that bypasses a reset must still pass the MIR intersection check.
+fn whole_reset(pg List<int>, ast List<List<int>>, row int) bool {
+    let outer = parent(ast, row)
+    return outer >= 0 && kind_is(pg, ast, outer, "assign-stmt") && role_is(pg, ast, row, "name")
+}
+
+fn trace_obligation(pg List<int>, ast List<List<int>>, bases List<List<int>>, declarations List<List<int>>, facts List<List<int>>, root int, lines List<Str>) int {
+    if (paged_get(facts, root) != owned_text_type()) { return 0 }
+    let name = decl_name(declarations, root)
+    if (name < 0) { return 0 }
+    var block = parent(ast, root)
+    var edge = "scope"
+    var at = root
+    for (at >= 0) {
+        let tag = kind(pg, ast, at)
+        if (tag == "catch-clause") { edge = "catch"; break }
+        if (tag == "finally-clause") { edge = "finally"; break }
+        if (tag == "try-stmt") { edge = "try"; break }
+        if (tag == "block") { block = at }
+        at = parent(ast, at)
+    }
+    let line = "CLEANUP " + location(ast, name, bases) + " root=" + from_int(root) + " scope=" + from_int(block) + " edge=" + edge + "\n"
+    lines.push(line.move)
+    return 0
+}
+
+// Also used on the original, bound source before mutable write-back
+// rewriting. The binder appends calls in resolution order, not source order.
+// Build an index only when publishing a source-ordered trace.
+pub fn checked_accesses(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, bases List<List<int>>, declarations List<List<int>>, uses List<List<int>>, mappings List<List<int>>, facts List<List<int>>, trace bool, lines List<Str>, errors List<int>, fuel List<int>, deadline i64) int {
+    var generations = paged_new()
+    var starts = paged_new()
+    var ends = paged_new()
+    var row = 0
+    if (trace) {
+        for (row < row_count(ast)) {
+            if (!take_step(fuel, deadline)) { return reject_access(errors, row, bind_budget()) }
+            paged_push(generations, 1)
+            paged_push(starts, -1)
+            paged_push(ends, -1)
+            row = row + 1
+        }
+    }
+    var cursor = 0
+    for (cursor < paged_len(mappings)) {
+        let begin = cursor
+        let call = paged_get(mappings, cursor)
+        for (cursor < paged_len(mappings) && paged_get(mappings, cursor) == call) {
+            if (!take_step(fuel, deadline)) { return reject_access(errors, call, bind_budget()) }
+            cursor = cursor + call_mapping_stride()
+        }
+        if (kind_is(pg, ast, call, "call")) {
+            if (trace) {
+                paged_set(starts, call, begin)
+                paged_set(ends, call, cursor)
+            } else {
+                let target = resolved_function(pg, ast, links, declarations, uses, call)
+                if (target >= 0) {
+                    let status = bound_group(pg, ast, links, src, bases, declarations, uses, mappings, begin, cursor, target, generations, false, lines, errors, fuel, deadline)
+                    if (status != 0) { return status }
+                }
+            }
+        }
+    }
+    if (!trace) { return 0 }
+    row = 0
+    for (row < row_count(ast)) {
+        if (!take_step(fuel, deadline)) { return reject_access(errors, row, bind_budget()) }
+        let category = decl_category(declarations, row)
+        if (category == local_var_decl() || category == local_let_decl()) {
+            trace_obligation(pg, ast, bases, declarations, facts, row, lines)
+        }
+        let root = paged_get(uses, row)
+        if (root >= 0 && whole_reset(pg, ast, row)) {
+            let next = paged_get(generations, root) + 1
+            paged_set(generations, root, next)
+            let line = "RESET " + location(ast, row, bases) + " root=" + from_int(root) + " gen=" + from_int(next) + "\n"
+            lines.push(line.move)
+        }
+        let begin = paged_get(starts, row)
+        if (begin >= 0) {
+            let target = resolved_function(pg, ast, links, declarations, uses, row)
+            if (target >= 0) {
+                let status = bound_group(pg, ast, links, src, bases, declarations, uses, mappings, begin, paged_get(ends, row), target, generations, true, lines, errors, fuel, deadline)
+                if (status != 0) { return status }
+            }
+        }
+        row = row + 1
+    }
+    return 0
+}
+
+// Called with the unmodified project, before the first desugar pass.
+// A suspension checker may inspect captures here and return a diagnostic
+// using location(ast, original_row, bases). The shared driver then refuses
+// publication without reparsing or guessing a generated byte offset.
+pub fn before_resource_rewrite(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, bases List<List<int>>, roots List<List<int>>, modules List<List<int>>, package_source bool, errors List<int>, fuel List<int>, deadline i64) int {
+    var row = 0
+    for (row < row_count(ast)) {
+        if (!take_step(fuel, deadline)) { return reject_access(errors, row, bind_budget()) }
+        if (kind_is(pg, ast, row, "mut") && role_is(pg, ast, row, "mode")) { break }
+        row = row + 1
+    }
+    if (row == row_count(ast)) { return 0 }
+    var declarations = paged_new()
+    var uses = paged_new()
+    var mappings = paged_new()
+    var notes = List<Str>.new()
+    let status = bind_source(pg, ast, links, src, modules, roots, package_source, paged_new(), declarations, uses, mappings, notes, errors, fuel, deadline)
+    if (status != 0) { return status }
+    return checked_accesses(pg, ast, links, src, bases, declarations, uses, mappings, paged_new(), false, notes, errors, fuel, deadline)
+}
+
+// Return an original-source diagnostic for checks added at the pre-rewrite
+// boundary. Empty delegates to the existing diagnostic table.
+pub fn resource_rewrite_diagnostic(status int, span Str) Str {
+    if (status == resource_unknown()) { return "ERROR verify.resource-unknown " + span + " verify missing resource or mutable place\n" }
+    return ""
 }

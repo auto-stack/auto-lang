@@ -134,6 +134,12 @@ use app.meta.required_line
 use app.cte.ct_read_tokens
 use app.control.lazy_report_line
 use app.resources.use_after_move
+use app.resources.checked_accesses
+use app.resources.resource_controls
+use app.resources.resource_unknown
+use app.resources.resource_transfer_required
+use app.resources.before_resource_rewrite
+use app.resources.resource_rewrite_diagnostic
 use app.domains.domain_node_report
 use app.domains.project_sys_imports
 use app.domains.project_target_attributes
@@ -240,6 +246,10 @@ use std.time.mono_ms
 // ` resolve <message>` / ` verify <message>` appended to the report line,
 // the same shape the argument rejections use (PLAN-1142 r6).
 fn diagnostic_stage(code int) Str {
+    if (code == use_after_move_mir_slot()) { return " verify cannot read a binding after it was moved" }
+    if (code == ownership_required_mir()) { return " verify a value without owned fields cannot be moved" }
+    if (code == resource_transfer_required()) { return " verify a named argument to a move parameter requires an explicit transfer" }
+    if (code == resource_unknown()) { return " verify missing resource or mutable place" }
     if (code == mismatch_list_element()) { return " resolve expected list element to match the List element lane" }
     if (code == mismatch_inference()) { return " resolve arguments disagree on the inferred type parameter" }
     if (code == mismatch_explicit()) { return " verify explicit type application disagrees with the argument" }
@@ -332,6 +342,8 @@ fn diagnostic_name(code int) Str {
     if (code == source_unresolved()) { return "source.unresolved" }
     if (code == nested_fn_capture()) { return "source.nested-fn-no-capture" }
     if (code == bind_immutable()) { return "verify.immutable-write" }
+    if (code == resource_transfer_required()) { return "verify.ownership-required" }
+    if (code == resource_unknown()) { return "verify.resource-unknown" }
     if (code == bind_budget()) { return "resource.semantic" }
     if (code == bind_arguments()) { return "bind.arguments" }
     if (code == argument_missing() || code == argument_duplicate() || code == argument_unknown()) { return "source.argument" }
@@ -693,6 +705,12 @@ fn observe(pg List<int>, src List<List<int>>, ast List<List<int>>, bases List<Li
             }
             return "ERROR " + diagnostic_name(typed) + " " + location(ast, errors.get( 0), bases) + stage + "\n"
         }
+        let trace = hir_mode == "resources"
+        var resources = List<Str>.new()
+        let access_status = checked_accesses(pg, ast, links, src, bases, declarations, uses, mappings, facts, trace, resources, errors, fuel, deadline)
+        if (access_status != 0) {
+            return "ERROR " + diagnostic_name(access_status) + " " + location(ast, errors.get(0), bases) + diagnostic_stage(access_status) + "\n"
+        }
         var layouts = paged_new()
         var accesses = paged_new()
         if (paged_len(initializers) > 0) {
@@ -709,6 +727,17 @@ fn observe(pg List<int>, src List<List<int>>, ast List<List<int>>, bases List<Li
                 return admit_global_artifact(ast, src, modules, declarations, layouts, fuel, deadline)
             }
             var control = 0
+            // Check the same CFG as MIR compilation for projects with a
+            // transfer. Keep the HIR report, never encode or publish ABC.
+            if (hir_mode == "verify" || trace) {
+                let move_kind = find_ast_kind(pg, "r-move")
+                var scan = 0
+                for (scan < row_count(ast)) {
+                    if (!take_step(fuel, deadline)) { return "ERROR resource.semantic\n" }
+                    if (kind_code(ast, scan) == move_kind) { control = 14; break }
+                    scan = scan + 1
+                }
+            }
             if (hir_mode == "owner") { control = 1 }
             if (hir_mode == "defref") { control = 2 }
             if (hir_mode == "immutable-global") { control = 3 }
@@ -729,7 +758,8 @@ fn observe(pg List<int>, src List<List<int>>, ast List<List<int>>, bases List<Li
             var globals_out = List<Str>.new()
             let document = checked_core_atom_with_foreign(pg, ast, links, src, roots, modules, declarations, uses, mappings, facts, types, layouts, foreign_signatures, foreign_page, foreign_decls, fuel, deadline, errors, control, abc, entry_name, globals_out)
             if (document.len() == 0) {
-                return "ERROR " + diagnostic_name(errors.get( 1)) + " " + location(ast, errors.get( 0), bases) + "\n"
+                let code = errors.get(1)
+                return "ERROR " + diagnostic_name(code) + " " + location(ast, errors.get(0), bases) + diagnostic_stage(code) + "\n"
             }
             if (caps_stated()) {
                 var r = 0
@@ -763,7 +793,11 @@ fn observe(pg List<int>, src List<List<int>>, ast List<List<int>>, bases List<Li
                 if (write_text(get("AAC1055_GLOBALS"), transcript) != 0) { return "ERROR os.write
 " }
             }
-            if (control >= 4 && control != 13) {
+            if (trace) {
+                let report = "CHECKED-RESOURCES " + from_int(control) + "\n" + join_rows(resources, resources.len()) + binding_report(ast, src, bases, declarations, uses, mappings, initializers)
+                return freeze_report(src, bases, modules, "", report, fuel, deadline)
+            }
+            if (control >= 4 && control != 13 && control != 14) {
                 // A large module's ABC exceeds one flat list (65536
                 // elements): drain it through the chunked writer.
                 if (paged_len(abc) > 60000) {
@@ -1352,6 +1386,7 @@ fn project(steps int) Str {
             add_module_name(names, key)
         }
     }
+    if (mode == "resource-controls") { return resource_controls(mono_ms() + 5000i64) }
     if (mode == "events") {
         var event_links = paged_new()
         if (!build_child_index(ast, event_links)) { return "ERROR resource.ast\n" }
@@ -1481,6 +1516,21 @@ fn project(steps int) Str {
     let pre_bases = paged_new()
     let pre_roots = paged_new()
     let no_desugar = get("AAC1047_NO_DESUGAR") == "1"
+    if (paged_len(roots) > 0 && (mode == "mir" || mode == "verify" || mode == "resources") && !no_desugar && get("AAC1048_INSTANCES").len() == 0) {
+        let bound_links = paged_new()
+        if (!build_child_index(ast, bound_links)) { return "ERROR resource.ast\n" }
+        var origin_errors = List<int>.new()
+        var origin_fuel = List<int>.new()
+        origin_fuel.push(steps)
+        let original = before_resource_rewrite(pg, ast, bound_links, src, bases, roots, names, directory.len() > 0, origin_errors, origin_fuel, mono_ms() + 5000i64 + paged_len(src).to(i64) * 64i64)
+        if (original != 0) {
+            if (origin_errors.len() == 0) { return "ERROR resource.semantic\n" }
+            let span = location(ast, origin_errors.get(0), bases)
+            let special = resource_rewrite_diagnostic(original, span.clone())
+            if (special.len() > 0) { return special }
+            return "ERROR " + diagnostic_name(original) + " " + span + diagnostic_stage(original) + "\n"
+        }
+    }
     if (paged_len(roots) > 0 && mode == "mir" && !no_desugar && get("AAC1048_INSTANCES").len() == 0) {
         let pre = pre_desugar_sources(pg, src, ast, bases, roots, pre_src, pre_ast, pre_bases, pre_roots, steps, firsts, nullable)
         if (pre.len() > 0 && pre != "none") { return pre }

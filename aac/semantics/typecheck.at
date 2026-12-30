@@ -669,7 +669,7 @@ fn unwrap_postfix_expr(pg List<int>, ast List<List<int>>, links List<List<int>>,
     return -1
 }
 
-fn postfix_borrow_target(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, uses List<List<int>>, expr int, wanted Str) int {
+pub fn postfix_borrow_target(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, uses List<List<int>>, expr int, wanted Str) int {
     let pf = unwrap_postfix_expr(pg, ast, links, expr)
     if (pf < 0) { return -1 }
     let atom = first_child(links, pf)
@@ -686,7 +686,7 @@ fn postfix_borrow_target(pg List<int>, ast List<List<int>>, links List<List<int>
     return paged_get(uses, ident_row)
 }
 
-fn unwrap_ident_use(pg List<int>, ast List<List<int>>, links List<List<int>>, uses List<List<int>>, expr int) int {
+pub fn unwrap_ident_use(pg List<int>, ast List<List<int>>, links List<List<int>>, uses List<List<int>>, expr int) int {
     var at = expr
     var guard = 0
     for (at >= 0 && guard < 8) {
@@ -2506,7 +2506,7 @@ fn enclosing_function(pg List<int>, ast List<List<int>>, declarations List<List<
 // PLAN-1425: frame boundary for local borrow-escape checks. Event handlers
 // share the same local-frame escape invariant as ordinary functions without
 // becoming a return/propagation target.
-fn enclosing_frame_or_handler(pg List<int>, ast List<List<int>>, declarations List<List<int>>, row int) int {
+pub fn enclosing_frame_or_handler(pg List<int>, ast List<List<int>>, declarations List<List<int>>, row int) int {
     var at = parent(ast, row)
     for (at >= 0) {
         if (kind_is(pg, ast, at, "lambda-expr")) { return -1 }
