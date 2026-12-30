@@ -1,6 +1,7 @@
 """Lower generated AGE function trees and AutoUI events to the AACE scalar ABI."""
 from dataclasses import dataclass
 import json
+import re
 from aace_ui import require
 
 
@@ -48,7 +49,11 @@ class Program:
         self.fields = {}
         self.signatures = {}
         self.functions = []
-        self.strings = {}
+        # String handles <= 0 reference the immutable pool. All producers,
+        # including model marshaling, intern empty and single-ASCII strings
+        # found here. Such values can be compared by handle in target code.
+        self.strings = {"": 0}
+        self.canonical = {"0"}
         self.floats = {}
         self.imports = imports
         self.entry = entry
@@ -73,6 +78,8 @@ class Program:
         handlers = {f.name: [ty for _, ty in f.params] for f in self.functions if f.handler}
         require(messages == handlers, "missing handler or message payload mismatch")
         self.units = [Lower(self, f).emit() for f in self.functions]
+        for digit in "0123456789":
+            self.strings.setdefault(digit, len(self.strings))
 
     def add(self, module, name, params, result, body, handler):
         require(name not in self.signatures, f"ambiguous function or handler {name}")
@@ -152,7 +159,16 @@ class Lower:
             op = OPS[t.kind]
             value = f"{self.condition(left, op)} {op} {self.condition(right, op)}"
             return f"({value})" if parent and parent != op else value
-        return typed(self.expr(t), "bool", t) + " == 1"
+        value = typed(self.expr(t), "bool", t)
+        # Comparison results are already predicates. Avoid a scalar bool
+        # conversion and a second comparison when used as a branch.
+        # A parenthesized boolean may also lower to abit(...). Keep that
+        # expression as a scalar operand so its outer &&/|| cannot capture
+        # the inner operators. The compact form is only safe for comparisons.
+        if (value.startswith("abit(") and value.endswith(")")
+                and "&&" not in value and "||" not in value):
+            return value[5:-1]
+        return value + " == 1"
 
     def expr(self, t):
         k = t.kind
@@ -163,10 +179,14 @@ class Lower:
             return "int", str(int(t.text()))
         if k == "str-lit":
             pool = self.p.strings
-            return "str", api(3, str(pool.setdefault(json.loads(t.text()), len(pool))))
+            text = json.loads(t.text())
+            handle = str(-pool.setdefault(text, len(pool)))
+            if len(text) == 1 and text.isascii():
+                self.p.canonical.add(handle)
+            return "str", handle
         if k == "affix-num":
             pool = self.p.floats
-            return "float", api(4, str(pool.setdefault(t.text(), len(pool))))
+            return "float", str(-pool.setdefault(t.text(), len(pool)))
         if k in ("true-kw", "false-kw"):
             return "bool", "1" if k == "true-kw" else "0"
         if k == "ident":
@@ -190,6 +210,9 @@ class Lower:
         if ty == "str" and op == "+":
             return "str", api(5, lhs, rhs)
         if op in COMPARE:
+            if ty == "str" and op in ("==", "!=") and (
+                    lhs in self.p.canonical or rhs in self.p.canonical):
+                return "bool", f"abit({lhs} {op} {rhs})"
             if ty in ("str", "float"):
                 return "bool", api((20 if ty == "str" else 30) + COMPARE.index(op), lhs, rhs)
             return "bool", f"abit({lhs} {op} {rhs})"
@@ -200,8 +223,12 @@ class Lower:
         raise t.error("invalid operator")
 
     def int_op(self, op, lhs, rhs):
-        # Both operands are evaluated once. The host checks the domain before
-        # entering an SDK operation whose trap would otherwise end the process.
+        # Evaluate both operands exactly once. A positive literal divisor
+        # cannot be zero or trigger INT_MIN / -1.
+        if op in ("/", "%") and rhs.isdecimal() and 0 < int(rhs) <= 2147483647:
+            return f"({lhs} {op} {rhs})"
+        if (rhs == "0" and op in ("+", "-")) or (rhs == "1" and op == "*"):
+            return lhs
         index = len(self.p.functions) + "+-*/%".index(op)
         return f"au{index}({lhs}, {rhs})"
 
@@ -265,9 +292,29 @@ class Lower:
         raise target.error(f"unknown method {name}")
 
 
+def checked_int(index, op):
+    """Emit safe scalar arithmetic with a cold sticky-failure exit."""
+    fail = "return ahost(52, 0, 0, 0)"
+    lo, hi = "(-2147483647 - 1)", "2147483647"
+    if op in ("+", "-"):
+        # a op b is safe iff a lies within the shifted i32 bounds. Test
+        # only the bound that cannot overflow for this sign of b.
+        high_sign = ">" if op == "+" else "<"
+        shift = "-" if op == "+" else "+"
+        guard = (f"if (b {high_sign} 0) {{\n"
+                 f"if (a > ({hi} {shift} b)) {{ {fail} }}\n"
+                 f"}} else {{\nif (a < ({lo} {shift} b)) {{ {fail} }}\n}}\n")
+    elif op in ("/", "%"):
+        guard = (f"if (b == 0) {{ {fail} }}\n"
+                 f"if (b == -1 && a == {lo}) {{ {fail} }}\n")
+    else:
+        # checked_mul covers the full signed domain in one host operation.
+        guard = "if (ahost(62, a, b, 0) == 0) { return 0 }\n"
+    return f"fn au{index}(a int, b int) int {{\n{guard}return a {op} b\n}}\n"
+
+
 def partition(p, limit=24000):
     """Bound each SDK arena. Cross-unit calls use typed, generated import veneers."""
-    import re
     groups = []
     start, length = 0, 0
     for i, body in enumerate(p.units):
@@ -279,13 +326,28 @@ def partition(p, limit=24000):
     for group in groups:
         bodies = "".join(p.units[i] for i in group)
         used = {int(s) for s in re.findall(r"\bau(\d+)\(", bodies)}
+        # Co-locate small nonrecursive leaves when they fit. Replicas keep
+        # exactly the checked body and the same scalar ABI. The original
+        # functions remain exported from their owning units.
+        budget = limit // 16
+        for i in sorted(used.difference(group)):
+            if i >= len(p.functions) or p.functions[i].handler:
+                continue
+            leaf = p.units[i]
+            if len(leaf) > min(1024, budget):
+                continue
+            deps = {int(s) for s in re.findall(r"\bau(\d+)\(", leaf.split("\n", 1)[1])}
+            if any(j < len(p.functions) for j in deps):
+                continue
+            bodies += leaf
+            budget -= len(leaf)
+            used.remove(i)
+            used.update(deps)
         for offset, op in enumerate("+-*/%"):
             index = len(p.functions) + offset
             if index in used:
                 used.remove(index)
-                bodies += (f"fn au{index}(a int, b int) int {{\n"
-                           f"if (ahost({60+offset}, a, b, 0) == 0) {{ return 0 }}\n"
-                           f"return a {op} b\n}}\n")
+                bodies += checked_int(index, op)
         for index in sorted(used.difference(group)):
             f = p.functions[index]
             args = [f"x{j}" for j in range(len(f.params))]

@@ -59,6 +59,21 @@ fn host_call(module: usize, entry: i32, args: &[i32]) -> Option<i32> {
         Some(args[0] * 10 + args[1])
     }
 }
+// A pool with a fresh allocation per invocation would also compute the right
+// results. Check the identity of the actual slot buffers and their reset.
+pub fn free_frames() -> Vec<usize> {
+    ABC_FREE.with(|pool| pool.borrow().iter().map(|frame| {
+        assert!(frame.integer.get().is_none());
+        assert!(frame.args.borrow().is_empty() && frame.status.borrow().is_empty());
+        assert!(frame.buffers.iter().all(|b| b.borrow().is_empty()));
+        std::rc::Rc::as_ptr(&frame.buffers[1]) as usize
+    }).collect())
+}
+pub fn oversize() {
+    let frame = AbcFrame::default();
+    frame.buffers[1].borrow_mut().reserve(32769);
+    frame.recycle();
+}
 }
 fn main() {
     use vm::run_abc;
@@ -67,12 +82,20 @@ fn main() {
     assert_eq!(run_abc(0, 3, &[i32::MAX]), i32::MAX);
     assert_eq!(run_abc(1, 2, &[3]), 37);
     assert_eq!(run_abc(0, 2, &[3]), 44);
+    let frames = vm::free_frames();
+    assert_eq!(frames.len(), 2);
+    assert_ne!(frames[0], frames[1]);
+    for i in 1..=16 { assert_eq!(run_abc(0, 2, &[i]), 14*i+2); }
+    vm::oversize();
+    assert_eq!(vm::free_frames(), frames);
     assert_eq!(run_abc(0, 2, &[-4]), -6);
     std::panic::set_hook(Box::new(|_| {}));
     assert!(std::panic::catch_unwind(|| run_abc(2, 4, &[])).is_err());
     assert!(std::panic::catch_unwind(|| run_abc(0, 1, &[])).is_err());
     assert!(std::panic::catch_unwind(|| run_abc(0, 1, &[i32::MAX])).is_err());
+    assert_eq!(vm::free_frames().len(), 1);
     assert_eq!(run_abc(0, 2, &[3]), 44);
+    assert_eq!(vm::free_frames().len(), 2);
 }
 """, encoding="utf-8")
         exe = root / "run.exe"

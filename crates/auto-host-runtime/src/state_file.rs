@@ -158,12 +158,41 @@ fn is_lock_contention(error: &std::io::Error) -> bool {
 /// 期间发现 stale 锁（龄 > [`STALE_LOCK_AGE`]）则删除接管；超时或硬错误
 /// （权限等）**降级放行**执行 `f` 并返回 [`LockOutcome::Degraded`]。
 pub fn with_lock<T>(target: &Path, timeout: Duration, f: impl FnOnce() -> T) -> LockOutcome<T> {
+    match acquire(target, timeout) {
+        Ok(_guard) => LockOutcome::Executed(f()),
+        Err(error) => {
+            eprintln!("[state_file] lock {} unavailable ({error}), proceeding degraded",
+                      lock_path_for(target).display());
+            LockOutcome::Degraded(f())
+        }
+    }
+}
+
+/// Asynchronous writers can retry on contention. Never run their read/modify/write
+/// closure without the lock, even when a synchronous caller would degrade.
+pub fn try_with_lock<T>(
+    target: &Path,
+    timeout: Duration,
+    f: impl FnOnce() -> std::io::Result<T>,
+) -> std::io::Result<T> {
+    let _guard = acquire(target, timeout)?;
+    f()
+}
+
+struct LockFile(std::path::PathBuf);
+
+impl Drop for LockFile {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
+    }
+}
+
+fn acquire(target: &Path, timeout: Duration) -> std::io::Result<LockFile> {
     let lock = lock_path_for(target);
     if let Some(dir) = lock.parent() {
         let _ = std::fs::create_dir_all(dir);
     }
     let deadline = Instant::now() + timeout;
-    let mut acquired = false;
     let mut last_error = None;
     while Instant::now() < deadline {
         match std::fs::OpenOptions::new()
@@ -174,8 +203,7 @@ pub fn with_lock<T>(target: &Path, timeout: Duration, f: impl FnOnce() -> T) -> 
             Ok(mut f) => {
                 use std::io::Write;
                 let _ = f.write_all(lock_body().as_bytes());
-                acquired = true;
-                break;
+                return Ok(LockFile(lock));
             }
             Err(e) if is_lock_contention(&e) => {
                 if e.kind() == std::io::ErrorKind::AlreadyExists
@@ -190,21 +218,11 @@ pub fn with_lock<T>(target: &Path, timeout: Duration, f: impl FnOnce() -> T) -> 
             }
             Err(e) => {
                 last_error = Some(e);
-                break; // 非竞争性硬错误 → 降级
+                break;
             }
         }
     }
-    if acquired {
-        let out = f();
-        let _ = std::fs::remove_file(&lock);
-        LockOutcome::Executed(out)
-    } else {
-        eprintln!(
-            "[state_file] lock {} acquire timeout/hard-error ({last_error:?}), proceeding degraded",
-            lock.display()
-        );
-        LockOutcome::Degraded(f())
-    }
+    Err(last_error.unwrap_or_else(|| std::io::ErrorKind::TimedOut.into()))
 }
 
 #[cfg(test)]

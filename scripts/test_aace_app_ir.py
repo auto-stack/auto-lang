@@ -6,7 +6,9 @@ import tempfile
 import unittest
 
 from aace_ui import read_tree
-from aace_app_ir import Program, partition
+from aace_app_ir import Program, partition, checked_int, Lower
+from aace_app_codegen import bindings
+from aace_perf_host import instrument
 
 
 UI = """use util: mul
@@ -66,6 +68,67 @@ class AppIR(unittest.TestCase):
         self.assertIn("ahost(62, a, b, 0)", parts[0][1])
         self.assertIn("return ahost(100, x0, x1, 0)", parts[1][1])
         self.assertNotIn("v0 * v1", parts[1][1])
+
+    def test_checked_target_guards(self):
+        p = self.program(["mul"])
+        lower = Lower(p, p.functions[0])
+        for op in "/%":
+            self.assertEqual(lower.int_op(op, "v0", "2"), f"(v0 {op} 2)")
+            for rhs in ("0", "-1", "v1"):
+                self.assertTrue(lower.int_op(op, "v0", rhs).startswith("au"))
+            generated = checked_int(9, op)
+            self.assertIn("b == 0", generated)
+            self.assertIn("b == -1 && a == (-2147483647 - 1)", generated)
+        for op, sign in (("+", "-"), ("-", "+")):
+            text = checked_int(9, op)
+            self.assertIn(f"2147483647 {sign} b", text)
+            self.assertIn(f"(-2147483647 - 1) {sign} b", text)
+            self.assertEqual(text.count("return ahost(52,"), 2)
+
+    def test_import_table_and_counter_binding(self):
+        p = self.program(["mul"])
+        for limit, branches in ((1, 1), (24000, 0)):
+            groups, sources = zip(*partition(p, limit))
+            body = bindings(p, groups, "aac", sources)
+            self.assertEqual(body.count("=> { abc0::au0(x, y) }"), branches)
+            self.assertNotIn("let more =", body)
+            self.assertIn("app_perf::call(op)", instrument(body))
+
+    def test_grouped_boolean_operands_keep_short_circuit_scope(self):
+        fragment = """pub fn mixed(l int, m int, r int) int {
+    if (l == 1 || m == 1) && r == 1 { return 1 }
+    if l == 1 && (m == 1 || r == 1) { return 2 }
+    return 0
+}
+"""
+        with tempfile.TemporaryDirectory(dir=os.environ["AUTO_PLAN_ARTIFACTS"]) as folder:
+            path = Path(folder) / "mixed.at"
+            path.write_bytes(fragment.encode())
+            run = subprocess.run([os.environ["AACE_UI_FRONTEND"], path], check=True,
+                                 capture_output=True, cwd=folder, timeout=5)
+            tree = read_tree(fragment.encode(), run.stdout.decode().split("\nEND_AST")[0])
+        p = Program({"mixed": tree}, "mixed", {"mixed": {}})
+        self.assertIn("if (abit(v0 == 1 || v1 == 1) == 1 && v2 == 1)", p.units[0])
+        self.assertIn("if (v0 == 1 && abit(v1 == 1 || v2 == 1) == 1)", p.units[0])
+
+    def test_canonical_str_comparison(self):
+        fragment = """pub fn is_digit(x str) int {
+    if x == "4" { return 1 }
+    if x == "四" { return 2 }
+    return 0
+}
+"""
+        with tempfile.TemporaryDirectory(dir=os.environ["AUTO_PLAN_ARTIFACTS"]) as folder:
+            path = Path(folder) / "digit.at"
+            path.write_bytes(fragment.encode())
+            run = subprocess.run([os.environ["AACE_UI_FRONTEND"], path], check=True,
+                                 capture_output=True, cwd=folder, timeout=5)
+            tree = read_tree(fragment.encode(), run.stdout.decode().split("\nEND_AST")[0])
+        p = Program({"digit":tree}, "digit", {"digit":{}})
+        self.assertEqual(p.strings[""], 0)
+        self.assertIn(f"if (v0 == {-p.strings['4']})", p.units[0])
+        self.assertIn(f"ahost(20, v0, {-p.strings['四']}, 0)", p.units[0])
+        self.assertNotIn("ahost(3,", p.units[0])
 
     def test_mismatched_payload(self):
         from copy import deepcopy
