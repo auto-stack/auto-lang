@@ -13,7 +13,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-ac/aac-complete-semantics, auto-ac/aac-mir-lowering]
-current_step: 1
+current_step: 4
 total_steps: 7
 ---
 
@@ -98,9 +98,9 @@ cargo test --offline --locked -p ace-aac-gen1-conformance --features spark-integ
 r1 获确认后从含 1532 的最新 `master` 建 `~/autostack/.wt/lang-1535/auto-lang`、`plan-1535-dev`。登记 §6 的 P 和依赖，主检出只做簿记。各步按 §6 同号用例执行，在 §9 记实。
 
 - [x] T-01 work · 核基线、依赖和 SDK，建 §6 驱动，复现 V-01～04、06 旧结果，锁原文和预期，AC-01～03。
-- [ ] T-02 work · 接 T-01，在 binding.at、typecheck.at、resources.at 和 core_hir.at 落实整次调用检查和写权限，核 V-01、02、06，AC-01。
-- [ ] T-03 work · 接 T-02，在 lower_base.at、verify_base.at 补代次、清理和拒绝定位，核 V-03、04、06，AC-02。
-- [ ] T-04 work · 接 T-02、03，在 semantic_driver.at 两路接入并交出 §5 的捕获入口，核 V-01～05，AC-01～03。
+- [x] T-02 work · 接 T-01，在 binding.at、typecheck.at、resources.at 和 core_hir.at 落实整次调用检查和写权限，核 V-01、02、06，AC-01。
+- [x] T-03 work · 接 T-02，在 lower_base.at、verify_base.at 补代次、清理和拒绝定位，核 V-03、04、06，AC-02。
+- [x] T-04 work · 接 T-02、03，在 semantic_driver.at 两路接入并交出 §5 的捕获入口，核 V-01～05，AC-01～03。
 - [ ] T-05 work · 接 T-04，重建候选跑 §6，提交用例与实现，记录交件和剩余边界，AC-01～03。
 - [ ] T-06 review · 接 T-05，停写独审冻结提交及证据，问题回原树修复再审，AC-04。
 - [ ] T-07 merge · 接 T-06，按 AC-05 复验、合回、更新规范和路线，归档后核对清理实况并结清。
@@ -132,6 +132,10 @@ r1 获确认后从含 1532 的最新 `master` 建 `~/autostack/.wt/lang-1535/aut
 **补查后重开 T-02～04，原候选不签收。** 第二轮三代制备中，Gen3 编译器和 Boot 分别 1374.58/1422.32 s，Gen2/Gen3 编译器、Boot 及两份 ABC 逐字节相同，编译器 ABC `0e9070c535cac1b87f63617b99475a023ab89ee11282790b9eaddce91ae4959b`，Boot ELF `146dd6f67f11adae9b7bdb74be23863b472d9bd4947d970319b8bffc7cbf2b02`。it04 和 gen2-01 另查源码（3.04 / 2.66 s），均复现赋值右侧读取被提前记为新代、无 move 的可变工程错位 135..136（原 93..94）、具名或带括号单参数写回得 40（应为 42）、成组带括号拒绝。为避免认证混用新源码，完成两代比对后停止本案 v2 剩余制备，1828.649 s，退出 143，无认证收据。新候选从空目录重做。
 
 - m7-closures-02 126.172 s。单跑语法/可移植前端/桥三组，制备 13.864 s，执行 204.501 s。语法 13/13、桥 13/13，前端 154/167，条件排除 3。13 处缺少显式制备的 M4 重放包。用 `m4-generated-replay` 补准备时又发现 scalar 核心闭包未装配新增的 app.resources 依赖（15.764 s 拒绝）。共用诊断码应放到已有共享依赖，并完整重放。
+
+**T-02～04 修复候选。** `9a4730bab78a85245d1dcecd7bb88945f3f9788a` 按赋值完成次序记代，按已解析的参数绑定展开具名实参和括号，在改写前核原文 HIR，不再要求有 move 才检查返回借用。共用的 -232 放入既有 binding 依赖。`18e1751adb73b7c6507d2f7ef41b8a33627f898b` 加 12 个用例，脚本 SHA-256 `aca279522d614125ea3c6011186049569c164252aa10ed922cbbd7e61e368011`。it05 工具更新 5.816 s、冷 debug 31.750 s、组包和校验 0.561/0.129 s。六个原形重放 3.5727 s，copy1→RESET2→get2，三路 93..94，单参 42、双参 45。反序具名双根分别写回，结果 102。
+
+- it05-replay1 58/58（25 合、33 拒）及 controls，7.072956 s（最慢 2.756963 s），总 7.137011 s。155 份 CLI 收据，check 25/33、run 29/35、build 0/33，AACE 184 次，RACE/project.rs 0，29 个 ABC 均 AAV 零存活，72 个直读报告。it05-native1 12/12（10 CLI、2 B4）0.721775 s，总 0.785547 s。baseline-05 旧 12 × 2 共 1.015987 s，依赖/隔离和 diff 检查通过。M4 六个原生观察包在本案独立制备（生成 auto、scalar、age-h0、age-component 与手写 auto、scalar），均 8.336～12.146 s。更新 `m4-generated-replay` 2.758 s，`prepare-generated scalar` 22.976 s 通过。
 
 ## 10. 待澄清事项
 
