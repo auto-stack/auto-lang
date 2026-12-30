@@ -65,6 +65,7 @@ def wire_layout(abc, *, unstarted=False):
             read(f"{field('I')}s")
     functions = []
     for _ in range(nfuncs):
+        sig_pos = cursor
         sig, nlen = read("IH")
         name = field(f"{nlen}s").decode()
         slots = [(cursor + 1, read("BI")[1]) for _ in range(field("I"))]
@@ -88,7 +89,7 @@ def wire_layout(abc, *, unstarted=False):
         term = read("BI")
         env = read(f"{field('B')}I") if field("B") == 1 else None
         functions.append(dict(name=name, sig=sig, slots=slots, ops=ops, term=term, env=env,
-                              entry_pos=entry_pos, term_pos=term_pos))
+                              sig_pos=sig_pos, entry_pos=entry_pos, term_pos=term_pos, end_pos=cursor))
 
     main = functions[entry]
     create, future, copy, wait = main["ops"][-4:]
@@ -334,6 +335,134 @@ def invalid_cases(r, abc, layout):
         r.check(f"data.{op}", data_family(instr), verdict="REJECT", code="abc.decode.opcode", edges=[])
 
 
+def ownership_cases(r, abc, layout):
+    """Mutate the two lowerings of the synchronous read before the scalar task."""
+    main, helper = layout["main"], layout["helper"]
+    ops = main["ops"]
+    require([op[0] for op in ops[:7]] == [1, 24, 11, 12, 5, 14, 2], "expected View/Call/BorrowEnd")
+    offsets = [op[1] for op in ops] + [main["term_pos"]]
+    code = [abc[left:right] for left, right in zip(offsets, offsets[1:])]
+    ret = abc[main["term_pos"]:main["term_pos"] + 5]
+    conflict = "abc.verify.scheduler-borrow"
+    escape = "abc.verify.scheduler-capture"
+    unbound = "abc.verify.scheduler-uninitialized"
+
+    def instr(op, *args):
+        return struct.pack("<B" + "I" * len(args), op, *args)
+
+    def block(lines, term=ret):
+        return struct.pack("<I", len(lines)) + b"".join(lines) + term
+
+    def replace_main(lines, module=abc):
+        return seal(module[:offsets[0] - 4] + block(lines) + module[main["term_pos"] + 5:-8])
+
+    def trial(name, module, reject=None):
+        if reject:
+            r.check(name, module, verdict="REJECT", code=reject, edges=[])
+        else:
+            r.check(name, module, value="i32:42")
+
+    drop, move = instr(15, 0), instr(11, 4, 0)
+    for name, at, action, error in [
+        ("drop-before-call", 4, drop, conflict),
+        ("drop-after-call", 5, drop, conflict),
+        ("drop-after-end", 6, drop, None),
+        ("move-before-call", 4, move, conflict),
+        ("move-after-end", 6, move, None),
+        ("const-overwrite", 4, instr(1, 0, 2), conflict),
+        ("materialize-overwrite", 4, instr(24, 0, 6), conflict),
+        ("clone-during-view", 4, instr(10, 4, 0), None),
+        ("self-move", 6, instr(11, 0, 0), conflict),
+        ("ended-read", 6, instr(19, 5, 6), unbound),
+    ]:
+        trial("view." + name, replace_main(code[:at] + [action] + code[at:]), error)
+
+    # Slot 3 initially contains a static view. Copying the local view to
+    # it must keep the root pinned independently of BorrowEnd on slot 6.
+    alias = code[:5] + [instr(2, 3, 6), code[5]]
+    for name, extra, error in [
+        ("copy-live", [drop], conflict),
+        ("copy-ended", [instr(14, 3), drop], None),
+        ("copy-rebound", [instr(10, 4, 0), instr(12, 3, 4), drop], None),
+        ("second-live", [instr(12, 6, 0), instr(14, 3), move], conflict),
+        ("move-overwrite", [instr(10, 4, 0), instr(11, 0, 4)], conflict),
+        ("clone-overwrite", [instr(10, 4, 0), instr(10, 0, 4)], conflict),
+    ]:
+        trial("view." + name, replace_main(alias + extra + code[6:]), error)
+
+    # Only the long, untaken branch may carry a live alias. The join has
+    # already been visited when that edge arrives. Both releases are legal.
+    cond = len(main["slots"])
+    prefix = bytearray(abc[:main["entry_pos"]])
+    struct.pack_into("<I", prefix, main["slots"][0][0] - 5, cond + 1)
+    prefix += struct.pack("<BIII", 2, 1, 0, 5)
+    compare = struct.pack("<BBIII", 3, 10, cond, 5, 5)
+    for complete in (False, True):
+        blocks = [
+            block(alias + [compare], instr(17, cond, 1, 2)),
+            block([instr(14, 3)], instr(16, 3)),
+            block([], instr(16, 4)),
+            block([drop] + code[6:]),
+            block([instr(14, 3)] if complete else [], instr(16, 3)),
+        ]
+        module = seal(prefix + b"".join(blocks) + abc[main["term_pos"] + 5:-8])
+        trial("view.both-ended" if complete else "view.partial-end", module, None if complete else conflict)
+
+    # Rebind the same length helper as a zero-argument closure with a
+    # borrowed StrView environment, as emitted by source lowering.
+    body = bytearray(abc[:-8])
+    struct.pack_into("<I", body, helper["sig_pos"], layout["task"]["sig"])
+    body[helper["slots"][0][0] - 1] = 1  # local, populated by EnvGet
+    first = helper["ops"][0][1]
+    env = struct.pack("<BBI", 1, 1, helper["slots"][0][1])
+    size = block([struct.pack("<BIH", 52, 0, 0), abc[first:helper["term_pos"]]],
+                 abc[helper["term_pos"]:helper["term_pos"] + 5])
+    body[first - 4:helper["end_pos"]] = size + env
+    borrowed = seal(body)
+    # Keep the synchronous temporary separate from the task producer.
+    # Rust's conservative closure pin applies to a slot for the whole frame.
+    tmp = len(main["slots"])
+
+    def with_temp(module):
+        pos = main["entry_pos"]
+        buf = bytearray(module[:pos])
+        struct.pack_into("<I", buf, main["slots"][0][0] - 5, tmp + 1)
+        return seal(buf + struct.pack("<BI", 2, main["slots"][7][1]) + module[pos:-8])
+
+    create = struct.pack("<BIBIBBI", 50, tmp, 0, ops[4][2][1], 1, 2, 0)
+    bind = instr(11, 7, tmp)
+    call = struct.pack("<BIIB", 51, 5, 7, 0)
+    start = code[:3] + [create]
+    for name, action, error in [
+        ("sync", [bind, call], None),
+        ("copy", [instr(2, 7, tmp), call], escape),
+        ("clone", [instr(10, 7, tmp), call], escape),
+        ("drop-owner", [bind, drop, call], conflict),
+        ("move-owner", [bind, move, call], conflict),
+        ("rebind-owner", [bind, instr(1, 0, 2), call], conflict),
+        ("view-owner", [bind, code[3], code[5], call], None),
+        ("uncalled", [bind, instr(1, 5, 0)], escape),
+        ("drop-uncalled", [bind, instr(15, 7), instr(1, 5, 0)], escape),
+        ("called-drop", [bind, call, instr(15, 7)], None),
+        ("called-move", [bind, call, instr(11, tmp, 7)], None),
+        ("called-copy", [bind, call, instr(2, tmp, 7)], escape),
+        ("called-clone", [bind, call, instr(10, tmp, 7)], escape),
+        ("called-drop-owner", [bind, call, instr(15, 7), drop], conflict),
+    ]:
+        trial("borrow." + name, with_temp(replace_main(start + action + code[6:], borrowed)), error)
+    trial("borrow.clone-after-wait", with_temp(replace_main(start + [bind, call] + code[6:] + [instr(10, tmp, 7)],
+                                                           borrowed)), escape)
+    for op, name in [(2, "copy"), (10, "clone"), (11, "move")]:
+        # Ordinary owned scalar closures still support all three transfers.
+        task = code[:8] + [instr(op, 7, 8), instr(84, 7, ops[8][2][1])] + code[9:]
+        trial("owned." + name, replace_main(task))
+        # Only Move can take the synchronous closure across a block edge.
+        blocks = [block(start, instr(16, 1)), block([instr(op, 7, tmp), call] + code[6:])]
+        module = seal(borrowed[:main["entry_pos"]] + struct.pack("<II", 0, 2) + b"".join(blocks)
+                      + borrowed[main["term_pos"] + 5:-8])
+        trial("borrow.cross-block-" + name, with_temp(module), None if op == 11 else escape)
+
+
 def product(r, src, abc, layout):
     start = perf_counter()
     first, receipt = r.cli("original", src, "i32:42")
@@ -433,6 +562,7 @@ def main():
     r = Replay(args)
     discovery = perf_counter() - start
     invalid_cases(r, abc, layout)
+    ownership_cases(r, abc, layout)
     positive_s = product(r, source, abc, layout)
     elapsed = perf_counter() - start
     summary = dict(abc=sha(abc), cli=sha(args.cli.read_bytes()), aav=r.hashes["aav"],
