@@ -1,0 +1,98 @@
+// Evaluate scalar UI expressions in the same instruction loop as decoded ABC.
+use app.abc_decode.fam_core
+use app.abc_decode.ty_i32
+use app.abc_decode.ty_bool
+use app.abc_decode.ty_fn
+use app.abc_decode.const_i32
+use app.abc_decode.const_bool
+use app.abc_decode.op_const
+use app.abc_decode.op_bin
+use app.abc_decode.op_un
+use app.abc_decode.term_return
+use app.exec.exec_module
+
+fn row4(table List<int>, a int, b int, c int, d int) int {
+    table.push(a)
+    table.push(b)
+    table.push(c)
+    table.push(d)
+    return 0
+}
+
+fn instruction(code List<int>, op int, dst int, lhs int, rhs int, sub int) int {
+    row4(code, op, dst, lhs, rhs)
+    row4(code, sub, 0, 0, 0)
+    return 0
+}
+
+// One parameterless function, one block. Load the operands into slots 0..n-1,
+// evaluate into slot n, then return that slot. Layout follows abc_decode.at.
+fn eval_scalar(lhs int, rhs int, unary bool, sub int) Str {
+    var n = 2
+    var ty = ty_i32()
+    var tag = const_i32()
+    if (unary) {
+        n = 1
+        ty = ty_bool()
+        tag = const_bool()
+    }
+    var meta = List<int>.new()
+    row4(meta, 0, fam_core(), 2, 1)
+    row4(meta, 0, 0, 2, n)
+    meta.push(0)
+    meta.push(1)
+    meta.push(-1)
+    var types = List<int>.new()
+    row4(types, ty, 0, 0, 0)
+    row4(types, ty_fn(), 0, 0, 0)
+    var funcs = List<int>.new()
+    row4(funcs, 1, 0, 0, 0)
+    row4(funcs, n + 1, 0, 0, 1)
+    var slots = List<int>.new()
+    var i = 0
+    for (i <= n) {
+        slots.push(2)
+        slots.push(0)
+        i = i + 1
+    }
+    var blocks = List<int>.new()
+    row4(blocks, 0, n + 1, term_return(), n)
+    row4(blocks, 0, 0, 0, 0)
+    var consts = List<int>.new()
+    var code = List<int>.new()
+    row4(consts, tag, lhs, 0, 0)
+    instruction(code, op_const(), 0, 0, 0, 0)
+    if (unary) {
+        instruction(code, op_un(), n, 0, 0, sub)
+    } else {
+        row4(consts, tag, rhs, 0, 0)
+        instruction(code, op_const(), 1, 1, 0, 0)
+        instruction(code, op_bin(), n, 0, 1, sub)
+    }
+    var pool = List<int>.new()
+    var aux = List<int>.new()
+    var status = List<int>.new()
+    let result = exec_module(meta, types, consts, pool, funcs, slots, blocks, code, aux, 0, n + 2, status)
+    if (status.len() != 4 || status.get(0) != 0 || status.get(1) != 0 || status.get(2) != n + 2 || status.get(3) != 0) {
+        return ""
+    }
+    if (unary) {
+        if (result == "bool:true" || result == "bool:false") { return result.slice(5, result.len()).clone() }
+        return ""
+    }
+    if (result.len() <= 4 || result.slice(0, 4).clone() != "i32:") { return "" }
+    return result.slice(4, result.len()).clone()
+}
+
+pub fn ui_calc(lhs int, op Str, rhs int) Str {
+    if (op == "+") { return eval_scalar(lhs, rhs, false, 1) }
+    if (op == "-") { return eval_scalar(lhs, rhs, false, 2) }
+    if (op == "*") { return eval_scalar(lhs, rhs, false, 3) }
+    return ""
+}
+
+pub fn ui_not(value bool) Str {
+    var bit = 0
+    if (value) { bit = 1 }
+    return eval_scalar(bit, 0, true, 2)
+}

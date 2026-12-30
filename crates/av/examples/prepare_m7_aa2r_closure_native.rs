@@ -33,6 +33,7 @@
 //! Usage:
 //!   cargo run --offline --locked -p ace-a2x-rust --example prepare_m7_aa2r_closure -- [OUT_DIR]
 //!   prepare_m7_aa2r_closure --hirs-only OUT_DIR  (portable input preparation, no native builds)
+//!   prepare_m7_aa2r_closure_native --aav-ui-hir OUT_DIR  (only the optional AAV UI entry)
 
 use ace_a2x_rust::lower_coll::lower_language_program;
 use ace_a2x_rust::{assemble_language_file_set, canonical_execution_config, SemanticView};
@@ -2034,6 +2035,80 @@ fn build_native_aac_reference(
     (out_bin, sha)
 }
 
+/// Keep the UI entry out of the default AAV and the four-tool recovery snapshot.
+/// This path needs only the local, generated AGE package frontend and AAV sources.
+fn prepare_aav_ui_hir(out_dir: &Path) {
+    let repo = repo_root();
+    let mut hashes = BTreeMap::new();
+    let mut files = Vec::new();
+    let lock_path = "tests/aac-syntax/fixtures/aace-frontend/profiles.locked.json";
+    let lock_bytes = fs::read(repo.join(lock_path)).expect("read frontend profile lock");
+    let lock: serde_json::Value = serde_json::from_slice(&lock_bytes).expect("parse profile lock");
+    let profile = lock["profiles"]
+        .as_array()
+        .expect("locked profiles")
+        .iter()
+        .find(|p| p["config"] == "age-package")
+        .expect("missing age-package profile");
+    assert_eq!(
+        profile["grammar_name"],
+        "auto-source/age-package+auto-ui-component"
+    );
+    let locked = profile["files"].as_array().expect("age-package files");
+    assert_eq!(locked.len(), AACE_FRONTEND_FILES.len());
+    hashes.insert(lock_path.to_string(), sha256_hex(&lock_bytes));
+
+    let mut add = |name: &str, rel: &str, expected: Option<&serde_json::Value>| {
+        let src = fs::read_to_string(repo.join(rel)).unwrap_or_else(|e| panic!("read {rel}: {e}"));
+        let hash = sha256_hex(src.as_bytes());
+        if let Some(record) = expected {
+            assert_eq!(record["bytes"], src.len(), "wrong size for {rel}");
+            assert_eq!(record["sha256"], hash, "wrong digest for {rel}");
+        }
+        hashes.insert(rel.to_string(), hash);
+        files.push((name.to_string(), src));
+    };
+    for &(name, rel) in AAV_SOURCES {
+        let source = if name == "main.at" {
+            "aav/driver/aav_ui_main.at"
+        } else {
+            rel
+        };
+        add(name, source, None);
+    }
+    for &name in AACE_FRONTEND_FILES {
+        let record = locked
+            .iter()
+            .find(|entry| entry["name"] == name)
+            .unwrap_or_else(|| panic!("missing locked age-package file {name}"));
+        let rel = format!("tests/aac-syntax/fixtures/aace-frontend/age-package/{name}");
+        add(name, &rel, Some(record));
+    }
+    add("paged.at", "aac/support/paged.at", None);
+    add(
+        "semantic_frontend.at",
+        "tests/aac-syntax/aace_generated_frontend.at",
+        None,
+    );
+    add("ui_eval.at", "aav/host/ui_eval.at", None);
+    add("ui_session.at", "aav/host/ui_session.at", None);
+
+    fs::create_dir(out_dir).expect("--aav-ui-hir needs a new directory in an existing parent");
+    let mut sources = String::new();
+    for (name, hash) in hashes {
+        writeln!(sources, "{hash}  {name}").unwrap();
+    }
+    fs::write(out_dir.join("sources.sha256"), sources).expect("write AAV UI input identities");
+    // Generated parser modules require the same source profile as the AAC closure.
+    let (checked, _) = compile_aac_checked(&files);
+    let hir = serialize_checked_hir_cli(&checked, "aav_ui_recovered");
+    let hirs = out_dir.join("hirs");
+    fs::create_dir(&hirs).expect("create AAV UI output directory");
+    let path = hirs.join("aav-ui-closure.hir");
+    fs::write(&path, hir).expect("write AAV UI checked HIR");
+    println!("READY_AAV_UI_HIR {}", path.display());
+}
+
 fn run_prepare(out_dir: PathBuf, hirs_only: bool) {
     let total_t0 = Instant::now();
     let repo = repo_root();
@@ -2944,9 +3019,10 @@ fn main() {
         return;
     }
     let hirs_only = args.first().is_some_and(|s| s == "--hirs-only");
+    let aav_ui = args.first().is_some_and(|s| s == "--aav-ui-hir");
     assert!(
-        cfg!(target_os = "linux") || hirs_only,
-        "use --hirs-only OUT_DIR on this host"
+        cfg!(target_os = "linux") || hirs_only || aav_ui,
+        "use --hirs-only OUT_DIR or --aav-ui-hir OUT_DIR on this host"
     );
     for (source, compiled) in [
         (
@@ -2963,8 +3039,8 @@ fn main() {
             "stale M7 AA2R preparation input {source}"
         );
     }
-    let out_dir = if hirs_only {
-        assert_eq!(args.len(), 2, "usage: --hirs-only OUT_DIR");
+    let out_dir = if hirs_only || aav_ui {
+        assert_eq!(args.len(), 2, "usage: {} OUT_DIR", args[0]);
         PathBuf::from(&args[1])
     } else if args.len() >= 2 && args[0] == "--out" {
         PathBuf::from(&args[1])
@@ -2978,7 +3054,13 @@ fn main() {
     let handle = std::thread::Builder::new()
         .name("prepare-m7-aa2r-closure".into())
         .stack_size(64 * 1024 * 1024)
-        .spawn(move || run_prepare(out_dir, hirs_only))
+        .spawn(move || {
+            if aav_ui {
+                prepare_aav_ui_hir(&out_dir);
+            } else {
+                run_prepare(out_dir, hirs_only);
+            }
+        })
         .expect("spawn prep thread");
     handle.join().expect("prepare_m7_aa2r_closure panicked");
 }

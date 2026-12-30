@@ -5,9 +5,9 @@ feature_name: aace-hello
 author: [Codex]
 created_at: 2026-12-30
 updated_at: 2026-12-30
-plan_revision: 1
-current_step: 3
-total_steps: 3
+plan_revision: 2
+current_step: 6
+total_steps: 6
 depends_on: []
 supersedes_spec_components: []
 new_spec_components: []
@@ -19,10 +19,10 @@ touched_goals: []
 按用户更正，把首个样本从 Calc 前移到 Hello，先验证 AV。仅 Windows x64 本地试点，不上传、不并入主线、不动 Cranelift。Spark 统一取号前使用本地标识。
 
 ## 1. 目标
-区分普通 run、UI 声明投影与真实 AAV 执行，保留 AAC 诊断、ABC 及运行收据。
+直接把原始 001 和 002 的 `app.at` 传给 AAV，移除临时程序投影。先验 Hello，随后在 Counter 窗口验证点击、事件、状态和重绘，最后分别记录 AAC 构建与 AA2R 发射的最早结果。
 
 ## 2. 架构方案
-语言仓提供基于 M7 生成式语法程序的原文 AST、显式 SDK 调用和执行核对。UI 仓从语法树提取受限视图并生成临时 Auto 入口。AAC 编译，AAV 执行返回视图数据，Rust 窗口只消费数据。保留直接运行原文件的结果，适配入口单独说明。
+r2 使用显式构建的 `aav-ui.exe`。生成式 AGE 前端读取原文件。AAV 持有模型、计算文本并执行内联及具名事件。窗口桥接器将固定视图与求值结果组合，AutoUI 负责原生绘制和回传输入。启动过程中不生成 Auto 源文件。r1 的投影记录仅作历史参照。
 
 ## 3. 技术栈
 Windows x64，M7 profile-age-package，M8 Windows SDK，Python 3，Auto，AutoUI/Iced。工作树分支 fix-aace-hello。证据放在 D:/autostack/plan-artifacts/fix-aace-hello。
@@ -31,30 +31,39 @@ Windows x64，M7 profile-age-package，M8 Windows SDK，Python 3，Auto，AutoUI
 [Design 78](../design/78-v06-aace-and-product-architecture.md#desktop-parity)与[双轨路线](../design/strategy/v06-m9-m13-delivery-roadmap.md#desktop-parity)。基线 66b953f4c6。原 m8-aace-cli 的 run 入口需要普通程序入口。aac/hir/core_hir.at 的事件程序入口不负责返回视图。 两仓为同组专树。M8.5 SDK 和 M7 前端离线只读复用。
 
 ## 5. 详细设计
-新增 scripts/aace_ui.py，校验语法程序清单、诊断、字节范围与树结构。只在唯一输出目录中制备临时工程，核实现、工具、对象摘要、执行步数与分配余额。
+`scripts/build_aav_ui.py` 调用 `--aav-ui-hir` 制备带受锁定 AGE 前端的 VM。`aav/driver/aav_ui_main.at` 提供一次性求值和 `--live` 会话。`aav/host/ui_session.at` 在内存词法缓冲区按等长引号处理反引号，保留原始 UTF-8 源跨度并解释简单字段插值。每次事件先复制一份模型，整组赋值和文本求值通过后再提交。`ui_eval.at` 构造内存指令交给 `exec_module` 做整数运算与逻辑非。该子集不具备通用类型检查、完整 ABC 降低、包依赖解析或动态视图结构。
 
 ### 规范增量
-本次为显式实验入口，不改变产品默认、发行规范或已签收的 SDK。更新相应路线的前置样本及证据边界。
+本次仅更新显式实验入口，保留默认 SDK 和发行规范。
 
 ## 6. 测试设计
 - V-01 用原始文件逐个直跑，另以普通字符串程序做阳性对照，定位最早诊断。
 - V-02 用两个最小示例和完整 001 原文验生成树、执行值、身份、可见标题、首图及关闭。中文函数和替换文本区分硬编码输出。
 - V-03 语法错误、类型错误、缺件、未知控件或事件不得显示旧结果。确认原文摘要未变。每项独立测时。
+- V-04 原文件直入会话，检查输出无临时 `.at`，测试文字函数、中文、插值和异常输入。
+- V-05 检查 Windows 窗口 PID、事件序列、模型、标题像素变化及重复状态，另测乱序、失败回滚和 1,000 次无窗递增。
+- V-06 用相同文件及独立缓存执行 `--ace-impl=auto` 的 build、emit-rust 与普通 run。补测主题依赖和整数阳性对照。
 
 ## 7. 验收标准
 - AC-01 完成 V-01 并保留原始失败，区分 UI 入口与普通 run。
 - AC-02 V-02 取得真实 AAV 执行结果，旧实现调用数为零，无网页或 RACE 计算。
 - AC-03 V-03 按层拒绝，给出可复建步骤、未验项和下一阶段。
+- AC-04 两个示例可经 UI 专用 AAV 直接读取，源文件摘要不变，原入口投影已移除。
+- AC-05 真实点击和键绑定共 12 次，窗口显示与模型一致。无效事件不可污染后续成功结果。
+- AC-06 逐路记录首个诊断、正对照和下一步。此项只验可运行性，编译失败保留为未打通。
 
 ## 8. 执行步骤
 - [x] T-01 本仓 work 核对 SDK、样例和原始入口，对应 AC-01。
 - [x] T-02 本仓 work 在 T-01 后实现 §5，双仓联跑 V-02，对应 AC-02。
 - [x] T-03 本仓 work 在 T-02 后做 V-03 和文档交接，对应 AC-03。复审与合入另行安排。
+- [x] T-04 扩展 AAV 和 AutoUI 的直接运行路径，执行 V-04。
+- [x] T-05 在 T-04 后执行 V-05，关联 13 帧证据。
+- [x] T-06 在窗口验证后执行 V-06，回写路线和本机报告。
 
 ## 9. 复审记录
 stage: new · LOCAL-LANG-AACE-HELLO r1 · outcome: pass · next: work。用户已授权本地验证。
 
-### 2026-12-30 · 本地验证
+### 2026-12-30 · r1 历史验证
 
 实现与证据分别见 auto-lang `6800dee85a`、auto-ui `1a22eec26` 和事件用例 `5103775b8`。两仓使用分支 `fix-aace-hello`，配套 auto-parser `ec94e23`、auto-web `f5ea253`、auto-down `ec81459`。均为本地提交或只读依赖。
 
@@ -69,6 +78,16 @@ stage: new · LOCAL-LANG-AACE-HELLO r1 · outcome: pass · next: work。用户�
 stage: work · outcome: pass · next: review。仅本地试点验收，未做独立复审、合入或发布。
 
 本仓命令为 `python -B scripts/test_aace_ui.py -v`。两项测试通过。共享入口见 [aace_ui.py](../../scripts/aace_ui.py)。
+
+### 2026-12-30 · r2 原文会话和真窗
+
+- V-04 通过。语言侧 3 项报告测试、跨仓 16 项集成测试通过。包括中文函数、带条件的整数参数函数和原有独立 SDK 事件回归。测试树与主工作区两个 demo 的原始文件摘要一致。
+- V-05 通过。同一个窗口和 AAV 会话完成 9 次鼠标点击和 3 次窗口按键。计数为 0、1、2、1、0、−1、0、−1、0，随后切换 Solarized 和 Auto 的明暗模式。文本区域像素随状态变化，相同状态复现。另一个独立会话连续递增 1,000 次均核对通过。
+- V-06 已查明两路都未打通。001 的主题导入报 `source.module-missing`，额外提供官方主题源码后在 `pub theme` 处报语法错误。002 的 `widget` 附近报 `source.syntax`。最小无主题 Hello 报 `hir.unsupported`。两路整数对照均生成且运行了本地 PE。默认 M8 run 也未接入此次独立入口。
+
+[本机复现与证据](D:/autostack/plan-artifacts/fix-aace-hello/direct/验证报告.md) · [窗口轨迹](D:/autostack/plan-artifacts/fix-aace-hello/direct/counter/clicks.json) · [原生首败](D:/autostack/plan-artifacts/fix-aace-hello/direct/native/)。
+
+stage: work · revision: 2 · next: review。未合入、未上传，未更改 Cranelift。
 
 ## 10. 待澄清事项
 正式取号、跨平台及纳入默认入口后置。Hello 的 AV 结果不用于认定 Calc、通用 UI 或 Release 性能已通过。
