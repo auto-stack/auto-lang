@@ -13,7 +13,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-ac/aac-complete-semantics, auto-ac/aac-mir-lowering]
-current_step: 1
+current_step: 4
 total_steps: 7
 ---
 
@@ -98,9 +98,9 @@ cargo test --offline --locked -p ace-aac-gen1-conformance --features spark-integ
 r1 获确认后从含 1532 的最新 `master` 建 `~/autostack/.wt/lang-1535/auto-lang`、`plan-1535-dev`。登记 §6 的 P 和依赖，主检出只做簿记。各步按 §6 同号用例执行，在 §9 记实。
 
 - [x] T-01 work · 核基线、依赖和 SDK，建 §6 驱动，复现 V-01～04、06 旧结果，锁原文和预期，AC-01～03。
-- [ ] T-02 work · 接 T-01，在 binding.at、typecheck.at、resources.at 和 core_hir.at 落实整次调用检查和写权限，核 V-01、02、06，AC-01。
-- [ ] T-03 work · 接 T-02，在 lower_base.at、verify_base.at 补代次、清理和拒绝定位，核 V-03、04、06，AC-02。
-- [ ] T-04 work · 接 T-02、03，在 semantic_driver.at 两路接入并交出 §5 的捕获入口，核 V-01～05，AC-01～03。
+- [x] T-02 work · 接 T-01，在 binding.at、typecheck.at、resources.at 和 core_hir.at 落实整次调用检查和写权限，核 V-01、02、06，AC-01。
+- [x] T-03 work · 接 T-02，在 lower_base.at、verify_base.at 补代次、清理和拒绝定位，核 V-03、04、06，AC-02。
+- [x] T-04 work · 接 T-02、03，在 semantic_driver.at 两路接入并交出 §5 的捕获入口，核 V-01～05，AC-01～03。
 - [ ] T-05 work · 接 T-04，重建候选跑 §6，提交用例与实现，记录交件和剩余边界，AC-01～03。
 - [ ] T-06 review · 接 T-05，停写独审冻结提交及证据，问题回原树修复再审，AC-04。
 - [ ] T-07 merge · 接 T-06，按 AC-05 复验、合回、更新规范和路线，归档后核对清理实况并结清。
@@ -118,6 +118,11 @@ r1 获确认后从含 1532 的最新 `master` 建 `~/autostack/.wt/lang-1535/aut
 **T-02～04 在途。** `679ea290c1`、`2bf1f977dd`、`95352724fb`、`4fcb3d827c`、`0d45a1f994` 分阶段核形参绑定、资源事务和转移。原生桥拒绝首次 MIR CLONE，转为 HIR 按字段复制，需要拥有值时保住原读取槽。it03 临时 SDK 39 条重放 5.399 s，另跑原生 9 条 0.658 s，均退出 0。混合 mut 改写后，原始 213..222 被误报为 255..264，须按原文重映。
 
 - 固定组首次正式制备 `prepare_m7_c1_three_gen --out "$P/m7-c1"`（专树 Parser 按其收据要求 detached `58dfaa8437`，与 `ec94e23571` 的生成器目录同字节）216.140 s 退出 1。release Gen1 已制备 94.83 s，Gen2 Compiler 子进程 83.433 s 输出 trap:ListIndex，无报告。两轮临时诊断均使用本案独立副本与同一 s-project，首轮 get/set/borrow（编译 62.927 s，执行 94.945 s）同样 trap，次轮编译 63.262 s，执行 80.012 s 定位至生成解析器 p_child_push 经 paged_push2 触及 List.push 上限，工具退出 0 不计通过。原输出保留，本轮不签发认证。
+
+**T-02～04 候选 `61ad4ccc4e7204533f39162fcae941448f565e7c`。** Gen1 单文件 1 步刻意耗尽以分辨语法阶段与资源阶段。8 个文件只有改过的 desugar_source.at（429632 B，18.5527 s）触发分页越界，原版 423001 B 18.6324 s 能进入语义拒绝。`1d93918fc0` 把新增多可变实参的检查和成组写回放回 resources.at，沿用既有改写辅助函数，未改 Parser、原判据和容量。现 423029 B 18.5834 s、resources.at 0.5529 s、semantic_driver.at 2.075 s 均正常进入预期的 resource.semantic。多参写回限直接、无返回值、可复制记录的语句调用。含资源或复杂控制流不能据此放行。异步所有者 1536 从 `before_resource_rewrite` 取得原始绑定。
+
+- 双路径共用检查，先核整组绑定冲突、读取和转移再写回。需要拥有普通记录时按字段复制。解码前独立核 MIR 的已初始化槽，读取错误映回原表达式。专树冷制备 it04/debug 36.539 s，SDK 构建/校验 0.551/0.109 s，清单 SHA-256 `fb51fe5411b92f74afdc065e82cd22ffe9e571fd1846eab7696312b6e76e60b3`，AAC `e9e5d131c6ef2ac85428d3cf7582c3dc3d8775b15833b90ac45721bd67030905`。三代制备中的 Gen1 宿主 release 是含 PT_INTERP 和 PT_DYNAMIC 的种子，尝试打包已被校验器拒绝，未用于 SDK 验收。
+- V-01～06 · §6 驱动 `--baseline` 12 × 2 次复现旧行为（1.284 s），it04-replay1 46/46（18 合、28 拒）加 controls，6.774936 s，总 6.841861 s，单项最长 2.690588 s。check 合/拒 18/28、run 22/30、build 拒 28，RACE 与 project.rs 均为 0。仅合法运行有 ABC，AAV 零存活。60 个直读报告，原先 255..264、443..452 映回 213..222、269..278，后者位于模块 1。MIR 独立负例拒于 72..73，事务 -231/-116/-116/-13 均保持原状并能重试。另 `--native` 9/9 共 0.730 s，其中 7 例 CLI、2 例在同一 ABC 上用 B4 具名能力桥，后者不计作 CLI build 通过。模块依赖与 M8 隔离 3.099 s、CRLF 感知的 diff 检查通过。
 
 ## 10. 待澄清事项
 
