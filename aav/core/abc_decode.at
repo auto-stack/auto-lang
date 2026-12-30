@@ -54,6 +54,9 @@ pub fn err_sidecar_trailing() int { return 32 }
 
 pub fn err_sched_operand() int { return 33 }
 pub fn err_sched_capture() int { return 34 }
+pub fn err_sched_uninitialized() int { return 35 }
+pub fn err_sched_signature() int { return 36 }
+pub fn err_entry_missing() int { return 37 }
 
 pub fn reject_code_str(code int) Str {
     if (code == 1) { return "av.resource.input-size" }
@@ -90,6 +93,9 @@ pub fn reject_code_str(code int) Str {
     if (code == 32) { return "abc.decode.sidecar-trailing-bytes" }
     if (code == 33) { return "abc.verify.scheduler-operand" }
     if (code == 34) { return "abc.verify.scheduler-capture" }
+    if (code == 35) { return "abc.verify.scheduler-uninitialized" }
+    if (code == 36) { return "abc.verify.scheduler-signature" }
+    if (code == 37) { return "abc.verify.entry-missing" }
     return "abc.decode.unknown"
 }
 
@@ -542,16 +548,16 @@ pub fn decode_abc_bytes(
     aux List<int>
 ) int {
     // AGE and strict CT continue to reject scheduler opcodes during decode.
-    return decode_for_lane(bytes, meta, types, consts, str_pool, funcs, slots, blocks, instrs, aux, false)
+    return decode_for_lane(bytes, meta, types, consts, str_pool, funcs, slots, blocks, instrs, aux, false, "")
 }
 
 pub fn decode_for_lane(
     bytes List<int>, meta List<int>, types List<int>, consts List<int>,
     str_pool List<int>, funcs List<int>, slots List<int>, blocks List<int>,
-    instrs List<int>, aux List<int>, allow_sched bool
+    instrs List<int>, aux List<int>, allow_sched bool, entry_name Str
 ) int {
     var envs = List<int>.new()
-    var scheduled = false
+    var scheduled = List<int>.new()
     var mk = 0
     for (mk < 11) {
         meta.push(0)
@@ -1004,6 +1010,7 @@ pub fn decode_for_lane(
             si = si + 1
         }
 
+        var uses_sched = false
         let fn_entry_blk = read_u32_idx(bytes, cur)
         let n_blocks = read_u32_idx(bytes, cur)
         fn_probe = fn_probe + n_blocks
@@ -1023,7 +1030,7 @@ pub fn decode_for_lane(
                 if (!cur_ok(cur)) { break }
                 if (op == op_sched_future() || op == op_sched_sleep() || op == op_sched_await()) {
                     if (!allow_sched || !allows_closures(fam)) { return set_meta_err(meta, err_opcode()) }
-                    scheduled = true
+                    uses_sched = true
                 }
                 let rc = decode_one_instr(bytes, cur, fam, arrays_gen, elem_view_owned, elem_view_coll, has_host_section, op, instrs, aux)
                 if (rc != 0) { return set_meta_err(meta, rc) }
@@ -1090,6 +1097,7 @@ pub fn decode_for_lane(
         if (fam == fam_closures()) {
             envs.push(read_env_decl(bytes, cur, aux))
         }
+        if (uses_sched) { scheduled.push(fi) }
         funcs.push(sig)
         funcs.push(name_off)
         funcs.push(nlen)
@@ -1146,8 +1154,16 @@ pub fn decode_for_lane(
     if (vrc != 0) {
         return set_meta_err(meta, vrc)
     }
-    if (scheduled) {
-        let src = validate_tasks(types, funcs, slots, blocks, instrs, aux, envs)
+    // A named execution root also has no caller to bind parameters or an
+    // environment. Resolve it here, while the closure layouts are available.
+    var selected = entry_fn
+    if (entry_name.len() > 0 && entry_name != "-") {
+        selected = find_func_by_name(meta, funcs, str_pool, entry_name)
+        if (selected < 0) { return set_meta_err(meta, err_entry_missing()) }
+        meta.set(5, selected)
+    }
+    if (scheduled.len() > 0) {
+        let src = validate_tasks(entry_fn, selected, scheduled, types, consts, funcs, slots, blocks, instrs, aux, envs)
         if (src != 0) { return set_meta_err(meta, src) }
     }
     return 0
@@ -1789,7 +1805,7 @@ fn validate_one_instr(
 // captures. Do not infer that a raw integer names a Future. Track the local
 // producer through slot transfers, conservatively rejecting unknown joins.
 fn task_closure(
-    producer int, slot_off int, types List<int>, funcs List<int>,
+    producer int, slot_off int, live List<int>, types List<int>, funcs List<int>,
     slots List<int>, instrs List<int>, aux List<int>, envs List<int>
 ) int {
     if (producer < 0 || instrs.get(producer) != op_create_closure()) { return err_sched_operand() }
@@ -1811,81 +1827,418 @@ fn task_closure(
     for (i < count) {
         let kind = aux.get(offset + i * 2)
         let src = aux.get(offset + i * 2 + 1)
-        // In particular, never transfer a synchronous borrow into a task.
-        if (kind != 0 && kind != 1) { return err_sched_capture() }
+        // A synchronous helper may bind an owned Str as a StrView. Its
+        // producer must never be promoted to a deferred task below.
+        if (kind != 0 && kind != 1 && kind != 2) { return err_sched_capture() }
         let ty = slots.get((slot_off + src) * 2 + 1)
-        if (aux.get(decl + 1 + i) != ty || types.get(ty * 4) != ty_i32()) { return err_sched_capture() }
+        let field = aux.get(decl + 1 + i)
+        if (kind == 2) {
+            if (types.get(ty * 4) != ty_str() || field >= types.len() / 4 || types.get(field * 4) != ty_strview()) {
+                return err_sched_capture()
+            }
+        } else {
+            if (field != ty || types.get(ty * 4) != ty_i32()) { return err_sched_capture() }
+        }
+        let read = task_read(live, src)
+        if (read != 0) { return read }
+        // A normal closure move clears the source. Record which producer
+        // moved it: an actual scheduled i32 move instead leaves typed zero.
+        if (kind == 0) { live.set(src, -3 - producer) }
         i = i + 1
     }
     return 0
 }
 
-fn validate_tasks(
-    types List<int>, funcs List<int>, slots List<int>, blocks List<int>,
+// Slot facts: -1 = no definition, -2 = a checked ordinary value,
+// -3 - producer = a pending closure move, nonnegative = the producer
+// of a local closure or Future. Only the latter can authorize an await.
+fn task_read(live List<int>, slot int) int {
+    let fact = live.get(slot)
+    if (fact == -1 || fact < -2) { return err_sched_uninitialized() }
+    if (fact != -2) { return err_sched_operand() }
+    return 0
+}
+
+fn task_signature(
+    fi int, root bool, types List<int>, funcs List<int>, slots List<int>,
+    aux List<int>, envs List<int>
+) int {
+    let base = fi * 8
+    let sig = funcs.get(base) * 4
+    let np = types.get(sig + 1)
+    let result = types.get(sig + 2)
+    if (types.get(sig) != ty_fn() || result >= types.len() / 4) { return err_sched_signature() }
+    let decl = envs.get(fi)
+    if (root && (np != 0 || (decl >= 0 && aux.get(decl) != 0))) { return err_sched_signature() }
+    let off = funcs.get(base + 3)
+    let count = funcs.get(base + 4)
+    var si = 0
+    var pi = 0
+    for (si < count) {
+        let pos = (off + si) * 2
+        if (slots.get(pos) == 0) {
+            if (pi >= np || slots.get(pos + 1) != aux.get(types.get(sig + 3) + pi)) {
+                return err_sched_signature()
+            }
+            pi = pi + 1
+        }
+        si = si + 1
+    }
+    if (pi != np) { return err_sched_signature() }
+    return 0
+}
+
+// Direct synchronous producers (e.g. a length helper) must receive actual
+// arguments and return a checked value. Every such callee is verified below.
+fn task_call(
+    ix int, tags List<int>, live List<int>, types List<int>, funcs List<int>,
     instrs List<int>, aux List<int>, envs List<int>
 ) int {
+    if (instrs.get(ix + 3) != 0) { return err_callee_kind() }
+    let dst = instrs.get(ix + 1)
+    let callee = instrs.get(ix + 2)
+    let count = instrs.get(ix + 4)
+    let decl = envs.get(callee)
+    if (decl >= 0 && aux.get(decl) != 0) { return err_sched_signature() }
+    let sig = funcs.get(callee * 8) * 4
+    if (types.get(sig + 1) != count) { return err_sched_signature() }
+    let result = types.get(types.get(sig + 2) * 4)
+    if (tags.get(dst) != result || result == ty_closure()) { return err_sched_operand() }
+    var j = 0
+    for (j < count) {
+        let src = aux.get(instrs.get(ix + 5) + j)
+        let want = types.get(aux.get(types.get(sig + 3) + j) * 4)
+        if (tags.get(src) != want || want == ty_closure()) { return err_sched_operand() }
+        let rc = task_read(live, src)
+        if (rc != 0) { return rc }
+        if (want == ty_str()) { live.set(src, -1) }
+        j = j + 1
+    }
+    live.set(dst, -2)
+    return 0
+}
+
+fn task_binary(
+    sub int, dst int, lhs int, rhs int, tags List<int>, live List<int>
+) int {
+    let input = tags.get(lhs)
+    if (sub > 11 || input != tags.get(rhs)) { return err_sched_operand() }
+    if (input != ty_i32() && !(input == ty_bool() && sub >= 10)) { return err_sched_operand() }
+    var output = ty_i32()
+    if (sub >= 6) { output = ty_bool() }
+    if (tags.get(dst) != output) { return err_sched_operand() }
+    let left = task_read(live, lhs)
+    if (left != 0) { return left }
+    let right = task_read(live, rhs)
+    if (right != 0) { return right }
+    live.set(dst, -2)
+    return 0
+}
+
+// All reads precede the destination update, including when slots alias.
+// Unsupported producers do not establish facts in this scalar task lane.
+fn task_step(
+    ix int, fi int, tags List<int>, live List<int>, types List<int>,
+    consts List<int>, funcs List<int>, slots List<int>, instrs List<int>,
+    aux List<int>, envs List<int>, budget List<int>
+) int {
+    let op = instrs.get(ix)
+    let a = instrs.get(ix + 1)
+    let b = instrs.get(ix + 2)
+    let c = instrs.get(ix + 3)
+    let d = instrs.get(ix + 4)
+    if (op == op_trace()) { return 0 }
+    if (op == op_call()) { return task_call(ix, tags, live, types, funcs, instrs, aux, envs) }
+    if (op == op_bin()) { return task_binary(d, a, b, c, tags, live) }
+    if (op == op_create_closure()) {
+        let rc = task_closure(ix, funcs.get(fi * 8 + 3), live, types, funcs, slots, instrs, aux, envs)
+        if (rc != 0) { return rc }
+        live.set(a, ix)
+        return 0
+    }
+    if (op == op_call_closure()) {
+        let src = live.get(b)
+        if (src < 0 || instrs.get(src) != op_create_closure() || c != 0 || tags.get(a) != ty_i32()) {
+            return err_sched_operand()
+        }
+        live.set(a, -2)
+        return 0
+    }
+    if (op == op_sched_future() || op == op_sched_await()) {
+        if (tags.get(b) != ty_i32()) { return err_sched_operand() }
+        let src = live.get(a)
+        if (src < 0) { return err_sched_operand() }
+        if (op == op_sched_future()) {
+            if (tags.get(a) != ty_closure() || instrs.get(src) != op_create_closure()) { return err_sched_operand() }
+            var j = 0
+            for (j < instrs.get(src + 4)) {
+                let pos = instrs.get(src + 5) + j * 2
+                if (aux.get(pos) == 2) { return err_sched_capture() }
+                let moved = aux.get(pos + 1)
+                if (live.get(moved) == -3 - src) { live.set(moved, -2) }
+                j = j + 1
+            }
+            // Only a closure actually bound to a Future uses the task move
+            // convention at runtime. This bit never comes from the wire.
+            instrs.set(src + 6, 1)
+            live.set(b, ix)
+        } else {
+            if (tags.get(a) != ty_i32() || instrs.get(src) != op_sched_future()) { return err_sched_operand() }
+            // Taking a result consumes the right to await on every alias.
+            // The underlying i32 slots are still initialized after the take.
+            budget.set(0, budget.get(0) - live.len())
+            if (budget.get(0) < 0) { return err_table_entries() }
+            var k = 0
+            for (k < live.len()) {
+                if (live.get(k) == src) { live.set(k, -2) }
+                k = k + 1
+            }
+            live.set(b, -2)
+        }
+        return 0
+    }
+    if (op == op_sched_sleep()) {
+        if (tags.get(a) != ty_i32()) { return err_sched_operand() }
+        return task_read(live, a)
+    }
+    if (op == op_env_get()) {
+        let decl = envs.get(fi)
+        if (decl < 0 || b >= aux.get(decl)) { return err_sched_capture() }
+        let ty = slots.get((funcs.get(fi * 8 + 3) + a) * 2 + 1)
+        if (aux.get(decl + 1 + b) != ty) { return err_sched_capture() }
+        live.set(a, -2)
+        return 0
+    }
+    if (op == op_const()) {
+        let kind = consts.get(b * 4)
+        let tag = tags.get(a)
+        let scalar = (kind == const_i32() && tag == ty_i32()) || (kind == const_bool() && tag == ty_bool())
+        let text = kind == const_str() && (tag == ty_strview() || tag == ty_str())
+        if (!scalar && !text) { return err_sched_operand() }
+        live.set(a, -2)
+        return 0
+    }
+    if (op == op_borrow_end() || op == op_drop()) {
+        if (op == op_borrow_end() && tags.get(a) != ty_strview()) { return err_sched_operand() }
+        if (op == op_drop() && tags.get(a) != ty_str() && tags.get(a) != ty_closure()) { return err_sched_operand() }
+        if (live.get(a) == -1) { return err_sched_uninitialized() }
+        live.set(a, -1)
+        return 0
+    }
+    if (op == op_copy() || op == op_move() || op == op_clone()) {
+        let tag = tags.get(a)
+        if (tag != tags.get(b)) { return err_sched_operand() }
+        if (tag == ty_closure()) {
+            let off = funcs.get(fi * 8 + 3)
+            let dst_ty = slots.get((off + a) * 2 + 1) * 4
+            let src_ty = slots.get((off + b) * 2 + 1) * 4
+            if (types.get(dst_ty + 1) != 0 || types.get(dst_ty + 2) != types.get(src_ty + 2)) { return err_sched_operand() }
+        }
+        if (tag == ty_str() && op == op_copy()) { return err_sched_operand() }
+        if (op != op_copy() && tag != ty_str() && tag != ty_closure()) { return err_sched_operand() }
+        let fact = live.get(b)
+        if (fact == -1 || fact < -2) { return err_sched_uninitialized() }
+        if (op == op_move()) { live.set(b, -1) }
+        live.set(a, fact)
+        return 0
+    }
+    if (op == op_view() || op == op_str_len() || op == op_str_len_bytes() || op == op_str_to_owned() || op == op_un()) {
+        var input = ty_strview()
+        var output = ty_i32()
+        if (op == op_view()) {
+            input = ty_str()
+            output = ty_strview()
+        }
+        if (op == op_str_to_owned()) { output = ty_str() }
+        if (op == op_un()) {
+            if (d > 2) { return err_sched_operand() }
+            input = ty_i32()
+            if (d == 2) { input = ty_bool() }
+            output = input
+        }
+        if (tags.get(a) != output || tags.get(b) != input) { return err_sched_operand() }
+        let read = task_read(live, b)
+        if (read != 0) { return read }
+        live.set(a, -2)
+        return 0
+    }
+    return err_sched_operand()
+}
+
+// State 0 = unseen, 1 = queued, 2 = processed. Initially a block inherits
+// its first incoming edge. Later edges may only remove facts. Requeue on
+// change, so a late predecessor or loop backedge cannot hide an invalid read.
+fn task_join(
+    target int, live List<int>, inputs List<int>, state List<int>, queue List<int>
+) int {
+    let off = target * live.len()
+    let first = state.get(target) == 0
+    var changed = first
+    var i = 0
+    for (i < live.len()) {
+        let prior = inputs.get(off + i)
+        if (first) {
+            inputs.set(off + i, live.get(i))
+        } else {
+            if (prior != -1 && prior != live.get(i)) {
+                inputs.set(off + i, -1)
+                changed = true
+            }
+        }
+        i = i + 1
+    }
+    if (changed && state.get(target) != 1) {
+        state.set(target, 1)
+        queue.push(target)
+    }
+    return 0
+}
+
+fn task_function(
+    fi int, types List<int>, consts List<int>, funcs List<int>, slots List<int>,
+    blocks List<int>, instrs List<int>, aux List<int>, envs List<int>, budget List<int>
+) int {
+    let base = fi * 8
+    let result = types.get(types.get(funcs.get(base) * 4 + 2) * 4)
+    let off = funcs.get(base + 3)
+    let width = funcs.get(base + 4)
+    let entry = funcs.get(base + 5)
+    let first = funcs.get(base + 6)
+    let count = funcs.get(base + 7)
+    // Bound the block/slot product before allocating the flat state matrix.
+    if (count.to(i64) * width.to(i64) > budget.get(0).to(i64)) { return err_table_entries() }
+    var tags = List<int>.new()
+    var live = List<int>.new()
+    var inputs = List<int>.new()
+    var state = List<int>.new()
+    var queue = List<int>.new()
+    var si = 0
+    for (si < width) {
+        let pos = (off + si) * 2
+        let tag = types.get(slots.get(pos + 1) * 4)
+        tags.push(tag)
+        var fact = -1
+        if (slots.get(pos) == 0) {
+            if (tag != ty_i32() && tag != ty_bool() && tag != ty_str() && tag != ty_strview()) { return err_sched_signature() }
+            fact = -2
+        }
+        live.push(fact)
+        si = si + 1
+    }
+    for (inputs.len() < width * count) { inputs.push(-1) }
+    for (state.len() < count) { state.push(0) }
+    task_join(entry, live, inputs, state, queue)
+    var head = 0
+    var unseen = 0
+    for (head < queue.len() || unseen < count) {
+        // Also validate disconnected blocks, without borrowing definitions
+        // from the preceding wire block or poisoning reachable predecessors.
+        var disconnected = false
+        if (head == queue.len()) {
+            for (unseen < count && state.get(unseen) != 0) { unseen = unseen + 1 }
+            if (unseen == count) { break }
+            disconnected = true
+            queue.push(unseen)
+            unseen = unseen + 1
+        }
+        let bi = queue.get(head)
+        head = head + 1
+        state.set(bi, 2)
+        let bb = (first + bi) * 8
+        let n = blocks.get(bb + 1)
+        budget.set(0, budget.get(0) - width - n - 1)
+        if (budget.get(0) < 0) { return err_table_entries() }
+        var i = 0
+        for (i < width) {
+            var fact = inputs.get(bi * width + i)
+            if (disconnected && slots.get((off + i) * 2) == 0) { fact = -2 }
+            live.set(i, fact)
+            i = i + 1
+        }
+        var ix = blocks.get(bb) * 8
+        let end = ix + n * 8
+        for (ix < end) {
+            let rc = task_step(ix, fi, tags, live, types, consts, funcs, slots, instrs, aux, envs, budget)
+            if (rc != 0) { return rc }
+            ix = ix + 8
+        }
+        let term = blocks.get(bb + 2)
+        let a = blocks.get(bb + 3)
+        if (term == term_return() || term == term_branch()) {
+            var want = result
+            if (term == term_branch()) { want = ty_bool() }
+            if (tags.get(a) != want) { return err_sched_operand() }
+            let rc = task_read(live, a)
+            if (rc != 0) { return rc }
+        } else {
+            if (term != term_jump()) { return err_sched_operand() }
+        }
+        if (!disconnected) {
+            if (term == term_jump()) { task_join(a, live, inputs, state, queue) }
+            if (term == term_branch()) {
+                task_join(blocks.get(bb + 4), live, inputs, state, queue)
+                task_join(blocks.get(bb + 5), live, inputs, state, queue)
+            }
+        }
+    }
+    return 0
+}
+
+fn task_enqueue(fi int, seen List<int>, pending List<int>) int {
+    if (seen.get(fi) == 0) {
+        seen.set(fi, 1)
+        pending.push(fi)
+    }
+    return 0
+}
+
+fn validate_tasks(
+    entry int, selected int, scheduled List<int>, types List<int>, consts List<int>, funcs List<int>,
+    slots List<int>, blocks List<int>, instrs List<int>, aux List<int>, envs List<int>
+) int {
+    // Restrict the stronger checks to execution roots, scheduler functions
+    // and their transitive dependencies. A deferred body is a dependency even
+    // when the Future will never be polled. Unrelated functions keep their ABI.
+    var pending = List<int>.new()
+    var seen = List<int>.new()
+    for (seen.len() < funcs.len() / 8) { seen.push(0) }
+    task_enqueue(entry, seen, pending)
+    task_enqueue(selected, seen, pending)
     var fi = 0
-    for (fi < funcs.len() / 8) {
-        let slot_off = funcs.get(fi * 8 + 3)
-        let nslots = funcs.get(fi * 8 + 4)
-        let first = funcs.get(fi * 8 + 6)
-        let count = funcs.get(fi * 8 + 7)
-        var origin = List<int>.new()
-        for (origin.len() < nslots) { origin.push(-1) }
+    for (fi < scheduled.len()) {
+        task_enqueue(scheduled.get(fi), seen, pending)
+        fi = fi + 1
+    }
+    var head = 0
+    for (head < pending.len()) {
+        let idx = pending.get(head)
+        let rc = task_signature(idx, idx == entry || idx == selected, types, funcs, slots, aux, envs)
+        if (rc != 0) { return rc }
+        let first = funcs.get(idx * 8 + 6)
+        let end = first + funcs.get(idx * 8 + 7)
         var bi = first
-        for (bi < first + count) {
-            let start = blocks.get(bi * 8) * 8
-            let end = start + blocks.get(bi * 8 + 1) * 8
-            var ix = start
-            for (ix < end) {
+        for (bi < end) {
+            var ix = blocks.get(bi * 8) * 8
+            let stop = ix + blocks.get(bi * 8 + 1) * 8
+            for (ix < stop) {
                 let op = instrs.get(ix)
-                let a = instrs.get(ix + 1)
-                let b = instrs.get(ix + 2)
-                if (op == op_sched_sleep() || op == op_sched_future() || op == op_sched_await()) {
-                    let ta = slots.get((slot_off + a) * 2 + 1) * 4
-                    let tb = slots.get((slot_off + b) * 2 + 1) * 4
-                    if (op != op_sched_sleep() && types.get(tb) != ty_i32()) { return err_sched_operand() }
-                    let src = origin.get(a)
-                    if (op == op_sched_future()) {
-                        if (types.get(ta) != ty_closure() || types.get(ta + 1) != 0 || src < start) { return err_sched_operand() }
-                        let res = types.get(ta + 2)
-                        if (res < 0 || res >= types.len() / 4 || types.get(res * 4) != ty_i32()) { return err_sched_operand() }
-                        let rc = task_closure(src, slot_off, types, funcs, slots, instrs, aux, envs)
-                        if (rc != 0) { return rc }
-                        // Internal marker on this verified producer only, never
-                        // on another closure in a mixed module or on the wire.
-                        instrs.set(src + 6, 1)
-                        origin.set(b, ix)
-                    } else {
-                        if (types.get(ta) != ty_i32()) { return err_sched_operand() }
-                        if (op == op_sched_await()) {
-                            if (src < start || instrs.get(src) != op_sched_future()) { return err_sched_operand() }
-                            origin.set(b, -1)
-                        }
-                    }
-                } else {
-                    if (op == op_env_get()) {
-                        let decl = envs.get(fi)
-                        if (decl < 0 || b >= aux.get(decl)) { return err_sched_capture() }
-                        if (aux.get(decl + 1 + b) != slots.get((slot_off + a) * 2 + 1)) { return err_sched_capture() }
-                    }
-                    if (op == op_create_closure()) {
-                        origin.set(a, ix)
-                    } else {
-                        if (op == op_copy() || op == op_move() || op == op_clone()) {
-                            let source = origin.get(b)
-                            if (op == op_move()) { origin.set(b, -1) }
-                            origin.set(a, source)
-                        } else {
-                            if (a >= 0 && a < nslots) { origin.set(a, -1) }
-                        }
-                    }
+                if ((op == op_call() || op == op_create_closure()) && instrs.get(ix + 3) == 0) {
+                    task_enqueue(instrs.get(ix + 2), seen, pending)
                 }
                 ix = ix + 8
             }
             bi = bi + 1
         }
-        fi = fi + 1
+        head = head + 1
+    }
+    // Same work ceiling as MAX_VERIFY_WORK_STEPS; no execution fuel is spent.
+    var budget = List<int>.new()
+    budget.push(2000000)
+    var i = 0
+    for (i < pending.len()) {
+        let rc = task_function(pending.get(i), types, consts, funcs, slots, blocks, instrs, aux, envs, budget)
+        if (rc != 0) { return rc }
+        i = i + 1
     }
     return 0
 }

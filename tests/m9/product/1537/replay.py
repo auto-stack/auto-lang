@@ -190,7 +190,7 @@ class Replay:
         return abc, rec
 
     def check(self, name, data, *, verdict="OK", code="ok", value="", fuel=1000000,
-              edges=None, ct=False):
+              edges=None, ct=False, entry="-"):
         start = perf_counter()
         path = self.out / f"{name}.abc"
         path.write_bytes(data)
@@ -199,7 +199,7 @@ class Replay:
             argv += ["cte-eval"]
         elif edges is not None:
             argv += ["trace-schedule"]
-        argv += [path, "-"]
+        argv += [path, entry]
         if ct:
             argv += ["strict"]
         proc = self.run(name, argv + [str(fuel)], {"OK": 0, "REJECT": 3, "TRAP": 2}[verdict])
@@ -312,6 +312,16 @@ def invalid_cases(r, abc, layout):
         ("wait.copy-uninitialized", w - 4, "I", 9, init),
     ]:
         r.check(name, change(abc, offset, fmt, value), verdict="REJECT", code=expected, edges=[])
+    for name, routine in [("task.entry-missing-env", task), ("size.entry-missing-param", helper)]:
+        r.check(name, abc, entry=routine["name"], verdict="REJECT", code=sig, edges=[])
+    r.check("entry.unknown", abc, entry="absent", verdict="REJECT", code="abc.verify.entry-missing")
+    # The previous copy retains the same runtime handle, but taking a
+    # result consumes the right to wait through either alias.
+    alias = main["ops"][-2][2][1]
+    take = struct.pack("<BII", 71, alias, main["term"][1])
+    body = bytearray(abc[:w + 9] + take + abc[w + 9:-8])
+    struct.pack_into("<I", body, main["entry_pos"] + 8, len(main["ops"]) + 1)
+    r.check("wait.repeated-alias", seal(body), verdict="REJECT", code=err, edges=[])
     r.check("task.partial-join", branched_task(abc, layout, complete=False),
             verdict="REJECT", code=init, edges=[])
     r.check("dead.sleep", change(unreachable, s + 1, "I", 65536), verdict="REJECT", code=slot, edges=[])
@@ -341,6 +351,12 @@ def product(r, src, abc, layout):
     full = launch + timed + finish(42)
     steps, events = r.check("complete", abc, value="i32:42", edges=full)
     require(receipt["aav_steps"] == steps, "direct execution differs from CLI")
+    r.check("entry.named", abc, entry=layout["main"]["name"], value="i32:42", edges=full)
+    # A scheduled Move leaves a typed zero and taking a result leaves
+    # initialized i32 values in the port slots (without the right to await).
+    for slot, value in [(1, 0), (2, 1), (5, 1)]:
+        r.check(f"main.initialized-{slot}", change(abc, layout["main"]["term_pos"] + 1, "I", slot),
+                value=f"i32:{value}", edges=full)
     r.check("capture.clone", change(abc, layout["create"] + 11, "B", 1), value="i32:42", edges=full)
     relocated = change(abc, layout["wait"] + 5, "I", 1)
     relocated = change(relocated, layout["main"]["term_pos"] + 1, "I", 1)

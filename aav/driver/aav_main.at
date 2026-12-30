@@ -13,7 +13,6 @@ use std.conv.to_int
 use std.file.read_bytes
 
 use app.abc_decode.decode_for_lane
-use app.abc_decode.find_func_by_name
 use app.abc_decode.reject_code_str
 use app.exec.exec_module_mode
 use app.exec.trap_code_str
@@ -106,22 +105,13 @@ fn run_standard(abc_path Str, entry_name Str, fuel_limit int, mode int) int {
     var instrs = List<int>.new()
     var aux = List<int>.new()
 
-    let drc = decode_for_lane(bytes, meta, types, consts, str_pool, funcs, slots, blocks, instrs, aux, true)
+    let drc = decode_for_lane(bytes, meta, types, consts, str_pool, funcs, slots, blocks, instrs, aux, true, entry_name)
     if (drc != 0) {
         emit_report("REJECT", reject_code_str(drc), "", 0, 0)
         return 3
     }
 
-    var entry_fn = meta.get(5)
-    if (entry_name.len() > 0 && entry_name != "-") {
-        let found = find_func_by_name(meta, funcs, str_pool, entry_name)
-        if (found < 0) {
-            emit_report("REJECT", "abc.verify.entry-missing", "", 0, 0)
-            return 3
-        }
-        entry_fn = found
-    }
-
+    let entry_fn = meta.get(5)
     var run_out = List<int>.new()
     let result = exec_module_mode(meta, types, consts, str_pool, funcs, slots, blocks, instrs, aux, entry_fn, fuel_limit, mode, run_out)
     let st = run_out.get(0)
