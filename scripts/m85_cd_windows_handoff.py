@@ -648,7 +648,17 @@ def collect_cross_repo_freeze(repo_root: Path) -> tuple[dict[str, Any], dict[str
 
     # Supplementary distro repo locked during Station B (PLAN-1523)
     distro_dir = autostack / "auto-os-distro"
-    distro_head = _git_output(distro_dir, ["rev-parse", "HEAD"]) or "dba24061a43167282bab081dcd9df4dbc1520aab"
+    default_distro = "dba24061a43167282bab081dcd9df4dbc1520aab"
+    p1523_path = autostack / "plan-artifacts/plan-1523/m85-b/station-b-kvm-receipt.json"
+    distro_head = default_distro
+    if p1523_path.is_file():
+        p1523 = json.loads(p1523_path.read_text(encoding="utf-8"))
+        for section in (p1523.get("cross_repo_locks"), p1523.get("supplementary_repos"), p1523):
+            if isinstance(section, dict) and isinstance(section.get("auto_os_distro_commit"), str):
+                distro_head = section["auto_os_distro_commit"]
+                break
+    if distro_dir.exists() and not _git_output(distro_dir, ["rev-parse", "--verify", f"{distro_head}^{{commit}}"]):
+        raise RuntimeError(f"frozen auto-os-distro commit missing from {distro_dir}: {distro_head}")
     distro_branch = _git_output(distro_dir, ["rev-parse", "--abbrev-ref", "HEAD"]) or "main"
     distro_lock_path = distro_dir / "Cargo.lock"
     distro_lock_sha = sha256_file(distro_lock_path)[0] if distro_lock_path.is_file() else None
