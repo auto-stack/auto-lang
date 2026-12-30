@@ -8677,3 +8677,15 @@ fn main() int { let a = A { n: 21, s: "text".clone() }; let x = wrap(Boxed(a.mov
 - [1535](1535-m9-borrow-move-consistency.md) 复核 [嵌套 mut 方法](../../crates/auto-lang/test/cases/language/12_ownership/borrows-moves.case.ad#L3139) 和 [直接 drain](../../crates/auto-lang/test/cases/language/12_ownership/borrows-moves.case.ad#L3255)。同一候选 CLI、不同缓存，分别指定 1510 签收 SDK 和本案 v10 Gen2 SDK。check 均报 `source.array-lit-empty`，位置为 283..285、160..162。run 均生成 ABC，AAV 均 `av.trap.unsupported`，build 均在原生桥准入报 `bridge.capability`。两次三入口探测整命令 2.357/2.436 秒，脚本退出 0 仅表示取到上述收据。新旧产物因写回实现而变化，两个版本的失败现象相同。
 - 1510 两份 ABC 依次为 7077/6541 B（SHA-256 `1edc6493b47517fb6ba5bf08698d1163841cbb82e868325c10c6334727e1c94d`、`854557c59e8533f04f68430a4a09feb8be7c99b0a289675f9a6a9a78a92a38ba`），Gen2 为 7830/7106 B（`92fa447688e0d86515772477ee478bc84fef50d4254c4ce9e551cb715ae70f27`、`2d4e334ea98074fb92d539612043f577273de085e60d9be9e551147e47981c6b`）。
 - 由 AAC 检查、AAV、CLI 和原生桥负责人核空数组推断、受支持指令及闭包能力推导。关闭需两程序原文 check clean、两端按原语料输出一条事件及对应成功行、无泄漏，保留借用逃逸拒绝及原语料执行器对照。v8 的错误所有权拒绝由 1535 本案修复，不列入本项既有差异。
+
+## D-1533-01 · 普通局部记录放入另一记录后重读原槽时两端行为不同（OPEN，2026-12-31）
+
+[1533](1533-m9-generic-parameter-ownership.md) 的变体对照中，取下所有模板、函数形参和变体仍可单独复现。1510 原包与本案 it17 产生同一 ABC，SHA-256 `8137a3573bfd528ffef4eecd32c35916f7173192e53a289e7c21509b51489fbd`。AAV 第 6 步 TRAP，原生 42。改为读两次 `p.a.n` 或显式构造 `P(A(v.n))` 时两端均为 42。
+
+```auto
+type A { n int }
+type P { a A }
+fn main() int { let v = A { n: 21 }; let p = P(v); return v.n + p.a.n }
+```
+
+由 AAC 记录构造与 AV 负责人核普通局部值写入字段时的复制和消费规则。关闭需在同一候选复核原例和两个对照、含资源字段与显式移交，合法输入两端一致，非法复用在执行前拒绝。此项不计入泛型形参修复的通过数。
