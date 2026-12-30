@@ -95,3 +95,58 @@ fn overflow_and_budget_failures_are_sticky_and_local() {
         assert_eq!(a.apply(12, 0, 0, 0), 0);
     }));
 }
+
+
+#[test]
+fn list_aliases_share_updates_and_reject_invalid_access() {
+    let mut a = Arena::default();
+    let xs = a.apply(70, 0, 0, 0);
+    let alias = xs;
+    a.apply(71, xs, -7, 0);
+    a.apply(71, alias, 20, 0);
+    assert_eq!(a.apply(73, xs, 0, 0), 2);
+    assert_eq!(a.apply(74, alias, 0, 0), -7);
+    a.apply(75, xs, 1, 25);
+    assert_eq!(a.apply(72, alias, 0, 0), 25);
+    assert_eq!(a.apply(76, xs, 0, 0), -7);
+    assert!(a.list(alias).is_empty());
+    assert!(!a.failed);
+
+    for (op, handle, index) in [(72, 1, 0), (74, 0, 0), (74, 1, -1), (75, 1, 0), (76, 1, 0)] {
+        let mut a = Arena::default();
+        a.put_list(vec![]);
+        assert_eq!(a.apply(op, handle, index, 42), 0);
+        assert!(a.failed);
+        assert_eq!(a.apply(71, 1, 7, 0), 0);
+        assert!(a.list(1).is_empty());
+    }
+}
+
+#[test]
+fn number_conversions_power_and_bad_input() {
+    let mut a = Arena::default();
+    assert_eq!(a.apply(17, -3, 0, 0), 1);
+    assert_eq!(a.apply(17, -11, 0, 0), 0);
+    let base = a.apply(18, -3, 0, 0);
+    let exp = a.apply(18, -4, 0, 0);
+    let power = a.apply(15, base, exp, 0);
+    assert_eq!(a.f(power), 8.0);
+    assert!(!a.failed);
+    assert_eq!(a.apply(18, -12, 0, 0), 0);
+    assert!(a.failed);
+}
+
+#[test]
+fn clock_uses_epoch_seconds_and_utf8_substrings() {
+    let mut a = Arena::default();
+    let now = || std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH).unwrap().as_secs();
+    let before = now();
+    let stamp = a.apply(77, 0, 0, 0) as u64;
+    assert!((before..=now()).contains(&stamp));
+    let text = a.put_s("闹钟 06:30".into());
+    let fragment = a.put_s("钟 06".into());
+    assert_eq!(a.apply(78, text, fragment, 0), 1);
+    assert_eq!(a.apply(78, fragment, text, 0), 0);
+    assert!(!a.failed);
+}

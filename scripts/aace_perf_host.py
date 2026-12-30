@@ -25,7 +25,7 @@ def instrument(runtime: str) -> str:
     # and put_f calls inside apply() carry a host opcode. This attribution
     # does not depend on which host call ran last, even across nested calls.
     before, sep, after = runtime.partition("fn compare<T: PartialOrd>")
-    if not sep or before.count("self.put_s(") != 5 or before.count("self.put_f(") != 8:
+    if not sep or before.count("self.put_s(") != 5 or before.count("self.put_f(") != 10:
         raise ValueError("unexpected Arena allocation sites")
     before = _once(before, "struct Arena {", """struct Arena {
     perf_string_bytes: usize,
@@ -144,7 +144,9 @@ mod app_perf {
         // retained String buffers plus their vector and the f64 vector.
         // spent is the application's own budget, including rejected charges.
         let capacity = a.perf_capacity + a.strings.capacity() * size_of::<String>()
-            + a.floats.capacity() * size_of::<f64>();
+            + a.floats.capacity() * size_of::<f64>()
+            + a.lists.capacity() * size_of::<Vec<i32>>()
+            + a.lists.iter().map(|list| list.capacity() * size_of::<i32>()).sum::<usize>();
         STATS.with(|s| {
             let mut stats = s.borrow_mut();
             let f = &mut stats.frames;
@@ -166,6 +168,8 @@ mod app_perf {
             5 => "string_concat", 6 => "string_slice", 7 => "string_length",
             8 => "int_to_string", 9 => "float_to_string", 10 => "float_floor",
             11 => "storage_read", 12 => "storage_write", 13 => "float_round", 14 => "print",
+            15 => "float_pow", 16 => "clipboard_copy", 17 => "is_digit", 18 => "str_to_float",
+            70..=76 => "list",
             20..=25 => "string_compare", 30..=35 => "float_compare",
             40..=45 => "float_math", 50 => "cross_module_arg", 51 => "status",
             52 | 60..=64 => "integer_check", LINK => "cross_module", _ => "other",

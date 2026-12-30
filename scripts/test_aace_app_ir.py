@@ -52,6 +52,21 @@ class AppIR(unittest.TestCase):
     def program(self, symbols):
         return Program(self.trees, "app", {"app": {"util": symbols}, "util": {}})
 
+    def test_only_requested_math_functions_are_linked(self):
+        source = b"fn root(x float) float { return math.sqrt(x) }\n"
+        with tempfile.TemporaryDirectory(dir=os.environ["AUTO_PLAN_ARTIFACTS"]) as work:
+            path = Path(work) / "math.at"
+            path.write_bytes(source)
+            r = subprocess.run([os.environ["AACE_UI_FRONTEND"], path], cwd=work,
+                               check=True, capture_output=True, timeout=6)
+            tree = read_tree(source, r.stdout.decode().split("\nEND_AST")[0])
+        p = Program({"app": tree}, "app", {"app": {}})
+        groups, sources = zip(*partition(p))
+        code = bindings(p, groups, "aac", sources)
+        self.assertIn("a.f(x).sqrt()", code)
+        for unused in ("sin", "cos", "tan"):
+            self.assertNotIn(f"a.f(x).{unused}()", code)
+
     def test_check_import(self):
         with self.assertRaisesRegex(ValueError, "missing import util.mul"):
             self.program([])

@@ -8,6 +8,7 @@ struct Arena {
     more: [i32; 8],
     strings: Vec<String>,
     floats: Vec<f64>,
+    lists: Vec<Vec<i32>>,
 }
 impl Arena {
     // Limit live temporaries per call. Capacity includes bytes not yet used
@@ -50,6 +51,38 @@ impl Arena {
         } else {
             self.floats[key as usize - 1]
         }
+    }
+    // A list is owned by the current invocation. Copies passed to a helper
+    // refer to the same mutable vector until the outermost frame returns.
+    fn put_list(&mut self, values: Vec<i32>) -> i32 {
+        if !self.reserve(2 * size_of::<Vec<i32>>() + values.capacity() * size_of::<i32>()) {
+            return 0;
+        }
+        self.lists.push(values);
+        self.lists.len() as i32
+    }
+    fn list(&self, handle: i32) -> &[i32] {
+        self.lists[(handle - 1) as usize].as_slice()
+    }
+    fn list_op(&mut self, op: i32, x: i32, y: i32, z: i32) -> i32 {
+        let index = x.wrapping_sub(1) as usize;
+        if op == 71 && !self.reserve(4 * size_of::<i32>()) {
+            return 0;
+        }
+        let Some(values) = self.lists.get_mut(index) else {
+            self.failed = true;
+            return 0;
+        };
+        let result = match op {
+            71 => { values.push(y); Some(0) }
+            72 => values.pop(),
+            73 => Some(values.len() as i32),
+            74 => values.get(y as usize).copied(),
+            75 => values.get_mut(y as usize).map(|slot| { *slot = z; 0 }),
+            76 if (y as usize) < values.len() => Some(values.remove(y as usize)),
+            _ => None,
+        };
+        result.unwrap_or_else(|| { self.failed = true; 0 })
     }
     fn apply(&mut self, op: i32, x: i32, y: i32, z: i32) -> i32 {
         if op == 51 {
@@ -111,6 +144,15 @@ impl Arena {
                 println!("{}", self.s(x));
                 0
             }
+            15 => self.put_f(self.f(x).powf(self.f(y))),
+            17 => matches!(self.s(x).as_bytes(), [b'0'..=b'9']) as i32,
+            18 => {
+                let Ok(number) = self.s(x).parse::<f64>() else {
+                    self.failed = true;
+                    return 0;
+                };
+                self.put_f(number)
+            }
             20 | 21 if x == y || (x <= 0 && y <= 0) => compare(op - 20, x, y),
             20..=25 => compare(op - 20, self.s(x), self.s(y)),
             30..=35 => compare(op - 30, self.f(x), self.f(y)),
@@ -140,6 +182,13 @@ impl Arena {
                 self.failed = !valid;
                 valid as i32
             }
+            70 => self.put_list(Vec::new()),
+            71..=76 => self.list_op(op, x, y, z),
+            77 => std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH).ok()
+                .and_then(|elapsed| i32::try_from(elapsed.as_secs()).ok())
+                .unwrap_or_else(|| { self.failed = true; 0 }),
+            78 => i32::from(self.s(x).contains(self.s(y))),
             _ => unreachable!("unknown intrinsic {op}"),
         }
     }
