@@ -14,6 +14,13 @@ class GeneratedReportTests(unittest.TestCase):
         self.assertEqual(root.text(), "中文")
         self.assertEqual(root.one(role="name").text(), "文")
 
+    def test_live_session_without_cst(self):
+        direct = self.report.replace("CST\n", "")
+        self.assertEqual(read_tree(self.data, direct).one(role="name").text(), "文")
+        for header in ("RC=1", "RC=2\nextra"):
+            with self.assertRaises(ValueError):
+                read_tree(self.data, direct.replace("RC=2", header))
+
     def test_reject_wrong_producer_recovery_and_truncation(self):
         for old, new in [("generated-auto-av", "legacy"), ("RC=2", "RC=1"),
                          ("DIAGS\n", "DIAGS\nbad input\n"), ("0 name", "1 name"),

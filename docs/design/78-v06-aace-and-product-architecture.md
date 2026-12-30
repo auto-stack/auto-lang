@@ -309,7 +309,9 @@ Gen 表示一次构建中的代次。首次种子可以来自 RAC 工具链，�
 
 2026-12-30 · **迁移提案**。按[实现分工](#ace-impl)和 [Design 85](85-aace-native-optimization.md)安排新增优化。当前产品默认和切换授权不变。交付顺序见[双轨路线](strategy/v06-m9-m13-delivery-roadmap.md#desktop-parity)，界面侧见 [AutoUI 桌面契约](../../../auto-ui/docs/design/autoui/m3-linux-runtime-and-delivery.md#desktop-parity)。
 
-**先判清是谁编译了应用。** 每次构建分别记录实现、编译方式和宿主。下表只描述 Calendar、Edit、Jade 全量桌面源码，先用 [Hello](../plans/local-aace-hello.md) 验 AV 的界面求值和显示，再验两条原生路径，最后扩展到 Calc。现有 [M8 应用模型](../guides/m8-ui-host-and-apps-candidate.md)、Windows SDK、组件检查、无头生成和真窗 AV 样例均保留各自证据范围。
+**先判清是谁编译了应用。** 每次构建分别记录实现、编译方式和宿主。下表只描述 Calendar、Edit、Jade 全量桌面源码，先用 [Hello 和 Counter](../plans/local-aace-hello.md) 验 AV 的界面求值、交互和重绘，再验两条原生路径，最后扩展到 Calc。现有 [M8 应用模型](../guides/m8-ui-host-and-apps-candidate.md)、Windows SDK、组件检查、无头生成和真窗 AV 样例均保留各自证据范围。
+
+**Windows 本地验证范围（2026-12-30）。** AAV 的 UI 专用入口直接接收原始 `app.at`。生成式 AGE 前端提供带原文位置的节点，AAV 会话解释受限语句并用 VM 指令执行整数运算和布尔取反。AutoUI 读取静态视图、绑定和可选主题，持有窗口并回传事件。模型与文本结果在同一序号交付，拒绝的语句不提交。Hello 显示及 Counter 真窗的 12 次操作已验证。普通 M8 SDK 的 `run`、`build`、`emit-rust` 仍在导入或语法阶段被阻断。构建 VM 使用的 AA2R 只证明 VM 能够构建。应用端仍需共享受检组件表示、包依赖、主题语义和原生窗口装配。
 
 | 实现 | AC 原生编译 | A2R 转 Rust 后编译 |
 |---|---|---|
