@@ -1,0 +1,371 @@
+// AA2C Core: Public C ABI Export Wrapper Generator (`aa2c emit-c-abi`) (PLAN-1547 / AA2C-07).
+// Pure Auto implementation — zero callbacks into Rust `crates/a2x-c`.
+//
+// Mirrors RA2C `crates/a2x-c/src/abi_scalar.rs` 1-to-1:
+//   - Public fallible form: `int32_t <sym>(void* ctx, <params...>, <ret>* out, int32_t* reason)`
+//   - Private `a2x_result` and internal `a2x_rec_*` names NEVER cross the public header boundary.
+//   - Frozen enum-keyed trap->status table:
+//       A2X_TRAP_OVERFLOW     -> -101
+//       A2X_TRAP_DIV_BY_ZERO  -> -102
+//       A2X_TRAP_DIV_OVERFLOW -> -103
+//       A2X_TRAP_REM_BY_ZERO  -> -104
+//       A2X_TRAP_REM_OVERFLOW -> -105
+//       default               -> -100 (unknown trap; `*reason` preserves raw `a2x_trap_code`)
+
+use app.c_emit.c_fn_name_for_def
+use app.c_types.c_record_name
+use app.c_types.param_is_str_view
+use app.c_types.sanitize_c_ident
+use app.hir_input.dk_fn
+use app.hir_input.strtab_get
+use app.hir_input.tk_Str
+use app.hir_input.tk_bool
+use app.hir_input.tk_i32
+use app.hir_input.tk_record
+use app.hir_input.tk_str
+use std.conv.from_int
+
+fn push_a(parts List<Str>, s Str) int {
+    parts.push(s.move)
+    return 0
+}
+
+fn is_closed_scalar_record(tid int, types List<int>, type_items List<int>) bool {
+    let tb = tid * 6
+    if (types.get(tb) != tk_record()) { return false }
+    let fstart = types.get(tb + 4)
+    let fcnt = types.get(tb + 5)
+    var fi = 0
+    for (fi < fcnt) {
+        let ftid = type_items.get((fstart + fi) * 2 + 1)
+        let ftk = types.get(ftid * 6)
+        if (ftk != tk_i32() && ftk != tk_bool()) { return false }
+        fi = fi + 1
+    }
+    return true
+}
+
+fn abi_param_kind(ptid int, pflags int, types List<int>, type_items List<int>) int {
+    // 1=i32, 2=bool, 3=ViewText, 4=RecConst, 5=RecMut, 0=unsupported
+    let tk = types.get(ptid * 6)
+    if (tk == tk_i32()) { return 1 }
+    if (tk == tk_bool()) { return 2 }
+    if (param_is_str_view(ptid, pflags, types)) { return 3 }
+    if (tk == tk_record()) {
+        if (!is_closed_scalar_record(ptid, types, type_items)) { return 0 }
+        let is_mut = (pflags / 2) % 2 == 1
+        let is_view = (pflags / 4) % 2 == 1
+        if (is_mut) { return 5 }
+        if (is_view) { return 4 }
+    }
+    return 0
+}
+
+fn find_abi_param(def_params List<int>, did int, pidx int) int {
+    let n = def_params.len() / 4
+    var i = 0
+    for (i < n) {
+        if (def_params.get(i * 4) == did && def_params.get(i * 4 + 1) == pidx) {
+            return i * 4
+        }
+        i = i + 1
+    }
+    return -1
+}
+
+fn count_abi_params(def_params List<int>, did int) int {
+    let n = def_params.len() / 4
+    var cnt = 0
+    var i = 0
+    for (i < n) {
+        if (def_params.get(i * 4) == did) { cnt = cnt + 1 }
+        i = i + 1
+    }
+    return cnt
+}
+
+fn abi_public_symbol(pkg Str, raw_name Str) Str {
+    let clean = sanitize_c_ident(raw_name)
+    let pfx = sanitize_c_ident(pkg)
+    return pfx + "_" + clean
+}
+
+fn abi_ret_c_ty(rtid int, types List<int>) Str {
+    if (types.get(rtid * 6) == tk_bool()) { return "bool" }
+    return "int32_t"
+}
+
+fn abi_public_rec_name(tid int, types List<int>, arena List<List<int>>, offs List<int>) Str {
+    let raw = sanitize_c_ident(strtab_get(arena, offs, types.get(tid * 6 + 2)))
+    if (raw.len() > 6 && raw.slice(0, 6).to(Str) == "t_rec_") {
+        return raw.slice(6, raw.len()).to(Str)
+    }
+    return raw
+}
+
+fn list_has_int(xs List<int>, v int) bool {
+    var i = 0
+    for (i < xs.len()) {
+        if (xs.get(i) == v) { return true }
+        i = i + 1
+    }
+    return false
+}
+
+pub fn validate_c_abi_module(
+    hdr List<int>,
+    types List<int>,
+    type_items List<int>,
+    defs List<int>,
+    def_params List<int>,
+    arena List<List<int>>,
+    offs List<int>,
+    ref_recs List<int>
+) Str {
+    let ndefs = hdr.get(5)
+    var nexports = 0
+    var di = 0
+    for (di < ndefs) {
+        if (defs.get(di * 6) == dk_fn()) {
+            let dname = strtab_get(arena, offs, defs.get(di * 6 + 2))
+            let rtid = defs.get(di * 6 + 4)
+            let rtk = types.get(rtid * 6)
+            if (rtk != tk_i32() && rtk != tk_bool()) {
+                return "AA2C_REJECT:UNSUPPORTED_ABI:export `" + dname + "` has non-scalar return type (expected i32 or bool)"
+            }
+            let pcnt = count_abi_params(def_params, di)
+            var pi = 0
+            for (pi < pcnt) {
+                let row = find_abi_param(def_params, di, pi)
+                if (row < 0) {
+                    return "AA2C_REJECT:UNSUPPORTED_ABI:missing param metadata for `" + dname + "`"
+                }
+                let ptid = def_params.get(row + 2)
+                let pflags = def_params.get(row + 3)
+                let pk = abi_param_kind(ptid, pflags, types, type_items)
+                if (pk == 0) {
+                    return "AA2C_REJECT:UNSUPPORTED_ABI:export `" + dname + "` param " + from_int(pi) + " is outside public C ABI channel"
+                }
+                if (pk == 4 || pk == 5) {
+                    if (!list_has_int(ref_recs, ptid)) { ref_recs.push(ptid) }
+                }
+                pi = pi + 1
+            }
+            nexports = nexports + 1
+        }
+        di = di + 1
+    }
+    if (nexports == 0) {
+        return "AA2C_REJECT:UNSUPPORTED_ABI:module has zero exportable functions"
+    }
+    return ""
+}
+
+fn emit_public_records(ref_recs List<int>, types List<int>, type_items List<int>, arena List<List<int>>, offs List<int>, parts List<Str>) int {
+    var ri = 0
+    for (ri < ref_recs.len()) {
+        let tid = ref_recs.get(ri)
+        let rname = abi_public_rec_name(tid, types, arena, offs)
+        let fstart = types.get(tid * 6 + 4)
+        let fcnt = types.get(tid * 6 + 5)
+        let _1 = push_a(parts, "typedef struct {")
+        var fi = 0
+        for (fi < fcnt) {
+            let fname = sanitize_c_ident(strtab_get(arena, offs, type_items.get((fstart + fi) * 2)))
+            let ftid = type_items.get((fstart + fi) * 2 + 1)
+            var cty = "int32_t"
+            if (types.get(ftid * 6) == tk_bool()) { cty = "bool" }
+            let _f = push_a(parts, " " + cty + " " + fname + ";")
+            fi = fi + 1
+        }
+        let _2 = push_a(parts, " } " + rname + ";\n")
+        ri = ri + 1
+    }
+    return 0
+}
+
+fn emit_internal_records(ref_recs List<int>, types List<int>, type_items List<int>, arena List<List<int>>, offs List<int>, parts List<Str>) int {
+    var ri = 0
+    for (ri < ref_recs.len()) {
+        let tid = ref_recs.get(ri)
+        let rname = c_record_name(tid, types, arena, offs)
+        let fstart = types.get(tid * 6 + 4)
+        let fcnt = types.get(tid * 6 + 5)
+        let _1 = push_a(parts, "typedef struct {")
+        var fi = 0
+        for (fi < fcnt) {
+            let fname = sanitize_c_ident(strtab_get(arena, offs, type_items.get((fstart + fi) * 2)))
+            let ftid = type_items.get((fstart + fi) * 2 + 1)
+            var cty = "int32_t"
+            if (types.get(ftid * 6) == tk_bool()) { cty = "bool" }
+            let _f = push_a(parts, " " + cty + " f_" + fname + ";")
+            fi = fi + 1
+        }
+        let _2 = push_a(parts, " } " + rname + ";\n")
+        ri = ri + 1
+    }
+    return 0
+}
+
+fn build_public_proto(
+    pkg Str,
+    did int,
+    types List<int>,
+    type_items List<int>,
+    defs List<int>,
+    def_params List<int>,
+    arena List<List<int>>,
+    offs List<int>
+) Str {
+    let raw_name = strtab_get(arena, offs, defs.get(did * 6 + 2))
+    let sym = abi_public_symbol(pkg, raw_name)
+    let rtid = defs.get(did * 6 + 4)
+    var s = "int32_t " + sym + "(void* ctx"
+    let pcnt = count_abi_params(def_params, did)
+    var pi = 0
+    for (pi < pcnt) {
+        let row = find_abi_param(def_params, did, pi)
+        let ptid = def_params.get(row + 2)
+        let pflags = def_params.get(row + 3)
+        let pk = abi_param_kind(ptid, pflags, types, type_items)
+        let pn = "p" + from_int(pi)
+        if (pk == 1) { s = s + ", int32_t " + pn }
+        if (pk == 2) { s = s + ", bool " + pn }
+        if (pk == 3) { s = s + ", const uint8_t* " + pn.clone() + "_data, size_t " + pn + "_len" }
+        if (pk == 4) { s = s + ", const " + abi_public_rec_name(ptid, types, arena, offs) + "* " + pn }
+        if (pk == 5) { s = s + ", " + abi_public_rec_name(ptid, types, arena, offs) + "* " + pn }
+        pi = pi + 1
+    }
+    s = s + ", " + abi_ret_c_ty(rtid, types) + "* out, int32_t* reason)"
+    return s
+}
+
+pub fn emit_abi_export_h(
+    pkg Str,
+    hdr List<int>,
+    types List<int>,
+    type_items List<int>,
+    defs List<int>,
+    def_params List<int>,
+    ref_recs List<int>,
+    arena List<List<int>>,
+    offs List<int>
+) Str {
+    var parts = List<Str>.new()
+    let _1 = push_a(parts, "// AUTO-GENERATED by AA2C (PLAN-1547 AA2C-07, pure Auto): public C ABI export header.\n")
+    let _2 = push_a(parts, "// Fallible form: 0 = success (out/reason committed), negative = mapped trap status.\n")
+    let _3 = push_a(parts, "#ifndef A2X_ABI_EXPORT_H\n#define A2X_ABI_EXPORT_H\n\n")
+    let _4 = push_a(parts, "#include <stdint.h>\n#include <stdbool.h>\n#include <stddef.h>\n\n")
+    let _pr = emit_public_records(ref_recs, types, type_items, arena, offs, parts)
+    if (ref_recs.len() > 0) { let _nl = push_a(parts, "\n") }
+    let ndefs = hdr.get(5)
+    var di = 0
+    for (di < ndefs) {
+        if (defs.get(di * 6) == dk_fn()) {
+            let _p = push_a(parts, build_public_proto(pkg.clone(), di, types, type_items, defs, def_params, arena, offs) + ";\n")
+        }
+        di = di + 1
+    }
+    let _end = push_a(parts, "\n#endif /* A2X_ABI_EXPORT_H */\n")
+    var out = ""
+    for (parts.len() > 0) { out = out + parts.remove(0) }
+    return out
+}
+
+pub fn emit_abi_library_c(
+    pkg Str,
+    rt_fname Str,
+    hdr List<int>,
+    types List<int>,
+    type_items List<int>,
+    defs List<int>,
+    def_params List<int>,
+    ref_recs List<int>,
+    arena List<List<int>>,
+    offs List<int>
+) Str {
+    var parts = List<Str>.new()
+    let _1 = push_a(parts, "// AUTO-GENERATED by AA2C (PLAN-1547 AA2C-07, pure Auto): public C ABI export wrappers.\n")
+    let _2 = push_a(parts, "// Private a2x_result and a2x_rec_* never cross the public header boundary.\n")
+    let _3 = push_a(parts, "#include \"" + rt_fname + "\"\n#include \"abi_export.h\"\n\n")
+    let _ir = emit_internal_records(ref_recs, types, type_items, arena, offs, parts)
+    if (ref_recs.len() > 0) { let _nl = push_a(parts, "\n") }
+
+    let ndefs = hdr.get(5)
+    var di = 0
+    for (di < ndefs) {
+        if (defs.get(di * 6) == dk_fn()) {
+            let fn_c = c_fn_name_for_def(di, defs, arena, offs)
+            let pcnt = count_abi_params(def_params, di)
+            var fp = "void"
+            if (pcnt > 0) {
+                fp = ""
+                var pi = 0
+                for (pi < pcnt) {
+                    if (pi > 0) { fp = fp + ", " }
+                    let row = find_abi_param(def_params, di, pi)
+                    let ptid = def_params.get(row + 2)
+                    let pflags = def_params.get(row + 3)
+                    let pk = abi_param_kind(ptid, pflags, types, type_items)
+                    if (pk == 1) { fp = fp + "int32_t p" + from_int(pi) }
+                    if (pk == 2) { fp = fp + "bool p" + from_int(pi) }
+                    if (pk == 3) { fp = fp + "a2x_str_view p" + from_int(pi) + "_v" }
+                    if (pk == 4) { fp = fp + "const " + c_record_name(ptid, types, arena, offs) + "* p" + from_int(pi) }
+                    if (pk == 5) { fp = fp + c_record_name(ptid, types, arena, offs) + "* p" + from_int(pi) }
+                    pi = pi + 1
+                }
+            }
+            let _e = push_a(parts, "extern a2x_result " + fn_c + "(" + fp + ");\n")
+        }
+        di = di + 1
+    }
+    let _nl2 = push_a(parts, "\n")
+
+    di = 0
+    for (di < ndefs) {
+        if (defs.get(di * 6) == dk_fn()) {
+            let proto = build_public_proto(pkg.clone(), di, types, type_items, defs, def_params, arena, offs)
+            let fn_c = c_fn_name_for_def(di, defs, arena, offs)
+            let rtid = defs.get(di * 6 + 4)
+            let pcnt = count_abi_params(def_params, di)
+            let _w1 = push_a(parts, proto + " {\n    (void)ctx;\n")
+            var cargs = ""
+            var pi = 0
+            for (pi < pcnt) {
+                if (pi > 0) { cargs = cargs + ", " }
+                let row = find_abi_param(def_params, di, pi)
+                let ptid = def_params.get(row + 2)
+                let pflags = def_params.get(row + 3)
+                let pk = abi_param_kind(ptid, pflags, types, type_items)
+                let pn = "p" + from_int(pi)
+                if (pk == 1 || pk == 2) { cargs = cargs + pn }
+                if (pk == 3) {
+                    let _mv = push_a(parts, "    a2x_str_view " + pn.clone() + "_v; " + pn.clone() + "_v.data = " + pn.clone() + "_data; " + pn.clone() + "_v.len = " + pn.clone() + "_len;\n")
+                    cargs = cargs + pn + "_v"
+                }
+                if (pk == 4) { cargs = cargs + "(const " + c_record_name(ptid, types, arena, offs) + "*)" + pn }
+                if (pk == 5) { cargs = cargs + "(" + c_record_name(ptid, types, arena, offs) + "*)" + pn }
+                pi = pi + 1
+            }
+            let _w2 = push_a(parts, "    a2x_result r = " + fn_c + "(" + cargs + ");\n")
+            let _w3 = push_a(parts, "    if (r.trap != A2X_TRAP_NONE) {\n        *reason = (int32_t)r.trap;\n        switch (r.trap) {\n")
+            let _w4 = push_a(parts, "        case A2X_TRAP_OVERFLOW: return -101;\n")
+            let _w5 = push_a(parts, "        case A2X_TRAP_DIV_BY_ZERO: return -102;\n")
+            let _w6 = push_a(parts, "        case A2X_TRAP_DIV_OVERFLOW: return -103;\n")
+            let _w7 = push_a(parts, "        case A2X_TRAP_REM_BY_ZERO: return -104;\n")
+            let _w8 = push_a(parts, "        case A2X_TRAP_REM_OVERFLOW: return -105;\n")
+            let _w9 = push_a(parts, "        default: return -100;\n        }\n    }\n")
+            let _w10 = push_a(parts, "    *reason = 0;\n")
+            if (types.get(rtid * 6) == tk_bool()) {
+                let _w11 = push_a(parts, "    *out = (r.value != 0);\n")
+            } else {
+                let _w11 = push_a(parts, "    *out = r.value;\n")
+            }
+            let _w12 = push_a(parts, "    return 0;\n}\n\n")
+        }
+        di = di + 1
+    }
+    var out = ""
+    for (parts.len() > 0) { out = out + parts.remove(0) }
+    return out
+}

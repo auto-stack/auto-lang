@@ -26,6 +26,7 @@
 //! The semantic facts (AXS1/AXS2 keys, fingerprints) are SHARED with the
 //! Rust target; only the fragment layers are C-private.
 
+pub mod aa2c_bridge;
 pub mod abi_scalar;
 // PLAN-938: one formatter, two passes — counting admits the exact text size
 // with the host before the single exactly-sized allocation.
@@ -43,6 +44,10 @@ pub mod runtime;
 pub mod seed;
 pub mod seed_coll;
 
+pub use aa2c_bridge::{
+    emit_c_fileset_with_backend, emit_fileset_via_aa2c, resolve_aa2c_binary,
+    serialize_checked_to_aa2c_hir, Aa2cEmitMode, Aa2cEmitReport, CBackendKind,
+};
 pub use abi_scalar::{
     assemble_library_fileset, public_error_model_rows, public_header, public_prototype, wrapper_c,
     ExportSpec, LibraryFilesetInputs, LIBRARY_EXPORT_RECIPE, LIBRARY_FILESET_SCHEMA,

@@ -7,6 +7,16 @@
 //                      `view`/`mut`/`move`/`clone`, static & instance methods, `st_drop`,
 //                      statement temp cleanup & full-path LIFO local cleanup (fault-alloc safe).
 
+use app.c_ffi_res.emit_resource_ffi_prelude_h
+use app.c_ffi_res.emit_resource_foreign_call
+use app.c_ffi_res.ffi_res_prototype
+use app.c_ffi_res.ffi_spec_is_resource
+use app.c_ffi_res.ffi_starts_with
+use app.c_ffi_res.ffi_strip_ret_prefix
+use app.c_ffi_res.is_ffi_rec_lane
+use app.c_ffi_res.is_ffi_slice_lane
+use app.c_ffi_res.is_valid_ffi_param_lane
+use app.c_ffi_res.is_valid_ffi_ret_lane
 use app.c_idiomatic.expr_is_pure_const
 use app.c_idiomatic.expr_is_pure_leaf
 use app.c_idiomatic.expr_is_pure_no_trap
@@ -337,6 +347,7 @@ pub fn emit_foreign_imports_h(
     offs List<int>
 ) Str {
     var out = "#ifndef ACE_FOREIGN_IMPORTS_H\n#define ACE_FOREIGN_IMPORTS_H\n#include <stdint.h>\n"
+    out = out + emit_resource_ffi_prelude_h(hdr, types, type_items, exts, arena, offs)
     let nexts = exts.len() / 8
     var ei = 0
     for (ei < nexts) {
@@ -345,7 +356,7 @@ pub fn emit_foreign_imports_h(
             let csym = strtab_get(arena, offs, exts.get(eb + 4))
             let rspec = strtab_get(arena, offs, exts.get(eb + 5))
             let pcsv = strtab_get(arena, offs, exts.get(eb + 6))
-            out = out + ffi_prototype_from_spec(csym, rspec, pcsv) + "\n"
+            out = out + ffi_res_prototype(csym, rspec, pcsv) + "\n"
         }
         ei = ei + 1
     }
@@ -358,7 +369,7 @@ pub fn emit_foreign_imports_h(
                 let rtid = defs.get(di * 6 + 4)
                 let rspec = tid_to_lane_name(rtid, types)
                 let pcsv = def_fallback_params_csv(di, types, type_items, defs)
-                out = out + ffi_prototype_from_spec(sname, rspec, pcsv) + "\n"
+                out = out + ffi_res_prototype(sname, rspec, pcsv) + "\n"
             }
         }
         di = di + 1
@@ -367,7 +378,7 @@ pub fn emit_foreign_imports_h(
     return out
 }
 
-// Fail-closed top-level admission check (Phase 1..3).
+// Fail-closed top-level admission check (Phase 1..7).
 pub fn validate_scalar_top_level(
     hdr List<int>,
     types List<int>,
@@ -382,12 +393,12 @@ pub fn validate_scalar_top_level(
         let eb = ei * 8
         let tag = exts.get(eb)
         if (tag != ext_tag_ffi_fn()) {
-            return "AA2C_REJECT:UNSUPPORTED:extension tag=" + from_int(tag) + " requires Phase 4+ (AA2C-04)"
+            return "AA2C_REJECT:UNSUPPORTED:extension tag=" + from_int(tag) + " is not admitted"
         }
         let rspec = strtab_get(arena, offs, exts.get(eb + 5))
-        let rlane = ffi_ret_lane(rspec.clone())
-        if (!is_valid_ffi_scalar_lane(rlane.clone())) {
-            return "AA2C_REJECT:UNSUPPORTED:non-scalar FFI_FN return lane: " + rlane
+        let rlane = ffi_strip_ret_prefix(rspec.clone())
+        if (!is_valid_ffi_ret_lane(rlane.clone())) {
+            return "AA2C_REJECT:UNSUPPORTED:unsupported FFI_FN return lane: " + rlane
         }
         let pcsv = strtab_get(arena, offs, exts.get(eb + 6))
         var pstarts = List<int>.new()
@@ -396,8 +407,8 @@ pub fn validate_scalar_top_level(
         var pi = 0
         for (pi < np) {
             let tok = substr_range(pcsv.clone(), pstarts.get(pi), pends.get(pi))
-            if (!is_valid_ffi_scalar_lane(tok.clone())) {
-                return "AA2C_REJECT:UNSUPPORTED:non-scalar FFI_FN param lane: " + tok
+            if (!is_valid_ffi_param_lane(tok.clone())) {
+                return "AA2C_REJECT:UNSUPPORTED:unsupported FFI_FN param lane: " + tok
             }
             pi = pi + 1
         }
@@ -1576,6 +1587,94 @@ fn lower_variant_expr(
     return tv
 }
 
+fn lower_resource_ffi_call(
+    csym Str,
+    rspec Str,
+    pcsv Str,
+    etid int,
+    depth int,
+    rt_mode bool,
+    ret_tid int,
+    nloc int,
+    tmp_seq List<int>,
+    temp_tids List<int>,
+    temp_ids List<int>,
+    code_parts List<Str>,
+    types List<int>,
+    type_items List<int>,
+    defs List<int>,
+    def_pflags List<int>,
+    exts List<int>,
+    locals List<int>,
+    exprs List<int>,
+    expr_a1 List<int>,
+    expr_a2 List<int>,
+    expr_a3 List<int>,
+    expr_psid List<int>,
+    eval_ids List<int>,
+    slots List<int>,
+    arg_idxs List<int>,
+    arena List<List<int>>,
+    offs List<int>
+) Str {
+    let ind = indent_str(depth)
+    var pstarts = List<int>.new()
+    var pends = List<int>.new()
+    let np = split_csv_bounds(pcsv.clone(), pstarts, pends)
+    var arg_sids = List<int>.new()
+    var arg_tids = List<int>.new()
+    var i = 0
+    for (i < eval_ids.len()) {
+        let aeid = eval_ids.get(i)
+        let atid = expr_tid(exprs, aeid)
+        var pslot = i
+        var bi = 0
+        for (bi < slots.len()) {
+            if (arg_idxs.get(bi) == i) { pslot = slots.get(bi); break }
+            bi = bi + 1
+        }
+        var plane = "i32"
+        if (pslot >= 0 && pslot < np) {
+            plane = substr_range(pcsv.clone(), pstarts.get(pslot), pends.get(pslot))
+        }
+        if (plane == "view_bytes" || is_ffi_slice_lane(plane.clone())) {
+            let lp = lower_list_place(aeid, depth, rt_mode, ret_tid, nloc, tmp_seq, temp_tids, temp_ids, code_parts, types, type_items, defs, def_pflags, exts, locals, exprs, expr_a1, expr_a2, expr_a3, expr_psid, arena, offs)
+            let ta = next_tmp(tmp_seq)
+            let _p = emit_push(code_parts, ind.clone() + c_list_name(atid, types, arena, offs) + " *" + ta.clone() + " = " + lp + ";\n")
+            arg_sids.push(strtab_push(arena, offs, ta))
+        } else {
+            if (plane == "view_text") {
+                let aval = lower_expr(aeid, depth, rt_mode, ret_tid, nloc, tmp_seq, temp_tids, temp_ids, code_parts, types, type_items, defs, def_pflags, exts, locals, exprs, expr_a1, expr_a2, expr_a3, expr_psid, arena, offs)
+                let ta = next_tmp(tmp_seq)
+                let _p = emit_push(code_parts, ind.clone() + "a2x_str_view " + ta.clone() + " = " + as_str_view_expr(aeid, aval, types, locals, exprs, expr_a1) + ";\n")
+                arg_sids.push(strtab_push(arena, offs, ta))
+            } else {
+                if (is_ffi_rec_lane(plane.clone()) && !ffi_starts_with(plane.clone(), "rec_val:")) {
+                    let aeop = expr_op(exprs, aeid)
+                    let aval = lower_expr(aeid, depth, rt_mode, ret_tid, nloc, tmp_seq, temp_tids, temp_ids, code_parts, types, type_items, defs, def_pflags, exts, locals, exprs, expr_a1, expr_a2, expr_a3, expr_psid, arena, offs)
+                    let ta = next_tmp(tmp_seq)
+                    let rcn = c_record_name(atid, types, arena, offs)
+                    if (aeop == op_borrow_view() || aeop == op_borrow_mut()) {
+                        let _p = emit_push(code_parts, ind.clone() + rcn + " *" + ta.clone() + " = (" + rcn + "*)(void*)(" + aval + ");\n")
+                    } else {
+                        let _p = emit_push(code_parts, ind.clone() + rcn + " *" + ta.clone() + " = &(" + aval + ");\n")
+                    }
+                    arg_sids.push(strtab_push(arena, offs, ta))
+                } else {
+                    let aval = lower_expr(aeid, depth, rt_mode, ret_tid, nloc, tmp_seq, temp_tids, temp_ids, code_parts, types, type_items, defs, def_pflags, exts, locals, exprs, expr_a1, expr_a2, expr_a3, expr_psid, arena, offs)
+                    let ta = next_tmp(tmp_seq)
+                    let _p = emit_push(code_parts, ind.clone() + c_value_type(atid, types, arena, offs) + " " + ta.clone() + " = " + aval + ";\n")
+                    arg_sids.push(strtab_push(arena, offs, ta))
+                }
+            }
+        }
+        arg_tids.push(atid)
+        i = i + 1
+    }
+    let rfwd = c_fwd_fn(ret_tid, types, arena, offs)
+    return emit_resource_foreign_call(csym, rspec, pcsv, etid, ind, rfwd, tmp_seq, temp_tids, temp_ids, code_parts, types, type_items, arg_sids, arg_tids, slots, arg_idxs, arena, offs)
+}
+
 fn lower_call_expr(
     eid int,
     depth int,
@@ -1681,6 +1780,15 @@ fn lower_call_expr(
             let pay = strtab_get(arena, offs, psid)
             let _e = parse_int_csv(pay, eval_ids)
         }
+        let eb = find_ffi_fn_by_id(fid, exts)
+        let csym = strtab_get(arena, offs, exts.get(eb + 4))
+        let rspec = strtab_get(arena, offs, exts.get(eb + 5))
+        let pcsv = strtab_get(arena, offs, exts.get(eb + 6))
+        var empty_s = List<int>.new()
+        var empty_a = List<int>.new()
+        if (ffi_spec_is_resource(rspec.clone(), pcsv.clone())) {
+            return lower_resource_ffi_call(csym, rspec, pcsv, etid, depth, rt_mode, ret_tid, nloc, tmp_seq, temp_tids, temp_ids, code_parts, types, type_items, defs, def_pflags, exts, locals, exprs, expr_a1, expr_a2, expr_a3, expr_psid, eval_ids, empty_s, empty_a, arena, offs)
+        }
         let opt = is_idiomatic(tmp_seq)
         var all_leaf = opt
         var li_chk = 0
@@ -1703,12 +1811,6 @@ fn lower_call_expr(
             }
             i = i + 1
         }
-        let eb = find_ffi_fn_by_id(fid, exts)
-        let csym = strtab_get(arena, offs, exts.get(eb + 4))
-        let rspec = strtab_get(arena, offs, exts.get(eb + 5))
-        let pcsv = strtab_get(arena, offs, exts.get(eb + 6))
-        var empty_s = List<int>.new()
-        var empty_a = List<int>.new()
         return emit_foreign_call_common(csym, rspec, pcsv, etid, depth, tmp_seq, code_parts, types, arg_sids, empty_s, empty_a, arena, offs)
     }
 
@@ -1734,6 +1836,16 @@ fn lower_call_expr(
         let _b = parse_bindings(split_pipe_right(pay), slots, arg_idxs)
     }
     if (dk == dk_foreign()) {
+        let sname = strtab_get(arena, offs, defs.get(callee_did * 6 + 2))
+        let eb = find_ffi_fn_by_source(sname.clone(), exts, arena, offs)
+        if (eb >= 0) {
+            let csym = strtab_get(arena, offs, exts.get(eb + 4))
+            let rspec = strtab_get(arena, offs, exts.get(eb + 5))
+            let pcsv = strtab_get(arena, offs, exts.get(eb + 6))
+            if (ffi_spec_is_resource(rspec.clone(), pcsv.clone())) {
+                return lower_resource_ffi_call(csym, rspec, pcsv, etid, depth, rt_mode, ret_tid, nloc, tmp_seq, temp_tids, temp_ids, code_parts, types, type_items, defs, def_pflags, exts, locals, exprs, expr_a1, expr_a2, expr_a3, expr_psid, eval_ids, slots, arg_idxs, arena, offs)
+            }
+        }
         let opt = is_idiomatic(tmp_seq)
         var all_leaf = opt
         var li_chk = 0
@@ -1756,8 +1868,6 @@ fn lower_call_expr(
             }
             i = i + 1
         }
-        let sname = strtab_get(arena, offs, defs.get(callee_did * 6 + 2))
-        let eb = find_ffi_fn_by_source(sname.clone(), exts, arena, offs)
         if (eb >= 0) {
             let csym = strtab_get(arena, offs, exts.get(eb + 4))
             let rspec = strtab_get(arena, offs, exts.get(eb + 5))
@@ -1967,17 +2077,12 @@ fn lower_bin_expr(
     }
 
     var helper = ""
-    if (op_s == "add") { helper = "a2x_add" }
-    if (op_s == "sub") { helper = "a2x_sub" }
-    if (op_s == "mul") { helper = "a2x_mul" }
-    if (op_s == "div") { helper = "a2x_div" }
-    if (op_s == "rem") { helper = "a2x_rem" }
+    if (op_s == "add" || op_s == "add_i32") { helper = "a2x_add" }
+    if (op_s == "sub" || op_s == "sub_i32") { helper = "a2x_sub" }
+    if (op_s == "mul" || op_s == "mul_i32") { helper = "a2x_mul" }
+    if (op_s == "div" || op_s == "div_i32") { helper = "a2x_div" }
+    if (op_s == "rem" || op_s == "rem_i32") { helper = "a2x_rem" }
     if (!rt_mode) {
-        if (op_s == "add_i32") { helper = "a2x_add" }
-        if (op_s == "sub_i32") { helper = "a2x_sub" }
-        if (op_s == "mul_i32") { helper = "a2x_mul" }
-        if (op_s == "div_i32") { helper = "a2x_div" }
-        if (op_s == "rem_i32") { helper = "a2x_rem" }
         if (op_s == "and" || op_s == "bit_and" || op_s == "and_i32") { helper = "a2x_and_i32" }
         if (op_s == "or" || op_s == "bit_or" || op_s == "or_i32") { helper = "a2x_or_i32" }
         if (op_s == "xor" || op_s == "bit_xor" || op_s == "xor_i32") { helper = "a2x_xor_i32" }

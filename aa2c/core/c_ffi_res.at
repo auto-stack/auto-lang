@@ -1,0 +1,761 @@
+// AA2C Core: Advanced Resource & Async Foreign FFI Support (PLAN-1547 / AA2C-07).
+// Pure Auto implementation — zero callbacks into Rust `crates/a2x-c`.
+//
+// Mirrors RA2C `crates/a2x-c/src/foreign.rs` & `lower_coll.rs`:
+//   - Wide scalars: i8, u8, i32, u32, i64, u64, f32, f64, bool, char, handle, rawptr, rawptr_mut
+//   - Borrowed views: view_text (`(const uint8_t*, uint64_t)`), view_bytes (`(const uint8_t*, uint64_t)`)
+//   - Record value/pointer lanes: rec_val:<CName>, rec_const:<CName>, rec_mut:<CName>, rec_out:<CName>
+//   - Typed list slices: slice_const:<elem>, slice_mut:<elem>, slice_out:<elem>
+//   - Owned return buffers: owned_str, owned_bytes (`AceOwnedBuf` + `drop_fn`)
+//   - Cooperative async completion: `async:<ret>` / `async_ctx:<sym>:<ret>` (`a2x_async_slot`)
+
+use app.c_types.c_field_name
+use app.c_types.c_list_name
+use app.c_types.c_record_name
+use app.c_types.c_value_type
+use app.c_types.sanitize_c_ident
+use app.c_types.substr_range
+use app.hir_input.ext_tag_ffi_fn
+use app.hir_input.strtab_get
+use app.hir_input.tk_Str
+use app.hir_input.tk_bool
+use app.hir_input.tk_char
+use app.hir_input.tk_f32
+use app.hir_input.tk_f64
+use app.hir_input.tk_i32
+use app.hir_input.tk_i64
+use app.hir_input.tk_i8
+use app.hir_input.tk_record
+use app.hir_input.tk_str
+use app.hir_input.tk_u32
+use app.hir_input.tk_u64
+use app.hir_input.tk_u8
+use app.hir_input.tk_unit
+use std.conv.from_int
+
+fn push_f(parts List<Str>, s Str) int {
+    parts.push(s.move)
+    return 0
+}
+
+pub fn ffi_starts_with(s Str, prefix Str) bool {
+    if (s.len() < prefix.len()) { return false }
+    var i = 0
+    for (i < prefix.len()) {
+        if (s.char_at(i).to_codepoint() != prefix.char_at(i).to_codepoint()) { return false }
+        i = i + 1
+    }
+    return true
+}
+
+fn colon_tail(s Str) Str {
+    var i = 0
+    for (i < s.len()) {
+        if (s.char_at(i).to_codepoint() == 58) {
+            return substr_range(s, i + 1, s.len())
+        }
+        i = i + 1
+    }
+    return ""
+}
+
+pub fn ffi_is_async(rspec Str) bool {
+    return ffi_starts_with(rspec.clone(), "async:") || ffi_starts_with(rspec, "async_ctx:")
+}
+
+pub fn ffi_is_fallible_spec(rspec Str) bool {
+    return ffi_starts_with(rspec.clone(), "fallible:") || ffi_starts_with(rspec, "fallible_ctx:")
+}
+
+pub fn ffi_ctx_sym_spec(rspec Str) Str {
+    if (ffi_starts_with(rspec.clone(), "pure_ctx:") || ffi_starts_with(rspec.clone(), "fallible_ctx:") || ffi_starts_with(rspec.clone(), "async_ctx:")) {
+        var c1 = -1
+        var c2 = -1
+        var i = 0
+        for (i < rspec.len()) {
+            if (rspec.char_at(i).to_codepoint() == 58) {
+                if (c1 < 0) { c1 = i } else { c2 = i; break }
+            }
+            i = i + 1
+        }
+        if (c1 >= 0 && c2 > c1 + 1) { return substr_range(rspec, c1 + 1, c2) }
+    }
+    return ""
+}
+
+// Strip modifier prefix (`pure:`, `fallible:`, `async:`, `*_ctx:<sym>:`) keeping payload like `rec_val:CPoint`.
+pub fn ffi_strip_ret_prefix(rspec Str) Str {
+    if (ffi_starts_with(rspec.clone(), "pure_ctx:") || ffi_starts_with(rspec.clone(), "fallible_ctx:") || ffi_starts_with(rspec.clone(), "async_ctx:")) {
+        var seen = 0
+        var i = 0
+        for (i < rspec.len()) {
+            if (rspec.char_at(i).to_codepoint() == 58) {
+                seen = seen + 1
+                if (seen == 2) { return substr_range(rspec, i + 1, rspec.len()) }
+            }
+            i = i + 1
+        }
+    }
+    if (ffi_starts_with(rspec.clone(), "pure:") || ffi_starts_with(rspec.clone(), "fallible:") || ffi_starts_with(rspec.clone(), "async:")) {
+        return colon_tail(rspec)
+    }
+    return rspec
+}
+
+pub fn is_ffi_scalar_basic(lane Str) bool {
+    return lane == "i32" || lane == "bool" || lane == "unit" || lane == "void"
+}
+
+pub fn is_ffi_wide_scalar(lane Str) bool {
+    return lane == "i8" || lane == "u8" || lane == "u32" || lane == "i64" || lane == "u64" || lane == "f32" || lane == "f64" || lane == "char" || lane == "handle" || lane == "rawptr" || lane == "rawptr_mut"
+}
+
+pub fn is_ffi_rec_lane(lane Str) bool {
+    return (ffi_starts_with(lane.clone(), "rec_val:") || ffi_starts_with(lane.clone(), "rec_const:") || ffi_starts_with(lane.clone(), "rec_mut:") || ffi_starts_with(lane.clone(), "rec_out:")) && colon_tail(lane).len() > 0
+}
+
+pub fn is_ffi_slice_elem(e Str) bool {
+    return e == "i8" || e == "u8" || e == "i32" || e == "u32" || e == "i64" || e == "u64" || e == "f32" || e == "f64" || e == "bool"
+}
+
+pub fn is_ffi_slice_lane(lane Str) bool {
+    if (ffi_starts_with(lane.clone(), "slice_const:") || ffi_starts_with(lane.clone(), "slice_mut:") || ffi_starts_with(lane.clone(), "slice_out:")) {
+        return is_ffi_slice_elem(colon_tail(lane))
+    }
+    return false
+}
+
+pub fn is_valid_ffi_param_lane(lane Str) bool {
+    if (is_ffi_scalar_basic(lane.clone()) || is_ffi_wide_scalar(lane.clone())) { return true }
+    if (lane == "view_text" || lane == "view_bytes") { return true }
+    if (is_ffi_rec_lane(lane.clone())) { return true }
+    return is_ffi_slice_lane(lane)
+}
+
+pub fn is_valid_ffi_ret_lane(lane Str) bool {
+    if (is_ffi_scalar_basic(lane.clone()) || is_ffi_wide_scalar(lane.clone())) { return true }
+    if (lane == "owned_str" || lane == "owned_bytes") { return true }
+    return ffi_starts_with(lane.clone(), "rec_val:") && colon_tail(lane).len() > 0
+}
+
+pub fn ffi_c_ty_for_lane(lane Str) Str {
+    if (lane == "i8") { return "int8_t" }
+    if (lane == "u8" || lane == "bool") { return "uint8_t" }
+    if (lane == "i32") { return "int32_t" }
+    if (lane == "u32" || lane == "char") { return "uint32_t" }
+    if (lane == "i64" || lane == "handle") { return "long long" }
+    if (lane == "u64") { return "unsigned long long" }
+    if (lane == "f32") { return "float" }
+    if (lane == "f64") { return "double" }
+    if (lane == "rawptr") { return "const void *" }
+    if (lane == "rawptr_mut") { return "void *" }
+    if (lane == "unit" || lane == "void") { return "void" }
+    if (ffi_starts_with(lane.clone(), "rec_val:")) { return colon_tail(lane) }
+    if (ffi_starts_with(lane.clone(), "rec_const:")) { return "const " + colon_tail(lane) + " *" }
+    if (ffi_starts_with(lane.clone(), "rec_mut:") || ffi_starts_with(lane.clone(), "rec_out:")) { return colon_tail(lane) + " *" }
+    return "int32_t"
+}
+
+fn split_csv_local(csv Str, starts List<int>, ends List<int>) int {
+    if (csv.len() == 0 || csv == "-") { return 0 }
+    var start = 0
+    var i = 0
+    for (i <= csv.len()) {
+        var sep = false
+        if (i == csv.len()) { sep = true } else {
+            if (csv.char_at(i).to_codepoint() == 44) { sep = true }
+        }
+        if (sep) {
+            starts.push(start)
+            ends.push(i)
+            start = i + 1
+        }
+        i = i + 1
+    }
+    return starts.len()
+}
+
+pub fn ffi_spec_is_resource(rspec Str, pcsv Str) bool {
+    if (ffi_is_async(rspec.clone())) { return true }
+    let rlane = ffi_strip_ret_prefix(rspec)
+    if (!is_ffi_scalar_basic(rlane)) { return true }
+    var ps = List<int>.new()
+    var pe = List<int>.new()
+    let np = split_csv_local(pcsv.clone(), ps, pe)
+    var i = 0
+    for (i < np) {
+        let tok = substr_range(pcsv.clone(), ps.get(i), pe.get(i))
+        if (!is_ffi_scalar_basic(tok)) { return true }
+        i = i + 1
+    }
+    return false
+}
+
+pub fn has_any_resource_ffi(exts List<int>, arena List<List<int>>, offs List<int>) bool {
+    let n = exts.len() / 8
+    var i = 0
+    for (i < n) {
+        let eb = i * 8
+        if (exts.get(eb) == ext_tag_ffi_fn()) {
+            let rspec = strtab_get(arena, offs, exts.get(eb + 5))
+            let pcsv = strtab_get(arena, offs, exts.get(eb + 6))
+            if (ffi_spec_is_resource(rspec, pcsv)) { return true }
+        }
+        i = i + 1
+    }
+    return false
+}
+
+pub fn has_any_async_ffi(exts List<int>, arena List<List<int>>, offs List<int>) bool {
+    let n = exts.len() / 8
+    var i = 0
+    for (i < n) {
+        let eb = i * 8
+        if (exts.get(eb) == ext_tag_ffi_fn()) {
+            if (ffi_is_async(strtab_get(arena, offs, exts.get(eb + 5)))) { return true }
+        }
+        i = i + 1
+    }
+    return false
+}
+
+pub fn ffi_res_prototype(csym Str, rspec Str, pcsv Str) Str {
+    let is_async = ffi_is_async(rspec.clone())
+    let fallible = ffi_is_fallible_spec(rspec.clone())
+    let ctx = ffi_ctx_sym_spec(rspec.clone())
+    let rlane = ffi_strip_ret_prefix(rspec)
+    var ret_c = ffi_c_ty_for_lane(rlane.clone())
+    if (is_async || fallible) { ret_c = "int32_t" } else {
+        if (rlane == "owned_str" || rlane == "owned_bytes") { ret_c = "void" }
+    }
+    var args = ""
+    var argc = 0
+    if (ctx.len() > 0) { args = "void *"; argc = 1 }
+    var ps = List<int>.new()
+    var pe = List<int>.new()
+    let np = split_csv_local(pcsv.clone(), ps, pe)
+    var i = 0
+    for (i < np) {
+        if (argc > 0) { args = args + ", " }
+        let tok = substr_range(pcsv.clone(), ps.get(i), pe.get(i))
+        if (tok == "view_text" || tok == "view_bytes") {
+            args = args + "const uint8_t *, uint64_t"
+        } else {
+            if (ffi_starts_with(tok.clone(), "slice_const:")) {
+                args = args + "const " + ffi_c_ty_for_lane(colon_tail(tok)) + " *, uint64_t"
+            } else {
+                if (ffi_starts_with(tok.clone(), "slice_mut:") || ffi_starts_with(tok.clone(), "slice_out:")) {
+                    args = args + ffi_c_ty_for_lane(colon_tail(tok)) + " *, uint64_t"
+                } else {
+                    args = args + ffi_c_ty_for_lane(tok)
+                }
+            }
+        }
+        argc = argc + 1
+        i = i + 1
+    }
+    if (is_async) {
+        if (argc > 0) { args = args + ", " }
+        args = args + "void (*)(uint64_t, int32_t, long long), uint64_t, uint8_t *"
+        argc = argc + 1
+    } else {
+        if (rlane == "owned_str" || rlane == "owned_bytes") {
+            if (argc > 0) { args = args + ", " }
+            args = args + "AceOwnedBuf *"
+            argc = argc + 1
+        } else {
+            if (fallible && rlane != "void" && rlane != "unit") {
+                if (argc > 0) { args = args + ", " }
+                args = args + ffi_c_ty_for_lane(rlane) + " *"
+                argc = argc + 1
+            }
+        }
+    }
+    if (argc == 0) { args = "void" }
+    return "extern " + ret_c + " " + csym + "(" + args + ");"
+}
+
+fn c_field_ty_for_hir_tk(tk int) Str {
+    if (tk == tk_i8()) { return "int8_t" }
+    if (tk == tk_u8() || tk == tk_bool()) { return "uint8_t" }
+    if (tk == tk_i32()) { return "int32_t" }
+    if (tk == tk_u32() || tk == tk_char()) { return "uint32_t" }
+    if (tk == tk_i64()) { return "long long" }
+    if (tk == tk_u64()) { return "unsigned long long" }
+    if (tk == tk_f32()) { return "float" }
+    if (tk == tk_f64()) { return "double" }
+    if (tk == tk_str() || tk == tk_Str()) { return "const char *" }
+    return "int32_t"
+}
+
+fn find_record_tid_by_name(cname Str, hdr List<int>, types List<int>, arena List<List<int>>, offs List<int>) int {
+    let ntypes = hdr.get(4)
+    var ti = 0
+    for (ti < ntypes) {
+        if (types.get(ti * 6) == tk_record()) {
+            let rn = sanitize_c_ident(strtab_get(arena, offs, types.get(ti * 6 + 2)))
+            if (rn == cname) { return ti }
+        }
+        ti = ti + 1
+    }
+    return -1
+}
+
+fn str_has_tok(hay Str, tok Str) bool {
+    let hlen = hay.len()
+    let nlen = tok.len()
+    if (nlen == 0 || nlen > hlen) { return false }
+    var i = 0
+    for (i + nlen <= hlen) {
+        if (hay.slice(i, i + nlen).to(Str) == tok) { return true }
+        i = i + 1
+    }
+    return false
+}
+
+pub fn emit_resource_ffi_prelude_h(
+    hdr List<int>,
+    types List<int>,
+    type_items List<int>,
+    exts List<int>,
+    arena List<List<int>>,
+    offs List<int>
+) Str {
+    if (!has_any_resource_ffi(exts, arena, offs)) { return "" }
+    var parts = List<Str>.new()
+    let _i1 = push_f(parts, "#include <stdbool.h>\n#include <stddef.h>\n")
+    var need_ob = false
+    var need_async = false
+    var seen_recs = "|"
+    let nexts = exts.len() / 8
+    var ei = 0
+    for (ei < nexts) {
+        let eb = ei * 8
+        if (exts.get(eb) == ext_tag_ffi_fn()) {
+            let rspec = strtab_get(arena, offs, exts.get(eb + 5))
+            if (ffi_is_async(rspec.clone())) { need_async = true }
+            let rlane = ffi_strip_ret_prefix(rspec)
+            if (rlane == "owned_str" || rlane == "owned_bytes") { need_ob = true }
+            if (is_ffi_rec_lane(rlane.clone())) {
+                let cn = colon_tail(rlane)
+                let tok = "|" + cn.clone() + "|"
+                if (!str_has_tok(seen_recs.clone(), tok)) { seen_recs = seen_recs + cn + "|" }
+            }
+            let pcsv = strtab_get(arena, offs, exts.get(eb + 6))
+            var ps = List<int>.new()
+            var pe = List<int>.new()
+            let np = split_csv_local(pcsv.clone(), ps, pe)
+            var pi = 0
+            for (pi < np) {
+                let pt = substr_range(pcsv.clone(), ps.get(pi), pe.get(pi))
+                if (is_ffi_rec_lane(pt.clone())) {
+                    let cn = colon_tail(pt)
+                    let tok = "|" + cn.clone() + "|"
+                    if (!str_has_tok(seen_recs.clone(), tok)) { seen_recs = seen_recs + cn + "|" }
+                }
+                pi = pi + 1
+            }
+        }
+        ei = ei + 1
+    }
+    if (need_ob) {
+        let _ob = push_f(parts, "typedef struct { uint8_t *ptr; uint64_t len; uint64_t cap; void (*drop_fn)(uint8_t *, uint64_t, uint64_t); } AceOwnedBuf;\n")
+    }
+    if (need_async) {
+        let _as1 = push_f(parts, "#include <pthread.h>\n")
+        let _as2 = push_f(parts, "typedef struct { pthread_mutex_t mu; pthread_cond_t cv; int32_t done; int32_t status; long long value; uint8_t cancel_flag; } a2x_async_slot;\n")
+        let _as3 = push_f(parts, "void a2x_async_slot_init(a2x_async_slot *s);\n")
+        let _as4 = push_f(parts, "void a2x_async_done_cb(uint64_t ctx, int32_t status, long long val);\n")
+        let _as5 = push_f(parts, "int32_t a2x_async_slot_wait(a2x_async_slot *s, long long *out_val);\n")
+    }
+    // Emit C struct typedefs for referenced rec_*:<CName> matching HIR record layouts
+    var pos = 1
+    for (pos < seen_recs.len()) {
+        var stop = pos
+        for (stop < seen_recs.len() && seen_recs.char_at(stop).to_codepoint() != 124) { stop = stop + 1 }
+        if (stop > pos) {
+            let cn = substr_range(seen_recs.clone(), pos, stop)
+            let rtid = find_record_tid_by_name(cn.clone(), hdr, types, arena, offs)
+            if (rtid >= 0) {
+                let fstart = types.get(rtid * 6 + 4)
+                let fcnt = types.get(rtid * 6 + 5)
+                let _s1 = push_f(parts, "typedef struct {")
+                var fi = 0
+                for (fi < fcnt) {
+                    let fnm = sanitize_c_ident(strtab_get(arena, offs, type_items.get((fstart + fi) * 2)))
+                    let ftid = type_items.get((fstart + fi) * 2 + 1)
+                    let _sf = push_f(parts, " " + c_field_ty_for_hir_tk(types.get(ftid * 6)) + " " + fnm + ";")
+                    fi = fi + 1
+                }
+                let _s2 = push_f(parts, " } " + cn + ";\n")
+            }
+        }
+        pos = stop + 1
+    }
+    var out = ""
+    for (parts.len() > 0) { out = out + parts.remove(0) }
+    return out
+}
+
+pub fn emit_async_foreign_runtime_c() Str {
+    var parts = List<Str>.new()
+    let _1 = push_f(parts, "#if defined(__STDC_HOSTED__) && __STDC_HOSTED__ == 1\n#include <pthread.h>\n")
+    let _2 = push_f(parts, "typedef struct { pthread_mutex_t mu; pthread_cond_t cv; int32_t done; int32_t status; long long value; uint8_t cancel_flag; } a2x_async_slot;\n")
+    let _3 = push_f(parts, "void a2x_async_slot_init(a2x_async_slot *s) { pthread_mutex_init(&s->mu, NULL); pthread_cond_init(&s->cv, NULL); s->done = 0; s->status = 0; s->value = 0; s->cancel_flag = 0; }\n")
+    let _4 = push_f(parts, "void a2x_async_done_cb(uint64_t ctx, int32_t status, long long val) { a2x_async_slot *s = (a2x_async_slot *)(uintptr_t)ctx; pthread_mutex_lock(&s->mu); s->status = status; s->value = val; s->done = 1; pthread_cond_broadcast(&s->cv); pthread_mutex_unlock(&s->mu); }\n")
+    let _5 = push_f(parts, "int32_t a2x_async_slot_wait(a2x_async_slot *s, long long *out_val) { pthread_mutex_lock(&s->mu); while (!s->done) { pthread_cond_wait(&s->cv, &s->mu); } int32_t st = s->status; if (out_val) { *out_val = s->value; } pthread_mutex_unlock(&s->mu); return st; }\n")
+    let _6 = push_f(parts, "#endif\n")
+    var out = ""
+    for (parts.len() > 0) { out = out + parts.remove(0) }
+    return out
+}
+
+fn next_tmp_f(tmp_seq List<int>) Str {
+    let n = tmp_seq.get(0)
+    tmp_seq.set(0, n + 1)
+    return "t" + from_int(n)
+}
+
+fn next_tmp_id_f(tmp_seq List<int>) int {
+    let n = tmp_seq.get(0)
+    tmp_seq.set(0, n + 1)
+    return n
+}
+
+fn emit_pack_record_fields(
+    ind Str,
+    rtid int,
+    c_dst Str,
+    auto_src Str,
+    types List<int>,
+    type_items List<int>,
+    arena List<List<int>>,
+    offs List<int>,
+    code_parts List<Str>,
+    free_out List<Str>,
+    tmp_seq List<int>
+) int {
+    let fstart = types.get(rtid * 6 + 4)
+    let fcnt = types.get(rtid * 6 + 5)
+    var fi = 0
+    for (fi < fcnt) {
+        let raw_fn = sanitize_c_ident(strtab_get(arena, offs, type_items.get((fstart + fi) * 2)))
+        let afn = c_field_name(raw_fn.clone())
+        let ftid = type_items.get((fstart + fi) * 2 + 1)
+        let ftk = types.get(ftid * 6)
+        if (ftk == tk_Str() || ftk == tk_str()) {
+            let cs = next_tmp_f(tmp_seq)
+            let _1 = push_f(code_parts, ind.clone() + "char *" + cs.clone() + " = (char *)malloc((" + auto_src.clone() + "." + afn.clone() + ").len + 1);\n")
+            let _2 = push_f(code_parts, ind.clone() + "if (" + cs.clone() + " != NULL) { if ((" + auto_src.clone() + "." + afn.clone() + ").len > 0) memcpy(" + cs.clone() + ", (" + auto_src.clone() + "." + afn.clone() + ").data, (" + auto_src.clone() + "." + afn.clone() + ").len); " + cs.clone() + "[(" + auto_src.clone() + "." + afn + ").len] = '\\0'; }\n")
+            let _3 = push_f(code_parts, ind.clone() + c_dst.clone() + "." + raw_fn + " = " + cs.clone() + ";\n")
+            let prev = free_out.remove(0)
+            free_out.push(prev + "free(" + cs + "); ")
+        } else {
+            let cty = c_field_ty_for_hir_tk(ftk)
+            let _1 = push_f(code_parts, ind.clone() + c_dst.clone() + "." + raw_fn + " = (" + cty + ")(" + auto_src.clone() + "." + afn + ");\n")
+        }
+        fi = fi + 1
+    }
+    return 0
+}
+
+fn emit_unpack_record_fields(
+    rtid int,
+    auto_dst Str,
+    c_src Str,
+    types List<int>,
+    type_items List<int>,
+    arena List<List<int>>,
+    offs List<int>,
+    commit_out List<Str>
+) int {
+    let fstart = types.get(rtid * 6 + 4)
+    let fcnt = types.get(rtid * 6 + 5)
+    var fi = 0
+    for (fi < fcnt) {
+        let raw_fn = sanitize_c_ident(strtab_get(arena, offs, type_items.get((fstart + fi) * 2)))
+        let afn = c_field_name(raw_fn.clone())
+        let ftid = type_items.get((fstart + fi) * 2 + 1)
+        let ftk = types.get(ftid * 6)
+        let prev = commit_out.remove(0)
+        if (ftk == tk_bool()) {
+            commit_out.push(prev + auto_dst.clone() + "." + afn + " = (" + c_src.clone() + "." + raw_fn + " != 0); ")
+        } else {
+            let cty = c_value_type(ftid, types, arena, offs)
+            commit_out.push(prev + auto_dst.clone() + "." + afn + " = (" + cty + ")(" + c_src.clone() + "." + raw_fn + "); ")
+        }
+        fi = fi + 1
+    }
+    return 0
+}
+
+fn emit_fail_str(ind Str, code_var Str, free_s Str, code_parts List<Str>) int {
+    let _1 = push_f(code_parts, ind.clone() + "if (" + code_var.clone() + " != 0) { " + free_s + "ace_foreign_fail(" + code_var + "); }\n")
+    return 0
+}
+
+fn emit_res_ffi_marshal_one(
+    plane Str,
+    aname Str,
+    atid int,
+    ind Str,
+    tmp_seq List<int>,
+    code_parts List<Str>,
+    free_box List<Str>,
+    commit_box List<Str>,
+    types List<int>,
+    type_items List<int>,
+    arena List<List<int>>,
+    offs List<int>
+) Str {
+    if (plane == "bool") {
+        let _pb = push_f(code_parts, ind.clone() + "if ((uint32_t)(" + aname.clone() + ") > 1u) { ace_foreign_fail(INT32_MIN + 1); }\n")
+        return "(uint8_t)(" + aname + ")"
+    }
+    if (plane == "view_text") {
+        return "(const uint8_t *)(" + aname.clone() + ").data, (uint64_t)(" + aname + ").len"
+    }
+    if (plane == "view_bytes") {
+        return "(const uint8_t *)(" + aname.clone() + ")->data, (uint64_t)(" + aname + ")->len"
+    }
+    if (is_ffi_rec_lane(plane.clone())) {
+        let cn = colon_tail(plane.clone())
+        let sh = next_tmp_f(tmp_seq)
+        let _d = push_f(code_parts, ind.clone() + cn + " " + sh.clone() + "; memset(&" + sh.clone() + ", 0, sizeof " + sh.clone() + ");\n")
+        if (ffi_starts_with(plane.clone(), "rec_val:")) {
+            let _pk = emit_pack_record_fields(ind, atid, sh.clone(), aname, types, type_items, arena, offs, code_parts, free_box, tmp_seq)
+            return sh
+        }
+        if (ffi_starts_with(plane.clone(), "rec_const:") || ffi_starts_with(plane.clone(), "rec_mut:")) {
+            let _pk = emit_pack_record_fields(ind, atid, sh.clone(), "(*(" + aname.clone() + "))", types, type_items, arena, offs, code_parts, free_box, tmp_seq)
+        }
+        if (ffi_starts_with(plane.clone(), "rec_mut:") || ffi_starts_with(plane.clone(), "rec_out:")) {
+            let _up = emit_unpack_record_fields(atid, "(*(" + aname + "))", sh.clone(), types, type_items, arena, offs, commit_box)
+        }
+        return "&" + sh
+    }
+    if (is_ffi_slice_lane(plane.clone())) {
+        let etok = colon_tail(plane.clone())
+        let cety = ffi_c_ty_for_lane(etok)
+        let is_mut = !ffi_starts_with(plane.clone(), "slice_const:")
+        let is_out = ffi_starts_with(plane.clone(), "slice_out:")
+        let sh = next_tmp_f(tmp_seq)
+        let ix = next_tmp_f(tmp_seq)
+        let _al = push_f(code_parts, ind.clone() + cety.clone() + " *" + sh.clone() + " = (" + cety.clone() + " *)calloc((" + aname.clone() + ")->len ? (" + aname.clone() + ")->len : 1, sizeof(" + cety.clone() + "));\n")
+        if (!is_out) {
+            let _cp = push_f(code_parts, ind + "for (size_t " + ix.clone() + " = 0; " + ix.clone() + " < (" + aname.clone() + ")->len; " + ix.clone() + "++) { " + sh.clone() + "[" + ix.clone() + "] = (" + cety.clone() + ")((" + aname.clone() + ")->data[" + ix + "]); }\n")
+        }
+        let prev_f = free_box.remove(0)
+        free_box.push(prev_f + "free(" + sh.clone() + "); ")
+        if (is_mut) {
+            let wix = next_tmp_f(tmp_seq)
+            let aetid = types.get(atid * 6 + 3)
+            let aety = c_value_type(aetid, types, arena, offs)
+            let prev_c = commit_box.remove(0)
+            if (types.get(aetid * 6) == tk_bool()) {
+                commit_box.push(prev_c + "for (size_t " + wix.clone() + " = 0; " + wix.clone() + " < (" + aname.clone() + ")->len; " + wix.clone() + "++) { (" + aname.clone() + ")->data[" + wix.clone() + "] = (" + sh.clone() + "[" + wix + "] != 0); } ")
+            } else {
+                commit_box.push(prev_c + "for (size_t " + wix.clone() + " = 0; " + wix.clone() + " < (" + aname.clone() + ")->len; " + wix.clone() + "++) { (" + aname.clone() + ")->data[" + wix.clone() + "] = (" + aety + ")(" + sh.clone() + "[" + wix + "]); } ")
+            }
+            return sh + ", (uint64_t)(" + aname + ")->len"
+        }
+        return "(const " + cety + " *)" + sh + ", (uint64_t)(" + aname + ")->len"
+    }
+    if (plane == "rawptr" || plane == "rawptr_mut") {
+        return "(" + ffi_c_ty_for_lane(plane) + ")(uintptr_t)(" + aname + ")"
+    }
+    return "(" + ffi_c_ty_for_lane(plane) + ")(" + aname + ")"
+}
+
+fn emit_res_ffi_owned_return(
+    is_bytes bool,
+    fallible bool,
+    csym Str,
+    call_args_in Str,
+    nca int,
+    etid int,
+    ind Str,
+    ret_fwd Str,
+    free_s Str,
+    commit_s Str,
+    tmp_seq List<int>,
+    temp_tids List<int>,
+    temp_ids List<int>,
+    code_parts List<Str>,
+    types List<int>,
+    arena List<List<int>>,
+    offs List<int>
+) Str {
+    var call_args = call_args_in
+    let ob = next_tmp_f(tmp_seq)
+    let _o1 = push_f(code_parts, ind.clone() + "AceOwnedBuf " + ob.clone() + " = {0};\n")
+    if (nca > 0) { call_args = call_args + ", " }
+    call_args = call_args + "&" + ob.clone()
+    if (fallible) {
+        let st = next_tmp_f(tmp_seq)
+        let _o2 = push_f(code_parts, ind.clone() + "int32_t " + st.clone() + " = " + csym + "(" + call_args + ");\n")
+        let _o3 = push_f(code_parts, ind.clone() + "if (" + st.clone() + " != 0 && " + ob.clone() + ".drop_fn) { " + ob.clone() + ".drop_fn(" + ob.clone() + ".ptr, " + ob.clone() + ".len, " + ob.clone() + ".cap); }\n")
+        let _f1 = emit_fail_str(ind.clone(), st, free_s.clone(), code_parts)
+    } else {
+        let _o2 = push_f(code_parts, ind.clone() + csym + "(" + call_args + ");\n")
+    }
+    if (commit_s.len() > 0) { let _cm = push_f(code_parts, ind.clone() + commit_s + "\n") }
+    if (free_s.len() > 0) { let _fr = push_f(code_parts, ind.clone() + free_s + "\n") }
+    let tv_id = next_tmp_id_f(tmp_seq)
+    let tv = "t" + from_int(tv_id)
+    if (!is_bytes) {
+        let sr = next_tmp_f(tmp_seq)
+        let _c1 = push_f(code_parts, ind.clone() + "a2x_stro_result " + sr.clone() + " = a2x_str_alloc((size_t)" + ob.clone() + ".len, " + ob.clone() + ".ptr);\n")
+        let _c2 = push_f(code_parts, ind.clone() + "if (" + ob.clone() + ".drop_fn) { " + ob.clone() + ".drop_fn(" + ob.clone() + ".ptr, " + ob.clone() + ".len, " + ob.clone() + ".cap); }\n")
+        let _c3 = push_f(code_parts, ind.clone() + "if (" + sr.clone() + ".trap != A2X_TRAP_NONE) return " + ret_fwd + "(" + sr.clone() + ".trap);\n")
+        let _c4 = push_f(code_parts, ind + "a2x_str " + tv.clone() + " = " + sr + ".value;\n")
+    } else {
+        let ln = c_list_name(etid, types, arena, offs)
+        let tr = next_tmp_f(tmp_seq)
+        let ix = next_tmp_f(tmp_seq)
+        let _l1 = push_f(code_parts, ind.clone() + ln.clone() + " " + tv.clone() + " = a2x_rt_" + ln.clone() + "_new();\n")
+        let _l2 = push_f(code_parts, ind.clone() + "a2x_trap_code " + tr.clone() + " = A2X_TRAP_NONE;\n")
+        let _l3 = push_f(code_parts, ind.clone() + "for (size_t " + ix.clone() + " = 0; " + tr.clone() + " == A2X_TRAP_NONE && " + ix.clone() + " < (size_t)" + ob.clone() + ".len; " + ix.clone() + "++) { " + tr.clone() + " = a2x_rt_" + ln.clone() + "_push(&" + tv.clone() + ", " + ob.clone() + ".ptr[" + ix + "]); }\n")
+        let _l4 = push_f(code_parts, ind.clone() + "if (" + ob.clone() + ".drop_fn) { " + ob.clone() + ".drop_fn(" + ob.clone() + ".ptr, " + ob.clone() + ".len, " + ob.clone() + ".cap); }\n")
+        let _l5 = push_f(code_parts, ind + "if (" + tr.clone() + " != A2X_TRAP_NONE) { a2x_rt_free_" + ln + "(&" + tv.clone() + "); return " + ret_fwd + "(" + tr + "); }\n")
+    }
+    temp_tids.push(etid)
+    temp_ids.push(tv_id)
+    return tv
+}
+
+// Lower a resource/async foreign call (called from c_emit.at when `ffi_spec_is_resource` is true).
+pub fn emit_resource_foreign_call(
+    csym Str,
+    rspec Str,
+    pcsv Str,
+    etid int,
+    ind Str,
+    ret_fwd Str,
+    tmp_seq List<int>,
+    temp_tids List<int>,
+    temp_ids List<int>,
+    code_parts List<Str>,
+    types List<int>,
+    type_items List<int>,
+    arg_sids List<int>,
+    arg_tids List<int>,
+    slots List<int>,
+    arg_idxs List<int>,
+    arena List<List<int>>,
+    offs List<int>
+) Str {
+    let is_async = ffi_is_async(rspec.clone())
+    let fallible = ffi_is_fallible_spec(rspec.clone())
+    let ctx = ffi_ctx_sym_spec(rspec.clone())
+    let rlane = ffi_strip_ret_prefix(rspec)
+    var ps = List<int>.new()
+    var pe = List<int>.new()
+    let np = split_csv_local(pcsv.clone(), ps, pe)
+
+    var free_box = List<Str>.new()
+    free_box.push("")
+    var commit_box = List<Str>.new()
+    commit_box.push("")
+    var call_args = ""
+    var nca = 0
+    if (ctx.len() > 0) {
+        let _px = push_f(code_parts, ind.clone() + "extern unsigned char " + ctx.clone() + ";\n")
+        call_args = "(void *)&" + ctx
+        nca = 1
+    }
+
+    var p = 0
+    for (p < np) {
+        if (nca > 0) { call_args = call_args + ", " }
+        var found_arg = p
+        var bi = 0
+        for (bi < slots.len()) {
+            if (slots.get(bi) == p) { found_arg = arg_idxs.get(bi); break }
+            bi = bi + 1
+        }
+        let aname = strtab_get(arena, offs, arg_sids.get(found_arg))
+        let atid = arg_tids.get(found_arg)
+        let plane = substr_range(pcsv.clone(), ps.get(p), pe.get(p))
+        call_args = call_args + emit_res_ffi_marshal_one(plane, aname, atid, ind.clone(), tmp_seq, code_parts, free_box, commit_box, types, type_items, arena, offs)
+        nca = nca + 1
+        p = p + 1
+    }
+
+    let free_s = free_box.remove(0)
+    let commit_s = commit_box.remove(0)
+
+    if (is_async) {
+        let sl = next_tmp_f(tmp_seq)
+        let _s1 = push_f(code_parts, ind.clone() + "a2x_async_slot " + sl.clone() + "; a2x_async_slot_init(&" + sl.clone() + ");\n")
+        if (nca > 0) { call_args = call_args + ", " }
+        call_args = call_args + "a2x_async_done_cb, (uint64_t)(uintptr_t)&" + sl.clone() + ", &" + sl.clone() + ".cancel_flag"
+        let sub = next_tmp_f(tmp_seq)
+        let _s2 = push_f(code_parts, ind.clone() + "int32_t " + sub.clone() + " = " + csym + "(" + call_args + ");\n")
+        let _f1 = emit_fail_str(ind.clone(), sub, free_s.clone(), code_parts)
+        let rv = next_tmp_f(tmp_seq)
+        let ast = next_tmp_f(tmp_seq)
+        let _s3 = push_f(code_parts, ind.clone() + "long long " + rv.clone() + " = 0;\n" + ind.clone() + "int32_t " + ast.clone() + " = a2x_async_slot_wait(&" + sl + ", &" + rv.clone() + ");\n")
+        let _f2 = emit_fail_str(ind.clone(), ast, free_s.clone(), code_parts)
+        if (commit_s.len() > 0) { let _cm = push_f(code_parts, ind.clone() + commit_s + "\n") }
+        if (free_s.len() > 0) { let _fr = push_f(code_parts, ind.clone() + free_s + "\n") }
+        let etk = types.get(etid * 6)
+        if (etk == tk_unit()) { return "(int32_t)0" }
+        if (etk == tk_bool()) { return "(" + rv + " != 0)" }
+        return "(" + c_value_type(etid, types, arena, offs) + ")(" + rv + ")"
+    }
+
+    if (rlane == "owned_str") {
+        return emit_res_ffi_owned_return(false, fallible, csym, call_args, nca, etid, ind, ret_fwd, free_s, commit_s, tmp_seq, temp_tids, temp_ids, code_parts, types, arena, offs)
+    }
+    if (rlane == "owned_bytes") {
+        return emit_res_ffi_owned_return(true, fallible, csym, call_args, nca, etid, ind, ret_fwd, free_s, commit_s, tmp_seq, temp_tids, temp_ids, code_parts, types, arena, offs)
+    }
+
+    if (rlane == "void" || rlane == "unit") {
+        if (fallible) {
+            let st = next_tmp_f(tmp_seq)
+            let _c = push_f(code_parts, ind.clone() + "int32_t " + st.clone() + " = " + csym + "(" + call_args + ");\n")
+            let _f1 = emit_fail_str(ind.clone(), st, free_s.clone(), code_parts)
+        } else {
+            let _c = push_f(code_parts, ind.clone() + csym + "(" + call_args + ");\n")
+        }
+        if (commit_s.len() > 0) { let _cm = push_f(code_parts, ind.clone() + commit_s + "\n") }
+        if (free_s.len() > 0) { let _fr = push_f(code_parts, ind + free_s + "\n") }
+        return "(int32_t)0"
+    }
+
+    let rcty = ffi_c_ty_for_lane(rlane.clone())
+    let raw = next_tmp_f(tmp_seq)
+    if (fallible) {
+        let _d = push_f(code_parts, ind.clone() + rcty + " " + raw.clone() + "; memset(&" + raw.clone() + ", 0, sizeof " + raw.clone() + ");\n")
+        if (nca > 0) { call_args = call_args + ", " }
+        call_args = call_args + "&" + raw.clone()
+        let st = next_tmp_f(tmp_seq)
+        let _c = push_f(code_parts, ind.clone() + "int32_t " + st.clone() + " = " + csym + "(" + call_args + ");\n")
+        let _f1 = emit_fail_str(ind.clone(), st, free_s.clone(), code_parts)
+    } else {
+        let _c = push_f(code_parts, ind.clone() + rcty + " " + raw.clone() + " = " + csym + "(" + call_args + ");\n")
+    }
+    if (commit_s.len() > 0) { let _cm = push_f(code_parts, ind.clone() + commit_s + "\n") }
+    if (free_s.len() > 0) { let _fr = push_f(code_parts, ind.clone() + free_s + "\n") }
+
+    if (ffi_starts_with(rlane.clone(), "rec_val:")) {
+        let rec_c = c_record_name(etid, types, arena, offs)
+        let tv_id = next_tmp_id_f(tmp_seq)
+        let tv = "t" + from_int(tv_id)
+        let _rd = push_f(code_parts, ind.clone() + rec_c + " " + tv.clone() + "; memset(&" + tv.clone() + ", 0, sizeof " + tv.clone() + ");\n")
+        var up_box = List<Str>.new()
+        up_box.push("")
+        let _u = emit_unpack_record_fields(etid, tv.clone(), raw, types, type_items, arena, offs, up_box)
+        let up_s = up_box.remove(0)
+        if (up_s.len() > 0) { let _eu = push_f(code_parts, ind + up_s + "\n") }
+        return tv
+    }
+    if (rlane == "bool") {
+        let _chk = push_f(code_parts, ind.clone() + "if (" + raw.clone() + " > 1u) { ace_foreign_fail(INT32_MIN + 1); }\n")
+        if (types.get(etid * 6) == tk_bool()) { return "(" + raw + " != 0)" }
+        return "(int32_t)" + raw
+    }
+    return "(" + c_value_type(etid, types, arena, offs) + ")(" + raw + ")"
+}

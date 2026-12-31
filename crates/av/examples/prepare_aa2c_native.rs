@@ -26,10 +26,12 @@ const AA2C_SOURCES: &[(&str, &str)] = &[
     ("hir_input.at", "aa2c/core/hir_input.at"),
     ("c_types.at", "aa2c/core/c_types.at"),
     ("c_numeric.at", "aa2c/core/c_numeric.at"),
+    ("c_ffi_res.at", "aa2c/core/c_ffi_res.at"),
     ("c_coll.at", "aa2c/core/c_coll.at"),
     ("c_idiomatic.at", "aa2c/core/c_idiomatic.at"),
     ("c_runtime.at", "aa2c/core/c_runtime.at"),
     ("c_emit.at", "aa2c/core/c_emit.at"),
+    ("c_abi.at", "aa2c/core/c_abi.at"),
     ("project_emit.at", "aa2c/core/project_emit.at"),
     ("main.at", "aa2c/driver/aa2c_main.at"),
 ];

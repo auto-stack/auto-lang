@@ -8,18 +8,22 @@
 //     topologically ordered record table (`a2x_rec_*`) + LIFO cleanup; otherwise emits
 //     strict freestanding `a2x_c_runtime.h` (zero <stdio.h>/<stdlib.h>).
 
+use app.c_abi.emit_abi_export_h
+use app.c_abi.emit_abi_library_c
+use app.c_abi.validate_c_abi_module
+use app.c_coll.emit_type_table
 use app.c_emit.c_fn_name_for_def
 use app.c_emit.emit_c_function
 use app.c_emit.emit_foreign_imports_h
 use app.c_emit.has_foreign_surface
 use app.c_emit.validate_scalar_body
 use app.c_emit.validate_scalar_top_level
+use app.c_ffi_res.has_any_async_ffi
 use app.c_runtime.emit_c_runtime_h
 use app.c_runtime.emit_foreign_runtime_c
 use app.c_runtime.emit_main_c
 use app.c_runtime.emit_rt_main_c
 use app.c_runtime.emit_rt_runtime_h
-use app.c_coll.emit_type_table
 use app.c_types.is_rt_module
 use app.hir_input.dk_intrinsic
 use app.hir_input.fast_sha256_finalize_hex
@@ -154,14 +158,15 @@ fn join_str_list(parts List<Str>) Str {
     return out
 }
 
-// Pre-scan BODY/LOCAL parameter flags so forward calls know callee View/Mut/Take ABI.
+// Pre-scan BODY/LOCAL parameter flags & types so forward calls and C ABI export know param ABI.
 fn collect_def_param_flags(
     in_path Str,
     hdr List<int>,
     exts List<int>,
     arena List<List<int>>,
     offs List<int>,
-    def_pflags List<int>
+    def_pflags List<int>,
+    def_params List<int>
 ) int {
     let _tb = transfer_begin(1073741824)
     let h = pf_open(in_path.clone(), OPEN_READ())
@@ -227,6 +232,10 @@ fn collect_def_param_flags(
                                     def_pflags.push(owner)
                                     def_pflags.push(locals.get(li * 5 + 2))
                                     def_pflags.push(locals.get(li * 5 + 3))
+                                    def_params.push(owner)
+                                    def_params.push(locals.get(li * 5 + 2))
+                                    def_params.push(locals.get(li * 5))
+                                    def_params.push(locals.get(li * 5 + 3))
                                 }
                                 li = li + 1
                             }
@@ -394,8 +403,9 @@ pub fn check_hir_file(in_path Str) Str {
     }
     let rt_mode = is_rt_module(hdr, types)
     var def_pflags = List<int>.new()
+    var def_params = List<int>.new()
     if (rt_mode) {
-        let _pf = collect_def_param_flags(in_path.clone(), hdr, exts, arena, offs, def_pflags)
+        let _pf = collect_def_param_flags(in_path.clone(), hdr, exts, arena, offs, def_pflags, def_params)
     }
     var protos_out = List<Str>.new()
     var bodies_out = List<Str>.new()
@@ -435,8 +445,9 @@ fn emit_c_fileset_mode(in_path Str, out_dir Str, lib_mode bool, opt_mode bool) S
 
     let rt_mode = is_rt_module(hdr, types)
     var def_pflags = List<int>.new()
+    var def_params = List<int>.new()
     if (rt_mode) {
-        let _pf = collect_def_param_flags(in_path.clone(), hdr, exts, arena, offs, def_pflags)
+        let _pf = collect_def_param_flags(in_path.clone(), hdr, exts, arena, offs, def_pflags, def_params)
     }
 
     var protos_out = List<Str>.new()
@@ -494,7 +505,7 @@ fn emit_c_fileset_mode(in_path Str, out_dir Str, lib_mode bool, opt_mode bool) S
     var foreign_rt_c = ""
     if (has_foreign) {
         foreign_h = emit_foreign_imports_h(hdr, types, type_items, defs, exts, arena, offs)
-        foreign_rt_c = emit_foreign_runtime_c()
+        foreign_rt_c = emit_foreign_runtime_c(has_any_async_ffi(exts, arena, offs))
     }
 
     var main_c = ""
@@ -593,4 +604,102 @@ pub fn emit_c_fileset_opt_from_file(in_path Str, out_dir Str) Str {
 
 pub fn emit_c_lib_opt_from_file(in_path Str, out_dir Str) Str {
     return emit_c_fileset_mode(in_path, out_dir, true, true)
+}
+
+pub fn emit_c_abi_from_file(in_path Str, out_dir Str) Str {
+    var sha_sid_out = List<int>.new()
+    var hdr = List<int>.new()
+    var mods = List<int>.new()
+    var types = List<int>.new()
+    var type_items = List<int>.new()
+    var defs = List<int>.new()
+    var exts = List<int>.new()
+    var arena = List<List<int>>.new()
+    var offs = List<int>.new()
+
+    let rc = parse_and_validate_file(in_path.clone(), sha_sid_out, hdr, mods, types, type_items, defs, exts, arena, offs)
+    if (rc != 0 || hdr.get(0) != 1) {
+        return strtab_get(arena, offs, hdr.get(7))
+    }
+    let terr = validate_scalar_top_level(hdr, types, defs, exts, arena, offs)
+    if (terr.len() > 0) { return terr }
+
+    let rt_mode = is_rt_module(hdr, types)
+    var def_pflags = List<int>.new()
+    var def_params = List<int>.new()
+    let _pf = collect_def_param_flags(in_path.clone(), hdr, exts, arena, offs, def_pflags, def_params)
+
+    var ref_recs = List<int>.new()
+    let aerr = validate_c_abi_module(hdr, types, type_items, defs, def_params, arena, offs, ref_recs)
+    if (aerr.len() > 0) { return aerr }
+
+    var protos_out = List<Str>.new()
+    var bodies_out = List<Str>.new()
+    var err_out = List<Str>.new()
+    err_out.push("")
+    if (collect_c_bodies(in_path, rt_mode, false, hdr, types, type_items, defs, def_pflags, exts, arena, offs, protos_out, bodies_out, err_out) != 0) {
+        return err_out.remove(0)
+    }
+
+    var has_mark_a = false
+    var has_mark_b = false
+    let ndefs = hdr.get(5)
+    var di = 0
+    for (di < ndefs) {
+        if (defs.get(di * 6) == dk_intrinsic()) {
+            let sym = strtab_get(arena, offs, defs.get(di * 6 + 2))
+            if (sym == "hir.test.mark_a") { has_mark_a = true }
+            if (sym == "hir.test.mark_b") { has_mark_b = true }
+        }
+        di = di + 1
+    }
+
+    let pkg = strtab_get(arena, offs, hdr.get(1))
+    let in_sha = strtab_get(arena, offs, sha_sid_out.get(0))
+    var rt_fname = "a2x_c_runtime.h"
+    var rt_h = ""
+    if (rt_mode) {
+        rt_fname = "a2x_c_rt_runtime.h"
+        rt_h = emit_rt_runtime_h(has_mark_a, has_mark_b)
+    } else {
+        rt_h = emit_c_runtime_h(has_mark_a, has_mark_b)
+    }
+
+    var gen_c = "// AUTO-GENERATED by AA2C (PLAN-1547 AA2C-07 C ABI library, pure Auto) -- package `" + pkg.clone() + "`\n\n"
+    gen_c = gen_c + "#include \"" + rt_fname.clone() + "\"\n\n"
+    if (rt_mode) {
+        let rec_tbl = emit_type_table(hdr, types, type_items, arena, offs)
+        if (rec_tbl.len() > 0) { gen_c = gen_c + rec_tbl }
+    }
+    gen_c = gen_c + join_str_list(protos_out) + "\n" + join_str_list(bodies_out)
+
+    let abi_h = emit_abi_export_h(pkg.clone(), hdr, types, type_items, defs, def_params, ref_recs, arena, offs)
+    let lib_c = emit_abi_library_c(pkg.clone(), rt_fname.clone(), hdr, types, type_items, defs, def_params, ref_recs, arena, offs)
+
+    let rt_sha = sha256_str(rt_h.clone())
+    let gen_sha = sha256_str(gen_c.clone())
+    let abih_sha = sha256_str(abi_h.clone())
+    let libc_sha = sha256_str(lib_c.clone())
+
+    var manifest = "{\n"
+    manifest = manifest + "  \"schema\": \"auto.a2x.c.aa2c.abi-library.fileset/1\",\n"
+    manifest = manifest + "  \"recipe\": \"aace-aa2c/hir-c-abi-library-v1\",\n"
+    manifest = manifest + "  \"package\": \"" + pkg + "\",\n"
+    manifest = manifest + "  \"input_sha256\": \"" + in_sha.clone() + "\",\n"
+    manifest = manifest + "  \"files\": [\n"
+    manifest = manifest + "    {\"path\": \"library.c\", \"sha256\": \"" + libc_sha + "\"},\n"
+    manifest = manifest + "    {\"path\": \"abi_export.h\", \"sha256\": \"" + abih_sha + "\"},\n"
+    manifest = manifest + "    {\"path\": \"generated.c\", \"sha256\": \"" + gen_sha.clone() + "\"},\n"
+    manifest = manifest + "    {\"path\": \"" + rt_fname.clone() + "\", \"sha256\": \"" + rt_sha + "\"}\n"
+    manifest = manifest + "  ]\n}\n"
+
+    if (ensure_dir(out_dir.clone()) != 0) {
+        return "AA2C_REJECT:IO_DIR:failed to create output directory: " + out_dir
+    }
+    if (write_checked(out_dir.clone() + "/" + rt_fname, rt_h) != 0) { return "AA2C_REJECT:IO_WRITE:failed to write runtime header" }
+    if (write_checked(out_dir.clone() + "/generated.c", gen_c) != 0) { return "AA2C_REJECT:IO_WRITE:failed to write generated.c" }
+    if (write_checked(out_dir.clone() + "/abi_export.h", abi_h) != 0) { return "AA2C_REJECT:IO_WRITE:failed to write abi_export.h" }
+    if (write_checked(out_dir.clone() + "/library.c", lib_c) != 0) { return "AA2C_REJECT:IO_WRITE:failed to write library.c" }
+    if (write_checked(out_dir.clone() + "/manifest.json", manifest) != 0) { return "AA2C_REJECT:IO_WRITE:failed to write manifest.json" }
+    return "OK emitted mode=c-abi out=" + out_dir + " defs=" + from_int(ndefs) + " generated_sha256=" + gen_sha + " input_sha256=" + in_sha
 }

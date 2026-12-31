@@ -9,6 +9,7 @@
 //   AA2C_CMD=emit|check|version, AA2C_INPUT=<hir-file>, AA2C_OUT_DIR=<out-dir>
 
 use app.project_emit.check_hir_file
+use app.project_emit.emit_c_abi_from_file
 use app.project_emit.emit_c_fileset_from_file
 use app.project_emit.emit_c_fileset_opt_from_file
 use app.project_emit.emit_c_lib_from_file
@@ -162,7 +163,7 @@ fn main() int {
     }
 
     if (cmd == "version" || cmd == "--version") {
-        print("aa2c/6 pure-auto-full-lang")
+        print("aa2c/7 pure-auto-ra2c-parity")
         return 0
     }
     if (cmd == "emit") {
@@ -177,10 +178,27 @@ fn main() int {
     if (cmd == "emit-lib-opt") {
         return run_emit_opt(arg1, arg2, true)
     }
+    if (cmd == "emit-c-abi") {
+        if (arg1.len() == 0 || arg2.len() == 0) {
+            eprint("AA2C_REJECT:USAGE:expected `aa2c emit-c-abi <hir-file> <out-dir>`")
+            return 2
+        }
+        if (!exists(arg1.clone())) {
+            eprint("AA2C_REJECT:IO_MISSING:input file not found: " + arg1)
+            return 2
+        }
+        let res = emit_c_abi_from_file(arg1, arg2)
+        if (is_ok_status(res.clone())) {
+            print(res)
+            return 0
+        }
+        eprint(res)
+        return 1
+    }
     if (cmd == "check") {
         return run_check(arg1)
     }
 
-    eprint("AA2C_REJECT:USAGE:unknown command `" + cmd + "` (expected emit|emit-lib|emit-opt|emit-lib-opt|check|version)")
+    eprint("AA2C_REJECT:USAGE:unknown command `" + cmd + "` (expected emit|emit-lib|emit-opt|emit-lib-opt|emit-c-abi|check|version)")
     return 2
 }
