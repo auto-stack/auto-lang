@@ -1501,11 +1501,16 @@ fn lower_propagate(pg List<int>, ast List<List<int>>, links List<List<int>>, dec
 
 fn discarded_call(pg List<int>, ast List<List<int>>, links List<List<int>>, expression_ids List<List<int>>, stmt int) int {
     if (!kind_is(pg, ast, stmt, "expr-stmt")) { return -1 }
-    let value = child_with_role(pg, ast, links, stmt, "value")
-    if (value < 0) { return -1 }
-    let call = first_child(links, value)
-    if (call < 0 || !kind_is(pg, ast, call, "call") || next_sibling(links, call) >= 0) { return -1 }
-    return paged_get(expression_ids, call)
+    var c = child_with_role(pg, ast, links, stmt, "value")
+    if (c < 0) { return -1 }
+    c = first_child(links, c)
+    for (c >= 0 && next_sibling(links, c) < 0) {
+        let k = kind(pg, ast, c)
+        if (k == "call" || k == "take-atom") { return paged_get(expression_ids, c) }
+        if (k != "unary-expr" && k != "postfix-expr" && k != "atom-expr") { return -1 }
+        c = first_child(links, c)
+    }
+    return -1
 }
 
 // `for x in xs { .. }` over a list local becomes an index loop:
@@ -8871,7 +8876,7 @@ fn source_origin(rows int, row int) int {
 }
 
 fn mir_control(control int, functions List<List<int>>, blocks List<List<int>>, instrs List<List<int>>, operands List<List<int>>, exact List<List<int>>, fuel List<int>, deadline i64) int {
-    if (control == 4 || control == 12 || control == 14) { return 0 }
+    if (control == 4 || control == 12 || control == 14 || control == 15) { return 0 }
     if (control == 8) {
         var at = 0
         for (at < paged_len(exact)) {
@@ -9051,7 +9056,7 @@ fn emit_base_mir(pg List<int>, out List<List<int>>, ast List<List<int>>, src Lis
         }
         at = at + 4
     }
-    if (entry < 0 && control != 14) { return outside_base_profile() }
+    if (entry < 0 && control < 14) { return outside_base_profile() }
     var functions = paged_new()
     var slots = paged_new()
     var blocks = paged_new()
@@ -9103,7 +9108,7 @@ fn emit_base_mir(pg List<int>, out List<List<int>>, ast List<List<int>>, src Lis
     }
     let platform = used_platform_operations(exprs)
     var status = 0
-    if (platform.len() > 0 && control != 14) {
+    if (platform.len() > 0 && control < 14) {
         var selected = paged_new()
         let remapped = reachable_definitions(defs, exprs, selected, entry, row_count(ast), fuel, deadline)
         if (remapped < 0) { return remapped }
@@ -9131,7 +9136,8 @@ fn emit_base_mir(pg List<int>, out List<List<int>>, ast List<List<int>>, src Lis
     var vb_blame = List<int>.new()
     vb_blame.push(0)
     var verified = 0
-    if (control == 14) {
+    if (control >= 14) {
+        if (control == 15) { vb_blame.push(1) }
         verified = verify_body_slots(functions, slots, blocks, instrs, operands, exact, texts, records, cells, fuel, deadline, vb_blame)
     } else {
         verified = verify_base_with_blame(entry, functions, slots, blocks, instrs, operands, exact, texts, records, cells, fuel, deadline, vb_blame)
@@ -9141,7 +9147,7 @@ fn emit_base_mir(pg List<int>, out List<List<int>>, ast List<List<int>>, src Lis
         return verified
     }
     // Verification-only resource checks must not produce any ABC bytes.
-    if (control == 14) { return 0 }
+    if (control >= 14) { return 0 }
     let encoded = encode_base_abc_with_foreign(out, ast, src, declarations, records, texts, entry, functions, slots, blocks, instrs, operands, exact, foreign_page, foreign_decls, fuel, deadline, cell_family)
     if (encoded != 0) { return encoded }
     // PLAN-1142 T-05: the ABC wire carries no cell table (PLAN-960 keeps
@@ -9303,7 +9309,7 @@ pub fn checked_core_atom_with_foreign(intervals List<List<int>>, pg List<int>, a
                     failed(errors, mir_blame.get(0), status)
                     return ""
                 }
-                if (control != 14) { return "MIR aac.base-mir/1 " + from_int(paged_len(abc)) + "\n" }
+                if (control < 14) { return "MIR aac.base-mir/1 " + from_int(paged_len(abc)) + "\n" }
             }
             return emit(checked, defs, parameters, exprs, args, blocks, statements, records, texts, exact, exact_type_decls.move, ast, src, declarations, modules, paged_len(layouts) > 0)
         }

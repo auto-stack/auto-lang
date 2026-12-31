@@ -957,18 +957,29 @@ fn desugar_mut_methods(pg List<int>, ast List<List<int>>, links List<List<int>>,
 fn collect_mut_param_calls(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, fn_nm Str, fcalls List<List<int>>, fuel List<int>, deadline i64) bool {
     var cr = 0
     for (cr < row_count(ast)) {
-        if (!kind_is(pg, ast, cr, "call")) { cr = cr + 1; continue }
-        let pf = call_postfix(pg, ast, links, cr)
-        if (pf < 0) { cr = cr + 1; continue }
-        let atom = first_child(links, pf)
-        if (atom < 0 || next_sibling(links, atom) >= 0) { cr = cr + 1; continue }
-        var hd = atom
-        if (kind_is(pg, ast, hd, "atom-expr") || kind_is(pg, ast, hd, "condition-atom")) { hd = first_child(links, hd) }
-        if (hd < 0 || !kind_is(pg, ast, hd, "ident") || spelling(src, ast, hd) != fn_nm) { cr = cr + 1; continue }
-        let cargs = call_args(pg, ast, links, cr)
-        let a0 = first_child(links, cargs)
-        if (a0 < 0 || !kind_is(pg, ast, a0, "arg")) { return false }
-        var cur = first_child(links, a0)
+        let ck = kind(pg, ast, cr)
+        var cur = -1
+        if (ck == "call") {
+            let pf = call_postfix(pg, ast, links, cr)
+            if (pf < 0) { cr = cr + 1; continue }
+            let atom = first_child(links, pf)
+            if (atom < 0 || next_sibling(links, atom) >= 0) { cr = cr + 1; continue }
+            var hd = atom
+            if (kind_is(pg, ast, hd, "atom-expr") || kind_is(pg, ast, hd, "condition-atom")) { hd = first_child(links, hd) }
+            if (hd < 0 || !kind_is(pg, ast, hd, "ident") || spelling(src, ast, hd) != fn_nm) { cr = cr + 1; continue }
+            let cargs = call_args(pg, ast, links, cr)
+            let a0 = first_child(links, cargs)
+            if (a0 < 0 || !kind_is(pg, ast, a0, "arg")) { return false }
+            cur = first_child(links, a0)
+        } else {
+            if (ck == "take-atom" && fn_nm == "take") {
+                cur = child_with_role(pg, ast, links, cr, "value")
+                if (cur < 0) { return false }
+            } else {
+                cr = cr + 1
+                continue
+            }
+        }
         var uw = 0
         for (uw < 6 && cur >= 0 && !kind_is(pg, ast, cur, "postfix-expr")) { cur = first_child(links, cur); uw = uw + 1 }
         if (cur < 0 || !kind_is(pg, ast, cur, "postfix-expr")) { return false }

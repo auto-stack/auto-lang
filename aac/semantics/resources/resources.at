@@ -980,6 +980,21 @@ fn call_mutates_collection_receiver(name str) bool {
     return name == "push" || name == "insert" || name == "set" || name == "remove" || name == "clear" || name == "pop"
 }
 
+fn closure_callee_param_chain(pg List<int>, ast List<List<int>>, links List<List<int>>, uses List<List<int>>, facts List<List<int>>, types List<List<int>>, call int) int {
+    if (paged_len(types) == 0) { return 0 }
+    let pf = call_postfix(pg, ast, links, call)
+    if (pf < 0) { return 0 }
+    let atom = first_child(links, pf)
+    if (atom < 0) { return 0 }
+    var fn_ty = paged_get(facts, atom)
+    if (fn_ty <= 0) {
+        let decl = unwrap_ident_use(pg, ast, links, uses, atom)
+        if (decl >= 0) { fn_ty = paged_get(facts, decl) }
+    }
+    if (fn_ty <= 0 || type_kind(types, fn_ty) != function_kind()) { return 0 }
+    return type_second(types, fn_ty)
+}
+
 fn call_consumes_owned_args(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, facts List<List<int>>, call int) bool {
     if (paged_get(facts, call) > 13) { return true }
     let name = call_trailing_member_name(pg, ast, links, src, call)
@@ -1083,6 +1098,38 @@ fn check_statement_conflicts(pg List<int>, ast List<List<int>>, links List<List<
                 }
             }
         }
+        if (tag == "lambda-expr") {
+            let l_lo = start_of(ast, row)
+            let l_hi = end_of(ast, row)
+            let l_src = source_id(ast, row)
+            var stack = paged_new()
+            paged_push(stack, row)
+            var si = 0
+            for (si < paged_len(stack)) {
+                if (!take_step(fuel, deadline)) { return reject_access(errors, row, bind_budget()) }
+                let node = paged_get(stack, si)
+                si = si + 1
+                let decl = paged_get(uses, node)
+                if (decl >= 0) {
+                    let dc = decl_category(declarations, decl)
+                    if (dc == local_let_decl() || dc == local_var_decl() || dc == parameter_decl()) {
+                        if (source_id(ast, decl) != l_src || start_of(ast, decl) < l_lo || end_of(ast, decl) > l_hi) {
+                            let mv = type_moves_on_value(pg, ast, links, declarations, facts, types, paged_get(facts, decl), fuel, deadline)
+                            if (mv < 0) { return reject_access(errors, row, mv) }
+                            if (mv > 0) {
+                                let st = check_outer_views(pg, ast, links, src, declarations, uses, mappings, facts, row, decl, fuel, deadline)
+                                if (st != 0) { return reject_access(errors, row, st) }
+                            }
+                        }
+                    }
+                }
+                var ch = first_child(links, node)
+                for (ch >= 0) {
+                    paged_push(stack, ch)
+                    ch = next_sibling(links, ch)
+                }
+            }
+        }
         if (tag == "call" && resolved_function(pg, ast, links, declarations, uses, row) < 0) {
             let mname = call_trailing_member_name(pg, ast, links, src, row)
             if (call_mutates_collection_receiver(mname)) {
@@ -1099,7 +1146,9 @@ fn check_statement_conflicts(pg List<int>, ast List<List<int>>, links List<List<
                     }
                 }
             }
-            if (call_consumes_owned_args(pg, ast, links, src, facts, row)) {
+            let consumes = call_consumes_owned_args(pg, ast, links, src, facts, row)
+            var closure_params = closure_callee_param_chain(pg, ast, links, uses, facts, types, row)
+            if (consumes || closure_params > 0) {
                 let args_node = call_args(pg, ast, links, row)
                 if (args_node >= 0) {
                     var child_row = first_child(links, args_node)
@@ -1107,12 +1156,22 @@ fn check_statement_conflicts(pg List<int>, ast List<List<int>>, links List<List<
                         if (!take_step(fuel, deadline)) { return reject_access(errors, child_row, bind_budget()) }
                         let arg_row = call_argument(pg, ast, links, child_row)
                         if (arg_row >= 0) {
-                            var val_node = child_with_role(pg, ast, links, arg_row, "value")
-                            if (val_node < 0) { val_node = first_child(links, arg_row) }
-                            if (val_node >= 0 && kind_is(pg, ast, val_node, "named-arg")) { val_node = child_with_role(pg, ast, links, val_node, "value") }
-                            if (val_node >= 0) {
-                                let st = check_owned_operand_move(pg, ast, links, src, declarations, uses, mappings, facts, types, row, val_node, val_node, true, errors, fuel, deadline)
-                                if (st != 0) { return st }
+                            var param_moves = consumes
+                            if (closure_params > 0) {
+                                let pty = type_first(types, closure_params)
+                                closure_params = type_second(types, closure_params)
+                                let pm = type_moves_on_value(pg, ast, links, declarations, facts, types, pty, fuel, deadline)
+                                if (pm < 0) { return reject_access(errors, arg_row, pm) }
+                                param_moves = pm > 0
+                            }
+                            if (param_moves) {
+                                var val_node = child_with_role(pg, ast, links, arg_row, "value")
+                                if (val_node < 0) { val_node = first_child(links, arg_row) }
+                                if (val_node >= 0 && kind_is(pg, ast, val_node, "named-arg")) { val_node = child_with_role(pg, ast, links, val_node, "value") }
+                                if (val_node >= 0) {
+                                    let st = check_owned_operand_move(pg, ast, links, src, declarations, uses, mappings, facts, types, row, val_node, val_node, true, errors, fuel, deadline)
+                                    if (st != 0) { return st }
+                                }
                             }
                         }
                         child_row = next_sibling(links, child_row)
@@ -1371,7 +1430,8 @@ pub fn rewrite_mut_groups(pg List<int>, ast List<List<int>>, links List<List<int
             if (!take_step(fuel, deadline)) { errors.push(call); return bind_budget() }
             at = at + call_mapping_stride()
         }
-        if (!kind_is(pg, ast, call, "call")) { continue }
+        let ck = kind(pg, ast, call)
+        if (ck != "call" && ck != "take-atom") { continue }
         let target = resolved_function(pg, ast, links, declarations, uses, call)
         if (target < 0) { continue }
         let params = call_parameter_slots(pg, ast, links, target)

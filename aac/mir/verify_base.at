@@ -224,7 +224,7 @@ fn check_call(slots List<List<int>>, views List<List<int>>, functions List<List<
     return 0
 }
 
-fn check_instruction(functions List<List<int>>, slots List<List<int>>, blocks List<List<int>>, instrs List<List<int>>, views List<List<int>>, operands List<List<int>>, constants List<List<int>>, texts List<List<int>>, recs List<List<int>>, cells List<List<int>>, at int, fuel List<int>, deadline i64) int {
+fn check_instruction(functions List<List<int>>, slots List<List<int>>, blocks List<List<int>>, instrs List<List<int>>, views List<List<int>>, operands List<List<int>>, constants List<List<int>>, texts List<List<int>>, recs List<List<int>>, cells List<List<int>>, at int, allow_param_write bool, fuel List<int>, deadline i64) int {
     let block = paged_get(instrs, at)
     if (!in_table(blocks, block_stride(), block)) { return invalid_mir_reference() }
     let row = block * block_stride()
@@ -587,6 +587,11 @@ fn check_instruction(functions List<List<int>>, slots List<List<int>>, blocks Li
     }
     if (op == field_set_instruction()) {
         if (record_at(recs, lhs) < 0 || dst != lhs) { return invalid_mir_type() }
+        if (!allow_param_write) {
+            let base_row = slot_row(slots, owner, first)
+            if (base_row < 0) { return invalid_mir_reference() }
+            if (paged_get(slots, base_row + 2) == parameter_slot()) { return invalid_mir_type() }
+        }
         let origin = record_at(recs, lhs)
         let f0 = field_set_first(detail)
         if (f0 < 0 || f0 >= paged_get(recs, origin + 1)) { return invalid_mir_reference() }
@@ -627,10 +632,10 @@ pub fn check_base_shape(entry int, functions List<List<int>>, slots List<List<in
     index_add(views, slots_by_owner(), slots, slot_stride(), 0, fuel, deadline)
     if (!in_table(functions, function_stride(), entry)) { return invalid_mir_reference() }
     if (paged_get(functions, entry * function_stride() + 2) != 0) { return invalid_mir_type() }
-    return check_indexed_shape(functions, slots, blocks, instrs, views, operands, constants, texts, recs, cells, fuel, deadline, List<int>.new())
+    return check_indexed_shape(functions, slots, blocks, instrs, views, operands, constants, texts, recs, cells, false, fuel, deadline, List<int>.new())
 }
 
-fn check_indexed_shape(functions List<List<int>>, slots List<List<int>>, blocks List<List<int>>, instrs List<List<int>>, views List<List<int>>, operands List<List<int>>, constants List<List<int>>, texts List<List<int>>, recs List<List<int>>, cells List<List<int>>, fuel List<int>, deadline i64, blame List<int>) int {
+fn check_indexed_shape(functions List<List<int>>, slots List<List<int>>, blocks List<List<int>>, instrs List<List<int>>, views List<List<int>>, operands List<List<int>>, constants List<List<int>>, texts List<List<int>>, recs List<List<int>>, cells List<List<int>>, allow_param_write bool, fuel List<int>, deadline i64, blame List<int>) int {
 
     var at = 0
     for (at < paged_len(slots)) {
@@ -721,7 +726,7 @@ fn check_indexed_shape(functions List<List<int>>, slots List<List<int>>, blocks 
     at = 0
     for (at < paged_len(instrs)) {
         if (!account(fuel, deadline, 0)) { return bind_budget() }
-        let status = check_instruction(functions, slots, blocks, instrs, views, operands, constants, texts, recs, cells, at, fuel, deadline)
+        let status = check_instruction(functions, slots, blocks, instrs, views, operands, constants, texts, recs, cells, at, allow_param_write, fuel, deadline)
         if (status != 0) {
             if (blame.len() > 0) { blame.set(0, paged_get(instrs, at + 6)) }
             return status
@@ -784,48 +789,8 @@ fn write_initialized(values List<List<int>>, base int, local int, initialized bo
 fn lane_is_owned(recs List<List<int>>, lane int, fuel List<int>, deadline i64) int {
     if (lane == owned_text_type()) { return 1 }
     if (scalar(lane) || lane == text_view_type() || lane == char_type() || lane == unit_type()) { return 0 }
-    if (closure_shape_at(recs, lane) >= 0 || is_list(recs, lane)) { return 1 }
-    var work = paged_new()
-    var seen = paged_new()
-    paged_push(work, lane)
-    var wi = 0
-    for (wi < paged_len(work)) {
-        if (!account(fuel, deadline, 1)) { return bind_budget() }
-        let cur = paged_get(work, wi)
-        wi = wi + 1
-        if (cur == owned_text_type() || closure_shape_at(recs, cur) >= 0 || is_list(recs, cur)) { return 1 }
-        if (scalar(cur) || cur == text_view_type() || cur == char_type() || cur == unit_type()) { continue }
-        var si = 0
-        var dup = false
-        for (si < paged_len(seen)) {
-            if (paged_get(seen, si) == cur) { dup = true; break }
-            si = si + 1
-        }
-        if (dup) { continue }
-        paged_push(seen, cur)
-        if (is_option(recs, cur)) {
-            paged_push(work, option_payload(recs, cur))
-            continue
-        }
-        if (is_result(recs, cur)) {
-            paged_push(work, result_payload(recs, cur))
-            paged_push(work, result_error(recs, cur))
-            continue
-        }
-        if (is_enum(recs, cur)) {
-            let arms = enum_arm_count(recs, cur)
-            var ai = 0
-            for (ai < arms) {
-                let p = enum_arm_payload(recs, cur, ai)
-                if (p > 0) { paged_push(work, p) }
-                ai = ai + 1
-            }
-            continue
-        }
-        let owned = record_owns_resources(recs, cur, fuel, deadline)
-        if (owned != 0) { return owned }
-    }
-    return 0
+    if (closure_shape_at(recs, lane) >= 0 || is_list(recs, lane) || is_option(recs, lane) || is_result(recs, lane) || is_enum(recs, lane)) { return 1 }
+    return record_owns_resources(recs, lane, fuel, deadline)
 }
 
 fn slot_moves_as_owned(slots List<List<int>>, recs List<List<int>>, slot int, fuel List<int>, deadline i64) int {
@@ -857,11 +822,11 @@ fn mark_slot_moved(slot int, slot_ids List<List<int>>, values List<List<int>>, m
     return 0
 }
 
-fn call_param_moves_arg(slots List<List<int>>, views List<List<int>>, target int, position int, range List<int>) bool {
+fn call_param_moves_arg(slots List<List<int>>, recs List<List<int>>, views List<List<int>>, target int, position int, range List<int>) bool {
     if (position >= range.get(1)) { return false }
     let param_at = paged_get(views, range.get(0) + position)
     let param_lane = paged_get(slots, param_at + 1)
-    if (param_lane == owned_text_type()) { return true }
+    if (param_lane == owned_text_type() || closure_shape_at(recs, param_lane) >= 0) { return true }
     return paged_get(slots, param_at + 2) == owned_parameter_slot()
 }
 
@@ -912,7 +877,7 @@ fn apply_instruction_moves(instruction int, op int, slots List<List<int>>, recs 
         index_range(views, slots_by_owner(), target, param_range)
         var i = 0
         for (i < count_args) {
-            if (call_param_moves_arg(slots, views, target, i, param_range)) {
+            if (call_param_moves_arg(slots, recs, views, target, i, param_range)) {
                 mark_slot_moved(paged_get(operands, begin + i), slot_ids, values, moved)
             }
             i = i + 1
@@ -925,9 +890,22 @@ fn apply_instruction_moves(instruction int, op int, slots List<List<int>>, recs 
         var i = 0
         for (i < count_args) {
             let arg = paged_get(operands, begin + i)
-            if (paged_get(slots, arg * slot_stride() + 1) == owned_text_type()) {
-                mark_slot_moved(arg, slot_ids, values, moved)
-            }
+            let owned = slot_moves_cached(slots, recs, arg, slot_ids, slot_moves, fuel, deadline)
+            if (owned < 0) { return owned }
+            if (owned > 0) { mark_slot_moved(arg, slot_ids, values, moved) }
+            i = i + 1
+        }
+        return 0
+    }
+    if (op == create_closure_instruction()) {
+        let begin = paged_get(instrs, instruction + 4)
+        let count_caps = paged_get(instrs, instruction + 5)
+        var i = 0
+        for (i < count_caps) {
+            let src_slot = paged_get(operands, begin + i * 2)
+            let owned = slot_moves_cached(slots, recs, src_slot, slot_ids, slot_moves, fuel, deadline)
+            if (owned < 0) { return owned }
+            if (owned > 0) { mark_slot_moved(src_slot, slot_ids, values, moved) }
             i = i + 1
         }
         return 0
@@ -1012,7 +990,7 @@ fn verify_initialization(owner int, locals int, functions List<List<int>>, slots
         for (k < instructions) {
             let instruction = paged_get(views, block_instructions.get(0) + k)
             let op = paged_get(instrs, instruction + 1)
-            if (op == move_instruction() || op == call_instruction() || op == aggregate_instruction() || op == variant_pack_instruction() || op == field_set_instruction() || op == list_push_instruction() || op == list_set_instruction() || op == list_insert_instruction() || op == call_closure_instruction()) {
+            if (op == move_instruction() || op == call_instruction() || op == aggregate_instruction() || op == variant_pack_instruction() || op == field_set_instruction() || op == list_push_instruction() || op == list_set_instruction() || op == list_insert_instruction() || op == call_closure_instruction() || op == create_closure_instruction()) {
                 let mv_st = apply_instruction_moves(instruction, op, slots, recs, views, instrs, operands, slot_ids, slot_moves, param_range, values, moved, fuel, deadline)
                 if (mv_st != 0) { return mv_st }
             }
@@ -1150,17 +1128,29 @@ fn verify_initialization(owner int, locals int, functions List<List<int>>, slots
                         let arg_slot = paged_get(operands, begin + i)
                         let err = read_slot_error(arg_slot, slot_ids, values, moved)
                         if (err != 0) { return err }
-                        if (op == call_instruction() && call_param_moves_arg(slots, views, target, i, param_range)) {
+                        if (op == call_instruction() && call_param_moves_arg(slots, recs, views, target, i, param_range)) {
                             mark_slot_moved(arg_slot, slot_ids, values, moved)
                         }
-                        if (op == aggregate_instruction()) {
+                        if (op == aggregate_instruction() || op == call_closure_instruction()) {
                             let owned = slot_moves_cached(slots, recs, arg_slot, slot_ids, slot_moves, fuel, deadline)
                             if (owned < 0) { return owned }
                             if (owned > 0) { mark_slot_moved(arg_slot, slot_ids, values, moved) }
                         }
-                        if (op == call_closure_instruction() && paged_get(slots, arg_slot * slot_stride() + 1) == owned_text_type()) {
-                            mark_slot_moved(arg_slot, slot_ids, values, moved)
-                        }
+                        i = i + 1
+                    }
+                }
+                if (op == create_closure_instruction()) {
+                    let begin = paged_get(instrs, at + 4)
+                    let count_caps = paged_get(instrs, at + 5)
+                    if (!account(fuel, deadline, count_caps)) { return bind_budget() }
+                    var i = 0
+                    for (i < count_caps) {
+                        let src_slot = paged_get(operands, begin + i * 2)
+                        let err = read_slot_error(src_slot, slot_ids, values, moved)
+                        if (err != 0) { return err }
+                        let owned = slot_moves_cached(slots, recs, src_slot, slot_ids, slot_moves, fuel, deadline)
+                        if (owned < 0) { return owned }
+                        if (owned > 0) { mark_slot_moved(src_slot, slot_ids, values, moved) }
                         i = i + 1
                     }
                 }
@@ -1196,9 +1186,11 @@ pub fn verify_base_with_blame(entry int, functions List<List<int>>, slots List<L
 // This never yields an executable. Entry validation remains mandatory
 // in check_base_shape and verify_base_with_blame before encoding.
 pub fn verify_body_slots(functions List<List<int>>, slots List<List<int>>, blocks List<List<int>>, instrs List<List<int>>, operands List<List<int>>, constants List<List<int>>, texts List<List<int>>, recs List<List<int>>, cells List<List<int>>, fuel List<int>, deadline i64, blame List<int>) int {
+    let allow_param_write = blame.len() > 1
+    if (allow_param_write) { blame.remove(1) }
     var views = index_open()
     index_add(views, slots_by_owner(), slots, slot_stride(), 0, fuel, deadline)
-    let shape = check_indexed_shape(functions, slots, blocks, instrs, views, operands, constants, texts, recs, cells, fuel, deadline, blame)
+    let shape = check_indexed_shape(functions, slots, blocks, instrs, views, operands, constants, texts, recs, cells, allow_param_write, fuel, deadline, blame)
     if (shape != 0) { return shape }
     index_add(views, blocks_by_owner(), blocks, block_stride(), 0, fuel, deadline)
     index_add(views, instructions_by_block(), instrs, instruction_stride(), 0, fuel, deadline)

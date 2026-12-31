@@ -697,14 +697,14 @@ fn observe(source_trace List<Str>, pg List<int>, src List<List<int>>, ast List<L
     // fixed 5s flat-era window refuses large sources mid-phase.
     var deadline = started + 5000i64 + paged_len(src).to(i64) * 64i64
     if (ct_deadline > 0i64 && ct_deadline < deadline) { deadline = ct_deadline }
-    return observe_bound(source_trace, pg, src, ast, bases, roots, modules, links, package_source, ct_deadline, fuel, deadline, false, List<int>.new(), origins)
+    return observe_bound(source_trace, pg, src, ast, bases, roots, modules, links, package_source, ct_deadline, fuel, deadline, 0, List<int>.new(), origins)
 }
 
 // Before mutable writeback rewrites the module, use the original syntax
 // to check transfers. Only a resource failure is definitive at this point:
 // constructs requiring expansion must still be checked after reparsing.
 // This pass never publishes a document, globals transcript or executable.
-fn observe_bound(source_trace List<Str>, pg List<int>, src List<List<int>>, ast List<List<int>>, bases List<List<int>>, roots List<List<int>>, modules List<List<int>>, links List<List<int>>, package_source bool, ct_deadline i64, fuel List<int>, deadline i64, before_rewrite bool, rejected List<int>, origins List<List<int>>) Str {
+fn observe_bound(source_trace List<Str>, pg List<int>, src List<List<int>>, ast List<List<int>>, bases List<List<int>>, roots List<List<int>>, modules List<List<int>>, links List<List<int>>, package_source bool, ct_deadline i64, fuel List<int>, deadline i64, pre_mode int, rejected List<int>, origins List<List<int>>) Str {
     var declarations = paged_new()
     var uses = paged_new()
     var mappings = paged_new()
@@ -732,7 +732,7 @@ fn observe_bound(source_trace List<Str>, pg List<int>, src List<List<int>>, ast 
     var foreign_page = paged_new()
     var foreign_decls = paged_new()
     var hir_mode = get("AAC1047_HIR")
-    if (before_rewrite) { hir_mode = "verify" }
+    if (pre_mode == 1) { hir_mode = "verify" }
     if (paged_len(pending) > 0) {
         let imports = admit_imports(pg, ast, links, src, bases, pending, foreign_names, foreign_signatures, foreign_layouts, foreign_page, foreign_decls, fuel, deadline)
         if (imports == "pending") {
@@ -796,9 +796,9 @@ fn observe_bound(source_trace List<Str>, pg List<int>, src List<List<int>>, ast 
         }
         let trace = hir_mode == "resources"
         var resources = List<Str>.new()
-        let access_status = checked_accesses(pg, ast, links, src, bases, declarations, uses, mappings, facts, types, before_rewrite, trace, resources, errors, fuel, deadline)
+        let access_status = checked_accesses(pg, ast, links, src, bases, declarations, uses, mappings, facts, types, pre_mode == 1, trace, resources, errors, fuel, deadline)
         if (access_status != 0) {
-            if (before_rewrite) { rejected.push(access_status) }
+            if (pre_mode == 1) { rejected.push(access_status) }
             return "ERROR " + diagnostic_name(access_status) + " " + resource_location(ast, errors.get(0), bases, origins) + diagnostic_stage(access_status) + "\n"
         }
         var layouts = paged_new()
@@ -821,6 +821,7 @@ fn observe_bound(source_trace List<Str>, pg List<int>, src List<List<int>>, ast 
             // the same body slots as MIR even without an explicit move.
             // Control 14 keeps the HIR report and never emits ABC.
             if (hir_mode == "verify" || trace) { control = 14 }
+            if (pre_mode > 0) { control = 15 }
             if (hir_mode == "owner") { control = 1 }
             if (hir_mode == "defref") { control = 2 }
             if (hir_mode == "immutable-global") { control = 3 }
@@ -844,11 +845,11 @@ fn observe_bound(source_trace List<Str>, pg List<int>, src List<List<int>>, ast 
             let document = checked_core_atom_with_foreign(intervals, pg, ast, links, src, roots, modules, declarations, uses, mappings, facts, types, layouts, foreign_signatures, foreign_page, foreign_decls, fuel, deadline, errors, control, abc, entry_name, globals_out)
             if (document.len() == 0) {
                 let code = errors.get(1)
-                if (before_rewrite && (code == use_after_move_mir_slot() || code == ownership_required_mir() || code == resource_transfer_required() || code == mut_conflict_mir() || code == bind_budget())) { rejected.push(code) }
+                if (pre_mode == 1 && (code == use_after_move_mir_slot() || code == ownership_required_mir() || code == resource_transfer_required() || code == mut_conflict_mir() || code == bind_budget())) { rejected.push(code) }
                 let span = resource_location(ast, errors.get(0), bases, origins)
                 return "ERROR " + diagnostic_name(code) + " " + span + diagnostic_stage(code) + "\n"
             }
-            if (before_rewrite) { return "" }
+            if (pre_mode == 1) { return "" }
             if (caps_stated()) {
                 var r = 0
                 for (r < row_count(ast)) {
@@ -883,10 +884,12 @@ fn observe_bound(source_trace List<Str>, pg List<int>, src List<List<int>>, ast 
             }
             if (trace) {
                 if (source_trace.len() == 1) { return source_trace.remove(0) }
-                let report = "CHECKED-RESOURCES " + from_int(control) + "\n" + join_rows(resources, resources.len()) + binding_report(ast, src, bases, declarations, uses, mappings, initializers)
+                var shown = control
+                if (shown == 15) { shown = 14 }
+                let report = "CHECKED-RESOURCES " + from_int(shown) + "\n" + join_rows(resources, resources.len()) + binding_report(ast, src, bases, declarations, uses, mappings, initializers)
                 return freeze_report(src, bases, modules, "", report, fuel, deadline)
             }
-            if (control >= 4 && control != 13 && control != 14) {
+            if (control >= 4 && control < 13) {
                 // A large module's ABC exceeds one flat list (65536
                 // elements): drain it through the chunked writer.
                 if (paged_len(abc) > 60000) {
@@ -1841,7 +1844,7 @@ fn run_resource_stage(source_trace List<Str>, pg List<int>, src List<List<int>>,
             if (!post_expand && mode == "resources") {
                 var trace_fuel = List<int>.new()
                 trace_fuel.push(steps)
-                let snapshot = observe_bound(List<Str>.new(), pg, src, ast, bases, roots, names, bound_links, package_source, ct_deadline, trace_fuel, original_deadline, false, List<int>.new(), origins)
+                let snapshot = observe_bound(List<Str>.new(), pg, src, ast, bases, roots, names, bound_links, package_source, ct_deadline, trace_fuel, original_deadline, 2, List<int>.new(), origins)
                 source_trace.push(snapshot.move)
             }
             return ""
@@ -1850,7 +1853,7 @@ fn run_resource_stage(source_trace List<Str>, pg List<int>, src List<List<int>>,
         // transfer token. Check the original body before
         // rewriting source positions and call arguments.
         var rejected = List<int>.new()
-        let checked = observe_bound(source_trace, pg, src, ast, bases, roots, names, bound_links, package_source, ct_deadline, origin_fuel, original_deadline, true, rejected, origins)
+        let checked = observe_bound(source_trace, pg, src, ast, bases, roots, names, bound_links, package_source, ct_deadline, origin_fuel, original_deadline, 1, rejected, origins)
         if (rejected.len() > 0) { return checked }
         if (!take_step(origin_fuel, original_deadline)) { return "ERROR resource.semantic\n" }
         // The source bindings and locations belong to the caller. Keep
@@ -1859,7 +1862,7 @@ fn run_resource_stage(source_trace List<Str>, pg List<int>, src List<List<int>>,
         if (!post_expand && mode == "resources") {
             var trace_fuel = List<int>.new()
             trace_fuel.push(steps)
-            let snapshot = observe_bound(List<Str>.new(), pg, src, ast, bases, roots, names, bound_links, package_source, ct_deadline, trace_fuel, original_deadline, false, List<int>.new(), origins)
+            let snapshot = observe_bound(List<Str>.new(), pg, src, ast, bases, roots, names, bound_links, package_source, ct_deadline, trace_fuel, original_deadline, 2, List<int>.new(), origins)
             source_trace.push(snapshot.move)
         }
         var edits = paged_new()
