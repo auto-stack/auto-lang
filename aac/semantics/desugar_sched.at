@@ -214,38 +214,82 @@ fn ds_contains_word(hay Str, word Str) bool {
     return false
 }
 
+fn ds_is_tilde_iter(src List<List<int>>, lo int, hi int) bool {
+    var p = lo
+    for (p < hi) {
+        let b = paged_get(src, p)
+        if (b != 32 && b != 9 && b != 10 && b != 13) { break }
+        p = p + 1
+    }
+    var q = hi
+    for (q > p) {
+        let b = paged_get(src, q - 1)
+        if (b != 32 && b != 9 && b != 10 && b != 13) { break }
+        q = q - 1
+    }
+    return q - p > 6 && paged_get(src, p) == 126 && paged_get(src, p + 1) == 73 && paged_get(src, p + 2) == 116 && paged_get(src, p + 3) == 101 && paged_get(src, p + 4) == 114 && paged_get(src, p + 5) == 60
+}
+
 pub fn ds_has_sched_syntax(pg List<int>, ast List<List<int>>, src List<List<int>>) bool {
     let k_task = find_ast_kind(pg, "task-item")
     let k_async = find_ast_kind(pg, "async-block")
     let k_go = find_ast_kind(pg, "go-stmt")
     let k_reply = find_ast_kind(pg, "reply-stmt")
     let k_rgo = find_ast_kind(pg, "r-go")
+    let k_future_ty = find_ast_kind(pg, "future-ty")
     let k_tilde = find_ast_kind(pg, "tilde-ty")
     let k_ident = find_ast_kind(pg, "ident")
+    let k_postfix_step = find_ast_kind(pg, "postfix-step")
+    let k_attr_entry = find_ast_kind(pg, "attribute-entry")
     let total = row_count(ast)
     var row = 0
     for (row < total) {
         let k = kind_code(ast, row)
-        if (k == k_task || k == k_async || k == k_go || k == k_reply || k == k_rgo) {
+        if (k == k_task || k == k_async || k == k_go || k == k_reply || k == k_rgo || k == k_future_ty) {
             return true
         }
         if (k == k_tilde) {
-            let raw = ds_trim(span_text(src, start_of(ast, row), end_of(ast, row)))
-            if (!(raw.len() > 6 && raw.slice(0, 6) == "~Iter<")) { return true }
+            if (!ds_is_tilde_iter(src, start_of(ast, row), end_of(ast, row))) { return true }
         }
         if (k == k_ident) {
             let lo = start_of(ast, row)
             let n = end_of(ast, row) - lo
-            let b0 = paged_get(src, lo)
-            let cand = (n == 4 && (b0 == 119 || b0 == 84)) || (n == 5 && (b0 == 115 || b0 == 97)) || (n == 6 && (b0 == 70 || b0 == 115)) || (n == 7 && b0 == 84) || (n >= 8 && b0 == 95)
-            if (cand) {
-                let sp = spelling(src, ast, row)
-                if (sp == "wait" && kind(pg, ast, parent(ast, row)) == "postfix-step") { return true }
-                if (sp == "TaskRef" || sp == "Future" || sp == "sleep" || sp == "Task" || sp == "__sched_spawn") { return true }
-                if (sp.len() > 7 && sp.slice(0, 7) == "__task_") { return true }
-                if (sp.len() > 14 && sp.slice(0, 14) == "__single_task_") { return true }
-                if (sp == "async" || sp == "single") {
-                    if (kind_is(pg, ast, parent(ast, row), "attribute-entry")) { return true }
+            if (n == 4) {
+                let b0 = paged_get(src, lo)
+                if (b0 == 119 && paged_get(src, lo + 1) == 97 && paged_get(src, lo + 2) == 105 && paged_get(src, lo + 3) == 116) {
+                    let p = parent(ast, row)
+                    if (p >= 0 && kind_code(ast, p) == k_postfix_step) { return true }
+                } else {
+                    if (b0 == 84 && paged_get(src, lo + 1) == 97 && paged_get(src, lo + 2) == 115 && paged_get(src, lo + 3) == 107) { return true }
+                }
+            } else {
+                if (n == 5) {
+                    let b0 = paged_get(src, lo)
+                    if (b0 == 115 && paged_get(src, lo + 1) == 108 && paged_get(src, lo + 2) == 101 && paged_get(src, lo + 3) == 101 && paged_get(src, lo + 4) == 112) { return true }
+                    if (b0 == 97 && paged_get(src, lo + 1) == 115 && paged_get(src, lo + 2) == 121 && paged_get(src, lo + 3) == 110 && paged_get(src, lo + 4) == 99) {
+                        let p = parent(ast, row)
+                        if (p >= 0 && kind_code(ast, p) == k_attr_entry) { return true }
+                    }
+                } else {
+                    if (n == 6) {
+                        let b0 = paged_get(src, lo)
+                        if (b0 == 70 && paged_get(src, lo + 1) == 117 && paged_get(src, lo + 2) == 116 && paged_get(src, lo + 3) == 117 && paged_get(src, lo + 4) == 114 && paged_get(src, lo + 5) == 101) { return true }
+                        if (b0 == 115 && paged_get(src, lo + 1) == 105 && paged_get(src, lo + 2) == 110 && paged_get(src, lo + 3) == 103 && paged_get(src, lo + 4) == 108 && paged_get(src, lo + 5) == 101) {
+                            let p = parent(ast, row)
+                            if (p >= 0 && kind_code(ast, p) == k_attr_entry) { return true }
+                        }
+                    } else {
+                        if (n == 7) {
+                            if (paged_get(src, lo) == 84 && paged_get(src, lo + 1) == 97 && paged_get(src, lo + 2) == 115 && paged_get(src, lo + 3) == 107 && paged_get(src, lo + 4) == 82 && paged_get(src, lo + 5) == 101 && paged_get(src, lo + 6) == 102) { return true }
+                        } else {
+                            if (n >= 8 && paged_get(src, lo) == 95 && paged_get(src, lo + 1) == 95) {
+                                let sp = spelling(src, ast, row)
+                                if (sp == "__sched_spawn") { return true }
+                                if (sp.slice(0, 7) == "__task_") { return true }
+                                if (n > 14 && sp.slice(0, 14) == "__single_task_") { return true }
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -968,21 +1012,33 @@ fn ds_source_use(pg List<int>, ast List<List<int>>, links List<List<int>>, src L
 // Call on the original AST, before local closures and async blocks are
 // lowered. Publish no partial edges when the caller's budget is exhausted.
 pub fn scheduler_source_edges(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, edges List<List<int>>, fuel List<int>, deadline i64) int {
+    let k_param = find_ast_kind(pg, "param")
+    let k_lparam = find_ast_kind(pg, "lambda-param")
+    let k_alparam = find_ast_kind(pg, "auto-lambda-param")
+    let k_let = find_ast_kind(pg, "let-stmt")
+    let k_var = find_ast_kind(pg, "var-stmt")
+    let k_ident = find_ast_kind(pg, "ident")
+    let k_atom = find_ast_kind(pg, "atom-expr")
+    let k_catom = find_ast_kind(pg, "condition-atom")
+    let total = row_count(ast)
     var pending = paged_new()
     var locals = paged_new()
     var row = 0
-    for (row < row_count(ast)) {
+    for (row < total) {
         if (!take_step(fuel, deadline)) { return bind_budget() }
-        let k = kind(pg, ast, row)
-        let parameter = k == "param" || k == "lambda-param" || k == "auto-lambda-param"
-        if (parameter || k == "let-stmt" || k == "var-stmt") {
+        let k = kind_code(ast, row)
+        let parameter = k == k_param || k == k_lparam || k == k_alparam
+        if (parameter || k == k_let || k == k_var) {
             ds_register_local(pg, ast, links, locals, row, parameter)
         }
-        if (k == "ident") {
+        if (k == k_ident) {
             let outer = parent(ast, row)
-            if (outer >= 0 && (kind_is(pg, ast, outer, "atom-expr") || kind_is(pg, ast, outer, "condition-atom"))) {
-                let status = ds_source_use(pg, ast, links, src, locals, pending, row, fuel, deadline)
-                if (status != 0) { return status }
+            if (outer >= 0) {
+                let ok = kind_code(ast, outer)
+                if (ok == k_atom || ok == k_catom) {
+                    let status = ds_source_use(pg, ast, links, src, locals, pending, row, fuel, deadline)
+                    if (status != 0) { return status }
+                }
             }
         }
         row = row + 1
@@ -996,47 +1052,59 @@ pub fn scheduler_source_edges(pg List<int>, ast List<List<int>>, links List<List
 // an async boundary). Returns 1 if direct-sync-only, 0 otherwise, or
 // bind_budget() on exhaustion.
 pub fn ds_closure_direct_sync_only(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, fn_row int, decl_row int, fuel List<int>, deadline i64) int {
+    let k_param = find_ast_kind(pg, "param")
+    let k_lparam = find_ast_kind(pg, "lambda-param")
+    let k_alparam = find_ast_kind(pg, "auto-lambda-param")
+    let k_let = find_ast_kind(pg, "let-stmt")
+    let k_var = find_ast_kind(pg, "var-stmt")
+    let k_ident = find_ast_kind(pg, "ident")
+    let k_atom = find_ast_kind(pg, "atom-expr")
+    let k_catom = find_ast_kind(pg, "condition-atom")
+    let total = row_count(ast)
     let hi = end_of(ast, fn_row)
     var locals = paged_new()
     var call_cnt = 0
     var row = fn_row + 1
-    for (row < row_count(ast) && start_of(ast, row) < hi) {
+    for (row < total && start_of(ast, row) < hi) {
         if (!take_step(fuel, deadline)) { return bind_budget() }
-        let k = kind(pg, ast, row)
-        let parameter = k == "param" || k == "lambda-param" || k == "auto-lambda-param"
-        if (parameter || k == "let-stmt" || k == "var-stmt") {
+        let k = kind_code(ast, row)
+        let parameter = k == k_param || k == k_lparam || k == k_alparam
+        if (parameter || k == k_let || k == k_var) {
             ds_register_local(pg, ast, links, locals, row, parameter)
         }
-        if (k == "ident") {
+        if (k == k_ident) {
             let outer = parent(ast, row)
-            if (outer >= 0 && (kind_is(pg, ast, outer, "atom-expr") || kind_is(pg, ast, outer, "condition-atom"))) {
-                let bound = ds_source_binding(ast, src, locals, row, fuel, deadline)
-                if (bound == bind_budget()) { return bound }
-                if (bound == decl_row) {
-                    var up = parent(ast, row)
-                    var call_node = -1
-                    var pf = -1
-                    var bad_use = false
-                    for (up >= 0 && up != fn_row) {
-                        if (!take_step(fuel, deadline)) { return bind_budget() }
-                        let uk = kind(pg, ast, up)
-                        if (uk == "async-block" || (uk == "block" && ds_async_body(pg, ast, links, src, up))) { return 0 }
-                        if (call_node < 0) {
-                            if (uk == "call") {
-                                call_node = up
-                                pf = call_postfix(pg, ast, links, up)
-                            } else {
-                                if (uk != "atom-expr" && uk != "postfix-expr" && uk != "postfix" && uk != "unary-expr" && uk != "condition-atom" && uk != "condition-postfix" && uk != "condition-unary") {
-                                    bad_use = true
-                                    break
+            if (outer >= 0) {
+                let ok = kind_code(ast, outer)
+                if (ok == k_atom || ok == k_catom) {
+                    let bound = ds_source_binding(ast, src, locals, row, fuel, deadline)
+                    if (bound == bind_budget()) { return bound }
+                    if (bound == decl_row) {
+                        var up = outer
+                        var call_node = -1
+                        var pf = -1
+                        var bad_use = false
+                        for (up >= 0 && up != fn_row) {
+                            if (!take_step(fuel, deadline)) { return bind_budget() }
+                            let uk = kind(pg, ast, up)
+                            if (uk == "async-block" || (uk == "block" && ds_async_body(pg, ast, links, src, up))) { return 0 }
+                            if (call_node < 0) {
+                                if (uk == "call") {
+                                    call_node = up
+                                    pf = call_postfix(pg, ast, links, up)
+                                } else {
+                                    if (uk != "atom-expr" && uk != "postfix-expr" && uk != "postfix" && uk != "unary-expr" && uk != "condition-atom" && uk != "condition-postfix" && uk != "condition-unary") {
+                                        bad_use = true
+                                        break
+                                    }
                                 }
                             }
+                            up = parent(ast, up)
                         }
-                        up = parent(ast, up)
+                        if (bad_use || call_node < 0 || pf < 0 || ds_postfix_steps(pg, ast, links, pf).len() != 0) { return 0 }
+                        if (ds_value_node(pg, ast, links, first_child(links, pf)) != row) { return 0 }
+                        call_cnt = call_cnt + 1
                     }
-                    if (bad_use || call_node < 0 || pf < 0 || ds_postfix_steps(pg, ast, links, pf).len() != 0) { return 0 }
-                    if (ds_value_node(pg, ast, links, first_child(links, pf)) != row) { return 0 }
-                    call_cnt = call_cnt + 1
                 }
             }
         }
