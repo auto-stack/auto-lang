@@ -170,7 +170,9 @@ cargo test --offline --locked -p ace-aac-gen1-conformance --features spark-integ
 
 **2026-12-31 · stage: review · 第二轮独审 `pass`。** [第二轮独审](../../reviews/plan-1534.md#round2)（`plan-1534-dev@44cfe2ce5e` → 等价 `8265cfb869`）核 `cde98031fa`：F-01 与 F-02 闭合，AC-01～03、SD-01 与 `D-1527-01` 关闭依据全部批准；`bounds.py` 45/45（`2.07s`）、Debug/Gen2 双 SDK `replay.py` 32/32（`6.57s` / `5.46s`，0 差）、`1535/combined.py` 71/71（`9.07s`）及 F-01/F-02 全量四入口对抗探针均通过，零阻断。
 
-**2026-12-31 · stage: merge · `landed` / `canonical_verified` / `archived`。** 经 7/7 `range-diff` 全等变基快进合入 `master@8265cfb8692f7eb4ec79505581f9c8eb2888a0e2`（`diff --check` 与 `aace-module-dependencies.py --check --check-m8-isolation` 0 违例）。SD-01 已落地 [aac-instantiation-and-cte.md](../../specs/auto-ac/aac-instantiation-and-cte.md)，交付报告 [plan-1534.md](../../reports/plan-1534.md)，`D-1527-01` 已关闭；路线图已更新并归档至 `docs/plans/archive/`。守卫清理收据见下。
+**2026-12-31 · stage: merge · `landed` / `canonical_verified` / `archived`。** 经 7/7 `range-diff` 全等变基快进合入 `master@8265cfb8692f7eb4ec79505581f9c8eb2888a0e2`（`diff --check` 与 `aace-module-dependencies.py --check --check-m8-isolation` 0 违例）。SD-01 已落地 [aac-instantiation-and-cte.md](../../specs/auto-ac/aac-instantiation-and-cte.md)，交付报告 [plan-1534.md](../../reports/plan-1534.md)，`D-1527-01` 已关闭；路线图已更新并归档至 `docs/plans/archive/`（`c1cfe999c8`）。
+
+**2026-12-31 · stage: merge · `cleaned`。** 守卫检查通过（零未提交改动、零符号链接、7/7 提交全落主）。移除专树 `/home/zpm/autostack/.wt/lang-1534/{auto-lang,auto-parser,auto-down}`（3.185/0.013/0.028 s）及空组目录，删除已合入分支 `plan-1534-dev`（`8265cfb869`）；清理 `/home/zpm/autostack/plan-artifacts/plan-1534` 共 21,108 文件 / 6,905,964,863 B / 0 符号链接（1.150 s，完成于 `2026-12-31T22:27:09+08:00`），并更新 `plan-artifacts/.retention/policy.json` 为 `deleted`。本案编号非整十，不单独触发周期全量批量回归。
 
 ## 10. 待澄清事项
 
