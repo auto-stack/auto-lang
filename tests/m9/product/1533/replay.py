@@ -9,7 +9,7 @@ import subprocess
 import sys
 from time import monotonic
 
-from cases import boundaries, edits, modes, require, transfers, variants
+from cases import boundaries, combined, edits, modes, require, transfers, variants
 from oracle import argument_modes, controls, payload_span, trace_modes, versions, worksheet
 
 ROOT = Path(__file__).resolve().parents[4]
@@ -186,6 +186,11 @@ def observe(args, case, lane):
             evidence[method] = [rc, receipt.get("diagnostics") or receipt.get("error")]
             if case.name == "plain":
                 require(rc == 0 and receipt["ok"], receipt)
+    if lane == "combined" and isinstance(case.expected, str):
+        # A rejected combined case must never report check clean.
+        rc_c, receipt_c = cli(args, "check", project, cache / "check", out)
+        require(rc_c != 0 and not receipt_c["ok"], (case.name, rc_c, receipt_c))
+        evidence["check"] = [rc_c, receipt_c.get("diagnostics") or receipt_c.get("error")]
     require(main.read_bytes() == case.source.encode(), "compiler modified input")
     save(out / "result.json", evidence)
     elapsed = monotonic() - t
@@ -204,7 +209,9 @@ def main():
                         default=ROOT / "target/debug/examples/m9_1533_trace")
     parser.add_argument("--linker", type=Path, default=os.getenv("ACE_LINUX_ELF_LINKER"))
     parser.add_argument("--variants", action="store_true", help="run the F-02 variant payload suite")
+    parser.add_argument("--combined", action="store_true", help="run the F-03/F-04 writeback and template alias suite")
     args = parser.parse_args()
+    require(not (args.variants and args.combined), "choose at most one optional suite")
     require(args.trace and args.linker, "prepare trace and linker first")
     require(all(p.is_absolute() for p in (args.cli, args.sdk, args.out, args.trace, args.inspect,
                                           args.linker)), "absolute paths required")
@@ -218,6 +225,10 @@ def main():
         cases = list(variants())
         require(len(cases) == len({c.name for c in cases}) == 44, "variant matrix changed")
         suites = dict(variants=cases)
+    elif args.combined:
+        cases = list(combined())
+        require(len(cases) == len({c.name for c in cases}) == 25, "combined matrix changed")
+        suites = dict(combined=cases)
     else:
         suites = dict(clean=list(edits()), modes=list(modes()), boundaries=list(boundaries()),
                       transfers=list(transfers()))

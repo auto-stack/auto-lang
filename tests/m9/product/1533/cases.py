@@ -248,3 +248,88 @@ def variants():
                                                    "let p = P(v); let b = wrap<P>(p)")
                 yield Case(f"{key}-field-{kind}", nested.replace("return v.", "return p.a."),
                            expected, params)
+
+
+def combined():
+    """F-03 & F-04: generic multi-parameter writeback and template-present alias checks."""
+    # F-03: generic multi-param mut writeback, slot order, named args, and boundaries.
+    yield Case("writeback-generic-other", """type P { n int }
+fn bump<T>(mut a T,b T) { a.n = a.n + b.n }
+fn main() int { var p=P(21); let q=P(21); bump<P>(p.mut,q); return p.n }
+""", 42)
+    yield Case("writeback-generic-alias", """type P { n int }
+fn bump<T>(mut a T,b T) { a.n = a.n + b.n }
+fn main() int { var p=P(21); let q=P(21); bump<P>(p.mut,p); return p.n }
+""", "verify.mut-conflict")
+    yield Case("writeback-generic-mut-concrete", """type P { n int }
+fn bump<T>(mut a P,b T) { a.n = a.n + b.n }
+fn main() int { var p=P(21); let q=P(21); bump<P>(p.mut,q); return p.n }
+""", 42)
+    yield Case("writeback-generic-read-concrete", """type P { n int }
+fn bump<T>(mut a T,b P) { a.n = a.n + b.n }
+fn main() int { var p=P(21); let q=P(21); bump<P>(p.mut,q); return p.n }
+""", 42)
+    yield Case("writeback-generic-reverse", """type P { n int }
+fn bump<T>(b T,mut a T) { a.n = a.n + b.n }
+fn main() int { var p=P(21); let q=P(21); bump<P>(q,p.mut); return p.n }
+""", 42)
+    yield Case("writeback-generic-named", """type P { n int }
+fn bump<T>(mut a T,b T) { a.n = a.n + b.n }
+fn main() int { var p=P(21); let q=P(21); bump<P>(b:q,a:p.mut); return p.n }
+""", 42)
+    yield Case("writeback-generic-solo", """type P { n int }
+fn bump<T>(mut a T) { a.n = a.n + 21 }
+fn main() int { var p=P(21); bump<P>(p.mut); return p.n }
+""", 42)
+    yield Case("writeback-generic-readonly-write", """type P { n int }
+fn bump<T>(a T,b T) { a.n = a.n + b.n }
+fn main() int { var p=P(21); let q=P(21); bump<P>(p,q); return p.n }
+""", "verify.immutable-write")
+    yield Case("writeback-generic-computed-rejected", """type P { n int }
+fn proxy<T>(x T) T { return x }
+fn bump<T>(mut a T,b T) { a.n = a.n + b.n }
+fn main() int { var p=P(21); bump<P>(p.mut,proxy<P>(p)); return p.n }
+""", "verify.resource-unknown")
+    yield Case("writeback-generic-resource-rejected", """type R { tags []int }
+fn bump<T>(mut a T,b T) { }
+fn main() int { var p=R([1]); let q=R([2]); bump<R>(p.mut,q); return p.tags.len() }
+""", "verify.resource-unknown")
+    yield Case("writeback-inferred-other", """type P { n int }
+fn bump<T>(mut a T,b T) { a.n = a.n + b.n }
+fn main() int { var p=P(21); let q=P(21); bump(p.mut,q); return p.n }
+""", 42)
+    yield Case("writeback-inferred-alias", """type P { n int }
+fn bump<T>(mut a T,b T) { a.n = a.n + b.n }
+fn main() int { var p=P(21); let q=P(21); bump(p.mut,p); return p.n }
+""", "verify.mut-conflict")
+
+    # F-04: receiver/field alias checks inside instances and alongside templates.
+    inside = """type P { n int; mut fn bump(b P) { self.n = self.n + b.n } }
+fn f<T>(x T) int { var p=x; let q=P(21); p.bump(p); return p.n }
+fn main() int { let r=P(21); return f<P>(r) }
+"""
+    yield Case("inside-alias-plain", inside, "verify.mut-conflict")
+    yield Case("inside-alias-view", inside.replace("p.bump(p)", "p.bump(p.view)"), "verify.mut-conflict")
+    yield Case("inside-alias-named", inside.replace("p.bump(p)", "p.bump(b: p)"), "verify.mut-conflict")
+    yield Case("inside-alias-local-ctor", inside.replace("var p=x;", "var p=P(x.n);"), "verify.mut-conflict")
+    yield Case("inside-other-plain", inside.replace("p.bump(p)", "p.bump(q)"), 42)
+    yield Case("inside-other-view", inside.replace("p.bump(p)", "p.bump(q.view)"), 42)
+
+    field_tpl = """type C { s Str }
+fn tick(mut c C) int { c.s = "ok".clone(); return 40 }
+fn sum(a str,b int) int { return a.len() + b }
+fn get<T>(x T) T { return x }
+fn main() int { var c = C("".clone()); return sum(c.s, tick(c.mut)) }
+"""
+    yield Case("tpl-field-unused-alias", field_tpl, "verify.mut-conflict")
+    yield Case("tpl-field-used-alias", field_tpl.replace("return sum(", "return get<int>(sum(").replace(")) }", "))) }"), "verify.mut-conflict")
+    yield Case("tpl-field-clone-control", field_tpl.replace("c.s,", "c.s.clone(),"), 40)
+    yield Case("tpl-field-other-control", field_tpl.replace("return sum(c.s,", 'let d = C("ab".clone()); return sum(d.s,'), 42)
+
+    concrete_tpl = """type P { n int; mut fn bump(b P) { self.n = self.n + b.n } }
+fn get<T>(a T) int { return a.n }
+fn main() int { var p = P(21); let q = P(21); p.bump(p); return p.n }
+"""
+    yield Case("tpl-concrete-unused-alias", concrete_tpl, "verify.mut-conflict")
+    yield Case("tpl-concrete-used-alias", concrete_tpl.replace("p.bump(p);", "let k = get<P>(q); p.bump(p);"), "verify.mut-conflict")
+    yield Case("tpl-concrete-other-control", concrete_tpl.replace("p.bump(p);", "p.bump(q);"), 42)
