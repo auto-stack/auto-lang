@@ -5,7 +5,7 @@ feature_name: m9-bound-callsite-diagnostics
 author: [Codex]
 created_at: 2026-12-30
 updated_at: 2026-12-31
-plan_revision: 2
+plan_revision: 3
 priority: P1
 milestone: v0.6-M9
 depends_on: [PLAN-1533, PLAN-1535]
@@ -14,14 +14,16 @@ new_spec_components: []
 touched_goals: []
 affects: [auto-ac/aac-instantiation-and-cte, auto-ac/aac-service-boundary]
 current_step: 1
-total_steps: 8
+total_steps: 9
 ---
 
 # [PLAN-1534] M9 · 泛型名义约束的原始调用与实参定位
 
 ## 0. 变更摘要
 
-**r2 · 2026-12-31**　用户批准提前建专树做测试准备。仅 T-00 可独立执行，原 T-01 起的产品依赖、验收与合入顺序不变。
+**r3 · 2026-12-31**　用户同意先做不依赖 1535 的产品功能。增设 T-08，接 T-00 并在原 T-01 前执行，沿用原步骤编号、产品验收和合入顺序。在 `aac/semantics/instances/` 的 solve、core、types 及 expand 的需求检查处实现每次调用及槽位的来源、记录应用位置和共用名义约束求解。保留明确冲突、缺证、环与预算耗尽的区别。保留现有工作表兼容路径，不改 1533 的 concrete_fn_text。
+
+**r2 · 2026-12-31**　用户批准提前建专树做测试准备。当时仅 T-00 可独立执行，原 T-01 起的产品依赖、验收与合入顺序不变。
 
 AAC 已能逐槽检查名义约束，[1527 §9](1527-m9-spark-constraint-prototype.md) 已冻结原始七例与调用换序对照。补齐求解至产品首诊的原文位置、失败槽和约束依据，关闭 D-1527-01。
 
@@ -63,6 +65,8 @@ Spark Linux ARM64，Auto AAC，生成式前端，离线 AACE SDK，Rust CLI 和�
 
 **T-00 独立准备。** 从本树原始 case 提取源码，保留末尾 LF。核对 1364 原始七例、混合调用及换序恢复的源文、槽和 UTF-8 半开区间，建立四入口首诊与失败保旧的判据，反控错位、错槽、旧诊断与错误产物。用 `python3 -B tests/m9/product/1534/replay.py --self-test` 核验用例及断言的区分能力。工具自检、历史样本与真实候选分列。不得使用在途上游 SDK 或手工填补产品事实。
 
+**T-08 功能验证。** 用真实 Auto 实现重放 1364 原文和混合、换序、恢复，核重复点、实参和声明槽。对准生产求解入口核继承、缺边、环、未知和耗尽的结果。可在本树 `tests/m9/product/1534/` 和 `tests/aac-gen1/examples/` 增加观察实际生产路径的定向入口。仅用本树源码、锁和显式制备工具，分列改前缺口、通过与待接项。
+
 以下为上游交付后的候选验证，尚未执行。按[共同门禁](../design/strategy/v06-m9-m13-delivery-roadmap.md#m9-gates)在含 1533、1535 的最新候选自举及重装 SDK，核源码、依赖锁、工具、目标与前端身份。`P=$HOME/autostack/plan-artifacts/plan-1534`，`CLI`、`SDK`、`AAC1053_GEN1_DIR` 用本案绝对路径，`OUT` 每轮取 P 下新目录。T-02 按真实候选补齐专测。
 
 ```bash
@@ -93,10 +97,11 @@ cargo test --offline --locked -p ace-aac-gen1-conformance --features spark-integ
 
 ## 8. 执行步骤
 
-从 Spark 已提交的 `master` 建 `~/autostack/.wt/lang-1534/auto-lang`、`plan-1534-dev`，登记 P、实际基面和同组只读依赖，不建链接。T-00 后保留原树。待 1533、1535 独立复审通过并合入后，同步含前置的主线，核对输入及接口变化，重放准备项，再执行 T-01。主检出仅簿记。
+从 Spark 已提交的 `master` 建 `~/autostack/.wt/lang-1534/auto-lang`、`plan-1534-dev`，登记 P、实际基面和同组只读依赖，不建链接。T-00、T-08 先行并保留原树。待 1533、1535 独立复审通过并合入后，同步含前置的主线，核对输入及接口变化，重放准备项，再执行 T-01。主检出仅簿记。
 
 - [x] T-00 work · 独立于上游，仅写 `tests/m9/product/1534/`，完成 §6 测试准备及自检，记录可复用输入和未验项。不得改产品、例外表或提前签收 AC。
-- [ ] T-01 work · 接 1533、1535。核前置提交、1527 输入、驱动及 CLI，按 §6 重放 V-01/02 改前结果，确定 §10 映射，AC-01。
+- [ ] T-08 work · 接 T-00。在 `aac/semantics/instances/` 的 solve、core、types 及 expand 的需求检查处实现每次调用及槽位的来源、记录应用位置和共用名义约束求解。保留明确冲突、缺证、环与预算耗尽的区别。保留现有工作表兼容路径，不改 1533 的 concrete_fn_text。按 §6 实跑定向正反控，保留独立提交，交 T-01 同步复验。
+- [ ] T-01 work · 接 T-08 和 1533、1535。核前置提交、1527 输入、驱动及 CLI，按 §6 重放 V-01/02 改前结果，确定 §10 映射，AC-01。
 - [ ] T-02 work · 接 T-01。在 `tests/m9/product/1534/` 补齐 `replay.py` 的产品接入与必要夹具，独立核 V-01～05 原文切片、工具与变异，AC-01/02。
 - [ ] T-03 work · 接 T-02。修改 `aac/semantics/instances/instances_{solve,types,expand}.at` 的需求和类型使用来源，保留去重前逐处关联，核 V-02/03，AC-01。
 - [ ] T-04 work · 接 T-03。统一同目录 `instances_core.at` 两个约束入口及继承遍历的状态与依据，核 V-01/03/04，AC-01。
@@ -118,6 +123,8 @@ cargo test --offline --locked -p ace-aac-gen1-conformance --features spark-integ
 - 自检单项按脚本顺序计时（µs）。原七例 78.657/24.895/36.977/34.240/27.857/31.120/28.256，mixed/swapped/legal-x/legal-z/restored 11.424/9.600/4.768/4.288/9.809。四入口 8.848/4.912/3.791/2.880，零跨度、偏移、错模块、错阶段 4.577/2.815/2.624/2.448，回落与四类泄漏 1.504/2.512/2.288/2.384/2.448，旧报告、错退出 2.976/1.215。入口集合四项及正确冲突 2.832/0.832/0.768/1.616/0.992，位置、槽、类型、约束与错版八项 1.392/1.152/1.104/1.136/1.040/1.000/0.896/1.248。新建/改写 ABC 518.184/416.551，ELF 128.065/344.341，Rust 清单 181.491/406.486，工作表 110.433/278.004。
 - 历史对照用已签 1510 SDK `2d33ca91844c…`，`--validate-sdk` 0.146 s。按 `scripts/m8_b4_safety_amp_verify.py::run_sdk_aac`，在 `$P/reference` 各建 `main.at`，inventory 取 main，分跑 verify/mir。mixed、swapped、restored 分别 0.105260/0.114369/0.190435 s，共 0.410225 s。旧 verify 三例均 pending，mir 两负例均 `0..0`，恢复产 1918 B ABC。另用 `first_conflict` 重读确认两项实际位置应为 `471..483`、`460..472`，0.000339 s。旧行为不计通过。
 - `next: work` 等 1533、1535 联合合入，同树同步后从 T-01 开始。T-02 用真实记录填 `observed`，在首诊展示格式确定后补验实参范围、槽号缺失和错配，独立核 SDK、子进程及失败保旧。T-00 不覆盖 V-03/04 的生产求解、真实四入口、固定组、自举及正式复审。
+
+2026-12-31 · `stage: new` · PLAN-1534 r3 · `outcome: pass`。按用户要求拆出原计划中独立的功能实现，沿用 r2 `075503a0f7` 的范围和 AC，T-00 结果保留。`next: work` T-08。共享资源与驱动、工具链联合认证、最终复审与合入均待原前置。
 
 ## 10. 待澄清事项
 

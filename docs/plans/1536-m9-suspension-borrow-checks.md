@@ -5,7 +5,7 @@ feature_name: m9-suspension-borrow-checks
 author: [Codex]
 created_at: 2026-12-30
 updated_at: 2026-12-31
-plan_revision: 2
+plan_revision: 3
 priority: P1
 milestone: v0.6-M9
 depends_on: [PLAN-1535]
@@ -14,14 +14,16 @@ new_spec_components: []
 touched_goals: []
 affects: [auto-ac/aac-complete-semantics, auto-ac/aac-mir-lowering, auto-ac/aac-certification]
 current_step: 1
-total_steps: 8
+total_steps: 9
 ---
 
 # [PLAN-1536] M9 · 跨挂起借用检查与活值事实
 
 ## 0. 变更摘要
 
-**r2 · 2026-12-31**　用户批准提前建专树做测试准备。仅 T-00 可独立执行，原 T-01 起的产品依赖、验收与合入顺序不变。
+**r3 · 2026-12-31**　用户同意先做不依赖 1535 的产品功能。增设 T-08，接 T-00 并在原 T-01 前执行，沿用原步骤编号、产品验收和合入顺序。在 `aac/semantics/desugar_sched.at` 通过原始 AST 分析同步闭包读取、异步体捕获及挂起位置，保留绑定所需来源和错误位置供后续复核。不得据此签发资源代次、末用或安全证明。
+
+**r2 · 2026-12-31**　用户批准提前建专树做测试准备。当时仅 T-00 可独立执行，原 T-01 起的产品依赖、验收与合入顺序不变。
 
 沿用 1370 的同步消费和异步捕获对照。在 1535 共用检查入口上补足静态判定、准确诊断、挂起点持有事实与合法 ABC 的独立准入。交 1538 消费，运行时责任归 1537。
 
@@ -68,6 +70,8 @@ Spark Linux ARM64，Auto AAC、离线 AACE SDK、Python 3 专测及 Rust `ace-av
 
 **T-00 独立准备。** 从本树原始 case 提取源码，保留末尾 LF。核对 1370 的 460/470 原文、改名与移位、改加数、同步后再捕获和恢复，建立真实 ABC 独立准入工具及拒绝判据，反控错误阶段、旧位置和错误产物。用 `python3 -B tests/m9/product/1536/replay.py --self-test` 核验用例及断言的区分能力。独立准入工具按下列显式开发构建命令制备，核已有同源样本或工具级正反控。工具自检、历史样本与真实候选分列。不得使用在途上游 SDK 或手工填补产品事实。
 
+**T-08 功能验证。** 从 1370 的 460、470 原文及改名、中文移位和先同步再捕获例核实际分析结果。区分同步标量和借用闭包，长度或名字相同的局部绑定不得混用。可在本树 `tests/m9/product/1536/` 和 `tests/aac-gen1/examples/` 增加观察实际生产路径的定向入口。仅用本树源码、锁和显式制备工具，分列改前缺口、通过与待接项。
+
 以下为上游交付后的候选验证，尚未执行。T-01 在 `tests/m9/product/1536/replay.py` 接入候选专测，改前按下述 CLI 命令记录两例。T-04 用真实候选补验 `tests/aac-syntax/examples/m9_1536_abc.rs`，复用 [execute_scheduler_auto_mir](../../tests/aac-syntax/tests/aac1050_mir.rs#L3809) 的所有者和 [verify_abc_bytes](../../crates/av-core/src/abc_verify.rs#L386) 作外部判据。工具与 SDK 从当前提交显式制备，`CLI`、`SDK`、`AAC1053_GEN1_DIR` 均用本案绝对路径，复验使用新输出目录。
 
 ```bash
@@ -103,10 +107,11 @@ python3 -B scripts/aace-module-dependencies.py --check --check-m8-isolation
 
 ## 8. 执行步骤
 
-从 Spark 已提交的 `master` 建 `~/autostack/.wt/lang-1536/auto-lang`、`plan-1536-dev`，登记 P、实际基面和同组只读依赖，不建链接。T-00 后保留原树。待 1535 独立复审通过并合入后，同步含前置的主线，核对输入及接口变化，重放准备项，再执行 T-01。主检出仅簿记。
+从 Spark 已提交的 `master` 建 `~/autostack/.wt/lang-1536/auto-lang`、`plan-1536-dev`，登记 P、实际基面和同组只读依赖，不建链接。T-00、T-08 先行并保留原树。待 1535 独立复审通过并合入后，同步含前置的主线，核对输入及接口变化，重放准备项，再执行 T-01。主检出仅簿记。
 
 - [x] T-00 work · 独立于上游，仅写 `tests/m9/product/1536/` 和 `tests/aac-syntax/examples/m9_1536_abc.rs`，完成 §6 测试准备及自检，记录可复用输入和未验项。不得改产品、例外表或提前签收 AC。
-- [ ] T-01 work · 核 1535 交件，接入 §6 专测并复现 V-01、02，定位原节点、重写和首次拒绝，AC-01、02。
+- [ ] T-08 work · 接 T-00。在 `aac/semantics/desugar_sched.at` 通过原始 AST 分析同步闭包读取、异步体捕获及挂起位置，保留绑定所需来源和错误位置供后续复核。不得据此签发资源代次、末用或安全证明。按 §6 实跑定向正反控，保留独立提交，交 T-01 同步复验。
+- [ ] T-01 work · 接 T-08，核 1535 交件，接入 §6 专测并复现 V-01、02，定位原节点、重写和首次拒绝，AC-01、02。
 - [ ] T-02 work · 接 T-01，在 desugar_source.at、desugar_sched.at 与资源模块接入捕获来源和挂起事实，核 V-01、03、05，AC-01。
 - [ ] T-03 work · 接 T-02，接入拒绝定位，更新 ac_gen1.rs 的 470 例外、实数断言和反控，核 V-02、03，AC-02。
 - [ ] T-04 work · 接 T-02，对接 §6 独立准入入口，核合法源码至 ABC 全链和变异，V-04，AC-03。
@@ -131,6 +136,8 @@ python3 -B scripts/aace-module-dependencies.py --check --check-m8-isolation
 - **Rust 对照。** `"$CARGO_TARGET_DIR/debug/examples/m9_1536_abc" "$ABC" 42 app.main`，+35 传 41。12/12，无排除，共 0.025459140 s。两项均 33 步、挂起/唤醒各 1、清理后存活 0，7.270/2.951 ms。缺 owner、错 owner、常量、两例对调预期分别拒绝，1.363/1.529/2.034/2.084/1.520 ms。以 1537 的 `wire_layout/change/seal` 定位，末字节翻转、睡眠改 24、捕获 Move 改 Clone、主调返回槽脱离 await、等长文本换为 uvwxyz，后四种重算校验和。五项均在预期检查处拒绝，1.098/1.111/1.301/1.381/1.681 ms。
 - **历史 CLI 输入。** 本树 `cargo build --offline --locked -p auto-lang-ace-host --example m8-aace-cli` 7.020 s，五次历史对照共 10.674007 s 超出 10 s。依共同配方补 `cargo --config 'profile.dev.package.sha2.opt-level=2' build` 24.912 s，原五项重放 1.184122 s。最终版按 §6 独立缓存再跑 1.154750 s（0.295471/0.293010/0.200721/0.181296/0.183658 s，进程计入，留档待清）。460 与 +35 的旧 AAV 都以 3 退出、`abc.decode.opcode`，其实际 s.abc 经同次收据核对并送 Rust 得 42/41。470 的 check 报 `bind.unresolved 119..124`，run/build 报 resolve 零跨度，三路均被新判据识别为不合格。仅用已知项目身份校准工具，未取得新编译器的受检记录。
 - `next: work` 等 1535 合入后原树同步，再从 T-01 开始。实际 CLI 调度、上游捕获和资源记录、同工程恢复、例外表、固定组、自举与纯 Auto AAV 联验均待执行。工具严格检查 460 当前直线指令路径，若降层变化须重核等价路径。
+
+2026-12-31 · `stage: new` · PLAN-1536 r3 · `outcome: pass`。按用户要求拆出原计划中独立的功能实现，沿用 r2 `075503a0f7` 的范围和 AC，T-00 结果保留。`next: work` T-08。共享资源与驱动、工具链联合认证、最终复审与合入均待原前置。
 
 ## 10. 待澄清事项
 
