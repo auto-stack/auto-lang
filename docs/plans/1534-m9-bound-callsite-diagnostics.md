@@ -1,11 +1,11 @@
 ---
 plan_id: PLAN-1534
-status: drafting
+status: executing
 feature_name: m9-bound-callsite-diagnostics
 author: [Codex]
 created_at: 2026-12-30
-updated_at: 2026-12-30
-plan_revision: 1
+updated_at: 2026-12-31
+plan_revision: 2
 priority: P1
 milestone: v0.6-M9
 depends_on: [PLAN-1533, PLAN-1535]
@@ -14,12 +14,14 @@ new_spec_components: []
 touched_goals: []
 affects: [auto-ac/aac-instantiation-and-cte, auto-ac/aac-service-boundary]
 current_step: 0
-total_steps: 7
+total_steps: 8
 ---
 
 # [PLAN-1534] M9 · 泛型名义约束的原始调用与实参定位
 
 ## 0. 变更摘要
+
+**r2 · 2026-12-31**　用户批准提前建专树做测试准备。仅 T-00 可独立执行，原 T-01 起的产品依赖、验收与合入顺序不变。
 
 AAC 已能逐槽检查名义约束，[1527 §9](1527-m9-spark-constraint-prototype.md) 已冻结原始七例与调用换序对照。补齐求解至产品首诊的原文位置、失败槽和约束依据，关闭 D-1527-01。
 
@@ -40,7 +42,7 @@ Spark Linux ARM64，Auto AAC，生成式前端，离线 AACE SDK，Rust CLI 和�
 - [总览](../specs/overview.md) · [Design 86 §2.1](../design/86-v06-typed-instances-and-task-lifetimes.md#m9-product) · [产品分工](../design/strategy/v06-m9-m13-delivery-roadmap.md#m9-product)。产品基面 `v0.6-M8.5@8fa5460e5f`。[实例规范](../specs/auto-ac/aac-instantiation-and-cte.md) §1、§4～5 与 [1364](../specs/auto-av/language-parity.md#L338) 已明确多形参各一条 `T has S`、多遵从及继承。沿用 [1470](../specs/auto-ac/aac-service-boundary.md#plan-1470-service-diagnostics) 的原始 UTF-8 半开范围和版本关联。
 - [discover_demands](../../aac/semantics/instances/instances_solve.at#L684) 保留调用行及有序代换值，[run_instance_pass](../../aac/semantics/instances/instances_expand.at#L677) 在出表前检查。记录模板由 [register_instance](../../aac/semantics/instances/instances_types.at#L428) 按具体名去重，再经 [run_type_pass](../../aac/semantics/instances/instances_types.at#L1553) 检查。[两个 bounds 入口](../../aac/semantics/instances/instances_core.at#L1057) 仅将原因写入消息。[expand_instances](../../tests/aac-syntax/semantic_driver.at#L993) 写死 `0 0..0`。[project_tail](../../tests/aac-syntax/semantic_driver.at#L1680) 仅在 `mir` 自动展开。[CLI](../../crates/auto-lang-ace-host/examples/m8-aace-cli.rs#L318) 只取首行，`check/emit-rust` 走 `verify`，`run/build` 走 `mir`。
 - `f1279a9a8f` 记载 `plan-1527-dev` 专树实现 `3b8c7c3649`、终审 `f184a29439`。从该实现读 `tests/m9/constraints/{cases.json,solver.at,replay.py}` 的 12 个源例和 7 个图反控。人工模型只供独立预期。旧 SDK 的 check 全报 pending，混合例零跨度，两条嵌套例在 SDK 失败、独立 1509 Gen1 得 42。旧工具锁及期望原样保留。
-- 用户同意语言仓立项，执行待确认。待 1533 交形参展开、1535 交检查与定位接口后接管实例模块、`semantic_driver.at` 和必要的 CLI 投影。1536 并行负责异步降糖与捕获，不改其文件。保留双轨、RACE 默认和五份手写源码。
+- 用户已确认首批计划及 r2 测试准备。待 1533 交形参展开、1535 交检查与定位接口后接管实例模块、`semantic_driver.at` 和必要的 CLI 投影。1536 并行负责异步降糖与捕获，不改其文件。保留双轨、RACE 默认和五份手写源码。
 
 ## 5. 详细设计
 
@@ -59,7 +61,9 @@ Spark Linux ARM64，Auto AAC，生成式前端，离线 AACE SDK，Rust CLI 和�
 
 ## 6. 测试设计
 
-以下均未执行。按[共同门禁](../design/strategy/v06-m9-m13-delivery-roadmap.md#m9-gates)在含 1533、1535 的最新候选自举及重装 SDK，核源码、依赖锁、工具、目标与前端身份。`P=$HOME/autostack/plan-artifacts/plan-1534`，`CLI`、`SDK`、`AAC1053_GEN1_DIR` 用本案绝对路径，`OUT` 每轮取 P 下新目录。T-02 新增专测。
+**T-00 独立准备。** 从本树原始 case 提取源码，保留末尾 LF。准备1364 原始七例、混合调用及换序恢复的源文、槽和 UTF-8 半开区间，准备四入口首诊与失败保旧的判据，反控错位、错槽、旧诊断与错误产物。用 `python3 -B tests/m9/product/1534/replay.py --self-test` 核验用例及断言的区分能力。工具自检、历史样本与真实候选分列。不得使用在途上游 SDK 或手工填补产品事实。
+
+以下均未执行。按[共同门禁](../design/strategy/v06-m9-m13-delivery-roadmap.md#m9-gates)在含 1533、1535 的最新候选自举及重装 SDK，核源码、依赖锁、工具、目标与前端身份。`P=$HOME/autostack/plan-artifacts/plan-1534`，`CLI`、`SDK`、`AAC1053_GEN1_DIR` 用本案绝对路径，`OUT` 每轮取 P 下新目录。T-02 按真实候选补齐专测。
 
 ```bash
 python3 -B scripts/m8_sdk_package.py --validate-sdk "$SDK"
@@ -89,10 +93,12 @@ cargo test --offline --locked -p ace-aac-gen1-conformance --features spark-integ
 
 ## 8. 执行步骤
 
-确认并核实两项前置已合入后，从 Spark `master` 建 `~/autostack/.wt/lang-1534/auto-lang`、`plan-1534-dev`。登记 P 的 owner、用途和在途状态。专树不建链接，主检出仅簿记。
+从 Spark 已提交的 `master` 建 `~/autostack/.wt/lang-1534/auto-lang`、`plan-1534-dev`，登记 P、实际基面和同组只读依赖，不建链接。T-00 后保留原树。待 1533、1535 独立复审通过并合入后，同步含前置的主线，核对输入及接口变化，重放准备项，再执行 T-01。主检出仅簿记。
+
+- [ ] T-00 work · 独立于上游，仅写 `tests/m9/product/1534/`，完成 §6 测试准备及自检，记录可复用输入和未验项。不得改产品、例外表或提前签收 AC。
 
 - [ ] T-01 work · 接 1533、1535。核前置提交、1527 输入、驱动及 CLI，按 §6 重放 V-01/02 改前结果，确定 §10 映射，AC-01。
-- [ ] T-02 work · 接 T-01。在 `tests/m9/product/1534/` 新增 `replay.py` 与必要夹具，独立核 V-01～05 原文切片、工具与变异，AC-01/02。
+- [ ] T-02 work · 接 T-01。在 `tests/m9/product/1534/` 补齐 `replay.py` 的产品接入与必要夹具，独立核 V-01～05 原文切片、工具与变异，AC-01/02。
 - [ ] T-03 work · 接 T-02。修改 `aac/semantics/instances/instances_{solve,types,expand}.at` 的需求和类型使用来源，保留去重前逐处关联，核 V-02/03，AC-01。
 - [ ] T-04 work · 接 T-03。统一同目录 `instances_core.at` 两个约束入口及继承遍历的状态与依据，核 V-01/03/04，AC-01。
 - [ ] T-05 work · 接 T-04。接入 `tests/aac-syntax/semantic_driver.at` 的 `project_tail/expand_instances`，必要时调整 `crates/auto-lang-ace-host/examples/m8-aace-cli.rs` 投影。实跑 §6 与共同门禁，冻结 V-01～05 和交件，AC-01/02。
@@ -102,6 +108,8 @@ cargo test --offline --locked -p ace-aac-gen1-conformance --features spark-integ
 ## 9. 复审记录
 
 2026-12-30 · `stage: new` · PLAN-1534 r1 · `outcome: pass`（仅编制）。用户同意立项，`next: work` 待确认 §1～8 并核两案合入。产品实施、验证及独立复审均未执行。
+
+2026-12-31 · `stage: new` · PLAN-1534 r2 · `outcome: pass`。用户确认 1534、1536 测试工具和用例先行，1538、1539 仅整理验收输入。依据 `54d07862eb` 的 r1 与本次 §0、§6、§8 限定调整。`next: work` 仅 T-00，T-01 仍待 1533、1535 交付。
 
 ## 10. 待澄清事项
 

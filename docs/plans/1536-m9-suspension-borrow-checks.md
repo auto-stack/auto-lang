@@ -1,11 +1,11 @@
 ---
 plan_id: PLAN-1536
-status: drafting
+status: executing
 feature_name: m9-suspension-borrow-checks
 author: [Codex]
 created_at: 2026-12-30
-updated_at: 2026-12-30
-plan_revision: 1
+updated_at: 2026-12-31
+plan_revision: 2
 priority: P1
 milestone: v0.6-M9
 depends_on: [PLAN-1535]
@@ -14,12 +14,14 @@ new_spec_components: []
 touched_goals: []
 affects: [auto-ac/aac-complete-semantics, auto-ac/aac-mir-lowering, auto-ac/aac-certification]
 current_step: 0
-total_steps: 7
+total_steps: 8
 ---
 
 # [PLAN-1536] M9 · 跨挂起借用检查与活值事实
 
 ## 0. 变更摘要
+
+**r2 · 2026-12-31**　用户批准提前建专树做测试准备。仅 T-00 可独立执行，原 T-01 起的产品依赖、验收与合入顺序不变。
 
 沿用 1370 的同步消费和异步捕获对照。在 1535 共用检查入口上补足静态判定、准确诊断、挂起点持有事实与合法 ABC 的独立准入。交 1538 消费，运行时责任归 1537。
 
@@ -64,7 +66,9 @@ Spark Linux ARM64，Auto AAC、离线 AACE SDK、Python 3 专测及 Rust `ace-av
 
 ## 6. 测试设计
 
-以下均未执行。T-01 在 `tests/m9/product/1536/replay.py` 建专测，改前按下述 CLI 命令记录两例。T-04 新增 `tests/aac-syntax/examples/m9_1536_abc.rs`，复用 [execute_scheduler_auto_mir](../../tests/aac-syntax/tests/aac1050_mir.rs#L3809) 的所有者和 [verify_abc_bytes](../../crates/av-core/src/abc_verify.rs#L386) 作外部判据。工具与 SDK 从当前提交显式制备，`CLI`、`SDK`、`AAC1053_GEN1_DIR` 均用本案绝对路径，复验使用新输出目录。
+**T-00 独立准备。** 从本树原始 case 提取源码，保留末尾 LF。准备1370 的 460/470 原文、改名与移位、改加数、同步后再捕获和恢复，准备真实 ABC 独立准入工具及拒绝判据，反控错误阶段、旧位置和错误产物。用 `python3 -B tests/m9/product/1536/replay.py --self-test` 核验用例及断言的区分能力。独立准入工具按下列显式开发构建命令制备，核已有同源样本或工具级正反控。工具自检、历史样本与真实候选分列。不得使用在途上游 SDK 或手工填补产品事实。
+
+以下均未执行。T-01 在 `tests/m9/product/1536/replay.py` 接入候选专测，改前按下述 CLI 命令记录两例。T-04 用真实候选补验 `tests/aac-syntax/examples/m9_1536_abc.rs`，复用 [execute_scheduler_auto_mir](../../tests/aac-syntax/tests/aac1050_mir.rs#L3809) 的所有者和 [verify_abc_bytes](../../crates/av-core/src/abc_verify.rs#L386) 作外部判据。工具与 SDK 从当前提交显式制备，`CLI`、`SDK`、`AAC1053_GEN1_DIR` 均用本案绝对路径，复验使用新输出目录。
 
 ```bash
 P="$HOME/autostack/plan-artifacts/plan-1536"
@@ -99,12 +103,14 @@ python3 -B scripts/aace-module-dependencies.py --check --check-m8-isolation
 
 ## 8. 执行步骤
 
-r1 获确认且 1535 已交后，从含其成果的 `master` 建 `~/autostack/.wt/lang-1536/auto-lang`、`plan-1536-dev`，登记 P、实际基面及依赖。仅在语言仓执行，主检出只做簿记。每步按 §6 对应项验证，证据摘要入 §9。
+从 Spark 已提交的 `master` 建 `~/autostack/.wt/lang-1536/auto-lang`、`plan-1536-dev`，登记 P、实际基面和同组只读依赖，不建链接。T-00 后保留原树。待 1535 独立复审通过并合入后，同步含前置的主线，核对输入及接口变化，重放准备项，再执行 T-01。主检出仅簿记。
 
-- [ ] T-01 work · 核 1535 交件，建 §6 专测并复现 V-01、02，定位原节点、重写和首次拒绝，AC-01、02。
+- [ ] T-00 work · 独立于上游，仅写 `tests/m9/product/1536/` 和 `tests/aac-syntax/examples/m9_1536_abc.rs`，完成 §6 测试准备及自检，记录可复用输入和未验项。不得改产品、例外表或提前签收 AC。
+
+- [ ] T-01 work · 核 1535 交件，接入 §6 专测并复现 V-01、02，定位原节点、重写和首次拒绝，AC-01、02。
 - [ ] T-02 work · 接 T-01，在 desugar_source.at、desugar_sched.at 与资源模块接入捕获来源和挂起事实，核 V-01、03、05，AC-01。
 - [ ] T-03 work · 接 T-02，接入拒绝定位，更新 ac_gen1.rs 的 470 例外、实数断言和反控，核 V-02、03，AC-02。
-- [ ] T-04 work · 接 T-02，建 §6 独立准入入口，核合法源码至 ABC 全链和变异，V-04，AC-03。
+- [ ] T-04 work · 接 T-02，对接 §6 独立准入入口，核合法源码至 ABC 全链和变异，V-04，AC-03。
 - [ ] T-05 work · 接 T-03、04，重建候选并跑 §6，冻结交 1538、1537 与 1539 的依据，AC-01～03。
 - [ ] T-06 review · 接 T-05，停写独审冻结提交和适用检查，发现问题回原树修复再审，AC-04。
 - [ ] T-07 merge · 接 T-06，按 AC-05 复验合入，更新规范、路线和债务覆盖，归档并据实核对清理。
@@ -112,6 +118,8 @@ r1 获确认且 1535 已交后，从含其成果的 `master` 建 `~/autostack/.w
 ## 9. 复审记录
 
 2026-12-30 · `stage: new` · PLAN-1536 r1 · `outcome: pass`（仅计划制订）· `next: work` 待确认及 1535 交付。用户已同意首批立项。未建实施树、制备或运行产品验证。
+
+2026-12-31 · `stage: new` · PLAN-1536 r2 · `outcome: pass`。用户确认 1534、1536 测试工具和用例先行，1538、1539 仅整理验收输入。依据 `54d07862eb` 的 r1 与本次 §0、§6、§8 限定调整。`next: work` 仅 T-00，T-01 仍待 1535 交付。
 
 ## 10. 待澄清事项
 
