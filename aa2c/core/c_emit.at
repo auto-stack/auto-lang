@@ -1806,7 +1806,8 @@ fn lower_call_expr(
             } else {
                 let tid_num = next_tmp_id(tmp_seq)
                 let ta = "t" + from_int(tid_num)
-                let _p = emit_push(code_parts, ind.clone() + "int32_t " + ta.clone() + " = (int32_t)(" + aval + ");\n")
+                let aty = c_value_type(expr_tid(exprs, aeid), types, arena, offs)
+                let _p = emit_push(code_parts, ind.clone() + aty.clone() + " " + ta.clone() + " = (" + aty + ")(" + aval + ");\n")
                 arg_sids.push(strtab_push(arena, offs, ta))
             }
             i = i + 1
@@ -1863,7 +1864,8 @@ fn lower_call_expr(
             } else {
                 let tid_num = next_tmp_id(tmp_seq)
                 let ta = "t" + from_int(tid_num)
-                let _p = emit_push(code_parts, ind.clone() + "int32_t " + ta.clone() + " = (int32_t)(" + aval + ");\n")
+                let aty = c_value_type(expr_tid(exprs, aeid), types, arena, offs)
+                let _p = emit_push(code_parts, ind.clone() + aty.clone() + " " + ta.clone() + " = (" + aty + ")(" + aval + ");\n")
                 arg_sids.push(strtab_push(arena, offs, ta))
             }
             i = i + 1

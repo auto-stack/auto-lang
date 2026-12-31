@@ -69,6 +69,7 @@ pub fn resolve_aa2c_binary() -> Result<PathBuf, String> {
         return Err(format!("AA2C_BIN points to missing file: {}", pb.display()));
     }
     let candidates = [
+        "/home/zpm/autostack/plan-artifacts/plan-1548/aa2c-bin/aa2c",
         "/home/zpm/autostack/plan-artifacts/plan-1547/aa2c-bin/aa2c",
         "/home/zpm/autostack/plan-artifacts/plan-1546/aa2c-bin/aa2c",
         "/home/zpm/autostack/plan-artifacts/plan-1545/aa2c-bin/aa2c",

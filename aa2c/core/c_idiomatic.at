@@ -12,6 +12,7 @@ use app.hir_input.op_borrow_mut
 use app.hir_input.op_const_bool
 use app.hir_input.op_const_char
 use app.hir_input.op_const_i32
+use app.hir_input.op_const_num
 use app.hir_input.op_const_unit
 use app.hir_input.op_list_len
 use app.hir_input.op_read_local
@@ -30,12 +31,12 @@ pub fn is_idiomatic(tmp_seq List<int>) bool {
 
 pub fn expr_is_pure_const(eid int, exprs List<int>) bool {
     let eop = expr_op(exprs, eid)
-    return eop == op_const_i32() || eop == op_const_bool() || eop == op_const_unit() || eop == op_const_char()
+    return eop == op_const_i32() || eop == op_const_bool() || eop == op_const_unit() || eop == op_const_char() || eop == op_const_num()
 }
 
 pub fn expr_is_pure_leaf(eid int, exprs List<int>) bool {
     let eop = expr_op(exprs, eid)
-    return eop == op_const_i32() || eop == op_const_bool() || eop == op_const_unit() || eop == op_const_char() || eop == op_read_local()
+    return eop == op_const_i32() || eop == op_const_bool() || eop == op_const_unit() || eop == op_const_char() || eop == op_const_num() || eop == op_read_local()
 }
 
 fn is_cmp_binop_str(op_s Str) bool {
