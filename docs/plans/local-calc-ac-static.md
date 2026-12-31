@@ -15,6 +15,8 @@ touched_goals: []
 ---
 # auto-lang · AutoCalc 静态原生桌面试点
 
+> **主线接续**　两仓从 `master` 获取代码，后续见 [Spark 桌面路线](../design/strategy/v06-m9-m13-delivery-roadmap.md#spark-handoff)。以下记录保留当时的试验分支、路径和验收范围。
+
 ## 0. 变更摘要
 本地增量项目。用户已授权两仓实施和实测，禁止上传。依照 Spark 统一取号规则保留本地标识，不写计数器。
 

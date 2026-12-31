@@ -307,7 +307,7 @@ Gen 表示一次构建中的代次。首次种子可以来自 RAC 工具链，�
 
 ### 5.1 桌面 AC 和 A2R 如何交给 AACE
 
-[2026-12-31 Spark 接续](strategy/v06-m9-m13-delivery-roadmap.md#spark-handoff) · [示例验证顺序](https://github.com/auto-stack/auto-ui/blob/fix-aace-hello/docs/design/autoui/desktop-release-roadmap.md#spark-handoff)。以下 r5–r9 记录来自 Windows x64，Linux ARM64 另验。
+[2026-12-31 Spark 接续](strategy/v06-m9-m13-delivery-roadmap.md#spark-handoff) · [示例验证顺序](https://github.com/auto-stack/auto-ui/blob/master/docs/design/autoui/desktop-release-roadmap.md#spark-handoff)。以下 r5–r9 记录来自 Windows x64，Linux ARM64 另验。
 
 2026-12-30 · **迁移提案**。按[实现分工](#ace-impl)和 [Design 85](85-aace-native-optimization.md)安排新增优化。当前产品默认和切换授权不变。交付顺序见[双轨路线](strategy/v06-m9-m13-delivery-roadmap.md#desktop-parity)，界面侧见 [AutoUI 桌面契约](../../../auto-ui/docs/design/autoui/m3-linux-runtime-and-delivery.md#desktop-parity)。
 

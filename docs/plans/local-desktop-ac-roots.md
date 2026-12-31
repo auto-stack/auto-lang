@@ -15,6 +15,8 @@ touched_goals: []
 ---
 # auto-lang · 多根原生桌面程序和 AutoUI 语法
 
+> **主线接续**　两仓从 `master` 获取代码，后续见 [Spark 桌面路线](../design/strategy/v06-m9-m13-delivery-roadmap.md#spark-handoff)。以下记录保留当时的试验分支、路径和验收范围。
+
 ## 0. 变更摘要
 用户授权在两仓本地实现和验证，禁止上传。沿用 Spark 集中取号规则，先登记本地标识。工作树与正式安装隔离。
 

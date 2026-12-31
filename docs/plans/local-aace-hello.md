@@ -15,7 +15,7 @@ touched_goals: []
 ---
 # auto-lang · 生成式前端与 AAV 执行
 
-> **2026-12-31 交接**　[从 Spark 接续](../design/strategy/v06-m9-m13-delivery-roadmap.md#spark-handoff)。两仓 `fix-aace-hello` 已推送，代码基线为 auto-lang [`50a862b36f`](https://github.com/auto-stack/auto-lang/commit/50a862b36fcfc490ce60d3aa9f8f54b17160d048)、auto-ui [`663a8bd032`](https://github.com/auto-stack/auto-ui/commit/663a8bd032bcbf80d4fbb7b537298c37a4adb238)。下方的旧提交、磁盘路径及“未上传”描述均对应当时的本地验证。进度到 019，020 待验。
+> **2026-12-31 交接**　[从 Spark 接续](../design/strategy/v06-m9-m13-delivery-roadmap.md#spark-handoff)。两仓均从 `master` 接续。以下为原 `fix-aace-hello` 的 Windows 验证基线，分别为 auto-lang [`50a862b36f`](https://github.com/auto-stack/auto-lang/commit/50a862b36fcfc490ce60d3aa9f8f54b17160d048)、auto-ui [`663a8bd032`](https://github.com/auto-stack/auto-ui/commit/663a8bd032bcbf80d4fbb7b537298c37a4adb238)。下方的旧提交、磁盘路径及“未上传”描述均对应当时的本地验证。进度到 019，020 待验。
 
 ## 0. 变更摘要
 按用户更正，把首个样本从 Calc 前移到 Hello，先验证 AV。仅 Windows x64 本地试点，不上传、不并入主线、不动 Cranelift。Spark 统一取号前使用本地标识。
@@ -254,6 +254,8 @@ stage: work · revision: 8 · outcome: pass · next: review。复审范围包括
 stage: work · revision: 9 · outcome: pass · next: review。复审范围含前端兼容转换、本地 API、路由回滚、滚动容器及原生播放。后续从 020 开始。多实例、网络订阅、Linux 与普通 CLI 仍需独立验收。
 
 ### 2026-12-31 · 跨机交接
+
+本次集成先以 RACE 桌面分支为基底，再重放 AACE 分支。语言仓的 19 个补丁逐项等价，源码树与原两条远端工作线的独立合并结果一致。历史报告中的提交保留用于对照。当前进度只覆盖 Windows 试点，正式计划、Linux 桌面和默认 CLI 另验。
 
 Windows r9 在 4 个原始示例上检查了三路共 12 个程序，含 12 次单进程自检、12 场窗口操作和 9 次重开。016、018、019 主场景截图一致，017 差异限于时钟数字。018 AAV 和 019 AAC 各有一次退出超时，后续复测通过，原因未定。详细场景及限制见 [r9](#windows-r9)。
 

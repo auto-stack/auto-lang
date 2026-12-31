@@ -6,7 +6,7 @@
 
 <a id="order"></a>
 
-[Spark 桌面试点接续](#spark-handoff) · [AutoUI 020–024 验收顺序](https://github.com/auto-stack/auto-ui/blob/fix-aace-hello/docs/design/autoui/desktop-release-roadmap.md#spark-handoff)
+[Spark 桌面试点接续](#spark-handoff) · [AutoUI 020–024 验收顺序](https://github.com/auto-stack/auto-ui/blob/master/docs/design/autoui/desktop-release-roadmap.md#spark-handoff)
 
 ## 1. 先交什么，什么可以并行
 
@@ -76,12 +76,12 @@
 
 ### 4.1 桌面 AC 与 A2R 的双轨交接和后续优化
 
-2026-12-30 · **候选，尚未立项**。本表负责语言仓与跨仓验收顺序，依据 [Design 78 §5.1](../78-v06-aace-and-product-architecture.md#desktop-parity)。[AutoUI 路线](https://github.com/auto-stack/auto-ui/blob/fix-aace-hello/docs/design/autoui/desktop-release-roadmap.md)单独跟踪界面、宿主和应用场景。沿用 §1 和 §5 的分站安排。开始时先保存现有材料，正式实施随 M8.5-E 后的真实应用齐平批次推进。下列步骤没有占用计划编号，也不改变 M8.5 的前置或签收状态。
+2026-12-30 · **候选，尚未立项**。本表负责语言仓与跨仓验收顺序，依据 [Design 78 §5.1](../78-v06-aace-and-product-architecture.md#desktop-parity)。[AutoUI 路线](https://github.com/auto-stack/auto-ui/blob/master/docs/design/autoui/desktop-release-roadmap.md)单独跟踪界面、宿主和应用场景。沿用 §1 和 §5 的分站安排。开始时先保存现有材料，正式实施随 M8.5-E 后的真实应用齐平批次推进。下列步骤没有占用计划编号，也不改变 M8.5 的前置或签收状态。
 
 | 优先顺序与依赖 | 工作和责任方 | 完成时应能回答的问题 |
 |---|---|---|
 | 先保留样本，双仓共同维护 | 从本地两仓快照和原应用提取最小源码、独立预期和失败反例。固定工具、输入清单、资源与离线构建命令。复用 [AA2R 差分](../../../crates/a2x-rust/tests/m7_aa2r_full_diff.rs)与 [M8 驱动](../../../scripts/m8_b2_apps_host_verify.py)的隔离方法，补全应用入口 | 在缺少原工作树和缓存时能否重放。每个样本均列 RACE × AC、RACE × A2R、AACE × AC、AACE × A2R 的状态、首败及接手层。先收录红例，避免旧链继续变化后无从追查 |
-| Hello 与 Counter 的共享前端 | [语言侧](../../plans/local-aace-hello.md) 与 [AutoUI](https://github.com/auto-stack/auto-ui/blob/fix-aace-hello/docs/plans/local-aace-hello.md) 从同一源文件生成共享 AGE 树及桌面组件表示，先在 AAV 验证 | 通过受限静态视图子集。两份样本各自的三路 AST、字段、文本、处理器、绑定和设计一致 |
+| Hello 与 Counter 的共享前端 | [语言侧](../../plans/local-aace-hello.md) 与 [AutoUI](https://github.com/auto-stack/auto-ui/blob/master/docs/plans/local-aace-hello.md) 从同一源文件生成共享 AGE 树及桌面组件表示，先在 AAV 验证 | 通过受限静态视图子集。两份样本各自的三路 AST、字段、文本、处理器、绑定和设计一致 |
 | Hello 和 Counter 的 AAC、AA2R | 以相同的模型与事件计算单元生成 COFF 或 Rust，与生成的原生窗口代码一起链接 | 两路均通过 Windows 单文件隔离验证。13 帧状态与像素逐帧一致。按钮经渲染节点触发。普通 SDK 的工程入口及全量组件降低待接入 |
 | Calc 2.1.1 Windows x64 原文试点 | [七模块桌面驱动](../../plans/local-aace-hello.md) 已接入同级模块、样式、带参消息和条件视图。AAV 执行 ABC，AAC 与 AA2R 生成单文件原生程序 | 各 10 个真窗场景，74 条事件、12 张截图和独立存储一致。后续将应用级入口并入普通 CLI，完善跨模块 ABI 与资源诊断，另测跨平台与长会话 |
 | Calc r5 三路成本 | [Windows r5 记录](../../plans/local-aace-hello.md#windows-r5)以同一份源码做 9 次构建、18 个真窗和 4,257 个主计时样本。六项连续计算中 AAV 的单次中位耗时为原生的 135–183 倍。AAC 与 AA2R 的 EXE 相差 136.5 KiB | 先验证常量和切片复用、跨单元有类型调用和 AAV 调用帧复用。再核受检整数与状态传播，保留错误和预算反例。独立复测温热宿主复用、冷构建与空壳尺寸。共享桌面的首帧无法单独给后端排名 |
@@ -100,7 +100,7 @@
 
 ### 4.2 Spark Linux ARM64 接续 · 2026-12-31
 
-**从两仓的 `fix-aace-hello` 分支接续。** 交接代码基线为 auto-lang [`50a862b36f`](https://github.com/auto-stack/auto-lang/commit/50a862b36fcfc490ce60d3aa9f8f54b17160d048)、auto-ui [`663a8bd032`](https://github.com/auto-stack/auto-ui/commit/663a8bd032bcbf80d4fbb7b537298c37a4adb238)。该分支已推送，未合入主线。Windows x64 已做 AutoCalc 与 001–019 的三路试点。[AutoUI 接续页](https://github.com/auto-stack/auto-ui/blob/fix-aace-hello/docs/design/autoui/desktop-release-roadmap.md#spark-handoff)给出同级检出方法、起步检查和 020–024 逐项验收表。020 尚未开始。
+**从 auto-lang 和 auto-ui 的 `master` 接续。** 已有干净主线检出时，分别运行 `git pull --ff-only origin master`。不能快进时先核对本地独有提交及改动。原 `fix-aace-hello` Windows 试点代码基线为 auto-lang [`50a862b36f`](https://github.com/auto-stack/auto-lang/commit/50a862b36fcfc490ce60d3aa9f8f54b17160d048)、auto-ui [`663a8bd032`](https://github.com/auto-stack/auto-ui/commit/663a8bd032bcbf80d4fbb7b537298c37a4adb238)。主线包含重放后的试点提交。Windows x64 已做 AutoCalc 与 001–019 的三路试点。[AutoUI 接续页](https://github.com/auto-stack/auto-ui/blob/master/docs/design/autoui/desktop-release-roadmap.md#spark-handoff)给出同级检出方法、起步检查和 020–024 逐项验收表。020 尚未开始。
 
 | 顺序 | 接手工作 | 可核查的结果 |
 |---|---|---|
@@ -109,7 +109,7 @@
 | 3. 复验窗口与退出 | UI 侧替换测试器中的 EXE 和 Win32 窗口假设。用 002 Counter 对照三路点击、状态、重绘，再复验 018、019 的关闭与重开 | 记录独立进程、保存结果和资源释放，保留超时日志。Windows 两次偶发退出超时仍待定位 |
 | 4. 从 020 扩面 | 每个原包依次跑 AAV、AAC、AA2R。先覆盖媒体扫描、队列、控制与生命周期，再推进博客、看板、RealWorld 和图表 | 分开登记语言语义、UI 生成、宿主缺口及示例自身问题。继续维护旧样例和受检运算边界，Cranelift 优化由另一工作线负责 |
 
-**对照分支。** 两仓的 `codex/spark-desktop-handoff` 保存之前的 RACE 桌面实验，基线为 auto-lang [`0f088be555`](https://github.com/auto-stack/auto-lang/commit/0f088be555575f490f6b1fe53c5fa0141286b330)、auto-ui [`09568c64b4`](https://github.com/auto-stack/auto-ui/commit/09568c64b4d7faaee36f224462aa157e5716f900)。Edit、Jade 和 AutoPacs 同名分支分别保存应用试验与发布规范。旧实现需要逐项核对移植，不能把它们的运行结果计入 AACE。此次 rebase 后已做脚本和清单检查，未重建全部应用，也未在 Spark 完成桌面复验。
+**对照来源。** 主线也保留了[早期桌面实验](../../plans/local-desktop-ac-roots.md)，原 `codex/spark-desktop-handoff` 基线为 auto-lang [`0f088be555`](https://github.com/auto-stack/auto-lang/commit/0f088be555575f490f6b1fe53c5fa0141286b330)、auto-ui [`09568c64b4`](https://github.com/auto-stack/auto-ui/commit/09568c64b4d7faaee36f224462aa157e5716f900)。应用和发布规范分别查看 auto-edit、auto-jade 和 auto-pacs 的 `main`。旧实现需要逐项核对移植，不能把它们的运行结果计入 AACE。此次 rebase 后已做脚本和清单检查，未重建全部应用，也未在 Spark 完成桌面复验。
 
 <a id="platforms"></a>
 

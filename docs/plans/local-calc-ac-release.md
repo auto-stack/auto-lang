@@ -15,6 +15,8 @@ touched_goals: []
 ---
 # AC 多模块桌面发行编译与语义修复
 
+> **主线接续**　两仓从 `master` 获取代码，后续见 [Spark 桌面路线](../design/strategy/v06-m9-m13-delivery-roadmap.md#spark-handoff)。以下记录保留当时的试验分支、路径和验收范围。
+
 ## 0. 变更摘要
 本地项目，用户已授权实现与实测。未在 Spark 取号，待集中登记，不更新计数器。无上传、部署或主线合并。
 
