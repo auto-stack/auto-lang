@@ -276,5 +276,21 @@ Windows r9 在 4 个原始示例上检查了三路共 12 个程序，含 12 次�
   - 事件/视图/同步：`Transfer` 三路仅 `1.0–2.6 µs`；`mode` 视图生成 AAV `7.02 ms` vs AAC `48.3 µs`（145×）vs AA2R `79.4 µs`；`into_iced` 共享约 `22–83 µs`。
   - 宿主调用归因（`root` 单次 `133,857` 次宿主调用）：`status` 守卫（`ahost(51)`）占 **44.5%**（59,568 次），字符串操作占 **37.1%**（49,633 次），受检整数占 **14.7%**（19,686 次），跨单元跳转占 **3.6%**（4,824 次）。优先下沉顺序：① 内联 `status`/步数守卫，② AACE 原生 UTF-8 字符串与切片，③ 原生受检整数算术，④ 跨单元直接符号调用，⑤ Store 标量/结构体去 JSON 装箱。
 
+### 2026-12-31 · Spark Linux ARM64 试点（r11：025–029 原包推进 + AutoCalc 热点宿主下沉）
+
+继续在 Spark Linux ARM64 独立工作树（`aace-spark-lang@ec33f7603a` / `aace-spark-ui@f57fb1ee`，未推送远端，未修改示例或 Cranelift 后端）完成两项推进：
+
+- **AutoCalc 热点宿主下沉（`scripts/aace_app_ir.py`）**：
+  1. 原生 32 位受检乘法（`|a|, |b| < 46340` 快速路径 + 四象限精确除界溢出检查），彻底消除 `ahost(62)` 宿主调用；
+  2. 纯非循环叶函数省去入口 `ahost(51)` 检查；
+  3. `while` 循环将 `ahost(51)` 守卫由每次迭代下沉为每 16 次迭代批量检查（宿主侧每条有副作用操作仍维持即时 `if self.failed` 保护）。
+  - **功能与负例复验**：语言侧 7 套 AACE 单元/IR 测试 35/35 通过；重建 `AutoCalc` AAV/AAC/AA2R 并在 X11 实窗复验 `basic`/`scientific`/`programmer`/`precedence`/`precision`/`word64`/`limits`/`recovery` 共 24 场（3 路×8 场）全部通过。
+  - **同核交错微基准（`taskset -c 0`，产物 `/home/zpm/autostack/plan-artifacts/aace-spark/bench/ab_host_pushdown.json`）**：
+    - `root` 宿主总调用由 `133,857` 降至 `62,465`（**-53.3%**），其中 `integer_check`（`ahost(62)`）`19,686 → 0`（**-100%**），`status`（`ahost(51)`）`59,568 → 7,812`（**-86.9%**）；
+    - `root` 中位耗时：AAC `2390.80 → 1992.08 µs`（**1.20× / -16.7%**），AA2R `1745.26 → 1307.85 µs`（**1.33× / -25.1%**），AAV `444.98 → 432.67 ms`（**1.03×**）；
+    - `word` 中位耗时：AAC `94.71 → 84.77 µs`（**1.12×**），AA2R `63.47 → 50.98 µs`（**1.24×**）；其余 4 组算术（`add`/`decimal`/`precedence`/`fraction`）AAC 提速 **1.12×–1.14×**、AA2R 提速 **1.11×–1.16×**、AAV 提速 **1.04×–1.08×**。
+    - 下一最大宿主热点已清晰收敛为字符串切片与拼接（`string_slice` 33,594 次 + `string_length` 8,344 次 + `string_concat` 4,805 次，合计占剩余调用的 74.8%）。
+- **桌面示例 025–029 三路实窗推进**：配合 `auto-ui` 侧完成 `025-sys-monitor`、`026-database`、`027-file-manager`、`028-launcher`、`029-photo-gallery` 五个复杂多包原源码应用的三路（AAV/AAC/AA2R）真窗实测与持久化验证，详见 UI 仓 `docs/plans/local-aace-hello.md`。
+
 ## 10. 待澄清事项
 正式取号、跨平台及纳入默认入口后置。Hello 的 AV 结果不用于认定 Calc、通用 UI 或 Release 性能已通过。
