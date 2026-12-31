@@ -1,0 +1,89 @@
+// Observe production suspension borrow checking, live-value facts, and V-05
+// atomic mutation controls directly through `aac/semantics/resources/resources.at`.
+use app.aace_frontend_rt.paged_to_host_checked
+use app.aace_frontend_rt.rt_str_to_paged_bytes
+use app.desugar_sched.scheduler_source_edges
+use app.digest.blake3_hex_bytes_paged
+use app.facts_report.location
+use app.paged.paged_get
+use app.paged.paged_len
+use app.paged.paged_new
+use app.paged.paged_push
+use app.resources.check_suspension_edges
+use app.resources.check_suspension_source
+use app.resources.collect_suspension_states
+use app.resources.resource_rewrite_diagnostic
+use app.resources.suspension_controls
+use app.semantic_tree.active_frontend_id
+use app.semantic_tree.build_child_index
+use app.semantic_tree.parse_semantic_source
+use std.conv.from_int
+use std.conv.to_int
+use std.env.get
+use std.time.mono_ms
+
+fn main() Str {
+    var src = paged_new()
+    if (paged_to_host_checked(rt_str_to_paged_bytes(get("SCHED_SOURCE")), src) < 0) { return "ERROR layout\n" }
+    var pg = List<int>.new()
+    var ast = paged_new()
+    let root = parse_semantic_source(pg, 0, src, 0, 0, ast, paged_new(), paged_new(), paged_new())
+    if (root < 0) { return "ERROR parse " + from_int(root) + "\n" }
+    var links = paged_new()
+    if (!build_child_index(ast, links)) { return "ERROR index\n" }
+    var bases = paged_new()
+    paged_push(bases, 0)
+    let deadline = mono_ms() + 3000i64
+    let mode = get("SCHED_MODE")
+    if (mode == "controls") {
+        return active_frontend_id() + "\n" + suspension_controls(pg, ast, links, src, bases, deadline)
+    }
+    var fuel = List<int>.new()
+    is to_int(get("SCHED_STEPS")) {
+        Some(value) -> { fuel.push(value) }
+        None -> { fuel.push(100000) }
+    }
+    if (mode == "conflict-atomic") {
+        var edges = paged_new()
+        let est = scheduler_source_edges(pg, ast, links, src, edges, fuel, deadline)
+        if (est != 0) { return "ERROR edges " + from_int(est) + "\n" }
+        var states = paged_new()
+        let sst = collect_suspension_states(pg, ast, links, src, edges, states, fuel, deadline)
+        if (sst != 0) { return "ERROR states " + from_int(sst) + "\n" }
+        var before = paged_new()
+        var j = 0
+        for (j < paged_len(states)) {
+            paged_push(before, paged_get(states, j))
+            j = j + 1
+        }
+        var lines = List<Str>.new()
+        var errors = List<int>.new()
+        let st = check_suspension_edges(pg, ast, links, src, bases, edges, states, true, lines, errors, fuel, deadline)
+        if (st == 0 || lines.len() != 0 || errors.len() != 1 || paged_len(states) != paged_len(before)) {
+            return "ERROR atomic.shape " + from_int(st) + "\n"
+        }
+        j = 0
+        for (j < paged_len(states)) {
+            if (paged_get(before, j) != paged_get(states, j)) { return "ERROR atomic.partial\n" }
+            j = j + 1
+        }
+        let span = location(ast, errors.get(0), bases)
+        return active_frontend_id() + "\nREJECT " + from_int(st) + " UNCHANGED " + span.clone() + "\n" + resource_rewrite_diagnostic(st, span)
+    }
+    var lines = List<Str>.new()
+    var errors = List<int>.new()
+    let st = check_suspension_source(pg, ast, links, src, bases, true, lines, errors, fuel, deadline)
+    var out = "aac.suspension-facts/1\nFRONTEND " + active_frontend_id() + "\nSOURCE " + from_int(paged_len(src)) + " " + blake3_hex_bytes_paged(src) + "\nSTATUS " + from_int(st) + "\n"
+    if (st != 0) {
+        if (errors.len() > 0) {
+            let span = location(ast, errors.get(0), bases)
+            let diag = resource_rewrite_diagnostic(st, span.clone())
+            out = out + "ERROR-SPAN " + span + "\n" + diag
+        }
+        return out
+    }
+    for (lines.len() > 0) {
+        out = out + lines.remove(0)
+    }
+    return out
+}

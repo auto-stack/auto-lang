@@ -1619,14 +1619,6 @@ const M8_DIAG_TAXONOMY_RULINGS: &[DiagTaxonomyRuling] = &[
         rationale: "AACE closure capture gate rejects escaping borrowed captures",
     },
     DiagTaxonomyRuling {
-        case_id: "av.parity.1370.async-borrow-capture-rejects",
-        expected_stage: Stage::Verify,
-        expected_code: "verify.closure-borrow-escape",
-        actual_stage: Stage::Resolve,
-        actual_code: "source.closure-capture-unsupported",
-        rationale: "AACE closure capture gate rejects borrowed parameter crossing async suspension",
-    },
-    DiagTaxonomyRuling {
         case_id: "av.parity.1348.fixed-array-short-literal-rejected",
         expected_stage: Stage::Resolve,
         expected_code: "source.array-length",
@@ -2486,12 +2478,48 @@ mod tests {
         assert_eq!(cgap.code, "M8-COMPETING-ENTRIES");
         assert_eq!(cgap.owner, "PLAN-1509");
 
-        // All 27 taxonomy entries are distinct case ids.
+        // PLAN-1536: 470 (`av.parity.1370.async-borrow-capture-rejects`) was
+        // removed from M8_DIAG_TAXONOMY_RULINGS (27 -> 26). The historical
+        // resolve/source.closure-capture-unsupported refusal must now FAIL,
+        // while the real verify/verify.closure-borrow-escape refusal passes
+        // directly without any taxonomy exception.
+        let async_borrow_want = Completion::Error {
+            stage: Stage::Verify,
+            code: Some("verify.closure-borrow-escape".into()),
+            message: Some(MessageMatcher::Contains(
+                "cannot be captured by another closure".into(),
+            )),
+        };
+        let old_async_resolve = judge_refusal_row_for_case(
+            Some("av.parity.1370.async-borrow-capture-rejects"),
+            "ERROR source.closure-capture-unsupported 0 0..0 resolve borrowed parameter cannot cross async suspension",
+            &async_borrow_want,
+            None,
+        )
+        .unwrap();
+        assert_eq!(old_async_resolve.verdict.status, Status::Fail);
+        assert!(old_async_resolve.gap.is_none());
+
+        let new_async_verify = judge_refusal_row_for_case(
+            Some("av.parity.1370.async-borrow-capture-rejects"),
+            "ERROR verify.closure-borrow-escape 0 130..136 verify closure borrowing local value cannot be captured by another closure",
+            &async_borrow_want,
+            None,
+        )
+        .unwrap();
+        assert_eq!(new_async_verify.verdict.status, Status::Pass);
+        assert!(new_async_verify.gap.is_none());
+
+        // All 26 remaining taxonomy entries are distinct case ids (the original
+        // 27 M8 rulings minus `av.parity.1370.async-borrow-capture-rejects`;
+        // `av.parity.1363.closure-borrow-escape-rejects` stays intact).
         let mut ids = std::collections::BTreeSet::new();
         for entry in M8_DIAG_TAXONOMY_RULINGS {
             assert!(ids.insert(entry.case_id), "duplicate ruling for {}", entry.case_id);
         }
-        assert_eq!(M8_DIAG_TAXONOMY_RULINGS.len(), 27);
+        assert!(ids.contains("av.parity.1363.closure-borrow-escape-rejects"));
+        assert!(!ids.contains("av.parity.1370.async-borrow-capture-rejects"));
+        assert_eq!(M8_DIAG_TAXONOMY_RULINGS.len(), 26);
     }
 
     #[test]

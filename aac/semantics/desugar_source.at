@@ -5,6 +5,7 @@
 
 use app.desugar_gen.desugar_generators
 use app.desugar_sched.desugar_scheduler
+use app.desugar_sched.ds_closure_direct_sync_only
 use app.desugar_sched.sched_capture_unsupported_error
 use app.paged.paged_get
 use app.paged.paged_len
@@ -4895,7 +4896,7 @@ fn hoist_one_local_closure(pg List<int>, ast List<List<int>>, links List<List<in
     insert_edit(edits, start_of(ast, cr), end_of(ast, cr), 0, 0, fuel, deadline)
     var cr2 = fn_row + 1
     for (cr2 < row_count(ast) && start_of(ast, cr2) < hi) {
-        if (kind_is(pg, ast, cr2, "call") && !has_edit_covering(edits, start_of(ast, cr2), end_of(ast, cr2))) {
+        if (kind_is(pg, ast, cr2, "call") && !has_ancestor_kind(pg, ast, cr2, "async-block") && !has_edit_covering(edits, start_of(ast, cr2), end_of(ast, cr2))) {
             let cpf = call_postfix(pg, ast, links, cr2)
             if (cpf >= 0 && last_postfix_step(pg, ast, links, cpf) < 0) {
                 let chd = unwrap_atom_node(pg, ast, links, first_child(links, cpf))
@@ -4959,7 +4960,9 @@ fn desugar_local_closures_fn(pg List<int>, ast List<List<int>>, links List<List<
                     let nm = child_with_role(pg, ast, links, r, "name")
                     let lp = child_with_role(pg, ast, links, uv, "params")
                     if (nm >= 0 && lp < 0) {
-                        if (closure_is_direct_call_only(pg, ast, links, src, fn_row, r, spelling(src, ast, nm))) {
+                        let sync_ok = ds_closure_direct_sync_only(pg, ast, links, src, fn_row, r, fuel, deadline)
+                        if (sync_ok < 0) { return sync_ok }
+                        if (sync_ok > 0) {
                             paged_push(cl_rows, r)
                         } else {
                             if (has_escaping_borrow_closure(pg, ast, links, src, fn_row, r)) {

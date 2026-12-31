@@ -985,6 +985,76 @@ pub fn scheduler_source_edges(pg List<int>, ast List<List<int>>, links List<List
     return 0
 }
 
+// Check whether a local closure declaration inside `fn_row` is used solely by
+// direct synchronous calls (lexical binding, never shadowed or captured across
+// an async boundary). Returns 1 if direct-sync-only, 0 otherwise, or
+// bind_budget() on exhaustion.
+pub fn ds_closure_direct_sync_only(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, fn_row int, decl_row int, fuel List<int>, deadline i64) int {
+    let hi = end_of(ast, fn_row)
+    var locals = paged_new()
+    var call_cnt = 0
+    var row = fn_row + 1
+    for (row < row_count(ast) && start_of(ast, row) < hi) {
+        if (!take_step(fuel, deadline)) { return bind_budget() }
+        let k = kind(pg, ast, row)
+        let parameter = k == "param" || k == "lambda-param" || k == "auto-lambda-param"
+        if (parameter || k == "let-stmt" || k == "var-stmt") {
+            ds_register_local(pg, ast, links, locals, row, parameter)
+        }
+        if (k == "ident") {
+            let outer = parent(ast, row)
+            if (outer >= 0 && (kind_is(pg, ast, outer, "atom-expr") || kind_is(pg, ast, outer, "condition-atom"))) {
+                let bound = ds_source_binding(ast, src, locals, row, fuel, deadline)
+                if (bound == bind_budget()) { return bound }
+                if (bound == decl_row) {
+                    var up = parent(ast, row)
+                    var call_node = -1
+                    var pf = -1
+                    var bad_use = false
+                    for (up >= 0 && up != fn_row) {
+                        if (!take_step(fuel, deadline)) { return bind_budget() }
+                        let uk = kind(pg, ast, up)
+                        if (uk == "async-block" || (uk == "block" && ds_async_body(pg, ast, links, src, up))) { return 0 }
+                        if (call_node < 0) {
+                            if (uk == "call") {
+                                call_node = up
+                                pf = call_postfix(pg, ast, links, up)
+                            } else {
+                                if (uk != "atom-expr" && uk != "postfix-expr" && uk != "postfix" && uk != "unary-expr" && uk != "condition-atom" && uk != "condition-postfix" && uk != "condition-unary") {
+                                    bad_use = true
+                                    break
+                                }
+                            }
+                        }
+                        up = parent(ast, up)
+                    }
+                    if (bad_use || call_node < 0 || pf < 0 || ds_postfix_steps(pg, ast, links, pf).len() != 0) { return 0 }
+                    if (ds_value_node(pg, ast, links, first_child(links, pf)) != row) { return 0 }
+                    call_cnt = call_cnt + 1
+                }
+            }
+        }
+        row = row + 1
+    }
+    if (call_cnt > 0) { return 1 }
+    return 0
+}
+
+// Check via pre-rewrite scheduler edges whether `decl_row` is a borrowing
+// closure captured across an async boundary.
+pub fn ds_has_async_borrow_escape(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, decl_row int, fuel List<int>, deadline i64) int {
+    if (!ds_has_sched_syntax(pg, ast, src)) { return 0 }
+    var edges = paged_new()
+    let st = scheduler_source_edges(pg, ast, links, src, edges, fuel, deadline)
+    if (st != 0) { return st }
+    var i = 0
+    for (i < paged_len(edges)) {
+        if (paged_get(edges, i) == sched_borrow_capture() && paged_get(edges, i + 3) == decl_row) { return 1 }
+        i = i + sched_edge_stride()
+    }
+    return 0
+}
+
 fn ds_local_binding(ast List<List<int>>, src List<List<int>>, locals List<List<int>>, use_row int, name Str) int {
     var at = paged_len(locals) - 3
     for (at >= 0) {
