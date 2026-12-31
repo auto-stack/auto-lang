@@ -59,6 +59,7 @@ use app.core_ops.char_literal_op
 use app.core_ops.char_to_codepoint_op
 use app.core_ops.list_mutation_op
 use app.core_ops.eval_statement
+use app.core_ops.initialize_statement
 use app.base_ir.borrow_end_instruction
 use app.base_ir.str_cmp_instruction
 use app.base_ir.str_concat_instruction
@@ -1323,7 +1324,7 @@ fn lower_expression(id int, owner int, current List<List<int>>, views List<List<
         }
         var destination_lane = lane
         var slot_origin = -1
-        if (op == record_field_op() && lane == owned_text_type()) {
+        if ((op == record_field_op() && (lane == owned_text_type() || lane == text_view_type())) || ((op == call_op() || op == call_closure_op()) && lane == text_view_type())) {
             destination_lane = text_view_type()
             slot_origin = borrow_temporary_origin()
         }
@@ -1527,16 +1528,20 @@ fn lower_hir_block(source int, owner int, entry_bb int, next int, stop int, repe
                     if (status != 0) { return status }
                     paged_set(current, 0, join)
                 } else {
-                    if (op != eval_statement()) {
+                    if (op == eval_statement()) {
+                        release_borrow(slots, instrs, paged_get(current, 0), value, value, second)
+                    } else {
                         let dst = declared_slot(views, slots, owner, first, local_rows, fuel, deadline)
                         if (dst < 0) { return dst }
                         let val_lane = slot_lane(slots, value)
                         let dst_lane = slot_lane(slots, dst)
                         if (dst_lane == text_view_type() && val_lane == owned_text_type()) {
                             add_instruction(instrs, paged_get(current, 0), view_instruction(), dst, value, -1, -1, second)
-                            paged_push(view_locals, source)
-                            paged_push(view_locals, dst)
-                            paged_push(view_locals, second)
+                            if (op == initialize_statement()) {
+                                paged_push(view_locals, source)
+                                paged_push(view_locals, dst)
+                                paged_push(view_locals, second)
+                            }
                         } else {
                             if (!is_list(recs, val_lane) && paged_get(slots, value * slot_stride() + 3) == place_borrow_origin()) {
                                 if (val_lane == owned_text_type()) {
@@ -1551,6 +1556,11 @@ fn lower_hir_block(source int, owner int, entry_bb int, next int, stop int, repe
                                 if (transfer < 0) { return transfer }
                                 add_instruction(instrs, paged_get(current, 0), transfer, dst, value, -1, 0, second)
                                 release_borrow(slots, instrs, paged_get(current, 0), value, value, second)
+                                if (op == initialize_statement() && dst_lane == text_view_type()) {
+                                    paged_push(view_locals, source)
+                                    paged_push(view_locals, dst)
+                                    paged_push(view_locals, second)
+                                }
                             }
                         }
                     }

@@ -1369,7 +1369,11 @@ fn postfix_type(pg List<int>, ast List<List<int>>, links List<List<int>>, src Li
         let cast_target = projection_target(pg, ast, links, src, part)
         if (cast_target == owned_text_type() || cast_target == text_view_type()) {
             if (current != char_type() && current != text_view_type() && current != owned_text_type() && !numeric_type(current)) { return type_operator() }
-            current = owned_text_type()
+            if (cast_target == text_view_type() && (current == owned_text_type() || current == text_view_type())) {
+                current = text_view_type()
+            } else {
+                current = owned_text_type()
+            }
             static_receiver = false
             step = next_sibling(links, step)
             continue

@@ -644,18 +644,29 @@ fn lower_postfix_chain(pg List<int>, ast List<List<int>>, links List<List<int>>,
                 shape = text_view_type()
             } else {
             if (cast_target > 0) {
-                if (cast_target == owned_text_type() || cast_target == text_view_type()) {
-                    if (numeric_type(shape)) {
-                        op = text_display_op()
-                    } else {
-                        if (shape == char_type()) { op = text_from_char_op() }
-                        else { op = text_to_owned_op() }
-                    }
-                    shape = owned_text_type()
+                if (cast_target == text_view_type() && shape == text_view_type()) {
+                    if (value < 0) { return 0 }
+                    paged_set(expressions, row, value)
+                    step = next_sibling(links, step)
+                    continue
+                }
+                if (cast_target == text_view_type() && shape == owned_text_type()) {
+                    op = text_to_borrowed_op()
+                    shape = text_view_type()
                 } else {
-                    if (!numeric_type(shape) || !numeric_type(cast_target)) { return failed(errors, step, hir_type_error()) }
-                    op = numeric_conversion_op()
-                    shape = cast_target
+                    if (cast_target == owned_text_type() || cast_target == text_view_type()) {
+                        if (numeric_type(shape)) {
+                            op = text_display_op()
+                        } else {
+                            if (shape == char_type()) { op = text_from_char_op() }
+                            else { op = text_to_owned_op() }
+                        }
+                        shape = owned_text_type()
+                    } else {
+                        if (!numeric_type(shape) || !numeric_type(cast_target)) { return failed(errors, step, hir_type_error()) }
+                        op = numeric_conversion_op()
+                        shape = cast_target
+                    }
                 }
             } else {
                 let member = child_with_role(pg, ast, links, part, "member")

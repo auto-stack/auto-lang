@@ -181,6 +181,7 @@ pub fn sched_stopping_op() int { return 84 }
 pub fn foreign_call_op() int { return 85 }
 
 // Block exits and sequential HIR statements use separate tables.
+pub fn initialize_statement() int { return 1 }
 pub fn return_exit() int { return -1 }
 pub fn break_exit() int { return -2 }
 pub fn continue_exit() int { return -3 }
