@@ -13,7 +13,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-ac/aac-complete-semantics, auto-ac/aac-mir-lowering, auto-ac/aac-certification]
-current_step: 0
+current_step: 1
 total_steps: 8
 ---
 
@@ -66,9 +66,9 @@ Spark Linux ARM64，Auto AAC、离线 AACE SDK、Python 3 专测及 Rust `ace-av
 
 ## 6. 测试设计
 
-**T-00 独立准备。** 从本树原始 case 提取源码，保留末尾 LF。准备1370 的 460/470 原文、改名与移位、改加数、同步后再捕获和恢复，准备真实 ABC 独立准入工具及拒绝判据，反控错误阶段、旧位置和错误产物。用 `python3 -B tests/m9/product/1536/replay.py --self-test` 核验用例及断言的区分能力。独立准入工具按下列显式开发构建命令制备，核已有同源样本或工具级正反控。工具自检、历史样本与真实候选分列。不得使用在途上游 SDK 或手工填补产品事实。
+**T-00 独立准备。** 从本树原始 case 提取源码，保留末尾 LF。核对 1370 的 460/470 原文、改名与移位、改加数、同步后再捕获和恢复，建立真实 ABC 独立准入工具及拒绝判据，反控错误阶段、旧位置和错误产物。用 `python3 -B tests/m9/product/1536/replay.py --self-test` 核验用例及断言的区分能力。独立准入工具按下列显式开发构建命令制备，核已有同源样本或工具级正反控。工具自检、历史样本与真实候选分列。不得使用在途上游 SDK 或手工填补产品事实。
 
-以下均未执行。T-01 在 `tests/m9/product/1536/replay.py` 接入候选专测，改前按下述 CLI 命令记录两例。T-04 用真实候选补验 `tests/aac-syntax/examples/m9_1536_abc.rs`，复用 [execute_scheduler_auto_mir](../../tests/aac-syntax/tests/aac1050_mir.rs#L3809) 的所有者和 [verify_abc_bytes](../../crates/av-core/src/abc_verify.rs#L386) 作外部判据。工具与 SDK 从当前提交显式制备，`CLI`、`SDK`、`AAC1053_GEN1_DIR` 均用本案绝对路径，复验使用新输出目录。
+以下为上游交付后的候选验证，尚未执行。T-01 在 `tests/m9/product/1536/replay.py` 接入候选专测，改前按下述 CLI 命令记录两例。T-04 用真实候选补验 `tests/aac-syntax/examples/m9_1536_abc.rs`，复用 [execute_scheduler_auto_mir](../../tests/aac-syntax/tests/aac1050_mir.rs#L3809) 的所有者和 [verify_abc_bytes](../../crates/av-core/src/abc_verify.rs#L386) 作外部判据。工具与 SDK 从当前提交显式制备，`CLI`、`SDK`、`AAC1053_GEN1_DIR` 均用本案绝对路径，复验使用新输出目录。
 
 ```bash
 P="$HOME/autostack/plan-artifacts/plan-1536"
@@ -105,8 +105,7 @@ python3 -B scripts/aace-module-dependencies.py --check --check-m8-isolation
 
 从 Spark 已提交的 `master` 建 `~/autostack/.wt/lang-1536/auto-lang`、`plan-1536-dev`，登记 P、实际基面和同组只读依赖，不建链接。T-00 后保留原树。待 1535 独立复审通过并合入后，同步含前置的主线，核对输入及接口变化，重放准备项，再执行 T-01。主检出仅簿记。
 
-- [ ] T-00 work · 独立于上游，仅写 `tests/m9/product/1536/` 和 `tests/aac-syntax/examples/m9_1536_abc.rs`，完成 §6 测试准备及自检，记录可复用输入和未验项。不得改产品、例外表或提前签收 AC。
-
+- [x] T-00 work · 独立于上游，仅写 `tests/m9/product/1536/` 和 `tests/aac-syntax/examples/m9_1536_abc.rs`，完成 §6 测试准备及自检，记录可复用输入和未验项。不得改产品、例外表或提前签收 AC。
 - [ ] T-01 work · 核 1535 交件，接入 §6 专测并复现 V-01、02，定位原节点、重写和首次拒绝，AC-01、02。
 - [ ] T-02 work · 接 T-01，在 desugar_source.at、desugar_sched.at 与资源模块接入捕获来源和挂起事实，核 V-01、03、05，AC-01。
 - [ ] T-03 work · 接 T-02，接入拒绝定位，更新 ac_gen1.rs 的 470 例外、实数断言和反控，核 V-02、03，AC-02。
@@ -120,6 +119,18 @@ python3 -B scripts/aace-module-dependencies.py --check --check-m8-isolation
 2026-12-30 · `stage: new` · PLAN-1536 r1 · `outcome: pass`（仅计划制订）· `next: work` 待确认及 1535 交付。用户已同意首批立项。未建实施树、制备或运行产品验证。
 
 2026-12-31 · `stage: new` · PLAN-1536 r2 · `outcome: pass`。用户确认 1534、1536 测试工具和用例先行，1538、1539 仅整理验收输入。依据 `54d07862eb` 的 r1 与本次 §0、§6、§8 限定调整。`next: work` 仅 T-00，T-01 仍待 1535 交付。
+
+### 2026-12-31 · r2 · T-00 测试准备
+
+`stage: work` · `outcome: pass`（仅 T-00）。Spark ARM64，`~/autostack/.wt/lang-1536/auto-lang`，`plan-1536-dev` 自 `master@0aa502be09650eb479a9ab47a0519d48ff6a425c` 分出。组内 detached Parser `ec94e23571`、Down `ec81459e1b`，Cargo.lock `4b2c13cc23f5…`。已登记 `P=$HOME/autostack/plan-artifacts/plan-1536`，设 `AUTO_PLAN_ARTIFACTS=$P`、`TMPDIR=$P/tmp`。保留在途树和材料。
+
+- `36ae6bec69` 的 Python 用例和 `f3d57e2453dfa6b252a34961a399e0077c1f0dff` 的 Rust 准入与进程绑定只写 §8 测试文件。§6 自检退出 0，50/50，无排除。提取 0.000231955 s，脚本主体 0.000572264 s，含进程 0.035914363 s，自检不建工具。八个输入含改名、中文移位、加数变化和先同步再捕获。CLI 投影反控为断言单测。
+- 自检单项按脚本顺序计时（µs）。八例 0.400/0.192/0.129/0.128/0.096/0.096/0.080/0.096，跨度和恢复 0.128/76.321。身份五项 1.408/1.985/0.767/0.752/0.976，进程三项 46.961/27.345/6.128，载荷三项 1.233/1.152/0.511。check/run/build 正反控 13.392/2.208、7.008/1.169、4.912/0.959。路由及 SDK 十一项 0.624/0.560/0.591/0.512/0.511/0.544/0.495/0.880/0.816/0.736/0.784，首诊八项 4.608/4.112/3.953/3.744/4.016/4.464/3.967/5.345，AAV/HIR/多调/输出 2.224/1.920/0.752/4.016。
+- Rust 1.100.1，开发构建 `CARGO_BUILD_JOBS=4 CARGO_PROFILE_DEV_DEBUG=0 RUSTC_WRAPPER= CARGO_TARGET_DIR=$PWD/target`。仅定向制备，未发起统一组。先按 §6 包名 `--lib` 32.235 s，再建 example 75.399 s，收紧 owner 后重编 2.239 s。仅依赖及清单既有告警，无新增文件告警。`rustfmt --edition 2021 --check tests/aac-syntax/examples/m9_1536_abc.rs` 通过。准入工具 SHA-256 `ab7612678504af9111755e32daf4df680caeb5e0483f6af47e3438744f1c5386`。
+- **参考件制备。** 使用已签 1510 SDK `2d33ca91844c…`，校验 0.274 s。在 `$P/reference` 用 `scripts/m8_b4_safety_amp_verify.py::run_sdk_aac` 对各独立 main.at 取 main、mir，包名 app。460 与 +35 各产 794 B，摘要 `ecd40164fc30…`、`a8157e7465dc…`，用时 0.163989/0.113482 s。原文仅改包名为 elsewhere 时字节不变（0.151645 s），常量返回 42 产 140 B（0.023879 s）。[验证器](../../crates/av-core/src/abc_verify.rs#L355) 用调用者提供的 owner 重新标记。显式传模块名，并核验项目、实际 CLI PID、缓存目录、收据、受检模块及源摘要，拒绝旧运行的同名文件。
+- **Rust 对照。** `"$CARGO_TARGET_DIR/debug/examples/m9_1536_abc" "$ABC" 42 app.main`，+35 传 41。12/12，无排除，共 0.025459140 s。两项均 33 步、挂起/唤醒各 1、清理后存活 0，7.270/2.951 ms。缺 owner、错 owner、常量、两例对调预期分别拒绝，1.363/1.529/2.034/2.084/1.520 ms。以 1537 的 `wire_layout/change/seal` 定位，末字节翻转、睡眠改 24、捕获 Move 改 Clone、主调返回槽脱离 await、等长文本换为 uvwxyz，后四种重算校验和。五项均在预期检查处拒绝，1.098/1.111/1.301/1.381/1.681 ms。
+- **历史 CLI 输入。** 本树 `cargo build --offline --locked -p auto-lang-ace-host --example m8-aace-cli` 7.020 s，五次历史对照共 10.674007 s 超出 10 s。依共同配方补 `cargo --config 'profile.dev.package.sha2.opt-level=2' build` 24.912 s，原五项重放 1.184122 s。最终版按 §6 独立缓存再跑 1.154750 s（0.295471/0.293010/0.200721/0.181296/0.183658 s，进程计入，留档待清）。460 与 +35 的旧 AAV 都以 3 退出、`abc.decode.opcode`，其实际 s.abc 经同次收据核对并送 Rust 得 42/41。470 的 check 报 `bind.unresolved 119..124`，run/build 报 resolve 零跨度，三路均被新判据识别为不合格。仅用已知项目身份校准工具，未取得新编译器的受检记录。
+- `next: work` 等 1535 合入后原树同步，再从 T-01 开始。实际 CLI 调度、上游捕获和资源记录、同工程恢复、例外表、固定组、自举与纯 Auto AAV 联验均待执行。工具严格检查 460 当前直线指令路径，若降层变化须重核等价路径。
 
 ## 10. 待澄清事项
 

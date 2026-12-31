@@ -4,7 +4,7 @@ status: drafting
 feature_name: m9-query-and-cte-handoff
 author: [Codex]
 created_at: 2026-12-30
-updated_at: 2026-12-30
+updated_at: 2026-12-31
 plan_revision: 1
 priority: P1
 milestone: v0.6-M9
@@ -67,6 +67,25 @@ Spark Linux ARM64，AAC、Auto AAV、显式 AACE CLI、中立宿主许可与本�
 
 ## 6. 测试设计
 
+### 预先整理的消费与故障输入
+
+复用 [1538 的六版源文及位置表](1538-m9-checked-instance-facts.md#edit-inputs)，从 `6db5486f87:tests/m9/facts/{queries.json,test_facts.py}` 核读集与反例。只取输入和独立预期，禁止复用其许可、缓存命中或模拟事实。对六版各比连续编辑、全新进程重开、独立冷建，共 18 组。每组分别记三处调用的签名、值或拒绝、实际求解/执行/命中/发布增量。冷建给出同源参照，复用证据取真实热路径。
+
+| 入口 | 正常输入与单项变更 | 观察点 |
+|---|---|---|
+| V-01 签名与求值 | base 第二处 `Beta,Alpha`。分别删除签名、体、`Beta.first`、`Alpha.second`，或隐藏调用 | 缺签名或不可见时两者拒绝。仅缺体或值依赖时已决签名可读，求值拒绝，零派发 |
+| V-02 冷暖页 | 以 43 和整数 0 为操作数。分别以 `false`、`0.0` 替换 0，以 `true`、`1.0` 替换整数预算 1，以 `478.0` 替换起点 478 | 分别在实际读入的类型边界拒绝，不能沿用旧值。原页保持可读，恢复后再与冷建比较 |
+| V-03 权限 | 同一快照，依次在派发前、执行后发布前、缓存命中返回前撤权，每例重置许可 | 前者零派发，第二例保留执行计数但零新发布，命中时不得返值。对照正常许可下的真实执行 |
+| V-04 编辑 | shift 重绑位置，body 保签名重算值，signature 重读签名，missing 拒绝后 restore | 比较各版本实际读集。位置变化不能复用旧跨度。命中时新增执行为零。拒绝时无新成功页，重开后恢复可用 |
+
+T-01 对照 [project_tail](../../tests/aac-syntax/semantic_driver.at#L1677) 的 `mir` 模板自动展开与 `ct-mir` 显式实例路径。核入口、选定定义、实参、受检源码和 ABC 的实际关联。[run_instance_ct_case](../../tests/aac-syntax/src/native.rs#L537) 在此基面受 Windows 和特性条件限制。Spark 直接核本案实际入口。
+
+V-03 的 [AR01 输出](../../aav/host/cte_exec.at#L35) 固定写外调零，[纯 Auto AAV 普通路径](../../aav/core/exec.at#L1731) 对这些外调也会陷阱。须在实际派发位置核计数，先用可派发的运行时正控校准，再验 strict 拒绝。V-05 的 460 另核原项目、受检模块、源摘要和 CLI 收据，再交 1537 验同件执行。ABC 准入时由[调用方提供 owner](../../crates/av-core/src/abc_verify.rs#L355)，仅比字节无法证明模块归属。
+
+V-06 按[平台交接单](../guides/m35-spark-execution.md#L567)准备同版输入、目标、命令、拒绝位置及回退。M9-W 核 Windows x64 服务与 FFI，M9-A 核 Aunix x64 ELF、SysV ABI 和目标条件选择。保留 460 原生与 A2R 已知限制。两端可并行，待实测后分别回填。
+
+### 候选验证
+
 以下均待执行。按共同门禁制备本案工具、运行库、双模式 Gen1、三代证据与 SDK。T-01～05 拟增 `replay.py`，以同版工具驱动产品接口及各案 §6 实际入口。测试不隐式构建。新自动用例及其包装含子进程、清理各 ≤10 秒，制备与显式集成另列。
 
 ```bash
@@ -126,6 +145,8 @@ r1 确认且两线独立复审通过并合入后，从已核主线建 `~/autosta
 ## 9. 复审记录
 
 2026-12-30 · `stage: new` · PLAN-1539 r1 · `outcome: pass`（仅计划编制）。用户同意首批产品立项。`next: work` 待用户确认 r1 与上游交付。未建树、未实施、未运行上述测试。
+
+2026-12-31 · r1 验收输入整理。已比对 `6db5486f87` 与 `caa1ebeacd` 的 sources.json、queries.json、test_facts.py 内容一致，计时见 1538 §9。六版三种运行方式、授权和发布时序均待真实候选。仅核对输入，未建实施树、未执行产品验证或计入步骤。用户已确认首批 r1，执行仍待上游交付。
 
 ## 10. 待澄清事项
 
