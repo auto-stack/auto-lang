@@ -462,9 +462,9 @@ fn p981_age_package_grammar_id_is_frozen() {
         // every other frozen profile keeps its ID. 572ce679… → this value.
         // PLAN-1526 (ded52db0e2/34e632de78): named and package-root `pac.`
         // imports expand age-package; 93ad28e8… → this value.
-        // Desktop AC: calls may end in a comma on age-package. The other
+        // Desktop AC: package calls allow a trailing comma and widgets allow setup. The other
         // 27 profiles, including aac (already enabled via auto), keep their IDs.
-        "e728368073408a2e9e928c352f0df6bcfd756a5d11321b5353f76d6a61ac3b26"
+        "606b1d42db78d7afdfd331270c9899e628b49839d99cadeb221409d14ae7b469"
     );
 
     let prior_names = include_str!("../../../../grammars/auto-source.at")
@@ -478,8 +478,8 @@ fn p981_age_package_grammar_id_is_frozen() {
         // import arm as well. 07ee56a6… → 812afaa3….
         // PLAN-1526 (ded52db0e2/34e632de78): same renamed-field replay now
         // carries the named and package-root `pac.` imports as well.
-        // The original-field replay also includes the package call-list change.
-        "f2c1be561fd8ffb975d54126bd9884089fef0c384a278982f424a90695f242e9"
+        // The original-field replay also covers package call lists and setup.
+        "909c4035fc3edd25da8bb998357ea5daa701e9df4f9e8df99dc79f32bbf506f0"
     );
 
     use ace_core::source::cst::FrontBudget;
