@@ -522,12 +522,12 @@ fn v03_three_gen_cl_752_row_by_row_zero_diff_and_amp_1338_receipts() {
         .unwrap_or_else(|e| panic!("{gen_label} CL ledger invalid: {} {}", e.code, e.detail));
         assert_eq!(evaluated.required_rows, 752);
         assert_eq!(
-            evaluated.passed_rows, 646,
+            evaluated.passed_rows, 647,
             "{gen_label} PASS count mismatch"
         );
         assert_eq!(evaluated.failed_rows, 4, "{gen_label} FAIL count mismatch");
         assert_eq!(
-            evaluated.pending_rows, 102,
+            evaluated.pending_rows, 101,
             "{gen_label} named_gap count mismatch"
         );
         assert_eq!(
@@ -743,7 +743,7 @@ fn v04_aac_cert_parent_gate_and_frontend_generator_tamper_refusals() {
     assert_eq!(rc, 0, "positive control failed: {val}");
     assert_eq!(val["outcome"].as_str(), Some("candidate"));
 
-    // 2. Honest real 752-row CL (646/752) with valid frontend-gen-receipt => exit 3 cert.cl-incomplete.
+    // 2. Honest real 752-row CL (647/752) with valid frontend-gen-receipt => exit 3 cert.cl-incomplete.
     let (rc, val) = run_eval(
         &root.join("cl/cl-corpus-manifest.json"),
         &root.join("cl/gen1-cl-receipt.json"),
@@ -752,14 +752,14 @@ fn v04_aac_cert_parent_gate_and_frontend_generator_tamper_refusals() {
         &g3_dir,
         &fe_path,
     );
-    assert_eq!(rc, 3, "honest 646/752 CL must exit 3: {val}");
+    assert_eq!(rc, 3, "honest 647/752 CL must exit 3: {val}");
     assert_eq!(val["code"].as_str(), Some("cert.cl-incomplete"));
     assert!(
         val["detail"]
             .as_str()
             .unwrap_or("")
-            .contains("passed=646/752"),
-        "expected passed=646/752 in {val}"
+            .contains("passed=647/752"),
+        "expected passed=647/752 in {val}"
     );
 
     // 3. Negative control: cross-gen 5-module frontend mismatch => exit 3 cert.frontend-gen-mismatch.

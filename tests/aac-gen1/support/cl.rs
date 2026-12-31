@@ -4,8 +4,10 @@ use sha2::{Digest, Sha256};
 use std::{collections::BTreeMap, fs, path::Path};
 
 // Frozen before replay from the 47-file suite, independently of measured
-// outcomes. PLAN-1525 §7 records the source rules and serialization.
-const M8_ROWS: &str = "70008d5e11f36814c6d0cfba2c7bc5320bc70ebdd3392ecd8547a5493770442c";
+// outcomes. PLAN-1525 §7 records the source rules and serialization; PLAN-1536
+// graduated `av.parity.1370.async-borrow-capture-rejects` from `named_gap`
+// (`M8-DIAG-TAXONOMY`, 27 -> 26) to direct `PASS` (646 -> 647).
+const M8_ROWS: &str = "4622b584ad64f73524a502857da8cc5e47ae6600eb9e7094f50d6296bf1c0a78";
 pub const SUITE: &str = "939069704eed636a827215f41f16c573c8f8ffbad6deca5a2764b5f7eccc66cc";
 
 // Read the frozen suite contract and hash its selected files. Re-parsing all
@@ -140,7 +142,7 @@ pub fn verify(receipt: &Value, rows: &[Value]) -> Result<(), String> {
     if receipt["status_counts"] != serde_json::json!(counts) {
         return Err("CL status count disagreement".into());
     }
-    if observed.len() != 47 || negative != [11, 110, 23] || diagnostic != 27 || python != 67 {
+    if observed.len() != 47 || negative != [11, 110, 23] || diagnostic != 26 || python != 67 {
         return Err(format!(
             "CL counts: {} files, {negative:?} negatives, {diagnostic} taxonomy, {python} Python",
             observed.len()
