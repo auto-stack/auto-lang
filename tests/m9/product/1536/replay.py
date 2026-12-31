@@ -109,7 +109,7 @@ def check_rejection(case, command, manifest, rc, receipt, report, stderr, artifa
     check_cli(receipt, command, manifest)
     require(rc == 1 and receipt["ok"] is False and receipt["verdict"] == "diagnostics"
             and receipt["aace_invocations"] == 1 and "error" not in receipt, "not rejected by AAC")
-    require(not artifacts and not any(k.startswith(("abc_", "elf_", "aav_", "verify_run_", "run_"))
+    require(not artifacts and not any(k.startswith(("abc_", "elf_", "pe_", "hir_", "aav_", "verify_run_", "run_"))
                                       for k in receipt), "unexpected artifact or execution")
     require("must-not-run" not in stderr + report + str(receipt), "side effect")
     lo, hi = case.call
@@ -134,15 +134,25 @@ def check_payload(data, receipt):
             and sha256(data).hexdigest() == receipt["abc_sha256"], "ABC receipt mismatch")
 
 
-def admit_abc(tool, path, receipt, case, *, manifest, project, package,
+def check_run_path(path, receipt, pid):
+    # The same cache namespace can contain earlier runs of this exact source.
+    # Use the actual CLI child's PID, never infer it from the selected ABC path.
+    require(path.is_absolute() and path.name == "s.abc"
+            and path.parent.parent == Path(receipt["cache_dir"])
+            and re.fullmatch(rf"m8cli_run_{pid}_[0-9]+", path.parent.name),
+            "ABC not from this CLI run")
+
+
+def admit_abc(tool, path, receipt, case, *, manifest, project, package, pid,
               checked_module, checked_source_sha256):
     """T-04 passes the run's s.abc, actual project and independently checked owner."""
     check_cli(receipt, "run", manifest)
     entry = project / "main.at"
     require(list(project.rglob("*.at")) == [entry] and not entry.is_symlink(), "wrong project")
     check_owner(case, package, entry.read_bytes(), checked_module, checked_source_sha256)
-    require(tool.is_absolute() and tool.is_file() and path.is_absolute() and path.name == "s.abc"
-            and path.is_file() and not path.is_symlink(), "prepared tool and ABC required")
+    check_run_path(path, receipt, pid)
+    require(tool.is_absolute() and tool.is_file() and path.is_file() and path.resolve() == path,
+            "prepared tool and ABC required")
     data = path.read_bytes()
     require(case.value in (41, 42), "no ABC expected for rejection")
     check_payload(data, receipt)
@@ -204,6 +214,13 @@ def self_test():
            sha256(capture.source).hexdigest(), failure="source mismatch")
 
     # Unit inputs to the assertion only. No CLI, SDK, execution or resource evidence is produced.
+    cache = Path.cwd() / "cache"
+    path = cache / "m8cli_run_123_0" / "s.abc"
+    route = {"cache_dir": str(cache)}
+    verify("current-run", check_run_path, path, route, 123)
+    verify("old-run", check_run_path, path, route, 124, failure="ABC not from this CLI run")
+    verify("wrong-cache", check_run_path, path, {"cache_dir": str(cache.parent)}, 123,
+           failure="ABC not from this CLI run")
     payload = dict(command="run", abc_bytes=2, abc_sha256=sha256(b"ab").hexdigest())
     verify("payload-digest", check_payload, b"ab", payload)
     verify("payload-substituted", check_payload, b"ba", payload, failure="ABC receipt mismatch")
@@ -248,6 +265,7 @@ def self_test():
            report=raw.replace("130..136", "93..99"))
     reject("cli-first", "CLI diagnostic", diagnostics=[dict(diag, stage="resolve"), diag])
     reject("aav", "unexpected artifact or execution", aav_result="i32:42")
+    reject("hir", "unexpected artifact or execution", hir_bytes=1)
     reject("extra-call", "not rejected by AAC", aace_invocations=2)
     reject("print", "side effect", stderr="must-not-run")
     for name, seconds in times.items():
