@@ -1,18 +1,18 @@
 ---
 plan_id: PLAN-1521
-status: drafting
+status: executing
 feature_name: aace-bridge-codegen
 author: [Codex]
 created_at: 2026-12-28
-updated_at: 2026-12-28
-plan_revision: 1
+updated_at: 2026-12-31
+plan_revision: 2
 priority: P1
 depends_on: [PLAN-1520]
 supersedes_spec_components: [docs/specs/auto-ac/aac-service-boundary.md]
 new_spec_components: []
 touched_goals: []
 affects: [auto-ac/aac-service-boundary, auto-ac/linux-native-platform]
-current_step: 0
+current_step: 1
 total_steps: 6
 ---
 
@@ -20,7 +20,7 @@ total_steps: 6
 
 ## 0. 变更摘要
 
-**新增，待确认。** 把配置对照放到 AAC 用户工程和自举真实调用的 Bridge 上，建立按实际通路核验的实验入口。保留现有 AQ01/AR01、普通工具链与公开模式。
+**r2 已确认，Spark 执行中（2026-12-31）。** 1520 r3 与 1540 r2 均已合入主线并归档；按用户 `/goal` 授权在当前已验 `master` 推进本案。把配置对照放到 AAC 用户工程和自举真实调用的 Bridge 上，建立按实际通路核验的实验入口。保留现有 AQ01/AR01、普通工具链与公开模式。T-04 计量沿用 1520 r3 共用绑核窗口（`--pinned-cores`、`taskset -c 15-18`，保留默认严格模式并如实记录外部负载观测）。
 
 ## 1. 目标
 
@@ -38,7 +38,7 @@ total_steps: 6
 
 [Design 85](../design/85-aace-native-optimization.md) · [专项顺序](../design/strategy/v06-ace-performance-roadmap.md#order) · [计量与取舍](../design/strategy/v06-ace-performance-roadmap.md#gates) · [总览](../specs/overview.md) · [AAC 服务](../specs/auto-ac/aac-service-boundary.md) · [代际认证](../specs/auto-ac/aac-certification.md)。基面 `master@2753f8ddfe`，实施前在当前已验主线复核。
 
-- 接 [1520](1520-aace-native-baseline.md) 的真实父代、两类工程与原路结果。与 1491 串行合入；其未实施或未保留时直接使用关态。沿用 1483 的单因素方法和负控，不套用其配置优劣。
+- 接 [1520](archive/1520-aace-native-baseline.md) 的真实父代、两类工程与原路结果。1540 已定量否决并恢复原路（[1540 报告](../reports/plan-1540.md)），1491 零规则未启动，中端规则保持关闭。沿用 1483 的单因素方法和负控，不套用其配置优劣。
 - `crates/auto-lang-ace-host/examples/m8-aace-cli.rs` 的 route_abc_header 将 profile 4/6 发往 native_hosted_collections，invoke_sdk_bridge 直接启 worker。现有代码核帧校验和与单元摘要。实验采信前还要像 `crates/aac-bridge/src/worker.rs` 一样核 ID 与 request_hash。`tests/aac-gen1/src/bin/gen-next.rs` 通过 Client 自举，Spark 会把 NativeCollections 改为 hosted；stage2 整包命中可跳过发射。
 - `crates/aac-bridge/src/execution.rs::spark_collections_objects` 调用 `crates/native/src/collections_lower.rs`，托管函数用 make_isa_for_target_speed，普通集合用 make_isa_for_target。`emit.rs` 两者都没有显式指定分配器。必须读取有效值。普通集合若仅能由服务用例覆盖，单独报告。
 
@@ -99,6 +99,10 @@ cargo t ace-native ace-aac-bridge ace-aac-gen1 ace-facade
 ## 9. 复审记录
 
 2026-12-28 · `stage: new` · `PLAN-1521` · `plan_revision: 1` · `outcome: pass`（仅编制）· `next: work`（须先确认本版，接 1520，同一入口按顺序集成）。当前授权限设计与计划。尚未实施、实测或独立复审。
+
+### 2026-12-31 · r2 启动
+
+`stage: work` · `PLAN-1521` · `plan_revision: 2` · `executing` · T-01。用户于 2026-12-31 `/goal` 授权完成 1540 后继续端到端完成 1521（含 T-04 绑核计量、T-05 独立终审、T-06 合入归档清理），保留主检出用户 WIP（`crates/auto-ape/*`、`time_shims.rs`）。专树 `/home/zpm/autostack/.wt/lang-1521/auto-lang`（分支 `plan-1521-dev`），唯一材料根 `P=/home/zpm/autostack/plan-artifacts/plan-1521`，已在 `.retention/policy.json` 登记在途。
 
 ## 10. 待澄清事项
 

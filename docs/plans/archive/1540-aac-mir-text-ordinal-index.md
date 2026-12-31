@@ -192,7 +192,7 @@ cargo t ace-aac-gen1 ace-aac-frontend ace-aac-bridge --out "$P/frozen"
 ### 2026-12-31 · T-05 独立终审与 T-06 合入归档
 
 - `stage: review` · `review_scope: final` · `outcome: pass` · 复核 `plan-1540-dev@8de66b3de4`，审查报告 `docs/reviews/plan-1540.md`（提交 `b965bb92ff`）。独立重跑 21/21 Python 单测、13/13 `controls.json`、18/18 新目录源码对照、边界与取消探针、M8 隔离及 47/47 原始数据零导入复算（31/31 指标零误差），确认 `retain: false` 与零产品改动；提示的 §9 表中 KiB 单位已在归档与报告中修正。
-- `stage: merge` · `outcome: pass` · `plan-1540-dev` 无冲突变基并快进合入 `master@604eeae806`（仅含 10 个脚本/单测/审计器/复审文档，零 `aac/` 改动）。变基后受影响固定组：`ace-aac-bridge` 13/13 PASS、`ace-aac-frontend` 167/167 PASS（3 排除）、`ace-aac-gen1` 84/88 PASS（13 排除，4 项 `m7_c1_three_gen_certification` 因未单建 `$S/m7-c1` 按设计 fail-closed 拒入）。`PLAN-1540` 整十批量回归因主检出存在用户未提交 WIP（`crates/auto-ape/*`、`time_shims.rs`）记 `NOT_RUN` 且不前推 `covered_commit`。已沉淀 `docs/reports/plan-1540.md`、更新专项路线与中端设计并归档至 `docs/plans/archive/1540-aac-mir-text-ordinal-index.md`。
+- `stage: merge` · `outcome: pass` · `plan-1540-dev` 无冲突变基并快进合入 `master@604eeae806`（仅含 10 个脚本/单测/审计器/复审文档，零 `aac/` 改动）。变基后受影响固定组：`ace-aac-bridge` 13/13 PASS、`ace-aac-frontend` 167/167 PASS（3 排除）、`ace-aac-gen1` 84/88 PASS（13 排除，4 项 `m7_c1_three_gen_certification` 因未单建 `$S/m7-c1` 按设计 fail-closed 拒入）。`PLAN-1540` 整十批量回归因主检出存在用户未提交 WIP（`crates/auto-ape/*`、`time_shims.rs`）记 `NOT_RUN` 且不前推 `covered_commit`。已沉淀 `docs/reports/plan-1540.md`、更新专项路线与中端设计并归档至 `docs/plans/archive/1540-aac-mir-text-ordinal-index.md`（`master@58033e2a32`）。守卫清理已完成（0 软链接）：移除 `.wt/lang-1540` 三棵工作树、已合分支 `plan-1540-dev` 与 `plan-artifacts/plan-1540`（1.5G），已更新 `.retention/policy.json`。
 
 ## 10. 待澄清事项
 
