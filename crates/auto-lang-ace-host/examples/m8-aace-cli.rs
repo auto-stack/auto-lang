@@ -2154,6 +2154,13 @@ fn run_aace_clean(
                             rec.verify_run_stdout = Some(combined);
                         }
                         rec.verify_run_result = parsed_val;
+                        if ro.status.code().is_none() {
+                            rec.error = Some(ErrorRecord {
+                                code: "aace.build/verify-run-signal".to_string(),
+                                message: format!("built ELF terminated by signal: {}", ro.status),
+                            });
+                            return rec.emit(started, EXIT_FAILED);
+                        }
                     }
                     Err(e) => {
                         rec.error = Some(ErrorRecord {

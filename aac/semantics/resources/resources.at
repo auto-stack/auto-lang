@@ -16,6 +16,7 @@ use app.binding.method_has_mut_receiver
 use app.binding.method_decl
 use app.binding.field_decl
 use app.binding.call_args
+use app.binding.call_argument
 use app.binding.postfix_step
 use app.binding.call_postfix
 use app.binding.call_mapping_stride
@@ -582,46 +583,49 @@ fn enclosing_block_of(pg List<int>, ast List<List<int>>, row int) int {
     return -1
 }
 
-fn enclosing_loop_of(pg List<int>, ast List<List<int>>, row int) int {
+fn is_loop_kind(tag str) bool {
+    return tag == "for-stmt" || tag == "for-in-stmt" || tag == "for-range-stmt" || tag == "aac-for-cond-stmt" || tag == "while-stmt" || tag == "loop-stmt"
+}
+
+fn outermost_loop_within(pg List<int>, ast List<List<int>>, row int, limit_block int) int {
     var at = parent(ast, row)
-    for (at >= 0) {
+    var best = -1
+    for (at >= 0 && at != limit_block) {
         let tag = kind(pg, ast, at)
-        if (tag == "for-stmt" || tag == "for-in-stmt" || tag == "for-range-stmt" || tag == "while-stmt" || tag == "loop-stmt") { return at }
+        if (is_loop_kind(tag)) { best = at }
         if (tag == "fn-item" || tag == "method-item") { break }
         at = parent(ast, at)
     }
-    return -1
+    return best
 }
 
-fn check_live_local_views(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, declarations List<List<int>>, uses List<List<int>>, mappings List<List<int>>, facts List<List<int>>, call int, root int, fuel List<int>, deadline i64) int {
+fn is_direct_return_expr(pg List<int>, ast List<List<int>>, row int) bool {
+    var at = parent(ast, row)
+    var guard = 0
+    for (at >= 0 && guard < 12) {
+        let tag = kind(pg, ast, at)
+        if (tag == "return-stmt") { return true }
+        if (tag != "expr" && tag != "unary-expr" && tag != "atom-expr" && tag != "postfix-expr" && tag != "postfix" && tag != "condition-expr" && tag != "condition-unary" && tag != "condition-postfix" && tag != "condition-atom") { return false }
+        at = parent(ast, at)
+        guard = guard + 1
+    }
+    return false
+}
+
+fn check_live_local_views(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, declarations List<List<int>>, uses List<List<int>>, mappings List<List<int>>, facts List<List<int>>, site int, root int, fuel List<int>, deadline i64) int {
     if (paged_len(facts) == 0) { return 0 }
     let owner = enclosing_frame_or_handler(pg, ast, declarations, root)
     if (owner < 0) { return 0 }
-    let call_start = start_of(ast, call)
-    let call_end = end_of(ast, call)
-    let call_loop = enclosing_loop_of(pg, ast, call)
+    let site_start = start_of(ast, site)
     let owner_end = end_of(ast, owner)
     var r = owner + 1
-    for (r < row_count(ast) && start_of(ast, r) < call_start) {
+    for (r < row_count(ast) && start_of(ast, r) < site_start) {
         if (!take_step(fuel, deadline)) { return bind_budget() }
-        let cat = decl_category(declarations, r)
-        if ((cat == local_let_decl() || cat == local_var_decl()) && paged_get(facts, r) == text_view_type()) {
-            let blk = enclosing_block_of(pg, ast, r)
-            if (blk >= 0 && end_of(ast, blk) > call_start) {
-                var used_after = false
-                var u = r + 1
-                for (u < row_count(ast) && start_of(ast, u) < owner_end) {
-                    if (!take_step(fuel, deadline)) { return bind_budget() }
-                    if (paged_get(uses, u) == r) {
-                        let us = start_of(ast, u)
-                        if (us >= call_end || (call_loop >= 0 && us >= start_of(ast, call_loop) && end_of(ast, u) <= end_of(ast, call_loop))) {
-                            used_after = true
-                            break
-                        }
-                    }
-                    u = u + 1
-                }
-                if (used_after) {
+        if (r != root && end_of(ast, r) <= site_start) {
+            let cat = decl_category(declarations, r)
+            if ((cat == local_let_decl() || cat == local_var_decl()) && paged_get(facts, r) == text_view_type()) {
+                let blk = enclosing_block_of(pg, ast, r)
+                if (blk >= 0 && start_of(ast, blk) <= site_start && end_of(ast, blk) > site_start) {
                     var live = paged_new()
                     let init_val = child_with_role(pg, ast, links, r, "value")
                     if (init_val >= 0) {
@@ -629,16 +633,20 @@ fn check_live_local_views(pg List<int>, ast List<List<int>>, links List<List<int
                         if (st != 0) { return st }
                     }
                     if (cat == local_var_decl()) {
+                        let outer_loop = outermost_loop_within(pg, ast, site, blk)
                         var ar = r + 1
                         for (ar < row_count(ast) && start_of(ast, ar) < owner_end) {
                             if (!take_step(fuel, deadline)) { return bind_budget() }
                             if (kind_is(pg, ast, ar, "assign-stmt")) {
-                                let lhs = child_with_role(pg, ast, links, ar, "name")
-                                if (lhs >= 0 && paged_get(uses, lhs) == r) {
-                                    let rhs = child_with_role(pg, ast, links, ar, "value")
-                                    if (rhs >= 0) {
-                                        let st2 = collect_live_roots(pg, ast, links, src, declarations, uses, mappings, facts, rhs, true, live, fuel, deadline)
-                                        if (st2 != 0) { return st2 }
+                                let in_scope = end_of(ast, ar) <= site_start || (outer_loop >= 0 && start_of(ast, ar) >= start_of(ast, outer_loop) && end_of(ast, ar) <= end_of(ast, outer_loop))
+                                if (in_scope) {
+                                    let lhs = child_with_role(pg, ast, links, ar, "name")
+                                    if (lhs >= 0 && paged_get(uses, lhs) == r) {
+                                        let rhs = child_with_role(pg, ast, links, ar, "value")
+                                        if (rhs >= 0) {
+                                            let st2 = collect_live_roots(pg, ast, links, src, declarations, uses, mappings, facts, rhs, true, live, fuel, deadline)
+                                            if (st2 != 0) { return st2 }
+                                        }
                                     }
                                 }
                             }
@@ -699,6 +707,8 @@ fn bound_group(pg List<int>, ast List<List<int>>, links List<List<int>>, src Lis
     let atom = receiver_atom(pg, ast, links, declarations, uses, call, target, fuel, deadline)
     if (atom < -1) { return reject_access(errors, call, atom) }
     var has_mut = false
+    var has_mut_or_move = false
+    var moved_roots = paged_new()
     if (atom >= 0) {
         let root = place_root(pg, ast, links, declarations, uses, atom, fuel, deadline)
         if (root < -1) { return reject_access(errors, atom, root) }
@@ -707,6 +717,7 @@ fn bound_group(pg List<int>, ast List<List<int>>, links List<List<int>>, src Lis
             if (method_has_mut_receiver(pg, ast, links, target)) {
                 mode = exclusive_access()
                 has_mut = true
+                has_mut_or_move = true
                 let outer = check_outer_views(pg, ast, links, src, declarations, uses, mappings, facts, call, root, fuel, deadline)
                 if (outer != 0) { return reject_access(errors, atom, outer) }
             }
@@ -746,6 +757,7 @@ fn bound_group(pg List<int>, ast List<List<int>>, links List<List<int>>, src Lis
         }
         if (param_is_mut(pg, ast, links, param)) {
             has_mut = true
+            has_mut_or_move = true
             if (root < 0 || mode != exclusive_access()) { return reject_access(errors, arg, resource_unknown()) }
             let outer = check_outer_views(pg, ast, links, src, declarations, uses, mappings, facts, call, root, fuel, deadline)
             if (outer != 0) { return reject_access(errors, arg, outer) }
@@ -754,6 +766,13 @@ fn bound_group(pg List<int>, ast List<List<int>>, links List<List<int>>, src Lis
             let cat = decl_category(declarations, root)
             if (mode == exclusive_access() && cat != local_var_decl() && cat != global_var_decl() && !(cat == parameter_decl() && param_is_mut(pg, ast, links, root))) { return reject_access(errors, arg, bind_immutable()) }
             if (takes_ownership(pg, ast, links, param) && mode != transfer_access()) { return reject_access(errors, arg, resource_transfer_required()) }
+            let implicit_str_move = paged_len(facts) > 0 && mode == shared_access() && paged_get(facts, root) == owned_text_type() && paged_get(facts, param) == owned_text_type() && unwrap_ident_use(pg, ast, links, uses, actual) == root
+            if (mode == transfer_access() || implicit_str_move) {
+                has_mut_or_move = true
+                if (implicit_str_move) { push_unique_id(moved_roots, root) }
+                let outer = check_outer_views(pg, ast, links, src, declarations, uses, mappings, facts, call, root, fuel, deadline)
+                if (outer != 0) { return reject_access(errors, arg, outer) }
+            }
             var r_count = 1
             if (paged_len(extra_roots) > 1) { r_count = paged_len(extra_roots) }
             var ri = 0
@@ -780,7 +799,7 @@ fn bound_group(pg List<int>, ast List<List<int>>, links List<List<int>>, src Lis
     }
     let status = check_access_group(states, requests, errors, fuel, deadline)
     if (status != 0) { return status }
-    if (has_mut && paged_len(facts) > 0) {
+    if (has_mut_or_move && paged_len(facts) > 0) {
         var ri = 0
         for (ri < paged_len(requests)) {
             if (paged_get(requests, ri + 1) == shared_access()) {
@@ -793,8 +812,9 @@ fn bound_group(pg List<int>, ast List<List<int>>, links List<List<int>>, src Lis
                     if (ast_st != 0) { return reject_access(errors, s_occ, ast_st) }
                     var rj = 0
                     for (rj < paged_len(requests)) {
-                        if (paged_get(requests, rj + 1) == exclusive_access()) {
-                            let e_root = paged_get(states, paged_get(requests, rj))
+                        let e_mode = paged_get(requests, rj + 1)
+                        let e_root = paged_get(states, paged_get(requests, rj))
+                        if (e_mode == exclusive_access() || e_mode == transfer_access() || has_id(moved_roots, e_root)) {
                             if (has_id(aliased, e_root)) {
                                 var blame = s_occ
                                 let e_occ = paged_get(requests, rj + 2)
@@ -869,6 +889,110 @@ fn trace_obligation(pg List<int>, ast List<List<int>>, bases List<List<int>>, de
     return 0
 }
 
+fn call_consumes_str_args(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, facts List<List<int>>, call int) bool {
+    if (paged_get(facts, call) > 13) { return true }
+    let pf = call_postfix(pg, ast, links, call)
+    if (pf < 0) { return false }
+    var step = first_child(links, pf)
+    for (step >= 0) {
+        let part = postfix_step(pg, ast, links, step)
+        if (part >= 0) {
+            let member = child_with_role(pg, ast, links, part, "member")
+            if (member >= 0 && next_sibling(links, step) < 0) {
+                let name = spelling(src, ast, member)
+                if (name == "push" || name == "insert" || name == "set") { return true }
+            }
+            if (member >= 0 && next_sibling(links, step) >= 0 && next_sibling(links, next_sibling(links, step)) < 0) {
+                let name = spelling(src, ast, member)
+                if (name == "push" || name == "insert" || name == "set") { return true }
+            }
+        }
+        step = next_sibling(links, step)
+    }
+    return false
+}
+
+fn check_statement_conflicts(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, declarations List<List<int>>, uses List<List<int>>, mappings List<List<int>>, facts List<List<int>>, errors List<int>, fuel List<int>, deadline i64) int {
+    if (paged_len(facts) == 0) { return 0 }
+    var row = 0
+    for (row < row_count(ast)) {
+        if (!take_step(fuel, deadline)) { return reject_access(errors, row, bind_budget()) }
+        let tag = kind(pg, ast, row)
+        if (tag == "assign-stmt" || tag == "place-assign-stmt" || tag == "path-assign-stmt" || tag == "index-assign-stmt") {
+            let lhs = child_with_role(pg, ast, links, row, "name")
+            if (lhs >= 0) {
+                let root = paged_get(uses, lhs)
+                if (root >= 0) {
+                    let st = check_live_local_views(pg, ast, links, src, declarations, uses, mappings, facts, row, root, fuel, deadline)
+                    if (st != 0) { return reject_access(errors, lhs, st) }
+                }
+            }
+            let rhs = child_with_role(pg, ast, links, row, "value")
+            if (rhs >= 0) {
+                let dst_is_view = tag == "assign-stmt" && lhs >= 0 && paged_get(uses, lhs) >= 0 && paged_get(facts, paged_get(uses, lhs)) == text_view_type()
+                if (!dst_is_view) {
+                    let rhs_expr = access_expression(pg, ast, links, rhs, fuel, deadline)
+                    if (rhs_expr < 0) { return reject_access(errors, rhs, rhs_expr) }
+                    let rhs_root = unwrap_ident_use(pg, ast, links, uses, rhs_expr)
+                    if (rhs_root >= 0 && paged_get(facts, rhs_root) == owned_text_type()) {
+                        let st = check_live_local_views(pg, ast, links, src, declarations, uses, mappings, facts, row, rhs_root, fuel, deadline)
+                        if (st != 0) { return reject_access(errors, rhs, st) }
+                    }
+                }
+            }
+        }
+        let cat = decl_category(declarations, row)
+        if (cat == local_let_decl() || cat == local_var_decl()) {
+            let rhs = child_with_role(pg, ast, links, row, "value")
+            if (rhs >= 0 && paged_get(facts, row) != text_view_type()) {
+                let rhs_expr = access_expression(pg, ast, links, rhs, fuel, deadline)
+                if (rhs_expr < 0) { return reject_access(errors, rhs, rhs_expr) }
+                let rhs_root = unwrap_ident_use(pg, ast, links, uses, rhs_expr)
+                if (rhs_root >= 0 && paged_get(facts, rhs_root) == owned_text_type()) {
+                    let st = check_live_local_views(pg, ast, links, src, declarations, uses, mappings, facts, row, rhs_root, fuel, deadline)
+                    if (st != 0) { return reject_access(errors, row, st) }
+                }
+            }
+        }
+        if (tag == "postfix-expr" || tag == "condition-postfix" || tag == "postfix") {
+            let mroot = postfix_borrow_target(pg, ast, links, src, uses, row, "move")
+            if (mroot >= 0 && !is_direct_return_expr(pg, ast, row)) {
+                let st = check_outer_views(pg, ast, links, src, declarations, uses, mappings, facts, row, mroot, fuel, deadline)
+                if (st != 0) { return reject_access(errors, row, st) }
+            }
+        }
+        if (tag == "call" && resolved_function(pg, ast, links, declarations, uses, row) < 0 && call_consumes_str_args(pg, ast, links, src, facts, row)) {
+            var args_node = call_args(pg, ast, links, row)
+            let braced = args_node < 0
+            if (braced) { args_node = child_with_kind(pg, ast, links, row, "ctor-fields") }
+            if (args_node >= 0) {
+                var child_row = first_child(links, args_node)
+                for (child_row >= 0) {
+                    if (!take_step(fuel, deadline)) { return reject_access(errors, child_row, bind_budget()) }
+                    var arg_row = child_row
+                    if (!braced) { arg_row = call_argument(pg, ast, links, child_row) }
+                    if (arg_row >= 0) {
+                        var val_node = child_with_role(pg, ast, links, arg_row, "value")
+                        if (val_node < 0) { val_node = first_child(links, arg_row) }
+                        if (val_node >= 0) {
+                            let arg_expr = access_expression(pg, ast, links, val_node, fuel, deadline)
+                            if (arg_expr < 0) { return reject_access(errors, val_node, arg_expr) }
+                            let aroot = unwrap_ident_use(pg, ast, links, uses, arg_expr)
+                            if (aroot >= 0 && paged_get(facts, aroot) == owned_text_type()) {
+                                let st = check_outer_views(pg, ast, links, src, declarations, uses, mappings, facts, row, aroot, fuel, deadline)
+                                if (st != 0) { return reject_access(errors, val_node, st) }
+                            }
+                        }
+                    }
+                    child_row = next_sibling(links, child_row)
+                }
+            }
+        }
+        row = row + 1
+    }
+    return 0
+}
+
 // Also used on the original, bound source before mutable write-back
 // rewriting. The binder appends calls in resolution order, not source order.
 // Build an index only when publishing a source-ordered trace.
@@ -925,8 +1049,10 @@ pub fn checked_accesses(pg List<int>, ast List<List<int>>, links List<List<int>>
                 row = row + 1
             }
         }
-        return 0
+        return check_statement_conflicts(pg, ast, links, src, declarations, uses, mappings, facts, errors, fuel, deadline)
     }
+    let stmt_status = check_statement_conflicts(pg, ast, links, src, declarations, uses, mappings, facts, errors, fuel, deadline)
+    if (stmt_status != 0) { return stmt_status }
     // Visit each node after its children, in source order among siblings.
     // In p = copy(p), copy must observe the previous generation.
     row = 0
