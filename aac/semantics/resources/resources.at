@@ -730,8 +730,9 @@ fn check_outer_views(pg List<int>, ast List<List<int>>, links List<List<int>>, s
     var at = parent(ast, call)
     for (at >= 0) {
         if (!take_step(fuel, deadline)) { return bind_budget() }
-        if (kind_is(pg, ast, at, "stmt") || kind_is(pg, ast, at, "block")) { break }
-        if (kind_is(pg, ast, at, "call") || kind_is(pg, ast, at, "take-atom")) {
+        let ak = kind(pg, ast, at)
+        if (ak == "stmt" || ak == "block") { break }
+        if (ak == "call" || ak == "take-atom") {
             let target = resolved_function(pg, ast, links, declarations, uses, at)
             let atom = receiver_atom(pg, ast, links, declarations, uses, at, target, fuel, deadline)
             if (atom < -1) { return atom }
@@ -1198,7 +1199,12 @@ pub fn checked_accesses(pg List<int>, ast List<List<int>>, links List<List<int>>
                 trace_obligation(pg, ast, bases, declarations, facts, done, lines)
             }
             let begin = paged_get(starts, done)
-            if (begin >= 0 || kind_is(pg, ast, done, "call") || kind_is(pg, ast, done, "take-atom")) {
+            var is_call_like = begin >= 0
+            if (!is_call_like) {
+                let dk = kind(pg, ast, done)
+                is_call_like = dk == "call" || dk == "take-atom"
+            }
+            if (is_call_like) {
                 let target = resolved_function(pg, ast, links, declarations, uses, done)
                 if (target >= 0) {
                     let status = bound_group(pg, ast, links, src, bases, declarations, uses, mappings, facts, done, begin, paged_get(ends, done), target, generations, true, lines, errors, fuel, deadline)

@@ -833,9 +833,21 @@ fn slot_moves_as_owned(slots List<List<int>>, recs List<List<int>>, slot int, fu
     let at = slot * slot_stride()
     let lane = paged_get(slots, at + 1)
     if (lane == owned_text_type()) { return 1 }
+    if (scalar(lane) || lane == text_view_type() || lane == char_type() || lane == unit_type()) { return 0 }
     let skind = paged_get(slots, at + 2)
     if (skind == parameter_slot() && !is_list(recs, lane) && !is_option(recs, lane) && !is_result(recs, lane) && !is_enum(recs, lane) && closure_shape_at(recs, lane) < 0) { return 0 }
     return lane_is_owned(recs, lane, fuel, deadline)
+}
+
+fn slot_moves_cached(slots List<List<int>>, recs List<List<int>>, slot int, slot_ids List<List<int>>, slot_moves List<List<int>>, fuel List<int>, deadline i64) int {
+    if (slot < 0) { return 0 }
+    let local = paged_get(slot_ids, slot)
+    let cached = paged_get(slot_moves, local)
+    if (cached >= 0) { return cached }
+    let computed = slot_moves_as_owned(slots, recs, slot, fuel, deadline)
+    if (computed < 0) { return computed }
+    paged_set(slot_moves, local, computed)
+    return computed
 }
 
 fn mark_slot_moved(slot int, slot_ids List<List<int>>, values List<List<int>>, moved List<List<int>>) int {
@@ -853,15 +865,14 @@ fn call_param_moves_arg(slots List<List<int>>, views List<List<int>>, target int
     return paged_get(slots, param_at + 2) == owned_parameter_slot()
 }
 
-fn apply_instruction_moves(instruction int, slots List<List<int>>, recs List<List<int>>, views List<List<int>>, instrs List<List<int>>, operands List<List<int>>, slot_ids List<List<int>>, values List<List<int>>, moved List<List<int>>, fuel List<int>, deadline i64) int {
-    let op = paged_get(instrs, instruction + 1)
+fn apply_instruction_moves(instruction int, op int, slots List<List<int>>, recs List<List<int>>, views List<List<int>>, instrs List<List<int>>, operands List<List<int>>, slot_ids List<List<int>>, slot_moves List<List<int>>, param_range List<int>, values List<List<int>>, moved List<List<int>>, fuel List<int>, deadline i64) int {
     if (op == move_instruction()) {
         return mark_slot_moved(paged_get(instrs, instruction + 3), slot_ids, values, moved)
     }
     if (op == variant_pack_instruction()) {
         let payload = paged_get(instrs, instruction + 4)
         if (payload >= 0) {
-            let owned = slot_moves_as_owned(slots, recs, payload, fuel, deadline)
+            let owned = slot_moves_cached(slots, recs, payload, slot_ids, slot_moves, fuel, deadline)
             if (owned < 0) { return owned }
             if (owned > 0) { mark_slot_moved(payload, slot_ids, values, moved) }
         }
@@ -869,14 +880,14 @@ fn apply_instruction_moves(instruction int, slots List<List<int>>, recs List<Lis
     }
     if (op == field_set_instruction() || op == list_push_instruction()) {
         let val = paged_get(instrs, instruction + 4)
-        let owned = slot_moves_as_owned(slots, recs, val, fuel, deadline)
+        let owned = slot_moves_cached(slots, recs, val, slot_ids, slot_moves, fuel, deadline)
         if (owned < 0) { return owned }
         if (owned > 0) { mark_slot_moved(val, slot_ids, values, moved) }
         return 0
     }
     if (op == list_set_instruction() || op == list_insert_instruction()) {
         let val = paged_get(instrs, instruction + 5)
-        let owned = slot_moves_as_owned(slots, recs, val, fuel, deadline)
+        let owned = slot_moves_cached(slots, recs, val, slot_ids, slot_moves, fuel, deadline)
         if (owned < 0) { return owned }
         if (owned > 0) { mark_slot_moved(val, slot_ids, values, moved) }
         return 0
@@ -887,7 +898,7 @@ fn apply_instruction_moves(instruction int, slots List<List<int>>, recs List<Lis
         var i = 0
         for (i < count_args) {
             let arg = paged_get(operands, begin + i)
-            let owned = slot_moves_as_owned(slots, recs, arg, fuel, deadline)
+            let owned = slot_moves_cached(slots, recs, arg, slot_ids, slot_moves, fuel, deadline)
             if (owned < 0) { return owned }
             if (owned > 0) { mark_slot_moved(arg, slot_ids, values, moved) }
             i = i + 1
@@ -898,13 +909,10 @@ fn apply_instruction_moves(instruction int, slots List<List<int>>, recs List<Lis
         let target = paged_get(instrs, instruction + 3)
         let begin = paged_get(instrs, instruction + 4)
         let count_args = paged_get(instrs, instruction + 5)
-        var range = List<int>.new()
-        range.push(0)
-        range.push(0)
-        index_range(views, slots_by_owner(), target, range)
+        index_range(views, slots_by_owner(), target, param_range)
         var i = 0
         for (i < count_args) {
-            if (call_param_moves_arg(slots, views, target, i, range)) {
+            if (call_param_moves_arg(slots, views, target, i, param_range)) {
                 mark_slot_moved(paged_get(operands, begin + i), slot_ids, values, moved)
             }
             i = i + 1
@@ -952,7 +960,16 @@ fn verify_initialization(owner int, locals int, functions List<List<int>>, slots
     var block_instructions = List<int>.new()
     block_instructions.push(0)
     block_instructions.push(0)
+    var param_range = List<int>.new()
+    param_range.push(0)
+    param_range.push(0)
+    var slot_moves = paged_new()
     var at = 0
+    for (at < locals) {
+        paged_push(slot_moves, -1)
+        at = at + 1
+    }
+    at = 0
     for (at < count * words) {
         paged_push(matrix, 0)
         paged_push(moved_matrix, 0)
@@ -994,8 +1011,11 @@ fn verify_initialization(owner int, locals int, functions List<List<int>>, slots
         var k = 0
         for (k < instructions) {
             let instruction = paged_get(views, block_instructions.get(0) + k)
-            let mv_st = apply_instruction_moves(instruction, slots, recs, views, instrs, operands, slot_ids, values, moved, fuel, deadline)
-            if (mv_st != 0) { return mv_st }
+            let op = paged_get(instrs, instruction + 1)
+            if (op == move_instruction() || op == call_instruction() || op == aggregate_instruction() || op == variant_pack_instruction() || op == field_set_instruction() || op == list_push_instruction() || op == list_set_instruction() || op == list_insert_instruction() || op == call_closure_instruction()) {
+                let mv_st = apply_instruction_moves(instruction, op, slots, recs, views, instrs, operands, slot_ids, slot_moves, param_range, values, moved, fuel, deadline)
+                if (mv_st != 0) { return mv_st }
+            }
             let dst_local = paged_get(slot_ids, paged_get(instrs, instruction + 2))
             write_initialized(values, 0, dst_local, true)
             write_initialized(moved, 0, dst_local, false)
@@ -1123,9 +1143,6 @@ fn verify_initialization(owner int, locals int, functions List<List<int>>, slots
                     let begin = paged_get(instrs, at + 4)
                     let count_args = paged_get(instrs, at + 5)
                     if (!account(fuel, deadline, count_args)) { return bind_budget() }
-                    var param_range = List<int>.new()
-                    param_range.push(0)
-                    param_range.push(0)
                     let target = paged_get(instrs, at + 3)
                     if (op == call_instruction()) { index_range(views, slots_by_owner(), target, param_range) }
                     var i = 0
@@ -1137,7 +1154,7 @@ fn verify_initialization(owner int, locals int, functions List<List<int>>, slots
                             mark_slot_moved(arg_slot, slot_ids, values, moved)
                         }
                         if (op == aggregate_instruction()) {
-                            let owned = slot_moves_as_owned(slots, recs, arg_slot, fuel, deadline)
+                            let owned = slot_moves_cached(slots, recs, arg_slot, slot_ids, slot_moves, fuel, deadline)
                             if (owned < 0) { return owned }
                             if (owned > 0) { mark_slot_moved(arg_slot, slot_ids, values, moved) }
                         }
@@ -1147,8 +1164,8 @@ fn verify_initialization(owner int, locals int, functions List<List<int>>, slots
                         i = i + 1
                     }
                 }
-                if (op != call_instruction() && op != aggregate_instruction() && op != call_closure_instruction()) {
-                    let mv_st = apply_instruction_moves(at, slots, recs, views, instrs, operands, slot_ids, values, moved, fuel, deadline)
+                if (op == move_instruction() || op == variant_pack_instruction() || op == field_set_instruction() || op == list_push_instruction() || op == list_set_instruction() || op == list_insert_instruction()) {
+                    let mv_st = apply_instruction_moves(at, op, slots, recs, views, instrs, operands, slot_ids, slot_moves, param_range, values, moved, fuel, deadline)
                     if (mv_st != 0) { return mv_st }
                 }
                 let dst_local = paged_get(slot_ids, paged_get(instrs, at + 2))
