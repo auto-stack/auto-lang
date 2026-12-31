@@ -317,9 +317,20 @@ def main():
 
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", type=Path, required=True)
-    parser.add_argument("--suite", choices=["baseline", "controls"], required=True)
-    parser.add_argument("--sha256", required=True, help="independent digest of controls.json")
+    parser.add_argument("--suite", choices=["baseline", "controls", "measure"], required=True)
+    parser.add_argument("--sha256", help="independent digest of controls.json")
+    parser.add_argument("--pin", help="freeze.json SHA-256 for --suite measure")
+    parser.add_argument("--seal", help="complete.json SHA-256 for --suite measure")
+    parser.add_argument("--pinned-cores", action="store_true")
     args = parser.parse_args()
+    if args.suite == "measure":
+        import aac_mir_text_measure as measure
+        argv = ["verify", "--root", str(args.root), "--pin", args.pin or "", "--seal", args.seal or ""]
+        if args.pinned_cores:
+            argv.append("--pinned-cores")
+        measure.main(argv)
+        return
+    require(bool(args.sha256), "missing --sha256")
     start = time.monotonic_ns()
     result = controls(args.root, args.sha256, baseline=args.suite == "baseline")
     elapsed = time.monotonic_ns() - start
