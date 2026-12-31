@@ -888,37 +888,46 @@ fn ds_scalar_type_name(name Str) bool {
     return false
 }
 
-fn ds_fn_return_is_borrow(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, fn_name Str, fuel List<int>, deadline i64) bool {
+fn ds_decl_return_is_borrow(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, row int) bool {
+    let tail = child_with_kind(pg, ast, links, row, "fn-tail")
+    var ret = -1
+    if (tail >= 0) {
+        ret = child_with_role(pg, ast, links, tail, "ty")
+        if (ret < 0) { ret = child_with_role(pg, ast, links, tail, "ret") }
+        if (ret < 0) { ret = child_with_kind(pg, ast, links, tail, "ret-ty") }
+    }
+    if (ret < 0) { ret = child_with_role(pg, ast, links, row, "ty") }
+    if (ret < 0) { ret = child_with_role(pg, ast, links, row, "ret") }
+    if (ret >= 0) {
+        let rt = ds_trim(span_text(src, start_of(ast, ret), end_of(ast, ret)))
+        if (rt.len() > 0 && !ds_scalar_type_name(rt)) { return true }
+    }
+    return false
+}
+
+fn ds_fn_return_is_borrow(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, fn_name Str, is_method bool, fuel List<int>, deadline i64) bool {
     let k_fn = find_ast_kind(pg, "fn-item")
     let k_nfn = find_ast_kind(pg, "nested-fn-stmt")
+    let k_vmethod = find_ast_kind(pg, "view-method")
+    let k_smethod = find_ast_kind(pg, "static-method")
     let k_type = find_ast_kind(pg, "type-item")
     let total = row_count(ast)
     var r = 0
     for (r < total) {
         if (!take_step(fuel, deadline)) { return false }
         let k = kind_code(ast, r)
-        if (k == k_type) {
+        if (!is_method && k == k_type) {
             let nm = child_with_role(pg, ast, links, r, "name")
             if (nm >= 0 && spelling(src, ast, nm) == fn_name) { return true }
         }
-        if (k == k_fn || k == k_nfn) {
+        let match_kind = (is_method && (k == k_vmethod || k == k_smethod)) || (!is_method && (k == k_fn || k == k_nfn))
+        if (match_kind) {
             let tail = child_with_kind(pg, ast, links, r, "fn-tail")
             var nm = child_with_role(pg, ast, links, r, "name")
             if (nm < 0 && tail >= 0) { nm = child_with_role(pg, ast, links, tail, "name") }
             if (nm >= 0 && spelling(src, ast, nm) == fn_name) {
-                var ret = -1
-                if (tail >= 0) {
-                    ret = child_with_role(pg, ast, links, tail, "ty")
-                    if (ret < 0) { ret = child_with_role(pg, ast, links, tail, "ret") }
-                    if (ret < 0) { ret = child_with_kind(pg, ast, links, tail, "ret-ty") }
-                }
-                if (ret < 0) { ret = child_with_role(pg, ast, links, r, "ty") }
-                if (ret < 0) { ret = child_with_role(pg, ast, links, r, "ret") }
-                if (ret >= 0) {
-                    let rt = ds_trim(span_text(src, start_of(ast, ret), end_of(ast, ret)))
-                    if (rt.len() > 0 && !ds_scalar_type_name(rt)) { return true }
-                }
-                return false
+                if (ds_decl_return_is_borrow(pg, ast, links, src, r)) { return true }
+                if (!is_method) { return false }
             }
         }
         r = r + 1
@@ -926,17 +935,35 @@ fn ds_fn_return_is_borrow(pg List<int>, ast List<List<int>>, links List<List<int
     return false
 }
 
-fn ds_borrow_source(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, decl int, value int, fuel List<int>, deadline i64) bool {
-    var ty = child_with_role(pg, ast, links, decl, "ann")
-    if (ty < 0) { ty = child_with_role(pg, ast, links, decl, "ty") }
-    if (ty >= 0) {
-        let name = ds_trim(span_text(src, start_of(ast, ty), end_of(ast, ty)))
-        return name.len() > 0 && !ds_scalar_type_name(name)
-    }
-    if (value < 0) { return false }
+fn ds_expr_is_borrow(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, locals List<List<int>>, assigns List<List<int>>, value int, depth int, fuel List<int>, deadline i64) bool {
+    if (value < 0 || depth > 8) { return false }
     let k = kind(pg, ast, value)
     if (k == "str-lit" || k == "fstr-lit" || k == "array-lit" || k == "auto-array-lit" || k == "empty-array-lit" || k == "object-lit" || k == "ctor-expr" || k == "typed-ctor-expr") {
         return true
+    }
+    if (k == "ident") {
+        let bdecl = ds_source_binding(ast, src, locals, value, fuel, deadline)
+        if (bdecl < 0) { return false }
+        var sbox = List<int>.new()
+        sbox.push(bdecl)
+        let bval = ds_resolve_alias_value(pg, ast, links, src, locals, assigns, bdecl, value, sbox, fuel, deadline)
+        if (bval == bind_budget()) { return false }
+        return ds_borrow_source_depth(pg, ast, links, src, locals, assigns, sbox.get(0), bval, depth + 1, fuel, deadline)
+    }
+    if (k == "plus") {
+        let lraw = first_child(links, value)
+        if (lraw < 0) { return false }
+        let lhs = ds_value_node(pg, ast, links, lraw)
+        if (ds_expr_is_borrow(pg, ast, links, src, locals, assigns, lhs, depth + 1, fuel, deadline)) { return true }
+        let tok = next_sibling(links, lraw)
+        if (tok >= 0) {
+            let rraw = next_sibling(links, tok)
+            if (rraw >= 0) {
+                let rhs = ds_value_node(pg, ast, links, rraw)
+                if (ds_expr_is_borrow(pg, ast, links, src, locals, assigns, rhs, depth + 1, fuel, deadline)) { return true }
+            }
+        }
+        return false
     }
     if (k == "postfix-expr" || k == "condition-postfix") {
         let steps = ds_postfix_steps(pg, ast, links, value)
@@ -962,6 +989,9 @@ fn ds_borrow_source(pg List<int>, ast List<List<int>>, links List<List<int>>, sr
                     if (m == "clone" || m == "new" || m == "to" || m == "slice" || m == "concat" || m == "with_capacity" || m == "from" || m == "view") {
                         return true
                     }
+                    if (ds_fn_return_is_borrow(pg, ast, links, src, m, true, fuel, deadline)) {
+                        return true
+                    }
                 }
                 let head = ds_value_node(pg, ast, links, first_child(links, pf))
                 if (head >= 0 && kind_is(pg, ast, head, "generic-atom")) { return true }
@@ -971,7 +1001,7 @@ fn ds_borrow_source(pg List<int>, ast List<List<int>>, links List<List<int>>, sr
                     return true
                 }
                 if (head >= 0 && kind_is(pg, ast, head, "ident")) {
-                    if (ds_fn_return_is_borrow(pg, ast, links, src, spelling(src, ast, head), fuel, deadline)) {
+                    if (ds_fn_return_is_borrow(pg, ast, links, src, spelling(src, ast, head), false, fuel, deadline)) {
                         return true
                     }
                 }
@@ -979,6 +1009,21 @@ fn ds_borrow_source(pg List<int>, ast List<List<int>>, links List<List<int>>, sr
         }
     }
     return false
+}
+
+fn ds_borrow_source_depth(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, locals List<List<int>>, assigns List<List<int>>, decl int, value int, depth int, fuel List<int>, deadline i64) bool {
+    if (depth > 8) { return false }
+    var ty = child_with_role(pg, ast, links, decl, "ann")
+    if (ty < 0) { ty = child_with_role(pg, ast, links, decl, "ty") }
+    if (ty >= 0) {
+        let name = ds_trim(span_text(src, start_of(ast, ty), end_of(ast, ty)))
+        return name.len() > 0 && !ds_scalar_type_name(name)
+    }
+    return ds_expr_is_borrow(pg, ast, links, src, locals, assigns, value, depth, fuel, deadline)
+}
+
+fn ds_borrow_source(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, locals List<List<int>>, assigns List<List<int>>, decl int, value int, fuel List<int>, deadline i64) bool {
+    return ds_borrow_source_depth(pg, ast, links, src, locals, assigns, decl, value, 0, fuel, deadline)
 }
 
 // Match the actual receiver, including grouped (f).wait. A future used as
@@ -1158,17 +1203,34 @@ fn ds_source_use(pg List<int>, ast List<List<int>>, links List<List<int>>, src L
     // AST rows are preordered. Once lexical visibility is established, a
     // declaration earlier than an enclosing task was made outside that task.
     let crosses = decl < async_row
-    if (decl < owner && kind_is(pg, ast, owner, "lambda-expr") && ds_borrow_source(pg, ast, links, src, source, value, fuel, deadline)) {
+    if (decl < owner && kind_is(pg, ast, owner, "lambda-expr") && ds_borrow_source(pg, ast, links, src, locals, assigns, source, value, fuel, deadline)) {
         var read = ident
         if (call >= 0) { read = call }
         ds_edge(edges, sched_borrow_read(), read, ident, decl, owner, -1)
     }
     var lam_val = -1
     if (value >= 0 && kind_is(pg, ast, value, "lambda-expr")) { lam_val = value }
+    if (lam_val >= 0 && (kind_is(pg, ast, decl, "var-stmt") || kind_is(pg, ast, source, "var-stmt"))) {
+        var has_read = false
+        var ri = 0
+        for (ri < paged_len(edges)) {
+            if (paged_get(edges, ri) == sched_borrow_read() && paged_get(edges, ri + 4) == lam_val) {
+                has_read = true
+                break
+            }
+            ri = ri + sched_edge_stride()
+        }
+        if (!has_read) { lam_val = -1 }
+    }
     if (lam_val < 0 && kind_is(pg, ast, decl, "var-stmt")) {
         let maybe_lam = ds_find_assigned_borrow_lambda(pg, ast, links, src, locals, assigns, edges, decl, ident, fuel, deadline)
         if (maybe_lam == bind_budget()) { return maybe_lam }
         if (maybe_lam >= 0) { lam_val = maybe_lam }
+    }
+    if (lam_val < 0 && source != decl && kind_is(pg, ast, source, "var-stmt")) {
+        let maybe_src = ds_find_assigned_borrow_lambda(pg, ast, links, src, locals, assigns, edges, source, ident, fuel, deadline)
+        if (maybe_src == bind_budget()) { return maybe_src }
+        if (maybe_src >= 0) { lam_val = maybe_src }
     }
     if (lam_val >= 0) {
         // A previous synchronous use never discharges a later capture.
@@ -1293,6 +1355,7 @@ pub fn ds_closure_direct_sync_only(pg List<int>, ast List<List<int>>, links List
     }
     var locals = paged_new()
     var call_cnt = 0
+    var has_async_escape = false
     var row = fn_row + 1
     for (row < total && start_of(ast, row) < hi) {
         if (!take_step(fuel, deadline)) { return bind_budget() }
@@ -1313,10 +1376,14 @@ pub fn ds_closure_direct_sync_only(pg List<int>, ast List<List<int>>, links List
                         var call_node = -1
                         var pf = -1
                         var bad_use = false
+                        var crosses_async = false
                         for (up >= 0 && up != fn_row) {
                             if (!take_step(fuel, deadline)) { return bind_budget() }
                             let uk = kind(pg, ast, up)
-                            if (decl_row < up && (uk == "async-block" || (uk == "block" && ds_async_body(pg, ast, links, src, up)))) { return 0 }
+                            if (decl_row < up && (uk == "async-block" || (uk == "block" && ds_async_body(pg, ast, links, src, up)))) {
+                                crosses_async = true
+                                break
+                            }
                             if (call_node < 0) {
                                 if (uk == "call") {
                                     call_node = up
@@ -1324,21 +1391,25 @@ pub fn ds_closure_direct_sync_only(pg List<int>, ast List<List<int>>, links List
                                 } else {
                                     if (uk != "atom-expr" && uk != "postfix-expr" && uk != "postfix" && uk != "unary-expr" && uk != "condition-atom" && uk != "condition-postfix" && uk != "condition-unary") {
                                         bad_use = true
-                                        break
                                     }
                                 }
                             }
                             up = parent(ast, up)
                         }
-                        if (bad_use || call_node < 0 || pf < 0 || ds_postfix_steps(pg, ast, links, pf).len() != 0) { return 0 }
-                        if (ds_value_node(pg, ast, links, first_child(links, pf)) != row) { return 0 }
-                        call_cnt = call_cnt + 1
+                        if (crosses_async) {
+                            has_async_escape = true
+                        } else {
+                            if (bad_use || call_node < 0 || pf < 0 || ds_postfix_steps(pg, ast, links, pf).len() != 0) { return 0 }
+                            if (ds_value_node(pg, ast, links, first_child(links, pf)) != row) { return 0 }
+                            call_cnt = call_cnt + 1
+                        }
                     }
                 }
             }
         }
         row = row + 1
     }
+    if (has_async_escape) { return 3 }
     if (call_cnt == 0) { return 2 }
     if (in_async_block) { return 3 }
     return 1

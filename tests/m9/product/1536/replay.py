@@ -604,6 +604,43 @@ def round1_regression_specs():
         ("r1-f03b-after-sleep",
          b'fn work() ~int {\n    let s Str = "abcdef"\n    let size = () => { return s.len() }\n    sleep(25)\n    return size()\n}\nfn main() int { return work().wait }\n',
          "reject", b"size()"),
+        # Round-2 review regressions (F-04, F-05, F-06):
+        ("r2-f04-if-else-rev",
+         b'fn main() int {\n    let s Str = "abcdef"\n    let pure = () => { return 9 }\n    let size = () => { return s.len() }\n    var g = pure\n    let cond = true\n    if (cond) { g = size } else { g = pure }\n    let f = ~{ sleep(25); g() }\n    return f.wait\n}\n',
+         "reject", b"g()"),
+        ("r2-f04-init-size-if",
+         b'fn main() int {\n    let s Str = "abcdef"\n    let pure = () => { return 9 }\n    let size = () => { return s.len() }\n    var g = size\n    let cond = false\n    if (cond) { g = pure }\n    let f = ~{ sleep(25); g() }\n    return f.wait\n}\n',
+         "reject", b"g()"),
+        ("r2-f05-470-generic-unused",
+         b'fn id<T>(x T) T { return x }\nfn main() int {\n    let s Str = "abcdef"\n    let size = () => { return s.len() }\n    let f = ~{ sleep(25); size() }\n    return f.wait\n}\n',
+         "reject-generic", b"size()"),
+        ("r2-f05-460-generic-unused",
+         b'fn id<T>(x T) T { return x }\nfn main() int {\n    let s Str = "abcdef"\n    let size = () => { return s.len() }\n    let n = size()\n    let f = ~{ sleep(25); n + 36 }\n    return f.wait\n}\n',
+         "run", "i32:42"),
+        ("r2-f05-470-legal-spec",
+         b'spec Meter {\n    fn measure() int\n}\ntype Box as Meter {\n    x int\n    fn measure() int { return .x }\n}\nfn get_m<T has Meter>(v T) int { return v.measure() }\nfn main() int {\n    let b = Box { x: 1 }\n    let m = get_m(b)\n    let s Str = "abcdef"\n    let size = () => { return s.len() }\n    let f = ~{ sleep(25); size() + m }\n    return f.wait\n}\n',
+         "reject-generic", b"size()"),
+        ("r2-f05-470-bound-err",
+         b'spec Meter {\n    fn measure() int\n}\ntype Plain {\n    x int\n}\nfn get_m<T has Meter>(v T) int { return v.measure() }\nfn main() int {\n    let p = Plain { x: 1 }\n    let m = get_m(p)\n    let s Str = "abcdef"\n    let size = () => { return s.len() }\n    let f = ~{ sleep(25); size() + m }\n    return f.wait\n}\n',
+         "bound-err", b"get_m(p)"),
+        ("r2-f06-method-str",
+         b'type Maker {\n    x int\n    fn make() Str { return "abcdef".clone() }\n}\nfn main() int {\n    let m = Maker { x: 1 }\n    let s = m.make()\n    let size = () => { return s.len() }\n    let f = ~{ sleep(25); size() }\n    return f.wait\n}\n',
+         "reject", b"size()"),
+        ("r2-f06-ext-method-str",
+         b'type Maker {\n    x int\n}\next Maker {\n    fn make() Str { return "abcdef".clone() }\n}\nfn main() int {\n    let m = Maker { x: 1 }\n    let s = m.make()\n    let size = () => { return s.len() }\n    let f = ~{ sleep(25); size() }\n    return f.wait\n}\n',
+         "reject", b"size()"),
+        ("r2-f06-method-scalar",
+         b'type Maker {\n    x int\n    fn count() int { return 6 }\n}\nfn main() int {\n    let m = Maker { x: 1 }\n    let n = m.count()\n    let f = ~{ sleep(25); n + 36 }\n    return f.wait\n}\n',
+         "check", ("CAPTURE", "SUSPENSION-STATUS resolved")),
+        ("r2-f06-concat-lit",
+         b'fn main() int {\n    let s = "abc" + "def"\n    let size = () => { return s.len() }\n    let f = ~{ sleep(25); size() }\n    return f.wait\n}\n',
+         "reject", b"size()"),
+        ("r2-f06-concat-vars",
+         b'fn main() int {\n    let a Str = "abc"\n    let b Str = "def"\n    let s = a + b\n    let size = () => { return s.len() }\n    let f = ~{ sleep(25); size() }\n    return f.wait\n}\n',
+         "reject", b"size()"),
+        ("r2-f06-int-add",
+         b'fn main() int {\n    let a = 3\n    let b = 3\n    let n = a + b\n    let f = ~{ sleep(25); n + 36 }\n    return f.wait\n}\n',
+         "run", "i32:42"),
     ]
 
 
@@ -658,6 +695,39 @@ def run_round1_case(args, name, src, kind, expected, manifest):
                     (name, "facts", out, p.stderr))
             for needle in expected:
                 require(needle in out, (name, needle, out))
+    elif kind == "reject-generic":
+        lo = src.rindex(expected)
+        hi = lo + len(expected)
+        want_span = f"0 {lo}..{hi}"
+        for cmd in COMMANDS:
+            rc, _pid, rec, _rep, stderr, _abcs, arts = run_cli(
+                args.cli, args.sdk, case_dir / cmd, proj, cmd, manifest)
+            require(rc == 1 and rec["ok"] is False and not arts and not stderr, (name, cmd, rec, arts))
+            diag = rec["diagnostics"][0]
+            loc = diag["location"]
+            require(diag["stage"] == "verify" and diag["code"] == "verify.closure-borrow-escape"
+                    and loc.startswith("module=0 span=")
+                    and "cannot be captured by another closure" in diag["message"], (name, cmd, diag))
+            s_lo, s_hi = map(int, loc.split("span=")[1].split(".."))
+            require(s_lo > 0 and (s_hi - s_lo) == len(expected), (name, cmd, loc, expected))
+        if args.facts is not None:
+            p = subprocess.run([str(args.facts)], check=True, capture_output=True,
+                               env={"SCHED_SOURCE": src.decode()}, timeout=8)
+            out = p.stdout.decode()
+            require(not p.stderr and "STATUS -233\n" in out and f"ERROR-SPAN {want_span}\n" in out
+                    and "SUSPENSION-STATUS resolved" not in out and "BORROW-END" not in out,
+                    (name, "facts", out, p.stderr))
+    elif kind == "bound-err":
+        lo = src.rindex(expected)
+        hi = lo + len(expected)
+        want_cli_loc = f"module=0 span={lo}..{hi}"
+        for cmd in COMMANDS:
+            rc, _pid, rec, _rep, stderr, _abcs, arts = run_cli(
+                args.cli, args.sdk, case_dir / cmd, proj, cmd, manifest)
+            require(rc == 1 and rec["ok"] is False and not arts and not stderr, (name, cmd, rec, arts))
+            diag = rec["diagnostics"][0]
+            require(diag["stage"] == "resolve" and diag["code"] == "source.instances-bound"
+                    and diag["location"] == want_cli_loc, (name, cmd, want_cli_loc, diag))
     else:
         lo = src.rindex(expected)
         hi = lo + len(expected)

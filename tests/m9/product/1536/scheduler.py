@@ -156,6 +156,25 @@ def controls(src):
         b'}\n'
     )
     yield "r1-f01-var-future", r1_var_fut, (SLEEP, WAIT, SLEEP, WAIT), None
+    # Round-2 review regressions (F-04 conditional join, F-06 method Str & concat):
+    for name, src_code in [
+        ("r2-f04-if-else-rev",
+         b'fn main() int {\n    let s Str = "abcdef"\n    let pure = () => { return 9 }\n    let size = () => { return s.len() }\n    var g = pure\n    let cond = true\n    if (cond) { g = size } else { g = pure }\n    let f = ~{ sleep(25); g() }\n    return f.wait\n}\n'),
+        ("r2-f04-init-size-if",
+         b'fn main() int {\n    let s Str = "abcdef"\n    let pure = () => { return 9 }\n    let size = () => { return s.len() }\n    var g = size\n    let cond = false\n    if (cond) { g = pure }\n    let f = ~{ sleep(25); g() }\n    return f.wait\n}\n'),
+        ("r2-f06-method-str",
+         b'type Maker {\n    x int\n    fn make() Str { return "abcdef".clone() }\n}\nfn main() int {\n    let m = Maker { x: 1 }\n    let s = m.make()\n    let size = () => { return s.len() }\n    let f = ~{ sleep(25); size() }\n    return f.wait\n}\n'),
+        ("r2-f06-ext-method",
+         b'type Maker {\n    x int\n}\next Maker {\n    fn make() Str { return "abcdef".clone() }\n}\nfn main() int {\n    let m = Maker { x: 1 }\n    let s = m.make()\n    let size = () => { return s.len() }\n    let f = ~{ sleep(25); size() }\n    return f.wait\n}\n'),
+        ("r2-f06-concat-lit",
+         b'fn main() int {\n    let s = "abc" + "def"\n    let size = () => { return s.len() }\n    let f = ~{ sleep(25); size() }\n    return f.wait\n}\n'),
+        ("r2-f06-concat-vars",
+         b'fn main() int {\n    let a Str = "abc"\n    let b Str = "def"\n    let s = a + b\n    let size = () => { return s.len() }\n    let f = ~{ sleep(25); size() }\n    return f.wait\n}\n'),
+    ]:
+        yield name, src_code, (READ, SLEEP, BORROW, WAIT), None
+    yield ("r2-f06-method-scalar",
+           b'type Maker {\n    x int\n    fn count() int { return 6 }\n}\nfn main() int {\n    let m = Maker { x: 1 }\n    let n = m.count()\n    let f = ~{ sleep(25); n + 36 }\n    return f.wait\n}\n',
+           (SLEEP, VALUE, WAIT), None)
 
 
 def main():
