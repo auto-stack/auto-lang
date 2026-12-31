@@ -34,7 +34,6 @@ use app.binding.resource_transfer_required
 use app.binding.variant_decl
 use app.desugar_gen.gen_has_borrowed_prefix
 use app.desugar_gen.gen_iterator_transfer
-use app.desugar_sched.ds_has_sched_syntax
 use app.desugar_sched.scheduler_source_edges
 use app.desugar_sched.sched_edge_stride
 use app.desugar_sched.sched_borrow_read
@@ -43,6 +42,8 @@ use app.desugar_sched.sched_value_capture
 use app.desugar_sched.sched_borrow_capture
 use app.desugar_sched.sched_sleep_site
 use app.desugar_sched.sched_wait_site
+use app.semantic_frontend.frontend_find_ast_kind as find_ast_kind
+use app.semantic_tree.kind_code
 use app.desugar_source.append_to_module
 use app.desugar_source.enclosing_stmt_of
 use app.desugar_source.has_descendant_kind
@@ -1782,8 +1783,33 @@ pub fn check_suspension_edges(pg List<int>, ast List<List<int>>, links List<List
     return 0
 }
 
+fn has_suspension_syntax(pg List<int>, ast List<List<int>>, src List<List<int>>) bool {
+    let k_async = find_ast_kind(pg, "async-block")
+    let k_future_ty = find_ast_kind(pg, "future-ty")
+    let k_tilde = find_ast_kind(pg, "tilde-ty")
+    let k_attr = find_ast_kind(pg, "attribute-entry")
+    let total = row_count(ast)
+    var row = 0
+    for (row < total) {
+        let k = kind_code(ast, row)
+        if (k == k_async || k == k_future_ty) { return true }
+        if (k == k_tilde) {
+            let lo = start_of(ast, row)
+            let hi = end_of(ast, row)
+            if (hi - lo <= 6 || span_text(src, lo, lo + 6) != "~Iter<") { return true }
+        }
+        if (k == k_attr) {
+            let lo = start_of(ast, row)
+            let hi = end_of(ast, row)
+            if (hi - lo == 5 && span_text(src, lo, hi) == "async") { return true }
+        }
+        row = row + 1
+    }
+    return false
+}
+
 pub fn check_suspension_source(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, bases List<List<int>>, emit_facts bool, lines List<Str>, errors List<int>, fuel List<int>, deadline i64) int {
-    if (!ds_has_sched_syntax(pg, ast, src)) { return 0 }
+    if (!has_suspension_syntax(pg, ast, src)) { return 0 }
     var edges = paged_new()
     let est = scheduler_source_edges(pg, ast, links, src, edges, fuel, deadline)
     if (est != 0) { return reject_access(errors, 0, est) }
@@ -1880,14 +1906,18 @@ pub fn before_resource_rewrite(pg List<int>, ast List<List<int>>, links List<Lis
     var susp_lines = List<Str>.new()
     let susp = check_suspension_source(pg, ast, links, src, bases, false, susp_lines, errors, fuel, deadline)
     if (susp != 0) { return susp }
+    let k_mut = find_ast_kind(pg, "mut")
+    let k_rmove = find_ast_kind(pg, "r-move")
+    let total = row_count(ast)
     var row = 0
-    for (row < row_count(ast)) {
+    for (row < total) {
         if (!take_step(fuel, deadline)) { return reject_access(errors, row, bind_budget()) }
-        if (kind_is(pg, ast, row, "mut") && role_is(pg, ast, row, "mode")) { break }
-        if (kind_is(pg, ast, row, "r-move") && gen_iterator_transfer(pg, ast, links, src, row)) { break }
+        let rk = kind_code(ast, row)
+        if (rk == k_mut && role_is(pg, ast, row, "mode")) { break }
+        if (rk == k_rmove && gen_iterator_transfer(pg, ast, links, src, row)) { break }
         row = row + 1
     }
-    if (row == row_count(ast)) { return 0 }
+    if (row == total) { return 0 }
     var notes = List<Str>.new()
     let status = bind_source(pg, ast, links, src, modules, roots, package_source, paged_new(), declarations, uses, mappings, notes, errors, fuel, deadline)
     if (status != 0) { return status }
@@ -1898,7 +1928,7 @@ pub fn before_resource_rewrite(pg List<int>, ast List<List<int>>, links List<Lis
 // project. The HIR mode remains verify and never emits an executable.
 pub fn resource_needs_rewrite(pg List<int>, ast List<List<int>>, src List<List<int>>, mappings List<List<int>>) bool {
     if (paged_len(mappings) > 0) { return true }
-    if (ds_has_sched_syntax(pg, ast, src)) { return true }
+    if (has_suspension_syntax(pg, ast, src)) { return true }
     var row = 0
     for (row < row_count(ast)) {
         if (role_is(pg, ast, row, "mut_receiver")) { return true }
