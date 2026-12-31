@@ -162,7 +162,7 @@ fn main() int {
     }
 
     if (cmd == "version" || cmd == "--version") {
-        print("aa2c/5 pure-auto-idiomatic")
+        print("aa2c/6 pure-auto-full-lang")
         return 0
     }
     if (cmd == "emit") {

@@ -5,6 +5,7 @@ use app.hir_input.strtab_get
 use app.hir_input.tk_Str
 use app.hir_input.tk_bool
 use app.hir_input.tk_char
+use app.hir_input.tk_closure
 use app.hir_input.tk_f32
 use app.hir_input.tk_f64
 use app.hir_input.tk_fn
@@ -53,6 +54,10 @@ pub fn c_variant_name(tid int, types List<int>, arena List<List<int>>, offs List
     return "a2x_var_" + sanitize_c_ident(raw)
 }
 
+pub fn c_closure_name(tid int) Str {
+    return "a2x_fn_" + from_int(tid)
+}
+
 pub fn c_elem_tag(tid int, types List<int>, arena List<List<int>>, offs List<int>, depth int) Str {
     if (depth > 16 || tid < 0) { return "t" + from_int(tid) }
     let tk = types.get(tid * 6)
@@ -78,6 +83,9 @@ pub fn c_elem_tag(tid int, types List<int>, arena List<List<int>>, offs List<int
         let inner = types.get(tid * 6 + 3)
         return "list_" + c_elem_tag(inner, types, arena, offs, depth + 1)
     }
+    if (tk == tk_closure()) {
+        return "fn_" + from_int(tid)
+    }
     return "t" + from_int(tid)
 }
 
@@ -95,7 +103,7 @@ pub fn c_arm_field_name(raw Str) Str {
 }
 
 pub fn is_supported_phase4_tk(tk int) bool {
-    return tk == tk_i32() || tk == tk_bool() || tk == tk_unit() || tk == tk_fn() || tk == tk_char() || tk == tk_f32() || tk == tk_f64() || tk == tk_i8() || tk == tk_u8() || tk == tk_u32() || tk == tk_i64() || tk == tk_u64() || tk == tk_str() || tk == tk_Str() || tk == tk_record() || tk == tk_list() || tk == tk_variant()
+    return tk == tk_i32() || tk == tk_bool() || tk == tk_unit() || tk == tk_fn() || tk == tk_char() || tk == tk_f32() || tk == tk_f64() || tk == tk_i8() || tk == tk_u8() || tk == tk_u32() || tk == tk_i64() || tk == tk_u64() || tk == tk_str() || tk == tk_Str() || tk == tk_record() || tk == tk_list() || tk == tk_variant() || tk == tk_closure()
 }
 
 pub fn is_rt_module(hdr List<int>, types List<int>) bool {
@@ -103,7 +111,7 @@ pub fn is_rt_module(hdr List<int>, types List<int>) bool {
     var ti = 0
     for (ti < ntypes) {
         let tk = types.get(ti * 6)
-        if (tk == tk_char() || tk == tk_f32() || tk == tk_f64() || tk == tk_str() || tk == tk_Str() || tk == tk_record() || tk == tk_list() || tk == tk_variant()) {
+        if (tk == tk_char() || tk == tk_f32() || tk == tk_f64() || tk == tk_i8() || tk == tk_u8() || tk == tk_u32() || tk == tk_i64() || tk == tk_u64() || tk == tk_str() || tk == tk_Str() || tk == tk_record() || tk == tk_list() || tk == tk_variant() || tk == tk_closure()) {
             return true
         }
         ti = ti + 1
@@ -155,6 +163,7 @@ pub fn c_value_type(tid int, types List<int>, arena List<List<int>>, offs List<i
     if (tk == tk_record()) { return c_record_name(tid, types, arena, offs) }
     if (tk == tk_variant()) { return c_variant_name(tid, types, arena, offs) }
     if (tk == tk_list()) { return c_list_name(tid, types, arena, offs) }
+    if (tk == tk_closure()) { return c_closure_name(tid) }
     return "int32_t"
 }
 
@@ -163,13 +172,14 @@ pub fn c_ret_type(tid int, types List<int>, arena List<List<int>>, offs List<int
     if (tk == tk_char()) { return "a2x_char_result" }
     if (tk == tk_f32()) { return "a2x_result_f32" }
     if (tk == tk_f64()) { return "a2x_result_f64" }
-    if (tk == tk_i64()) { return "a2x_result_i64" }
-    if (tk == tk_u64()) { return "a2x_result_u64" }
+    if (tk == tk_i8() || tk == tk_i64()) { return "a2x_result_i64" }
+    if (tk == tk_u8() || tk == tk_u32() || tk == tk_u64()) { return "a2x_result_u64" }
     if (tk == tk_str()) { return "a2x_strv_result" }
     if (tk == tk_Str()) { return "a2x_stro_result" }
     if (tk == tk_record()) { return "a2x_res_" + c_record_name(tid, types, arena, offs) }
     if (tk == tk_variant()) { return "a2x_res_" + c_variant_name(tid, types, arena, offs) }
     if (tk == tk_list()) { return "a2x_res_" + c_list_name(tid, types, arena, offs) }
+    if (tk == tk_closure()) { return "a2x_res_" + c_closure_name(tid) }
     return "a2x_result"
 }
 
@@ -178,13 +188,14 @@ pub fn c_value_ctor(tid int, types List<int>, arena List<List<int>>, offs List<i
     if (tk == tk_char()) { return "a2x_char_value" }
     if (tk == tk_f32()) { return "a2x_f32_value" }
     if (tk == tk_f64()) { return "a2x_f64_value" }
-    if (tk == tk_i64()) { return "a2x_i64_value" }
-    if (tk == tk_u64()) { return "a2x_u64_value" }
+    if (tk == tk_i8() || tk == tk_i64()) { return "a2x_i64_value" }
+    if (tk == tk_u8() || tk == tk_u32() || tk == tk_u64()) { return "a2x_u64_value" }
     if (tk == tk_str()) { return "a2x_strv_value" }
     if (tk == tk_Str()) { return "a2x_stro_value" }
     if (tk == tk_record()) { return "a2x_" + c_record_name(tid, types, arena, offs) + "_value" }
     if (tk == tk_variant()) { return "a2x_" + c_variant_name(tid, types, arena, offs) + "_value" }
     if (tk == tk_list()) { return "a2x_" + c_list_name(tid, types, arena, offs) + "_value" }
+    if (tk == tk_closure()) { return "a2x_" + c_closure_name(tid) + "_value" }
     return "a2x_value"
 }
 
@@ -193,13 +204,14 @@ pub fn c_fwd_fn(tid int, types List<int>, arena List<List<int>>, offs List<int>)
     if (tk == tk_char()) { return "a2x_fwd_char" }
     if (tk == tk_f32()) { return "a2x_fwd_f32" }
     if (tk == tk_f64()) { return "a2x_fwd_f64" }
-    if (tk == tk_i64()) { return "a2x_fwd_i64" }
-    if (tk == tk_u64()) { return "a2x_fwd_u64" }
+    if (tk == tk_i8() || tk == tk_i64()) { return "a2x_fwd_i64" }
+    if (tk == tk_u8() || tk == tk_u32() || tk == tk_u64()) { return "a2x_fwd_u64" }
     if (tk == tk_str()) { return "a2x_fwd_strv" }
     if (tk == tk_Str()) { return "a2x_fwd_stro" }
     if (tk == tk_record()) { return "a2x_fwd_" + c_record_name(tid, types, arena, offs) }
     if (tk == tk_variant()) { return "a2x_fwd_" + c_variant_name(tid, types, arena, offs) }
     if (tk == tk_list()) { return "a2x_fwd_" + c_list_name(tid, types, arena, offs) }
+    if (tk == tk_closure()) { return "a2x_fwd_" + c_closure_name(tid) }
     return "a2x_fwd_i32"
 }
 

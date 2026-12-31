@@ -1,0 +1,415 @@
+// AA2C Core: Full-Width Checked Numeric Runtime & Conversion Matrix (PLAN-1546 / AA2C-06).
+// Pure Auto implementation — zero callbacks into Rust `crates/a2x-c`.
+//
+// Mirrors RA2C `crates/a2x-c/src/runtime.rs::write_numeric_runtime` 1-to-1:
+//   - Integer lanes (`i8`, `u8`, `i32`, `u32`, `i64`, `u64`): checked `add`/`sub`/`mul`/`div`/
+//     `rem`/`neg`, bitwise `and`/`or`/`xor`, width-checked `shl`/`shr`.
+//   - Float lanes (`f32`, `f64`): `add`/`sub`/`mul`/`neg`, div-by-zero checked `div`, `fmodf`/`fmod` `rem`.
+//   - Full checked conversion matrix `a2x_c_<from>_<to>` across all 8 numeric widths.
+
+use app.hir_input.tk_f32
+use app.hir_input.tk_f64
+use app.hir_input.tk_i32
+use app.hir_input.tk_i64
+use app.hir_input.tk_i8
+use app.hir_input.tk_u32
+use app.hir_input.tk_u64
+use app.hir_input.tk_u8
+use std.conv.from_int
+
+fn push_n(parts List<Str>, s Str) int {
+    parts.push(s.move)
+    return 0
+}
+
+pub fn numeric_type_name(tk int) Str {
+    if (tk == tk_i8()) { return "i8" }
+    if (tk == tk_u8()) { return "u8" }
+    if (tk == tk_i32()) { return "i32" }
+    if (tk == tk_u32()) { return "u32" }
+    if (tk == tk_i64()) { return "i64" }
+    if (tk == tk_u64()) { return "u64" }
+    if (tk == tk_f32()) { return "f32" }
+    if (tk == tk_f64()) { return "f64" }
+    return ""
+}
+
+pub fn is_numeric_tk(tk int) bool {
+    return numeric_type_name(tk).len() > 0
+}
+
+pub fn is_unsigned_num_tk(tk int) bool {
+    return tk == tk_u8() || tk == tk_u32() || tk == tk_u64()
+}
+
+pub fn format_const_num_c(tk int, raw Str) Str {
+    if (tk == tk_f32()) { return "a2x_f32_bits(" + raw + "u)" }
+    if (tk == tk_f64()) { return "a2x_f64_bits(" + raw + "ull)" }
+    if (tk == tk_u8()) { return "(uint8_t)(" + raw + "u)" }
+    if (tk == tk_u32()) { return "(uint32_t)(" + raw + "u)" }
+    if (tk == tk_u64()) { return "(uint64_t)(" + raw + "ull)" }
+    let neg = raw.len() > 0 && raw.char_at(0).to_codepoint() == 45
+    if (tk == tk_i8()) {
+        if (neg) { return "(int8_t)(" + raw + ")" }
+        return "(int8_t)(uint8_t)(" + raw + "u)"
+    }
+    if (tk == tk_i32()) {
+        if (raw == "-2147483648") { return "(int32_t)(-2147483647 - 1)" }
+        if (neg) { return "(int32_t)(" + raw + ")" }
+        return "(int32_t)(uint32_t)(" + raw + "u)"
+    }
+    if (tk == tk_i64()) {
+        if (raw == "-9223372036854775808") { return "(int64_t)(-9223372036854775807LL - 1)" }
+        if (neg) { return "(int64_t)(" + raw + "LL)" }
+        return "(int64_t)(uint64_t)(" + raw + "ull)"
+    }
+    return "(int32_t)(" + raw + ")"
+}
+
+fn find_underscore(s Str) int {
+    var i = 0
+    for (i < s.len()) {
+        if (s.char_at(i).to_codepoint() == 95) { return i }
+        i = i + 1
+    }
+    return -1
+}
+
+// Map typed integer BinOp wire atom (`add_i64`, `sub_u8`, `shl_u32`, `and`, `bit_and`, ...)
+// to its C helper name (`a2x_add_i64`, `a2x_and_i32`, ...). Returns "" if not a typed int op.
+pub fn typed_int_binop_helper(op_s Str) Str {
+    if (op_s == "and" || op_s == "bit_and") { return "a2x_and_i32" }
+    if (op_s == "or" || op_s == "bit_or") { return "a2x_or_i32" }
+    if (op_s == "xor" || op_s == "bit_xor") { return "a2x_xor_i32" }
+    if (op_s == "shl") { return "a2x_shl_i32" }
+    if (op_s == "shr") { return "a2x_shr_i32" }
+    let u = find_underscore(op_s.clone())
+    if (u <= 0 || u + 1 >= op_s.len()) { return "" }
+    let head = op_s.slice(0, u).to(Str)
+    let tail = op_s.slice(u + 1, op_s.len()).to(Str)
+    let ok_head = head == "add" || head == "sub" || head == "mul" || head == "div" || head == "rem" || head == "and" || head == "or" || head == "xor" || head == "shl" || head == "shr"
+    let ok_tail = tail == "i8" || tail == "u8" || tail == "i32" || tail == "u32" || tail == "i64" || tail == "u64"
+    if (ok_head && ok_tail) {
+        return "a2x_" + head + "_" + tail
+    }
+    return ""
+}
+
+pub fn typed_int_binop_is_unsigned(op_s Str) bool {
+    let u = find_underscore(op_s.clone())
+    if (u <= 0 || u + 1 >= op_s.len()) { return false }
+    let tail = op_s.slice(u + 1, op_s.len()).to(Str)
+    return tail == "u8" || tail == "u32" || tail == "u64"
+}
+
+fn emit_int_arith(name Str, sgn bool, lo_lit Str, hi_lit Str, width int, parts List<Str>) int {
+    var rt = "u64"
+    var ok = "A2X_OK_U"
+    var trap = "A2X_TRAP_U"
+    var dom = "uint64_t"
+    if (sgn) {
+        rt = "i64"
+        ok = "A2X_OK_I"
+        trap = "A2X_TRAP_I"
+        dom = "int64_t"
+    }
+    var bnd = "v > (" + hi_lit.clone() + ")"
+    if (sgn) { bnd = "v < (" + lo_lit.clone() + ") || v > (" + hi_lit.clone() + ")" }
+
+    // add
+    let _a1 = push_n(parts, "static inline a2x_result_" + rt.clone() + " a2x_add_" + name.clone() + "(" + dom.clone() + " a, " + dom.clone() + " b) {\n")
+    if (sgn) {
+        let _a2 = push_n(parts, "    if ((b > 0 && a > INT64_MAX - b) || (b < 0 && a < INT64_MIN - b)) return (a2x_result_i64)A2X_TRAP_I(A2X_TRAP_OVERFLOW);\n")
+    } else {
+        let _a2 = push_n(parts, "    if (b != 0 && a > UINT64_MAX - b) return (a2x_result_u64)A2X_TRAP_U(A2X_TRAP_OVERFLOW);\n")
+    }
+    let _a3 = push_n(parts, "    " + dom.clone() + " v = (" + dom.clone() + ")(a + b);\n")
+    if (width < 64) {
+        let _a4 = push_n(parts, "    if (" + bnd.clone() + ") return (a2x_result_" + rt.clone() + ")" + trap.clone() + "(A2X_TRAP_OVERFLOW);\n")
+    }
+    let _a5 = push_n(parts, "    return (a2x_result_" + rt.clone() + ")" + ok.clone() + "(v);\n}\n")
+
+    // sub
+    let _s1 = push_n(parts, "static inline a2x_result_" + rt.clone() + " a2x_sub_" + name.clone() + "(" + dom.clone() + " a, " + dom.clone() + " b) {\n")
+    if (sgn) {
+        let _s2 = push_n(parts, "    if ((b < 0 && a > INT64_MAX + b) || (b > 0 && a < INT64_MIN + b)) return (a2x_result_i64)A2X_TRAP_I(A2X_TRAP_OVERFLOW);\n")
+    } else {
+        let _s2 = push_n(parts, "    if (a < b) return (a2x_result_u64)A2X_TRAP_U(A2X_TRAP_OVERFLOW);\n")
+    }
+    let _s3 = push_n(parts, "    " + dom.clone() + " v = (" + dom.clone() + ")(a - b);\n")
+    if (width < 64) {
+        let _s4 = push_n(parts, "    if (" + bnd.clone() + ") return (a2x_result_" + rt.clone() + ")" + trap.clone() + "(A2X_TRAP_OVERFLOW);\n")
+    }
+    let _s5 = push_n(parts, "    return (a2x_result_" + rt.clone() + ")" + ok.clone() + "(v);\n}\n")
+
+    // mul
+    let _m1 = push_n(parts, "static inline a2x_result_" + rt.clone() + " a2x_mul_" + name.clone() + "(" + dom.clone() + " a, " + dom.clone() + " b) {\n")
+    if (name == "i64") {
+        let _m2 = push_n(parts, "#if defined(__GNUC__) || defined(__clang__)\n    int64_t v;\n    if (__builtin_mul_overflow(a, b, &v)) return (a2x_result_i64)A2X_TRAP_I(A2X_TRAP_OVERFLOW);\n    return (a2x_result_i64)A2X_OK_I(v);\n#else\n    if (a == 0 || b == 0) return (a2x_result_i64)A2X_OK_I(0);\n    if ((a == -1 && b == INT64_MIN) || (b == -1 && a == INT64_MIN)) return (a2x_result_i64)A2X_TRAP_I(A2X_TRAP_OVERFLOW);\n    if (a > 0) { if (b > 0 ? a > INT64_MAX / b : b < INT64_MIN / a) return (a2x_result_i64)A2X_TRAP_I(A2X_TRAP_OVERFLOW); }\n    else { if (b > 0 ? a < INT64_MIN / b : b < INT64_MAX / a) return (a2x_result_i64)A2X_TRAP_I(A2X_TRAP_OVERFLOW); }\n    return (a2x_result_i64)A2X_OK_I(a * b);\n#endif\n}\n")
+    } else {
+        if (name == "u64") {
+            let _m2 = push_n(parts, "#if defined(__GNUC__) || defined(__clang__)\n    uint64_t v;\n    if (__builtin_mul_overflow(a, b, &v)) return (a2x_result_u64)A2X_TRAP_U(A2X_TRAP_OVERFLOW);\n    return (a2x_result_u64)A2X_OK_U(v);\n#else\n    if (a != 0 && b > UINT64_MAX / a) return (a2x_result_u64)A2X_TRAP_U(A2X_TRAP_OVERFLOW);\n    return (a2x_result_u64)A2X_OK_U(a * b);\n#endif\n}\n")
+        } else {
+            let _m2 = push_n(parts, "    " + dom.clone() + " v = (" + dom + ")(a * b);\n")
+            let _m3 = push_n(parts, "    if (" + bnd + ") return (a2x_result_" + rt.clone() + ")" + trap + "(A2X_TRAP_OVERFLOW);\n")
+            let _m4 = push_n(parts, "    return (a2x_result_" + rt + ")" + ok + "(v);\n}\n")
+        }
+    }
+    return 0
+}
+
+fn emit_int_div_bit(name Str, sgn bool, lo_lit Str, hi_lit Str, width int, parts List<Str>) int {
+    var rt = "u64"
+    var ok = "A2X_OK_U"
+    var trap = "A2X_TRAP_U"
+    var dom = "uint64_t"
+    if (sgn) {
+        rt = "i64"
+        ok = "A2X_OK_I"
+        trap = "A2X_TRAP_I"
+        dom = "int64_t"
+    }
+    var bnd = "v > (" + hi_lit.clone() + ")"
+    if (sgn) { bnd = "v < (" + lo_lit.clone() + ") || v > (" + hi_lit.clone() + ")" }
+
+    // div
+    let _d1 = push_n(parts, "static inline a2x_result_" + rt.clone() + " a2x_div_" + name.clone() + "(" + dom.clone() + " a, " + dom.clone() + " b) {\n")
+    let _d2 = push_n(parts, "    if (b == 0) return (a2x_result_" + rt.clone() + ")" + trap.clone() + "(A2X_TRAP_DIV_BY_ZERO);\n")
+    if (sgn) {
+        let _d3 = push_n(parts, "    if (a == (" + dom.clone() + ")(" + lo_lit.clone() + ") && b == -1) return (a2x_result_" + rt.clone() + ")" + trap.clone() + "(A2X_TRAP_DIV_OVERFLOW);\n")
+    }
+    let _d4 = push_n(parts, "    " + dom.clone() + " v = (" + dom.clone() + ")(a / b);\n")
+    if (width < 64) {
+        let _d5 = push_n(parts, "    if (" + bnd.clone() + ") return (a2x_result_" + rt.clone() + ")" + trap.clone() + "(A2X_TRAP_OVERFLOW);\n")
+    }
+    let _d6 = push_n(parts, "    return (a2x_result_" + rt.clone() + ")" + ok.clone() + "(v);\n}\n")
+
+    // rem
+    let _r1 = push_n(parts, "static inline a2x_result_" + rt.clone() + " a2x_rem_" + name.clone() + "(" + dom.clone() + " a, " + dom.clone() + " b) {\n")
+    let _r2 = push_n(parts, "    if (b == 0) return (a2x_result_" + rt.clone() + ")" + trap.clone() + "(A2X_TRAP_DIV_BY_ZERO);\n")
+    if (sgn) {
+        let _r3 = push_n(parts, "    if (a == (" + dom.clone() + ")(" + lo_lit.clone() + ") && b == -1) return (a2x_result_" + rt.clone() + ")" + trap.clone() + "(A2X_TRAP_REM_OVERFLOW);\n")
+    }
+    let _r4 = push_n(parts, "    " + dom.clone() + " v = (" + dom.clone() + ")(a % b);\n")
+    if (width < 64) {
+        let _r5 = push_n(parts, "    if (" + bnd + ") return (a2x_result_" + rt.clone() + ")" + trap.clone() + "(A2X_TRAP_OVERFLOW);\n")
+    }
+    let _r6 = push_n(parts, "    return (a2x_result_" + rt.clone() + ")" + ok.clone() + "(v);\n}\n")
+
+    // neg (signed)
+    if (sgn) {
+        let _n1 = push_n(parts, "static inline a2x_result_i64 a2x_neg_" + name.clone() + "(int64_t a) {\n")
+        let _n2 = push_n(parts, "    if (a == (int64_t)(" + lo_lit + ")) return (a2x_result_i64)A2X_TRAP_I(A2X_TRAP_OVERFLOW);\n")
+        let _n3 = push_n(parts, "    return (a2x_result_i64)A2X_OK_I(-a);\n}\n")
+    }
+
+    // and / or / xor
+    let _b1 = push_n(parts, "static inline a2x_result_" + rt.clone() + " a2x_and_" + name.clone() + "(" + dom.clone() + " a, " + dom.clone() + " b) { return (a2x_result_" + rt.clone() + ")" + ok.clone() + "(a & b); }\n")
+    let _b2 = push_n(parts, "static inline a2x_result_" + rt.clone() + " a2x_or_" + name.clone() + "(" + dom.clone() + " a, " + dom.clone() + " b) { return (a2x_result_" + rt.clone() + ")" + ok.clone() + "(a | b); }\n")
+    let _b3 = push_n(parts, "static inline a2x_result_" + rt.clone() + " a2x_xor_" + name.clone() + "(" + dom.clone() + " a, " + dom.clone() + " b) { return (a2x_result_" + rt.clone() + ")" + ok.clone() + "(a ^ b); }\n")
+
+    // shl / shr
+    var guard = "n >= " + from_int(width)
+    if (sgn) { guard = "n < 0 || n >= " + from_int(width) }
+    var shl_expr = "a << (int)n"
+    if (sgn) { shl_expr = "(int64_t)((uint64_t)a << (int)n)" }
+    let _h1 = push_n(parts, "static inline a2x_result_" + rt.clone() + " a2x_shl_" + name.clone() + "(" + dom.clone() + " a, " + dom.clone() + " n) { if (" + guard.clone() + ") return (a2x_result_" + rt.clone() + ")" + trap.clone() + "(A2X_TRAP_INVALID_SCALAR); return (a2x_result_" + rt.clone() + ")" + ok.clone() + "(" + shl_expr + "); }\n")
+    let _h2 = push_n(parts, "static inline a2x_result_" + rt.clone() + " a2x_shr_" + name + "(" + dom.clone() + " a, " + dom + " n) { if (" + guard + ") return (a2x_result_" + rt.clone() + ")" + trap + "(A2X_TRAP_INVALID_SCALAR); return (a2x_result_" + rt + ")" + ok + "(a >> (int)n); }\n")
+    return 0
+}
+
+fn int_name_by_idx(i int) Str {
+    if (i == 0) { return "i8" }
+    if (i == 1) { return "i32" }
+    if (i == 2) { return "i64" }
+    if (i == 3) { return "u8" }
+    if (i == 4) { return "u32" }
+    return "u64"
+}
+
+fn int_is_signed_idx(i int) bool {
+    return i < 3
+}
+
+fn int_lo_lit_idx(i int) Str {
+    if (i == 0) { return "-128LL" }
+    if (i == 1) { return "-2147483648LL" }
+    if (i == 2) { return "INT64_MIN" }
+    return "0ULL"
+}
+
+fn int_hi_lit_idx(i int) Str {
+    if (i == 0) { return "127LL" }
+    if (i == 1) { return "2147483647LL" }
+    if (i == 2) { return "INT64_MAX" }
+    if (i == 3) { return "255ULL" }
+    if (i == 4) { return "4294967295ULL" }
+    return "UINT64_MAX"
+}
+
+fn int_hi_ull_idx(i int) Str {
+    if (i == 0) { return "127ULL" }
+    if (i == 1) { return "2147483647ULL" }
+    if (i == 2) { return "9223372036854775807ULL" }
+    if (i == 3) { return "255ULL" }
+    if (i == 4) { return "4294967295ULL" }
+    return "18446744073709551615ULL"
+}
+
+fn int_lo_dbl_idx(i int) Str {
+    if (i == 0) { return "-128.0" }
+    if (i == 1) { return "-2147483648.0" }
+    if (i == 2) { return "-9223372036854775808.0" }
+    return "0.0"
+}
+
+fn int_hi_dbl_idx(i int) Str {
+    if (i == 0) { return "128.0" }
+    if (i == 1) { return "2147483648.0" }
+    if (i == 2) { return "9223372036854775808.0" }
+    if (i == 3) { return "256.0" }
+    if (i == 4) { return "4294967296.0" }
+    return "18446744073709551616.0"
+}
+
+fn emit_int_conv_pair(fi int, ti int, parts List<Str>) int {
+    let f = int_name_by_idx(fi)
+    let t = int_name_by_idx(ti)
+    var fdom = "uint64_t"
+    if (int_is_signed_idx(fi)) { fdom = "int64_t" }
+    var chan = "a2x_result_u64"
+    var trap_lit = "(a2x_result_u64)A2X_TRAP_U(A2X_TRAP_OVERFLOW)"
+    var ok_lit = "(a2x_result_u64)A2X_OK_U"
+    var out_dom = "uint64_t"
+    if (ti == 1) {
+        chan = "a2x_result"
+        trap_lit = "a2x_fwd_i32(A2X_TRAP_OVERFLOW)"
+        ok_lit = "a2x_value"
+        out_dom = "int32_t"
+    } else {
+        if (int_is_signed_idx(ti)) {
+            chan = "a2x_result_i64"
+            trap_lit = "(a2x_result_i64)A2X_TRAP_I(A2X_TRAP_OVERFLOW)"
+            ok_lit = "(a2x_result_i64)A2X_OK_I"
+            out_dom = "int64_t"
+        }
+    }
+    var check = ""
+    if (!int_is_signed_idx(fi)) {
+        check = "a > " + int_hi_ull_idx(ti)
+    } else {
+        if (!int_is_signed_idx(ti)) {
+            check = "a < 0 || (uint64_t)a > " + int_hi_ull_idx(ti)
+        } else {
+            check = "a < (" + int_lo_lit_idx(ti) + ") || a > (" + int_hi_lit_idx(ti) + ")"
+        }
+    }
+    let _1 = push_n(parts, "static inline " + chan + " a2x_c_" + f + "_" + t + "(" + fdom + " a) {\n")
+    let _2 = push_n(parts, "    if (" + check + ") return " + trap_lit + ";\n")
+    let _3 = push_n(parts, "    return " + ok_lit + "((" + out_dom + ")a);\n}\n")
+    return 0
+}
+
+fn emit_float_conv_matrix(parts List<Str>) int {
+    var fi = 0
+    for (fi < 6) {
+        let f = int_name_by_idx(fi)
+        var fdom = "uint64_t"
+        if (int_is_signed_idx(fi)) { fdom = "int64_t" }
+        let _1 = push_n(parts, "static inline a2x_result_f32 a2x_c_" + f.clone() + "_f32(" + fdom.clone() + " a) { return (a2x_result_f32)A2X_OK_F32((float)a); }\n")
+        let _2 = push_n(parts, "static inline a2x_result_f64 a2x_c_" + f + "_f64(" + fdom + " a) { return (a2x_result_f64)A2X_OK_F64((double)a); }\n")
+        fi = fi + 1
+    }
+    var fl = 0
+    for (fl < 2) {
+        var fnm = "f32"
+        var fcty = "float"
+        if (fl == 1) { fnm = "f64"; fcty = "double" }
+        var ti = 0
+        for (ti < 6) {
+            let t = int_name_by_idx(ti)
+            var chan = "a2x_result_u64"
+            var ok_lit = "(a2x_result_u64)A2X_OK_U"
+            var bad_lit = "(a2x_result_u64)A2X_TRAP_U(A2X_TRAP_INVALID_SCALAR)"
+            var out_dom = "uint64_t"
+            if (ti == 1) {
+                chan = "a2x_result"
+                ok_lit = "a2x_value"
+                bad_lit = "a2x_fwd_i32(A2X_TRAP_INVALID_SCALAR)"
+                out_dom = "int32_t"
+            } else {
+                if (int_is_signed_idx(ti)) {
+                    chan = "a2x_result_i64"
+                    ok_lit = "(a2x_result_i64)A2X_OK_I"
+                    bad_lit = "(a2x_result_i64)A2X_TRAP_I(A2X_TRAP_INVALID_SCALAR)"
+                    out_dom = "int64_t"
+                }
+            }
+            let _1 = push_n(parts, "static inline " + chan + " a2x_c_" + fnm.clone() + "_" + t + "(" + fcty.clone() + " a) {\n")
+            let _2 = push_n(parts, "    if (!(a == a) || (double)a < " + int_lo_dbl_idx(ti) + " || (double)a >= " + int_hi_dbl_idx(ti) + ") return " + bad_lit + ";\n")
+            let _3 = push_n(parts, "    return " + ok_lit + "((" + out_dom + ")a);\n}\n")
+            ti = ti + 1
+        }
+        fl = fl + 1
+    }
+    let _f1 = push_n(parts, "static inline a2x_result_f64 a2x_c_f32_f64(float a) { return (a2x_result_f64)A2X_OK_F64((double)a); }\n")
+    let _f2 = push_n(parts, "static inline a2x_result_f32 a2x_c_f64_f32(double a) { float r = (float)a; if (r > FLT_MAX || r < -FLT_MAX) return a2x_fwd_f32(A2X_TRAP_OVERFLOW); return (a2x_result_f32)A2X_OK_F32(r); }\n")
+    return 0
+}
+
+pub fn emit_numeric_runtime_h() Str {
+    var parts = List<Str>.new()
+    let _h0 = push_n(parts, "#include <float.h>\n")
+    let _h1 = push_n(parts, "#ifndef A2X_TRAP_INVALID\n#define A2X_TRAP_INVALID A2X_TRAP_INVALID_SCALAR\n#endif\n")
+    let _h2 = push_n(parts, "#define A2X_OK_I(v) { (int64_t)(v), A2X_TRAP_NONE }\n")
+    let _h3 = push_n(parts, "#define A2X_TRAP_I(t) { 0, (t) }\n")
+    let _h4 = push_n(parts, "#define A2X_OK_U(v) { (uint64_t)(v), A2X_TRAP_NONE }\n")
+    let _h5 = push_n(parts, "#define A2X_TRAP_U(t) { 0, (t) }\n")
+    let _h6 = push_n(parts, "#define A2X_OK_F32(v) { (float)(v), A2X_TRAP_NONE }\n")
+    let _h7 = push_n(parts, "#define A2X_OK_F64(v) { (double)(v), A2X_TRAP_NONE }\n\n")
+
+    let _w0a = emit_int_arith("i8", true, "-128LL", "127LL", 8, parts)
+    let _w0b = emit_int_div_bit("i8", true, "-128LL", "127LL", 8, parts)
+    let _w1a = emit_int_arith("u8", false, "0ULL", "255ULL", 8, parts)
+    let _w1b = emit_int_div_bit("u8", false, "0ULL", "255ULL", 8, parts)
+    let _w2a = emit_int_arith("i32", true, "-2147483648LL", "2147483647LL", 32, parts)
+    let _w2b = emit_int_div_bit("i32", true, "-2147483648LL", "2147483647LL", 32, parts)
+    let _w3a = emit_int_arith("u32", false, "0ULL", "4294967295ULL", 32, parts)
+    let _w3b = emit_int_div_bit("u32", false, "0ULL", "4294967295ULL", 32, parts)
+    let _w4a = emit_int_arith("i64", true, "INT64_MIN", "INT64_MAX", 64, parts)
+    let _w4b = emit_int_div_bit("i64", true, "INT64_MIN", "INT64_MAX", 64, parts)
+    let _w5a = emit_int_arith("u64", false, "0ULL", "UINT64_MAX", 64, parts)
+    let _w5b = emit_int_div_bit("u64", false, "0ULL", "UINT64_MAX", 64, parts)
+
+    let _fl1 = push_n(parts, "static inline a2x_result_f32 a2x_add_f32(float a, float b) { return (a2x_result_f32)A2X_OK_F32(a + b); }\n")
+    let _fl2 = push_n(parts, "static inline a2x_result_f32 a2x_sub_f32(float a, float b) { return (a2x_result_f32)A2X_OK_F32(a - b); }\n")
+    let _fl3 = push_n(parts, "static inline a2x_result_f32 a2x_mul_f32(float a, float b) { return (a2x_result_f32)A2X_OK_F32(a * b); }\n")
+    let _fl4 = push_n(parts, "static inline a2x_result_f32 a2x_neg_f32(float a) { return (a2x_result_f32)A2X_OK_F32(-a); }\n")
+    let _fl5 = push_n(parts, "static inline a2x_result_f32 a2x_div_f32(float a, float b) { if (b == 0.0f) return a2x_fwd_f32(A2X_TRAP_DIV_BY_ZERO); return (a2x_result_f32)A2X_OK_F32(a / b); }\n")
+    let _fl6 = push_n(parts, "static inline a2x_result_f32 a2x_rem_f32(float a, float b) { return (a2x_result_f32)A2X_OK_F32(fmodf(a, b)); }\n")
+    let _fd1 = push_n(parts, "static inline a2x_result_f64 a2x_add_f64(double a, double b) { return (a2x_result_f64)A2X_OK_F64(a + b); }\n")
+    let _fd2 = push_n(parts, "static inline a2x_result_f64 a2x_sub_f64(double a, double b) { return (a2x_result_f64)A2X_OK_F64(a - b); }\n")
+    let _fd3 = push_n(parts, "static inline a2x_result_f64 a2x_mul_f64(double a, double b) { return (a2x_result_f64)A2X_OK_F64(a * b); }\n")
+    let _fd4 = push_n(parts, "static inline a2x_result_f64 a2x_neg_f64(double a) { return (a2x_result_f64)A2X_OK_F64(-a); }\n")
+    let _fd5 = push_n(parts, "static inline a2x_result_f64 a2x_div_f64(double a, double b) { if (b == 0.0) return a2x_fwd_f64(A2X_TRAP_DIV_BY_ZERO); return (a2x_result_f64)A2X_OK_F64(a / b); }\n")
+    let _fd6 = push_n(parts, "static inline a2x_result_f64 a2x_rem_f64(double a, double b) { return (a2x_result_f64)A2X_OK_F64(fmod(a, b)); }\n")
+
+    var fi = 0
+    for (fi < 6) {
+        var ti = 0
+        for (ti < 6) {
+            if (fi != ti) {
+                let _cp = emit_int_conv_pair(fi, ti, parts)
+            }
+            ti = ti + 1
+        }
+        fi = fi + 1
+    }
+    let _fc = emit_float_conv_matrix(parts)
+
+    var out = ""
+    for (parts.len() > 0) {
+        out = out + parts.remove(0)
+    }
+    return out
+}

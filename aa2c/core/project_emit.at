@@ -347,7 +347,7 @@ fn collect_c_bodies(
                                 break
                             }
                             if (prc == 1) {
-                                let verr = validate_scalar_body(cur_body, places, exprs, expr_a1, expr_psid, stmts, arena, offs)
+                                let verr = validate_scalar_body(cur_body, places, exprs, expr_a1, expr_a2, expr_psid, stmts, arena, offs)
                                 if (verr.len() > 0) {
                                     err_out.set(0, verr.move)
                                     rc_err = -1

@@ -12,6 +12,11 @@ use app.c_idiomatic.expr_is_pure_leaf
 use app.c_idiomatic.expr_is_pure_no_trap
 use app.c_idiomatic.is_idiomatic
 use app.c_idiomatic.scan_local_refs
+use app.c_numeric.format_const_num_c
+use app.c_numeric.is_numeric_tk
+use app.c_numeric.numeric_type_name
+use app.c_numeric.typed_int_binop_helper
+use app.c_numeric.typed_int_binop_is_unsigned
 use app.c_types.c_arm_field_name
 use app.c_types.c_field_name
 use app.c_types.c_free_stmt
@@ -43,6 +48,7 @@ use app.hir_input.op_binary
 use app.hir_input.op_borrow_mut
 use app.hir_input.op_borrow_view
 use app.hir_input.op_call
+use app.hir_input.op_call_closure
 use app.hir_input.op_cast
 use app.hir_input.op_char_from_cp
 use app.hir_input.op_char_to_cp
@@ -51,6 +57,7 @@ use app.hir_input.op_const_char
 use app.hir_input.op_const_i32
 use app.hir_input.op_const_num
 use app.hir_input.op_const_unit
+use app.hir_input.op_create_closure
 use app.hir_input.op_ffi_call
 use app.hir_input.op_field_get
 use app.hir_input.op_list_clear
@@ -87,6 +94,7 @@ use app.hir_input.st_break
 use app.hir_input.st_continue
 use app.hir_input.st_drop
 use app.hir_input.st_eval
+use app.hir_input.st_fail
 use app.hir_input.st_if
 use app.hir_input.st_let
 use app.hir_input.st_loop
@@ -96,10 +104,17 @@ use app.hir_input.strtab_push
 use app.hir_input.tk_Str
 use app.hir_input.tk_bool
 use app.hir_input.tk_char
+use app.hir_input.tk_closure
 use app.hir_input.tk_f32
+use app.hir_input.tk_f64
+use app.hir_input.tk_i64
+use app.hir_input.tk_i8
 use app.hir_input.tk_list
 use app.hir_input.tk_record
 use app.hir_input.tk_str
+use app.hir_input.tk_u32
+use app.hir_input.tk_u64
+use app.hir_input.tk_u8
 use app.hir_input.tk_unit
 use app.hir_input.tk_variant
 use std.conv.from_int
@@ -416,12 +431,13 @@ pub fn validate_scalar_top_level(
     return ""
 }
 
-// Fail-closed body admission check (Phase 1..3).
+// Fail-closed body admission check (Phase 1..6).
 pub fn validate_scalar_body(
     cur_body List<int>,
     places List<int>,
     exprs List<int>,
     expr_a1 List<int>,
+    expr_a2 List<int>,
     expr_psid List<int>,
     stmts List<int>,
     arena List<List<int>>,
@@ -431,9 +447,12 @@ pub fn validate_scalar_body(
     var ei = 0
     for (ei < nexp) {
         let eop = expr_op(exprs, ei)
-        let ok = eop == op_const_i32() || eop == op_const_bool() || eop == op_const_unit() || eop == op_const_char() || eop == op_const_num() || eop == op_str_lit() || eop == op_read_local() || eop == op_binary() || eop == op_unary() || eop == op_logical() || eop == op_cast() || eop == op_call() || eop == op_ffi_call() || (eop >= op_text_len() && eop <= op_variant_project())
+        let ok = eop == op_const_i32() || eop == op_const_bool() || eop == op_const_unit() || eop == op_const_char() || eop == op_const_num() || eop == op_str_lit() || eop == op_read_local() || eop == op_binary() || eop == op_unary() || eop == op_logical() || eop == op_cast() || eop == op_call() || eop == op_ffi_call() || eop == op_create_closure() || eop == op_call_closure() || (eop >= op_text_len() && eop <= op_variant_project())
         if (!ok) {
-            return "AA2C_REJECT:UNSUPPORTED:unsupported expr op=" + from_int(eop) + " in Phase 4"
+            return "AA2C_REJECT:UNSUPPORTED:unsupported expr op=" + from_int(eop) + " in Phase 6"
+        }
+        if (eop == op_create_closure() && expr_a2.get(ei) > 0) {
+            return "AA2C_REJECT:UNSUPPORTED:capturing closures are not supported"
         }
         ei = ei + 1
     }
@@ -441,9 +460,9 @@ pub fn validate_scalar_body(
     var si = 0
     for (si < nstmts) {
         let sop = stmts.get(si * 4)
-        let sok = sop == st_let() || sop == st_assign() || sop == st_eval() || sop == st_return() || sop == st_if() || sop == st_loop() || sop == st_break() || sop == st_continue() || sop == st_drop()
+        let sok = sop == st_let() || sop == st_assign() || sop == st_eval() || sop == st_return() || sop == st_if() || sop == st_loop() || sop == st_break() || sop == st_continue() || sop == st_drop() || sop == st_fail()
         if (!sok) {
-            return "AA2C_REJECT:UNSUPPORTED:unsupported stmt op=" + from_int(sop) + " in Phase 3"
+            return "AA2C_REJECT:UNSUPPORTED:unsupported stmt op=" + from_int(sop) + " in Phase 6"
         }
         si = si + 1
     }
@@ -1269,6 +1288,11 @@ fn lower_record_expr(
             arg_tids.push(tid_num)
             i = i + 1
         }
+        if (rt_mode) {
+            let tct = next_tmp(tmp_seq)
+            let _pc = emit_push(code_parts, ind.clone() + "a2x_trap_code " + tct.clone() + " = a2x_rt_charge_ctor();\n")
+            let _tc = emit_trap_code_check(ind.clone(), tct, ret_tid, nloc, code_parts, temp_tids, temp_ids, types, type_items, locals, arena, offs)
+        }
         let rec_id = next_tmp_id(tmp_seq)
         let rec_t = "t" + from_int(rec_id)
         let _p1 = emit_push(code_parts, ind.clone() + rname + " " + rec_t.clone() + "; memset(&" + rec_t.clone() + ", 0, sizeof " + rec_t.clone() + ");\n")
@@ -1489,6 +1513,11 @@ fn lower_variant_expr(
             let pv_raw = lower_expr(peid, depth, rt_mode, ret_tid, nloc, tmp_seq, temp_tids, temp_ids, code_parts, types, type_items, defs, def_pflags, exts, locals, exprs, expr_a1, expr_a2, expr_a3, expr_psid, arena, offs)
             pv = promote_str_if_needed(ptid, peid, pv_raw, depth, rt_mode, ret_tid, nloc, tmp_seq, temp_tids, temp_ids, code_parts, types, type_items, locals, exprs, arena, offs)
         }
+        if (rt_mode) {
+            let tct = next_tmp(tmp_seq)
+            let _pc = emit_push(code_parts, ind.clone() + "a2x_trap_code " + tct.clone() + " = a2x_rt_charge_ctor();\n")
+            let _tc = emit_trap_code_check(ind.clone(), tct, ret_tid, nloc, code_parts, temp_tids, temp_ids, types, type_items, locals, arena, offs)
+        }
         let tv_id = next_tmp_id(tmp_seq)
         let tv = "t" + from_int(tv_id)
         let _p1 = emit_push(code_parts, ind.clone() + vname + " " + tv.clone() + "; memset(&" + tv.clone() + ", 0, sizeof " + tv.clone() + "); " + tv.clone() + ".disc = " + from_int(disc) + ";\n")
@@ -1578,6 +1607,71 @@ fn lower_call_expr(
     let a1 = expr_a1.get(eid)
     let a2 = expr_a2.get(eid)
     let psid = expr_psid.get(eid)
+
+    if (eop == op_call_closure()) {
+        let callee_eid = a1
+        let argc = a2
+        let callee_tid = expr_tid(exprs, callee_eid)
+        let f_raw = lower_expr(callee_eid, depth, rt_mode, ret_tid, nloc, tmp_seq, temp_tids, temp_ids, code_parts, types, type_items, defs, def_pflags, exts, locals, exprs, expr_a1, expr_a2, expr_a3, expr_psid, arena, offs)
+        let tfn = next_tmp(tmp_seq)
+        let _pf = emit_push(code_parts, ind.clone() + c_value_type(callee_tid, types, arena, offs) + " " + tfn.clone() + " = " + f_raw + ";\n")
+        var eval_ids = List<int>.new()
+        if (argc > 0) {
+            let pay = strtab_get(arena, offs, psid)
+            let _e = parse_int_csv(pay, eval_ids)
+        }
+        var arg_tids = List<int>.new()
+        var arg_is_owned_take = List<int>.new()
+        var i = 0
+        for (i < eval_ids.len()) {
+            let aeid = eval_ids.get(i)
+            let atid = expr_tid(exprs, aeid)
+            let aval = lower_expr(aeid, depth, rt_mode, ret_tid, nloc, tmp_seq, temp_tids, temp_ids, code_parts, types, type_items, defs, def_pflags, exts, locals, exprs, expr_a1, expr_a2, expr_a3, expr_psid, arena, offs)
+            let tid_num = next_tmp_id(tmp_seq)
+            let ta = "t" + from_int(tid_num)
+            let _p = emit_push(code_parts, ind.clone() + c_value_type(atid, types, arena, offs) + " " + ta + " = " + aval.clone() + ";\n")
+            if (type_needs_free(atid, types, type_items, 0)) {
+                let _cons = consume_owned_temp_name(aval, temp_ids)
+                let _rg = register_owned_temp(atid, tid_num, temp_tids, temp_ids, types, type_items)
+                arg_is_owned_take.push(1)
+            } else {
+                arg_is_owned_take.push(0)
+            }
+            arg_tids.push(tid_num)
+            i = i + 1
+        }
+        var call_args = ""
+        var p = 0
+        for (p < arg_tids.len()) {
+            if (p > 0) { call_args = call_args + ", " }
+            let aname = "t" + from_int(arg_tids.get(p))
+            if (arg_is_owned_take.get(p) == 1) {
+                let _cons = consume_owned_temp_name(aname.clone(), temp_ids)
+            }
+            call_args = call_args + aname
+            p = p + 1
+        }
+        let tc = next_tmp(tmp_seq)
+        let cr_ty = c_ret_type(etid, types, arena, offs)
+        let _p1 = emit_push(code_parts, ind.clone() + cr_ty + " " + tc.clone() + " = " + tfn + "(" + call_args + ");\n")
+        let _tc = emit_trap_check(ind.clone(), tc.clone(), rt_mode, ret_tid, nloc, code_parts, temp_tids, temp_ids, types, type_items, locals, arena, offs)
+        if (etk == tk_bool()) {
+            let tb = next_tmp(tmp_seq)
+            let _p3 = emit_push(code_parts, ind + "bool " + tb.clone() + " = (" + tc + ".value != 0);\n")
+            return tb
+        }
+        if (type_needs_free(etid, types, type_items, 0)) {
+            let tv_id = next_tmp_id(tmp_seq)
+            let tv = "t" + from_int(tv_id)
+            let _p3 = emit_push(code_parts, ind + c_value_type(etid, types, arena, offs) + " " + tv.clone() + " = " + tc + ".value;\n")
+            let _rg = register_owned_temp(etid, tv_id, temp_tids, temp_ids, types, type_items)
+            return tv
+        }
+        if (etk == tk_i8() || etk == tk_u8() || etk == tk_u32()) {
+            return "(" + c_value_type(etid, types, arena, offs) + ")(" + tc + ".value)"
+        }
+        return tc + ".value"
+    }
 
     if (eop == op_ffi_call()) {
         let fid = a1
@@ -1762,6 +1856,9 @@ fn lower_call_expr(
         let _rg = register_owned_temp(etid, tv_id, temp_tids, temp_ids, types, type_items)
         return tv
     }
+    if (etk == tk_i8() || etk == tk_u8() || etk == tk_u32()) {
+        return "(" + c_value_type(etid, types, arena, offs) + ")(" + tc + ".value)"
+    }
     return tc + ".value"
 }
 
@@ -1851,23 +1948,59 @@ fn lower_bin_expr(
             return tres + ".value"
         }
     }
+    if (ltk == tk_f64()) {
+        if (op_s == "add_f64") { let tf = next_tmp(tmp_seq); let _p = emit_push(code_parts, ind + "double " + tf.clone() + " = (" + tl + " + " + tr_rhs + ");\n"); return tf }
+        if (op_s == "sub_f64") { let tf = next_tmp(tmp_seq); let _p = emit_push(code_parts, ind + "double " + tf.clone() + " = (" + tl + " - " + tr_rhs + ");\n"); return tf }
+        if (op_s == "mul_f64") { let tf = next_tmp(tmp_seq); let _p = emit_push(code_parts, ind + "double " + tf.clone() + " = (" + tl + " * " + tr_rhs + ");\n"); return tf }
+        if (op_s == "div_f64") {
+            let tres = next_tmp(tmp_seq)
+            let _p3 = emit_push(code_parts, ind.clone() + "a2x_result_f64 " + tres.clone() + " = a2x_div_f64(" + tl + ", " + tr_rhs + ");\n")
+            let _tc = emit_trap_check(ind, tres.clone(), rt_mode, ret_tid, nloc, code_parts, temp_tids, temp_ids, types, type_items, locals, arena, offs)
+            return tres + ".value"
+        }
+        if (op_s == "rem_f64") {
+            let tres = next_tmp(tmp_seq)
+            let _p3 = emit_push(code_parts, ind.clone() + "a2x_result_f64 " + tres.clone() + " = a2x_rem_f64(" + tl + ", " + tr_rhs + ");\n")
+            let _tc = emit_trap_check(ind, tres.clone(), rt_mode, ret_tid, nloc, code_parts, temp_tids, temp_ids, types, type_items, locals, arena, offs)
+            return tres + ".value"
+        }
+    }
 
     var helper = ""
-    if (op_s == "add" || op_s == "add_i32") { helper = "a2x_add" }
-    if (op_s == "sub" || op_s == "sub_i32") { helper = "a2x_sub" }
-    if (op_s == "mul" || op_s == "mul_i32") { helper = "a2x_mul" }
-    if (op_s == "div" || op_s == "div_i32") { helper = "a2x_div" }
-    if (op_s == "rem" || op_s == "rem_i32") { helper = "a2x_rem" }
-    if (op_s == "and" || op_s == "bit_and" || op_s == "and_i32") { helper = "a2x_and_i32" }
-    if (op_s == "or" || op_s == "bit_or" || op_s == "or_i32") { helper = "a2x_or_i32" }
-    if (op_s == "xor" || op_s == "bit_xor" || op_s == "xor_i32") { helper = "a2x_xor_i32" }
-    if (op_s == "shl" || op_s == "shl_i32") { helper = "a2x_shl_i32" }
-    if (op_s == "shr" || op_s == "shr_i32") { helper = "a2x_shr_i32" }
+    if (op_s == "add") { helper = "a2x_add" }
+    if (op_s == "sub") { helper = "a2x_sub" }
+    if (op_s == "mul") { helper = "a2x_mul" }
+    if (op_s == "div") { helper = "a2x_div" }
+    if (op_s == "rem") { helper = "a2x_rem" }
+    if (!rt_mode) {
+        if (op_s == "add_i32") { helper = "a2x_add" }
+        if (op_s == "sub_i32") { helper = "a2x_sub" }
+        if (op_s == "mul_i32") { helper = "a2x_mul" }
+        if (op_s == "div_i32") { helper = "a2x_div" }
+        if (op_s == "rem_i32") { helper = "a2x_rem" }
+        if (op_s == "and" || op_s == "bit_and" || op_s == "and_i32") { helper = "a2x_and_i32" }
+        if (op_s == "or" || op_s == "bit_or" || op_s == "or_i32") { helper = "a2x_or_i32" }
+        if (op_s == "xor" || op_s == "bit_xor" || op_s == "xor_i32") { helper = "a2x_xor_i32" }
+        if (op_s == "shl" || op_s == "shl_i32") { helper = "a2x_shl_i32" }
+        if (op_s == "shr" || op_s == "shr_i32") { helper = "a2x_shr_i32" }
+    }
     if (helper.len() > 0) {
         let tres = next_tmp(tmp_seq)
         let _p3 = emit_push(code_parts, ind.clone() + "a2x_result " + tres.clone() + " = " + helper + "(" + tl + ", " + tr_rhs + ");\n")
         let _tc = emit_trap_check(ind, tres.clone(), rt_mode, ret_tid, nloc, code_parts, temp_tids, temp_ids, types, type_items, locals, arena, offs)
         return tres + ".value"
+    }
+    let thelper = typed_int_binop_helper(op_s.clone())
+    if (thelper.len() > 0) {
+        let etid = expr_tid(exprs, eid)
+        let tres = next_tmp(tmp_seq)
+        if (typed_int_binop_is_unsigned(op_s)) {
+            let _p3 = emit_push(code_parts, ind.clone() + "a2x_result_u64 " + tres.clone() + " = " + thelper + "((uint64_t)(" + tl + "), (uint64_t)(" + tr_rhs + "));\n")
+        } else {
+            let _p3 = emit_push(code_parts, ind.clone() + "a2x_result_i64 " + tres.clone() + " = " + thelper + "((int64_t)(" + tl + "), (int64_t)(" + tr_rhs + "));\n")
+        }
+        let _tc = emit_trap_check(ind, tres.clone(), rt_mode, ret_tid, nloc, code_parts, temp_tids, temp_ids, types, type_items, locals, arena, offs)
+        return "(" + c_value_type(etid, types, arena, offs) + ")(" + tres + ".value)"
     }
     var cmp = "=="
     if (op_s == "ne" || str_starts_with(op_s.clone(), "ne_")) { cmp = "!=" }
@@ -1929,8 +2062,10 @@ fn lower_expr(
     if (eop == op_const_char()) { return "(uint32_t)(" + from_int(a1) + "u)" }
     if (eop == op_const_num()) {
         let raw = strtab_get(arena, offs, psid)
-        if (etk == tk_f32()) { return "a2x_f32_bits(" + raw + "u)" }
-        return "(" + c_value_type(etid, types, arena, offs) + ")(" + raw + ")"
+        return format_const_num_c(etk, raw)
+    }
+    if (eop == op_create_closure()) {
+        return c_fn_name_for_def(a1, defs, arena, offs)
     }
     if (eop == op_read_local()) {
         return local_deref_expr(a1, locals, types, arena, offs)
@@ -1949,9 +2084,20 @@ fn lower_expr(
     }
     if (eop == op_cast()) {
         let sub = lower_expr(a1, depth, rt_mode, ret_tid, nloc, tmp_seq, temp_tids, temp_ids, code_parts, types, type_items, defs, def_pflags, exts, locals, exprs, expr_a1, expr_a2, expr_a3, expr_psid, arena, offs)
+        let src_tk = types.get(expr_tid(exprs, a1) * 6)
+        if (rt_mode && is_numeric_tk(src_tk) && is_numeric_tk(etk)) {
+            if (src_tk == etk) { return sub }
+            let fnm = numeric_type_name(src_tk)
+            let tnm = numeric_type_name(etk)
+            let tr = next_tmp(tmp_seq)
+            let cr_ty = c_ret_type(etid, types, arena, offs)
+            let _p1 = emit_push(code_parts, ind.clone() + cr_ty + " " + tr.clone() + " = a2x_c_" + fnm + "_" + tnm + "(" + sub + ");\n")
+            let _tc = emit_trap_check(ind, tr.clone(), rt_mode, ret_tid, nloc, code_parts, temp_tids, temp_ids, types, type_items, locals, arena, offs)
+            return "(" + c_value_type(etid, types, arena, offs) + ")(" + tr + ".value)"
+        }
         return "(" + c_value_type(etid, types, arena, offs) + ")(" + sub + ")"
     }
-    if (eop == op_call() || eop == op_ffi_call()) {
+    if (eop == op_call() || eop == op_ffi_call() || eop == op_call_closure()) {
         return lower_call_expr(eid, depth, rt_mode, ret_tid, nloc, tmp_seq, temp_tids, temp_ids, code_parts, types, type_items, defs, def_pflags, exts, locals, exprs, expr_a1, expr_a2, expr_a3, expr_psid, arena, offs)
     }
     if (eop == op_binary()) {
@@ -1970,6 +2116,17 @@ fn lower_expr(
             let tv = next_tmp(tmp_seq)
             let _p = emit_push(code_parts, ind + "float " + tv.clone() + " = (-(" + sub + "));\n")
             return tv
+        }
+        if (uop == "neg_f64") {
+            let tv = next_tmp(tmp_seq)
+            let _p = emit_push(code_parts, ind + "double " + tv.clone() + " = (-(" + sub + "));\n")
+            return tv
+        }
+        if (rt_mode && (uop == "neg_i8" || uop == "neg_i32" || uop == "neg_i64")) {
+            let tr = next_tmp(tmp_seq)
+            let _p1 = emit_push(code_parts, ind.clone() + "a2x_result_i64 " + tr.clone() + " = a2x_" + uop + "((int64_t)(" + sub + "));\n")
+            let _tc = emit_trap_check(ind, tr.clone(), rt_mode, ret_tid, nloc, code_parts, temp_tids, temp_ids, types, type_items, locals, arena, offs)
+            return "(" + c_value_type(etid, types, arena, offs) + ")(" + tr + ".value)"
         }
         let tr = next_tmp(tmp_seq)
         let _p1 = emit_push(code_parts, ind.clone() + "a2x_result " + tr.clone() + " = a2x_neg(" + sub + ");\n")
@@ -2160,13 +2317,34 @@ fn lower_block(
                                 if (sop == st_loop()) {
                                     let _p1 = emit_push(code_parts, ind.clone() + "for (;;) {\n")
                                     let _lb = lower_block(a2, depth + 1, a1, rt_mode, ret_tid, nloc, tmp_seq, temp_tids, temp_ids, code_parts, types, type_items, defs, def_pflags, exts, locals, places, exprs, expr_a1, expr_a2, expr_a3, expr_psid, blocks, stmts, arena, offs)
+                                    if (rt_mode) {
+                                        let inner_ind = indent_str(depth + 1)
+                                        let tp = next_tmp(tmp_seq)
+                                        let _pp = emit_push(code_parts, inner_ind.clone() + "a2x_trap_code " + tp.clone() + " = a2x_rt_poll();\n")
+                                        let _tc = emit_trap_code_check(inner_ind, tp, ret_tid, nloc, code_parts, temp_tids, temp_ids, types, type_items, locals, arena, offs)
+                                    }
                                     let _p2 = emit_push(code_parts, ind.clone() + "}\n")
                                 } else {
                                     if (sop == st_break()) {
                                         let _p = emit_push(code_parts, ind.clone() + "break;\n")
                                     } else {
                                         if (sop == st_continue()) {
+                                            if (rt_mode) {
+                                                let tp = next_tmp(tmp_seq)
+                                                let _pp = emit_push(code_parts, ind.clone() + "a2x_trap_code " + tp.clone() + " = a2x_rt_poll();\n")
+                                                let _tc = emit_trap_code_check(ind.clone(), tp, ret_tid, nloc, code_parts, temp_tids, temp_ids, types, type_items, locals, arena, offs)
+                                            }
                                             let _p = emit_push(code_parts, ind.clone() + "continue;\n")
+                                        } else {
+                                            if (sop == st_fail()) {
+                                                if (a1 >= 0) {
+                                                    let fv = lower_expr(a1, depth, rt_mode, ret_tid, nloc, tmp_seq, temp_tids, temp_ids, code_parts, types, type_items, defs, def_pflags, exts, locals, exprs, expr_a1, expr_a2, expr_a3, expr_psid, arena, offs)
+                                                    let _pf = emit_push(code_parts, ind.clone() + "(void)(" + fv + ");\n")
+                                                }
+                                                let _dt = emit_drain_temps(ind.clone(), code_parts, temp_tids, temp_ids, types, type_items, arena, offs, true)
+                                                let _fl = emit_free_all_locals(ind.clone(), code_parts, nloc, locals, types, type_items, arena, offs)
+                                                let _pr = emit_push(code_parts, ind.clone() + "return " + c_fwd_fn(ret_tid, types, arena, offs) + "(A2X_TRAP_LANG_ERROR);\n")
+                                            }
                                         }
                                     }
                                 }
@@ -2304,6 +2482,11 @@ pub fn emit_c_function(
     if (opt_mode) { tmp_seq.push(1) } else { tmp_seq.push(0) }
     var temp_tids = List<int>.new()
     var temp_ids = List<int>.new()
+    if (rt_mode) {
+        let tcall = next_tmp(tmp_seq)
+        let _pc = emit_push(parts, "    a2x_trap_code " + tcall.clone() + " = a2x_rt_charge_call();\n")
+        let _tc = emit_trap_code_check("    ", tcall, ret_tid, nloc, parts, temp_tids, temp_ids, types, type_items, locals, arena, offs)
+    }
     let _lb = lower_block(entry_blk, 1, -1, rt_mode, ret_tid, nloc, tmp_seq, temp_tids, temp_ids, parts, types, type_items, defs, def_pflags, exts, locals, places, exprs, expr_a1, expr_a2, expr_a3, expr_psid, blocks, stmts, arena, offs)
     let _pe = emit_push(parts, "}\n\n")
 
