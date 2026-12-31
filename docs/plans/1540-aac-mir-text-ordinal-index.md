@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1540
-status: executing
+status: execution_done
 plan_revision: 2
 feature_name: aac-mir-text-ordinal-index
 author: [Codex]
@@ -12,7 +12,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-ac/aac-mir-lowering, auto-ac/aac-service-boundary]
-current_step: 3
+current_step: 4
 total_steps: 6
 ---
 
@@ -100,7 +100,7 @@ cargo t ace-aac-gen1 ace-aac-frontend ace-aac-bridge --out "$P/frozen"
 - [✅] T-01 work · 接 1490 和 1520 T-03 结论。重建旧路及当前生成器，核 base_abc 文本行、预算和计数，登记门槛、原始命令和身份，V-01、AC-01。
 - [✅] T-02 work · 接 T-01。先建真实正反例及小型差分核验，冻结关闭路径与计费行为，V-01/02、AC-01/02。
 - [✅] T-03 work · 接 T-02。仅在 aac/mir/base_abc.at 实施有界索引和退回原路，核实双路径、消费者及恢复，V-01～03、AC-01/02。
-- [ ] T-04 work · 接 T-03 和可复建的独占计量。执行 V-04，完整对照后给出保留或否决，AC-03。
+- [✅] T-04 work · 接 T-03 和可复建的独占计量。执行 V-04，完整对照后给出保留或否决，AC-03。
 - [ ] T-05 review · 接 T-04。独立复核 V-01～05，审查 Spec 影响并记录判定，AC-04。
 - [ ] T-06 merge · 接复审通过。复核冻结并集及真实调用、合回 master、更新报告与路线、归档、守卫清理并登记回归，AC-05。
 
@@ -158,6 +158,37 @@ cargo t ace-aac-gen1 ace-aac-frontend ace-aac-bridge --out "$P/frozen"
 
 `stage: new` · `PLAN-1540` · `plan_revision: 2` · `outcome: pass` · `next: work`（T-04）。1520 r3 已合入主线并归档（`master@2e2f6e0afd`），解除本案 §10 对 1520 共用计量工具的阻塞。按用户 2026-12-31 `/goal` 授权与 20 核 Spark 绑核裁定，本案专树变基引入 1520 共用观察器与统计模块，在 `cpu15-18` 以显式 `--pinned-cores` 模式执行完整 V-04（M/D/Boot/B）正式计量，不放宽任何门槛与反控。
 
+### 2026-12-31 · T-04 完整绑核计量、定量否决与原路恢复
+
+`stage: work` · PLAN-1540 r2 · `execution_done` · 候选提交 `e85ecca370`（测量）→ 否决复原提交 `8de66b3de4`（`plan-1540-dev`）。
+
+1. **受控计量与留痕。** 专树变基至 `master@41a8c37785`（`aac/`、`stdlib/`、`Cargo.lock` 零差异，T-01～03 `controls.json` 摘要 `32bf1c7a7b096372...` 复验全通）。新增 `scripts/aac_mir_text_measure.py` 与 `scripts/test_aac_mir_text_measure.py`（3/3，0.000s），接入 `scripts/aac_mir_text_index.py --suite measure`，固定 `taskset -c 15-18`（4 颗 Cortex-X925 `performance` 核）与显式 `--pinned-cores` 模式。全部历史试跑原样保留：
+   - `$S/t04/m01`：首跑主进程直接执行桥接导致 Python GIL 阻塞观察线程（`max_gap_ms` 3.1–5.1s > 2s），3 对被窗口规则正确排除；改为独立子进程执行每臂（`a04491eaeb`）后全部采样间隙回落至 517–626ms。
+   - `$S/t04/m02`（freeze `40b246eef4337925...`，`a04491eaeb`）：`M_AA` 10/10 与 `M_AB` 10/10 全部零排除验收；后续 `D_AA-01` 因断言拒绝退出码 `rc==2`（实为 `rc==1`）停止，已修正（`a0c65b5311`）并保留原目录。
+   - `$S/t04/d01`：因 `D` 拒绝期望为 4 元组停止，修正解包并补单测（`f1cef76ab2`），保留原目录。
+   - `$S/t04/d02`（freeze `4569edf1b1323798...`，`f1cef76ab2`）：`D_AA` 10/10 与 `D_AB` 10/10 全部零排除验收；后续 `Boot_AB-01` 实测宽退出 `0x4bdbfe1c`（低 8 位 28，与当前仓 `expected_boot_exit` `1272708636` 完全一致，原脚本硬编码了旧基线 `0x42f0ca5d`），改为动态读取（`e85ecca370`）并保留原目录。
+   - `$S/t04/b01`（freeze `9e6b4f9f7a49d876...`，seal `ec2705991873825d...`，`e85ecca370`）：`Boot_AB` 1/1 与 `B_AB` 6/6 全部零排除验收并封存。三组（`m02`+`d02`+`b01`）共享完全一致的 `boot_id`、`cpu`、`controls_sha256`、`tools` 与 `closures`，合集 **47/47 有效配对、0 排除**，`verify` 正例通过且跨模式 `strict` 与篡改 `seal` 负控均拒绝。外部负载（`external_obs` 与 `peak_ext`）全程如实记录于各 `event.json`。
+
+2. **实测汇总（A = 原版 `old`，B = 候选 `eon`，`pinned-cores` `cpu15-18`）。**
+
+| 组/指标 | 配对 | A P50 | B P50 | dP50 | 噪声底 | A P90 | B P90 | 进程树峰 RSS (A / B) |
+|---|---:|---:|---:|---:|---:|---:|---:|---|
+| `M_AA/aac` | 10 | 72.572 s | 73.345 s | +1.064% | 2.156% | 74.413 s | 75.348 s | 164,336 / 164,320 KiB (-0.01%) |
+| `M_AA/e2e` | 10 | 89.390 s | 90.072 s | +0.763% | 1.773% | 91.098 s | 92.131 s | 164,336 / 164,320 KiB (-0.01%) |
+| `M_AB/aac`（主指标） | 10 | 71.249 s | 69.256 s | **-2.798%** | 3.011% | 72.809 s | 71.050 s | 164,326 / 164,426 KiB (+0.06%) |
+| `M_AB/e2e` | 10 | 87.608 s | 85.507 s | **-2.399%** | 3.307% | 89.234 s | 88.301 s | 164,326 / 164,426 KiB (+0.06%) |
+| `D_AA`（10 例） | 10 | 0.274–0.347 s | 0.272–0.341 s | -2.83%..+1.17% | 1.76–2.83% | 0.281–0.359 s | 0.286–0.351 s | 36.3–53.3 MiB / 34.3–50.8 MiB |
+| `D_AB`（10 例） | 10 | 0.273–0.346 s | 0.275–0.339 s | -2.86%..+2.00% | 1.35–3.86% | 0.281–0.373 s | 0.278–0.355 s | 35.8–56.0 MiB / 37.6–60.7 MiB |
+| `Boot_AB/cold` | 1 | 271.895 s | 269.703 s | -0.806% | 0.806% | 271.895 s | 269.703 s | 228,260 / 229,332 KiB (+0.47%) |
+| `B_AB/cold` | 6 | 368.012 s | 362.476 s | **-1.504%** | 1.831% | 380.353 s | 368.425 s | 255,328 / 255,498 KiB (+0.07%) |
+| `B_AB/cold_plus_1` | 6 | 370.729 s | 365.140 s | -1.508% | 1.903% | 383.009 s | 371.175 s | 255,328 / 255,498 KiB (+0.07%) |
+| `B_AB/cold_plus_4` | 6 | 378.688 s | 373.079 s | -1.481% | 1.877% | 391.157 s | 379.626 s | 255,328 / 255,498 KiB (+0.07%) |
+| `B_AB/warm_1..4` | 6 | 2.595–2.633 s | 2.565–2.602 s | -2.41%..-0.60% | 0.98–3.52% | 3.263–3.292 s | 2.667–2.776 s | 56.7–59.0 MiB / 46.7–55.9 MiB |
+
+3. **机械判决（AC-03）与原路恢复。** 候选在生成器上确已命中 1675/1675、将查表比较由 1,492,395 降至 19,789 且内存仅增 +0.06%、B 冷建未回退（-1.504%），但 `M_AB/aac` 实际净降幅仅 **2.798%**（约 1.99s，用户 CPU 降 2.10% 约 1.19s），远低于预登记 **≥10.0%** 主门槛且未超过合并噪声底（3.011%）；`M_AB/e2e` 降 2.399% 亦未超噪声底（3.307%）。`evaluate_decision` 机械裁定 **`retain: false`（定量否决）**。依 §5 第 5 条：
+   - 已彻底移除 `aac/mir/base_abc.at` 候选代码，逐字节恢复为原版 `70500bb85ed70acd8197182104f78ef597668428e059ace56886939c280bf8d1`（`git diff master -- aac/` 为空）。
+   - 复跑原路 19/19 源码对照（含 `fuel --steps 34801`）、`aac_text_index_limits.py` 原函数提取、`aac_mir_text_index.py --suite controls`（13/13，0.663s）、`aac_mir_text_measure.py combine`（47/47 复算 `retain: false`）、全部 4 组 Python 单测（8/8 0.011s、7/7 0.001s、3/3 0.010s、3/3 0.000s，全部 ≤0.01s）与 `aace-module-dependencies.py --check --check-m8-isolation`（0 违规）。保留离线对照与计量工具入仓供后续中端实验复用。
+
 ## 10. 待澄清事项
 
-- 1520 已于 2026-12-31 归档并交付共用绑核计量工具，原阻塞解除；T-04 按实测 M/D/B 数据客观判定保留或否决（无收益则移除 `aac/mir/base_abc.at` 候选并重放原路）。
+- 无。T-04 已完成完整定量否决与原路恢复，可进入 T-05 独立终审。
