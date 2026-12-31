@@ -705,6 +705,7 @@ fn observe(source_trace List<Str>, pg List<int>, src List<List<int>>, ast List<L
 // constructs requiring expansion must still be checked after reparsing.
 // This pass never publishes a document, globals transcript or executable.
 fn observe_bound(source_trace List<Str>, pg List<int>, src List<List<int>>, ast List<List<int>>, bases List<List<int>>, roots List<List<int>>, modules List<List<int>>, links List<List<int>>, package_source bool, ct_deadline i64, fuel List<int>, deadline i64, pre_mode int, rejected List<int>, origins List<List<int>>) Str {
+    let before_rewrite = pre_mode > 0
     var declarations = paged_new()
     var uses = paged_new()
     var mappings = paged_new()
