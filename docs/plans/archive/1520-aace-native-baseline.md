@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1520
-status: reviewed
+status: archived
 feature_name: aace-native-baseline
 author: [Codex]
 created_at: 2026-12-28
@@ -12,7 +12,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-ac/aac-service-boundary]
-current_step: 5
+current_step: 6
 total_steps: 6
 ---
 
@@ -20,7 +20,7 @@ total_steps: 6
 
 ## 0. 变更摘要
 
-**r3 已获确认，Spark 执行中。** 把计量入口从 Rust 种子制备移到显式 AAC 编译用户工程和下一代。为中端筛选最多一条规则，同时给共享后端提供逐阶段基线。本案不做优化。保留 900 s 基线和三次超时，单列 3600 s 后代制备；r3 按用户裁定增加显式绑核（`--pinned-cores`）模式，在 20 核 / 121 GiB 的 Spark 独立性能核（`cpu15-18`）直接完成完整 A/A 计量，同时如实记录外部负载观测值。
+**r3 已交付归档。** 把计量入口从 Rust 种子制备移到显式 AAC 编译用户工程和下一代，冻结 Spark 真实路径 D/Boot/B 基线与噪声下限，向 1491 交零条规则。本案不做优化。保留 900 s 基线和三次超时，单列 3600 s 独立三代制备与 `D-1520-01` 文本缺口。
 
 ## 1. 目标
 
@@ -104,7 +104,7 @@ V-02 r2 功能核验已完成。用 `python3 -B scripts/aace_native_cycle.py --p
 - [✅] T-03 work · 接 T-02。对照 AAC 降级与 Bridge 真实生产记录，补计数、反例及候选处置，V-03，AC-02。
 - [✅] T-04 work · 接 T-03。跑 §6 并复核 V-04，形成 `docs/guides/aace-native-cycle.md`（拟新增），AC-01～03。
 - [✅] T-05 review · 接 T-04。独立核验，写 `docs/reviews/plan-1520.md`，AC-04。
-- [ ] T-06 merge · 接独立通过。执行 AC-05，合回、更新专项与报告、归档，核 `covered_commit` 和十倍数回归，按守卫清理。
+- [✅] T-06 merge · 接独立通过。执行 AC-05，合回、更新专项与报告、归档，核 `covered_commit` 和十倍数回归，按守卫清理。
 
 ## 9. 复审记录
 
@@ -254,7 +254,7 @@ V-02 r2 功能核验已完成。用 `python3 -B scripts/aace_native_cycle.py --p
 
 ### 2026-12-29 · 无追踪 Boot-2 终态及待决条件
 
-`stage: work` · PLAN-1520 r1 · `outcome: needs_replan`（V-02 后代制备条件）· `status: reviewed`。仍在 T-02 / AC-01，当前完成 1/6。专树 `plan-1520-dev@e8aa0b1cc01ca91ba6bcc52d3c491e249baf7525`，基面及两个只读依赖同启动记录。等待确认期间未改预算，未签发后代或正式基线收据。
+`stage: work` · PLAN-1520 r1 · `outcome: needs_replan`（V-02 后代制备条件）· `status: archived`。仍在 T-02 / AC-01，当前完成 1/6。专树 `plan-1520-dev@e8aa0b1cc01ca91ba6bcc52d3c491e249baf7525`，基面及两个只读依赖同启动记录。等待确认期间未改预算，未签发后代或正式基线收据。
 
 - 用独立运行库那一轮的 Compiler-1，在 `81911fe093` 启动 `nice -n 19 taskset -c 15-19 python3 -B scripts/aace_native_cycle.py --suite generation --number 2 --kind boot --root "$P/dev-runtime/generations" --parent-sha256 69d94e31b7734b9c226f762ebae527f112b27180d57a03c0bb31b68001a3fd8b`。不带 strace，与 Compiler-2 使用相同父件。外部摘要与首代发布 stdout、experiment.json 一致。Gen-next 使用 linux-arm64、--no-cache，运行预算与步数不变。
 - 11:16:06～11:31:12。gen-next 报 `gen-next.compile: compiler exited Timeout { after: 900.15173533s }`，整命令 906.189 s，退出 1。与 P/verified/boot-1 的 92 份项目源码共 3842322 B 逐字节一致。PID 3926252 结束前最后观察 rchar=4003372、wchar=0，结束后无残留进程。仅有 s-project，无编译报告、ABC、ELF、新收据或 pin。无追踪不据此宣称观察到后端调用次数。期间另有仅针对 SDK 重放的脚本提交，终态据子进程原始错误、退出码和目录核实，不以 Python 回溯行号判定。
@@ -422,7 +422,7 @@ SDK 成功行 AAC 的相同口径上界 1035675 µs。arity 与 missing 止于 A
 
 ### 2026-12-31 · T-04 完成 · r3 绑核正式 A/A（aa02）与交接复审
 
-`stage: work` · `PLAN-1520` · `plan_revision: 3` · `outcome: pass` · `status: reviewed` · `next: review`（T-05）。专树 `~/autostack/.wt/lang-1520/auto-lang`，分支 `plan-1520-dev`，基面 `0a8f6886351e2247674a61d8e59348957aa14a27`，计量冻结提交 `0b9cc3f8da1239f783df144cfa283d4bad9db6f6`，指南文档提交 `eb24cf848b2523ac370305105f2f18f661a575ad`（纯文档后继）。同组只读依赖保持 `auto-parser@58dfaa8437e86ce0dab69cc2ab81883684975d03`、`auto-down@ec81459e1beb996235032d3f077124276cb858ab`。
+`stage: work` · `PLAN-1520` · `plan_revision: 3` · `outcome: pass` · `status: archived` · `next: review`（T-05）。专树 `~/autostack/.wt/lang-1520/auto-lang`，分支 `plan-1520-dev`，基面 `0a8f6886351e2247674a61d8e59348957aa14a27`，计量冻结提交 `0b9cc3f8da1239f783df144cfa283d4bad9db6f6`，指南文档提交 `eb24cf848b2523ac370305105f2f18f661a575ad`（纯文档后继）。同组只读依赖保持 `auto-parser@58dfaa8437e86ce0dab69cc2ab81883684975d03`、`auto-down@ec81459e1beb996235032d3f077124276cb858ab`。
 
 - **r3 绑核模式落地。** `0b9cc3f8da` 在 `scripts/aace_aa_window.py`、`scripts/aace_aa.py` 增加显式 `--pinned-cores` 模式（`occupancy_mode: "pinned-cores"`），保留 `strict` 默认模式及跨模式拒绝。离线单测 `test_aace_aa.py` 5/5（新增 `test_pinned_cores_pair_rejects_cross_mode` 0.000023 s，总 0.08 s）、`test_aace_aa_window.py` 6/6（新增 `test_pinned_cores_mode_records_external_and_blocks_cross_mode` 0.000054 s，总 0.06 s）、`test_aace_aa_projects.py` 4/4（0.13 s）、`test_aace_aa_stats.py` 5/5（0.02 s）全部通过。
 - **完整 `aa02` 计量与 `--seal` 核验。** 复用 `P/t04/tools` 同源工具与 `bound/control.json`（SHA-256 `776b6a20…`）。`taskset -c 15-18 python3 -B scripts/aace_aa.py freeze --pinned-cores --root "$P/t04/aa02"` 冻结 `PIN=b96ef3b51c65ea43de871a236b5892f8eeba0e7d0c89be5c83724ccace159379`；以 `strict` 模式运行 `aa02` 立即触发 `different preflight identity` 拒绝。08:14:12～09:39:07（整命令 5097.62 s，退出 0）完成全部 17 对（D 10 对、Boot 1 对、B 6 对，均第 1 次尝试即通过，排除 0 对），输出 `SEAL=d1e3afef43f9e0c2ba1aa7c86518e3354b03f92836f39fae21ea2c3978a2616d`。在 `0b9cc3f8da` 执行 `verify --pinned-cores --pin "$PIN" --seal "$SEAL"` 14.49 s 通过，`aa02.verified.json` SHA-256 `e98e31c1e0fa5dd338e059e27a799f440be172ec738daba48016260d411358bd`。以 `strict` 调 `verify`、传全零 `seal` 及 6 项实记录内存反控（跨模式、错前链、互换臂、伪造采样间隙、缺外部观测、删慢对）均准确拒绝。
@@ -454,7 +454,20 @@ SDK 成功行 AAC 的相同口径上界 1035675 µs。arity 与 missing 止于 A
 
 ### 2026-12-31 · T-05 独立终审通过
 
-`stage: review` · `PLAN-1520` · `plan_revision: 3` · `review_scope: final` · `outcome: pass` · `status: reviewed` · `next: merge`（T-06）。独立复审报告见 [plan-1520.md](../reviews/plan-1520.md)（专树纯文档提交 `2e009aeed608d35374061db53ba903f9f3429a64`），冻结基线 `base=0a8f688635`、`impl_commit=0b9cc3f8da1239f783df144cfa283d4bad9db6f6`、`reviewed_commit=eb24cf848b2523ac370305105f2f18f661a575ad`，同组只读依赖 `auto-parser@58dfaa8437`、`auto-down@ec81459e1b`。已在 `$P/review` 独立重建 V-01（`replay` 8.896 s、`recovery` 3.199 s）与 V-02（`prepare` 0.332 s + 11 项子进程负控、`aace_preparation_check` 1.639 s、`baseline` 2.159 s，产物逐字节一致），复核 V-03 热点清点（`c897cb1ef32f…`，同块同视图重复 0，交 1491 零条规则）与阶段上界，并独立遍历 `aa02` 全部 17 对 / 34 臂盘上收据（`check_arm` 11.667 s）、重算 18 项指标（0 偏差，0 排除，9,904 次采样与 4,775 条外部观测完整保留）及通过 10 项身份/统计负控。9 份 Python 单测 64/64（最慢 0.054 s）与 Rust `gen-next` 单测 11/12（1 原条件忽略，新增最慢 3.311 s）均满足 ≤10 s 与零隐式构建纪律；依赖与 M8 隔离检查 2.782 s 零违规。确认无公开规范变更（`supersedes_spec_components: []`、`new_spec_components: []`、`touched_goals: []`），`D-1520-01` 维持开放。移交 T-06 执行变基（解 `gen-next.rs` 与 1526 冲突）、冻结影响组并集 `cargo t ace-aac-gen1 ace-aac-bridge ace-aac-frontend ace-facade`、周期全量回归到期核对、路线/报告更新及归档清理。
+`stage: review` · `PLAN-1520` · `plan_revision: 3` · `review_scope: final` · `outcome: pass` · `status: archived` · `next: merge`（T-06）。独立复审报告见 [plan-1520.md](../reviews/plan-1520.md)（专树纯文档提交 `2e009aeed608d35374061db53ba903f9f3429a64`），冻结基线 `base=0a8f688635`、`impl_commit=0b9cc3f8da1239f783df144cfa283d4bad9db6f6`、`reviewed_commit=eb24cf848b2523ac370305105f2f18f661a575ad`，同组只读依赖 `auto-parser@58dfaa8437`、`auto-down@ec81459e1b`。已在 `$P/review` 独立重建 V-01（`replay` 8.896 s、`recovery` 3.199 s）与 V-02（`prepare` 0.332 s + 11 项子进程负控、`aace_preparation_check` 1.639 s、`baseline` 2.159 s，产物逐字节一致），复核 V-03 热点清点（`c897cb1ef32f…`，同块同视图重复 0，交 1491 零条规则）与阶段上界，并独立遍历 `aa02` 全部 17 对 / 34 臂盘上收据（`check_arm` 11.667 s）、重算 18 项指标（0 偏差，0 排除，9,904 次采样与 4,775 条外部观测完整保留）及通过 10 项身份/统计负控。9 份 Python 单测 64/64（最慢 0.054 s）与 Rust `gen-next` 单测 11/12（1 原条件忽略，新增最慢 3.311 s）均满足 ≤10 s 与零隐式构建纪律；依赖与 M8 隔离检查 2.782 s 零违规。确认无公开规范变更（`supersedes_spec_components: []`、`new_spec_components: []`、`touched_goals: []`），`D-1520-01` 维持开放。移交 T-06 执行变基（解 `gen-next.rs` 与 1526 冲突）、冻结影响组并集 `cargo t ace-aac-gen1 ace-aac-bridge ace-aac-frontend ace-facade`、周期全量回归到期核对、路线/报告更新及归档清理。
+
+### 2026-12-31 · T-06 交付合入、报告与归档对账
+
+`stage: merge` · `PLAN-1520` · `plan_revision: 3` · `outcome: pass` · `status: archived`。
+
+- **变基与快进落地（`landed`）：** 专树 `plan-1520-dev`（原 T-05 终审头 `2e009aeed6`，实现冻结 `0b9cc3f8da`，文档头 `eb24cf848b`）变基至 `master@e665cbe74c` 得 `39061d2155`（解 `tests/aac-gen1/src/bin/gen-next.rs` 与 1526 `--recovery-seed` 并存冲突并增互斥校验，`range-diff` 等价）；随后仅顺过纯文档提交 `bf110fcb6d`（1533/1535 计划簿记）变基至 `8f984d6805`（相对 `39061d2155` 代码零差异），以 `git merge --ff-only` 落地 `master@8f984d6805`。变基前后 `.wt/lang-1520` 符号链接检查均为 0。
+- **合并门禁与冻结影响组并集（`39061d2155`）：** 等待 `.wt/lang-1533` 约 180 s 后见其持续多轮单线程矩阵回放（无固定组锁），按 20 核用户裁定在独立核 `cpu15-18`（随后不限 4 核补跑前置制备及前端全组）执行全部合并检查，保留全部首败与制备阶段用时：
+  - `m8-aace-cli` + `gen-next` + `aace-prepare-aa2r` + `aace-mir-census` 构建与 `gen-next` 单测（50.25 s 含编译，测试执行 3.40 s）：**12/13 通过**（1 原条件忽略，含 1526 恢复负控与 1520 全部 5 项实验用例）；`aace-module-dependencies.py --check --check-m8-isolation` **通过**（2.81 s，lock `4b2c13cc23f5`，40/40 边、0 违规）；9 套本案 Python 单测 **64/64 通过**（单项 <0.07 s）；`--suite baseline` 对变基后新 `Cargo.lock` 正确触发漂移拒绝。
+  - 四组联备（152.89 s）在 `ace-facade` 的 `collections-runtime` 处因 `toolchains.json` 要求 Windows `ace_collections_runtime.lib` 返回 exit 2（保留原记录，不充 pass）；以 Linux `libace_collections_runtime.a` 直接回放已归档 `archive-3.tar.zst`（19.09 s / 12.738 s）：**136/142 通过**、5 跳过、6 失败均为宿主机 Win32/node/python 缺项，0 回归。
+  - 显式制备 `prepare-gen1`（Spark compile-only，152.31 s）与全部 8 份 `m4-generated-replay` 回放包（68.20 + 25.35 + 28.67 s）后执行 `cargo t`：`ace-aac-bridge` **13/13 通过**、`ace-aac-frontend` **167/167 通过**（3 原条件未选，两组合计 47.05 s 驱动 / 47.39 s 墙钟，全部 100% 绿）；`ace-aac-gen1` **84/88 通过**（13 原条件跳过，10.77 s），仅 4 项 `m7_c1_three_gen_certification` 按 fail-closed 要求独立 `$P/m7-c1` M7 三代目录（不借用外案目录，原样登记）。
+- **规范、报告、路线与归档（`canonical_verified` / `archived`）：** 无公开规范增量（`supersedes_spec_components: []`、`new_spec_components: []`、`touched_goals: []`），未写 `specs.json`。已落盘 [交付报告](../../reports/plan-1520.md)、更新 [专项路线 §2/§4](../../design/strategy/v06-ace-performance-roadmap.md) 及指南归档链接，将本计划 `git mv` 归档至 `docs/plans/archive/1520-aace-native-baseline.md`。
+- **整十批量回归到期核对：** `docs/plans/.last-batch-regression.json` 当前 `covered_commit=d8acc90657`（1490 批次已覆）。本案（1520）交付触发整十 `cargo t all` 到期条件；因主检出存在用户明确保留的未提交本地修改（`crates/auto-ape/*` 与 `time_shims.rs`，无 stash 授权），本案整十 `cargo t all` 维持 `NOT_RUN` 待主检出满足干净条件后由批量回归负责人单实例补跑，不得用本案定向组抵扣，亦不推进 `covered_commit`。
+- **守卫清理（`cleaned`）：** 核查 `.wt/lang-1520/{auto-lang,auto-parser,auto-down}` 零符号链接、全部提交已入 `master` 后移除工作树、分支 `plan-1520-dev`、空组目录 `.wt/lang-1520` 及暂存材料 `~/autostack/plan-artifacts/plan-1520`，并刷新 `.retention/policy.json`。
 
 ## 10. 待澄清事项
 

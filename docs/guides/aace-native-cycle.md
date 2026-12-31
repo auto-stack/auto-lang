@@ -1,6 +1,6 @@
 # PLAN-1520 在 Spark 重建实验编译器和 SDK
 
-本文覆盖 [1520](../plans/1520-aace-native-baseline.md) 的 V-01～V-04 制备、诊断、独立三代核对与正式 A/A 重建流程。保留产品默认 RACE，隔离所有实验件。不得把此目录交给普通认证、Windows 签收或 SDK 发布流程。
+本文覆盖 [1520](../plans/archive/1520-aace-native-baseline.md) 的 V-01～V-04 制备、诊断、独立三代核对与正式 A/A 重建流程。保留产品默认 RACE，隔离所有实验件。不得把此目录交给普通认证、Windows 签收或 SDK 发布流程。
 
 ## 1. 工具和输入
 
