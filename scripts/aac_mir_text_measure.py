@@ -652,12 +652,23 @@ def replay(root, pin, full, occupancy_mode="strict"):
                 excluded=excluded, rows=rows)
 
 
+def launch_arm(directory, group, arm, freeze_path):
+    """Run one arm in a separate child process so the parent's 500ms Observer has zero GIL contention."""
+    cmd = [
+        sys.executable, "-B", str(Path(__file__).resolve()),
+        "arm", "--root", str(directory), "--group", group, "--arm", arm,
+        "--freeze", str(freeze_path),
+    ]
+    proc = subprocess.run(cmd, cwd=str(REPO), env=dict(os.environ))
+    require(proc.returncode == 0, f"arm child failed rc={proc.returncode}")
+    return read_json(directory / "arm.json")
+
+
 def campaign(root, pin, occupancy_mode="strict"):
     raw = (root / "freeze.json").read_bytes()
     require(digest(raw) == pin, "freeze pin mismatch")
     frozen = json.loads(raw)
     require(not (root / "complete.json").exists(), "campaign already closed")
-    pt = paths()
     with PlanWindow(root, mode=occupancy_mode) as window:
         state = replay(root, pin, False, occupancy_mode=occupancy_mode)
         previous, serial, attempt = state["head"], state["serial"], state["attempt"]
@@ -674,7 +685,7 @@ def campaign(root, pin, occupancy_mode="strict"):
                 window.start_pair()
                 try:
                     for arm in order(pair):
-                        row = run_arm(directory / arm, group, arm, pt, frozen)
+                        row = launch_arm(directory / arm, group, arm, root / "freeze.json")
                         arms[arm] = sha(directory / arm / "arm.json")
                         note(key, arm, round((row["end"] - row["start"]) / 1e9, 3))
                 except BaseException as exc:
@@ -689,6 +700,7 @@ def campaign(root, pin, occupancy_mode="strict"):
                 note("accepted" if clean else "excluded", key, previous,
                      dict(peak_proc=round(report["peak_process_cores"], 3),
                           peak_ext=round(report["peak_external_cores"], 3),
+                          max_gap_ms=round(report["max_gap_ns"] / 1e6, 1),
                           external_obs=len(report.get("external_observations", []))))
                 require(identity(occupancy_mode) == frozen, "identity changed during trial")
                 if clean:
@@ -704,13 +716,22 @@ def campaign(root, pin, occupancy_mode="strict"):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("phase", choices=("freeze", "run", "verify"))
+    parser.add_argument("phase", choices=("freeze", "run", "verify", "arm"))
     parser.add_argument("--root", type=Path, required=True)
     parser.add_argument("--pin")
     parser.add_argument("--seal")
+    parser.add_argument("--group")
+    parser.add_argument("--arm", choices=("A", "B"))
+    parser.add_argument("--freeze", type=Path)
     parser.add_argument("--pinned-cores", action="store_true")
     args = parser.parse_args(argv)
     root = local(args.root, plan_root() / "t04")
+    if args.phase == "arm":
+        require(bool(args.group) and bool(args.arm) and bool(args.freeze) and not args.pinned_cores,
+                "bad arm arguments")
+        frozen = read_json(args.freeze)
+        run_arm(root, args.group, args.arm, paths(), frozen)
+        return
     require((args.phase in ("run", "verify")) == bool(args.pin)
             and (args.phase == "verify") == bool(args.seal), "missing pin or seal")
     mode = "pinned-cores" if args.pinned_cores else "strict"
