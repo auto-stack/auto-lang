@@ -393,3 +393,37 @@ fn main() int { return run<int>(1) }
 fn run<T>(x T) int { let s = "x".clone(); let n = foo(s); return n + s.len() }
 fn main() int { return run<int>(1) }
 """, "mir.use-after-move")
+
+    # F-07a: take(a.mut) writeback through generic caller (void and non-void).
+    yield Case("f07a-generic-take-mut-void", """type P { n int }
+fn take(mut p P) { p.n = 42 }
+fn run<T>(mut x T) int { take(x.mut); return x.n }
+fn main() int { var p = P(0); let r = run<P>(p.mut); return p.n }
+""", 42)
+    yield Case("f07a-generic-take-mut-nonvoid", """type P { n int }
+fn take(mut p P) int { p.n = 21; return p.n }
+fn run<T>(mut x T) int { let r = take(x.mut); return r + x.n }
+fn main() int { var p = P(0); return run<P>(p.mut) }
+""", 42)
+
+    # F-07b: unrewritten generic mut record parameter (loop in non-void / returning T) rejected cleanly.
+    yield Case("f07b-generic-mut-loop-nonvoid", """type P { n int }
+fn bump<T>(mut x T) int { var i = 0; for i < 2 { x.n = x.n + 1; i = i + 1 }; return x.n }
+fn main() int { var p = P(40); let r = bump<P>(p.mut); return p.n }
+""", "mir.type")
+    yield Case("f07b-generic-mut-ret-rec", """type P { n int }
+fn bump<T>(mut x T) T { x.n = x.n + 1; return x }
+fn main() int { var p = P(41); let q = bump<P>(p.mut); return p.n }
+""", "mir.type")
+
+    # F-11a: generic variant (enum) implicit move rejected cleanly.
+    yield Case("f11a-generic-enum-ctor-uam", """enum E { A int; B }
+type Box { v E }
+fn run<T>(x T) int { let e = E.A(21); let b = Box(e); is e { E.A(n) -> return n; E.B -> return 0 } }
+fn main() int { return run<int>(1) }
+""", "mir.use-after-move")
+    yield Case("f11a-generic-enum-reinit-ok", """enum E { A int; B }
+type Box { v E }
+fn run<T>(x T) int { var e = E.A(1); let b = Box(e); e = E.A(42); is e { E.A(n) -> return n; E.B -> return 0 } }
+fn main() int { return run<int>(1) }
+""", 42)

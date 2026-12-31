@@ -103,7 +103,7 @@ def execution(args, case, project, cache, out):
         path = scratch / "s.abc"
         elf = out / "app.elf"
         if isinstance(case.expected, str):
-            stage = "resolve" if case.expected == "source.instances-bound" else "verify"
+            stage = "resolve" if case.expected == "source.instances-bound" else ("semantic" if case.expected == "mir.type" else "verify")
             diagnostic, = r["diagnostics"]
             require(rc == 1 and not r["ok"] and r["verdict"] == "diagnostics" and
                     r["aace_invocations"] == 1 and diagnostic["stage"] == stage and
@@ -227,7 +227,7 @@ def main():
         suites = dict(variants=cases)
     elif args.combined:
         cases = list(combined())
-        require(len(cases) == len({c.name for c in cases}) == 38, "combined matrix changed")
+        require(len(cases) == len({c.name for c in cases}) == 44, "combined matrix changed")
         suites = dict(combined=cases)
     else:
         suites = dict(clean=list(edits()), modes=list(modes()), boundaries=list(boundaries()),
