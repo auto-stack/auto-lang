@@ -5,7 +5,7 @@ feature_name: aace-native-baseline
 author: [Codex]
 created_at: 2026-12-28
 updated_at: 2026-12-31
-plan_revision: 2
+plan_revision: 3
 priority: P0
 depends_on: [PLAN-1483, PLAN-1490]
 supersedes_spec_components: []
@@ -20,7 +20,7 @@ total_steps: 6
 
 ## 0. 变更摘要
 
-**r2 已获确认，Spark 执行中。** 把计量入口从 Rust 种子制备移到显式 AAC 编译用户工程和下一代。为中端筛选最多一条规则，同时给共享后端提供逐阶段基线。本案不做优化。保留 900 s 基线和三次超时，单列 3600 s 后代制备。
+**r3 已获确认，Spark 执行中。** 把计量入口从 Rust 种子制备移到显式 AAC 编译用户工程和下一代。为中端筛选最多一条规则，同时给共享后端提供逐阶段基线。本案不做优化。保留 900 s 基线和三次超时，单列 3600 s 后代制备；r3 按用户裁定增加显式绑核（`--pinned-cores`）模式，在 20 核 / 121 GiB 的 Spark 独立性能核（`cpu15-18`）直接完成完整 A/A 计量，同时如实记录外部负载观测值。
 
 ## 1. 目标
 
@@ -54,6 +54,10 @@ total_steps: 6
 ### r2 · V-02 独立制备
 
 沿用 [Design 85 §4](../design/85-aace-native-optimization.md#generations)，参考 [1525](archive/1525-ace-three-gen-preparation-recovery.md) 的 Gen3 制备窗口。在本案新根从 1515 已验种子重新制备。沿用 r1 诊断中单独优化两包的 runtime-dev 配置，保留旧摘要作对照。核实同源成员后用本次新归档的原始摘要准入，差异见 §9。仅显式 `--preparation` → gen-next `--experiment-preparation`、独立目录 `preparation-3600` 和对应收据同时成立时允许接力。首代父编译仍为 900 s，后代父编译 3600 s。原普通入口、Bridge、探针、WU、步数、工程与 RACE 默认不变。保持实验冷建，禁止使用 1525 或上轮后代。每代可同时制备 Compiler 和 Boot，均通过才继续下一代，外部保留各次 stdout。仅三代制备查验，不能当作 900 s 成功、A/A 样本或正式认证。两个实验分支的产物互不代签。
+
+### r3 · V-04 绑核 A/A 窗口
+
+按 2026-12-31 用户裁定（Spark 为 20 核 / 121 GiB 内存，含 10 颗 Cortex-X925 大核，忽略无关后台干扰并直接使用空闲性能核完成计量），为 `scripts/aace_aa.py` 与 `scripts/aace_aa_window.py` 增加显式 `--pinned-cores` 模式（`occupancy_mode: "pinned-cores"`），继续经 `taskset -c 15-18` 绑定 4 颗同构 Cortex-X925 `performance` 核。原默认 `strict` 模式（单进程 ≥0.8 核、外部合计 ≥2 核、竞争作业/租约即整对排除）保持不变且不得与 `pinned-cores` 交叉核验或混拼样本。`pinned-cores` 模式下仍强制 `$P/cycle.lock` 单实例锁、500 ms 全程 `Observer` 采样（如实记录外部进程/作业/CPU 峰值至 `external_observations`，不隐瞒不删除）、采样间隙 ≤2 s 与样本完整性检查，并以同版交错 A/A 实测噪声检验结果可信度。保留 r2 `aa01`（`strict` 下 D 10/10 与 3 对受扰 Boot）、r1 三次 900 s 超时及 r2 3600 s 独立制备证据；在新根 `aa02` 于单一冻结提交上跑完整 D（10 对）、Boot（1 对）与 B（6 对）并完成 `--seal` 核验。
 
 ### 规范增量
 
@@ -412,8 +416,10 @@ SDK 成功行 AAC 的相同口径上界 1035675 µs。arity 与 missing 止于 A
 
 `stage: work` · r2 · T-04 / V-04 / AC-03 · `outcome: blocked`。08:06:17 +08:00 核实原专树 `plan-1520-dev@f993ad1461` 干净、同组依赖与 `aa01/freeze.json` 身份差异为零，`continuation.json` SHA-256 仍为 `33808721653c28e7ab28d111f390c47abae597a766adc6e4a75989fa49edf7e1`。在专树按原锁执行 `taskset -c 15-18 python3 -B "$P/t04/check_long_window.py"`，0.010750710 s 退出 75，首样本见外部并发作业 `qemu-system-aar`（PID 838564）、`cargo`（PID 842163）、`rustc`（PID 845707），预检文件 `P/t04/goal-availability-20261231-080617.json` SHA-256 `70c0df196ef5bb9c91eab176661f391a1ab7d91c45b07202443dbc9dd591e11f`。同期只读观测确认三类外部占用并存：（1）`ToDesk_Session`（PID 757213）持续约 4.52～4.78 核；（2）其他构建/测试作业活跃；（3）另一账户 `soutek` 的 `systemd --user`（PID 2057）下 `ragflow_server.py` 与 `task_executor.py` 仍在约 2 分钟周期内反复重启（08:03:01/03 → 08:05:18/28 更换 PID 839381/840709，启动期冲核超过单进程 0.8 核门槛，与 12-30 01:35 以来连续观测一致）。按既有冻结门槛，9 分钟 Boot 对与 12 分钟 B 对在持续约 2 分钟冲核环境下无法通过，且不得终止无关进程或擅自放宽冻结门槛。未启动正式配对、未新增排除，续跑点保持 `Boot01-004`（D 10/10、Boot 0/1、B 0/6）。另经只读 `git merge-tree` 确认 `plan-1520-dev` 与当前 `master` 仅在 `tests/aac-gen1/src/bin/gen-next.rs` 存在合入冲突（1526 已合入主线），待 T-04 完成后在 T-06 按规范变基并复验；为保全已冻结 `aa01` 身份，暂不动专树。
 
+### 2026-12-31 · r3 绑核 A/A 窗口获批
+
+`stage: new` · `PLAN-1520` · `plan_revision: 3` · `outcome: pass` · `next: work`。用户明确裁定本机具 20 核与充裕内存，忽略无关外部干扰，直接使用空闲性能核执行 T-04 正式 A/A。本修订仅增加显式 `--pinned-cores` 观测模式并在新根 `aa02` 重跑同源完整 D/Boot/B 配对；保留原有 `strict` 模式默认行为、r1/r2 全部已验证据（含 `aa01` 严格模式 D 10/10 及 3 对受扰 Boot、r1 900 s 超时与 r2 3600 s 制备），不放宽编译/执行预算、身份核验或 A/A 噪声统计口径。
+
 ## 10. 待澄清事项
 
-**V-02 后代制备条件已确认。** 若独立制备仍失败，保留准确失败点，继续不依赖该结果的工作，不自动扩大上限。
-
-T-02 已核完整过渡链与独立 SDK，T-03 判定无入围规则。T-04 的 D 组通过复算。Boot 与 B 需要可连续独占的 Spark 窗口，保留原始尝试与冻结提交，独立制备不可替代 900 s 通路。额外文本工程 D-1520-01 的产品修复归 CLI、Bridge 负责人，维持开放。
+**V-02 后代制备条件（r2）与 V-04 绑核 A/A 窗口（r3）均已确认。** 保留 r1 900 s 三次超时与 r2 3600 s 独立制备边界，不将独立制备计作 900 s 通路。额外文本工程 D-1520-01 的产品修复归 CLI、Bridge 负责人，维持开放。
