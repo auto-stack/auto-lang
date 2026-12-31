@@ -1,11 +1,11 @@
 ---
 plan_id: PLAN-1533
-status: reviewed
+status: execution_done
 feature_name: m9-generic-parameter-ownership
 author: [Codex]
 created_at: 2026-12-30
 updated_at: 2026-12-31
-plan_revision: 7
+plan_revision: 8
 priority: P1
 milestone: v0.6-M9
 depends_on: [PLAN-1532]
@@ -13,7 +13,7 @@ supersedes_spec_components: [docs/specs/auto-ac/aac-instantiation-and-cte.md]
 new_spec_components: []
 touched_goals: []
 affects: [auto-ac/aac-instantiation-and-cte, auto-ac/aac-complete-semantics]
-current_step: 6
+current_step: 5
 total_steps: 7
 ---
 
@@ -240,6 +240,12 @@ cargo test --offline --locked -p ace-aac-gen1-conformance --features spark-integ
 - 固定组 `$P/final13-run`：**114/114 通过**（`ace-aac-syntax` 13 / 2.65s、`ace-aac-gen1` 88 / 15.67s、条件排除 13、`ace-aac-bridge` 13 / 1.11s，驱动 19.47s）。AC-01～03 转第七轮独立复审。
 
 **2026-12-31 · stage: review · 第七轮独审 `pass`。** [第七轮独审](../reviews/plan-1533.md#round7) 文档提交 `plan-1533-dev@e430d18ae21258c0a9e5078d1de440bd8d4e7e5b` 核 `ef5196a7fe4d5fb64e0849699a650b2fd25b0b52`（基面 `30d29bbbbf`）：AC-01～03 与 SD-01 全部签核，三组专测（55+44+36，均与 `g2-13-*` 字节一致且 ≤ 7.26s）、固定组 114/114、三代 Gen2=Gen3 零字节差及双 SDK 全量对抗探针均通过，无阻断发现。因与 1535 共用联合候选提交栈，等待 1535 修复 F-10a/b/c 并同版复核后联合合入。
+
+**2026-12-31 · stage: work · T-02～05 同版复核冻结（v17，含 v16 首败）。** `plan-1533-dev@c00dd9e0638985e67c8a422e9ba133b7cc319327`（已变基至 `master@24738e7fe6`，与 `plan-1535-dev` 逐提交一致）。承接 1535 共享修复 `e2f18be1b5`（F-10a/b/c）与步数预算优化 `c00dd9e063`（修复 v16 `0b55762c0a` Gen1 在 `001_nested_mutfn` 的 `trap:Budget` 首败）；1533 专测 `726f0aa737` 将 `replay.py --combined` 扩展至 38 项（新增 2 项泛型双隐式 `Str` 移动与隐式移后调用回归）。
+- 编译器指纹 `896415715e0639a1a2205dba8a837512af760a9be43aa0fc00cdc6edf6b0c2f8`（`trace16` 与 `pair15/debug` 一致）；CLI 单测 4/4、依赖隔离与默认 RACE（`1/0`, `sdk_probed=false`）全通过。
+- Debug SDK（`pair15/sdk`, `a094b85b5f85…`）与 Gen2 SDK（`gen2-15/sdk`, `79eff251d63b…`）三组全通过：`replay`（55 项）5.93s / 5.66s、`--variants`（44 项）6.89s / 6.91s、`--combined`（38 项）3.10s / 2.77s（均 ≤ 10s）。
+- M7 闭包 6/6；Spark 集成 `spark_gen1` 5/5（8.52s）。三代自举 `$P/v17/m7-c1`（大核 `15-19`，2617.87s，收据 SHA-256 `70a1751dcc6d05833faed40a20d75bd0bf00b07bf3af88d896596ce37dc38895`）：三代 CL 各 821 行（752 实跑，646 PASS / 102 named_gap / 4 既有 1084 FAIL / 69 未配对），Gen2=Gen3 编译器 SHA-256 `7841032aed37d1f78f4ebfcd620ba133ae08e4d0a498248646f0135bd4c96336`、Boot SHA-256 `3a8992fe24902a86400cd8772ab2dd6a5cf343590a62a20c0c86073b5b4a3262`（与 1535 跨树字节一致）。
+- 固定组 `$P/final15-run`：**114/114 通过**（`ace-aac-syntax` 13 / 2.66s、`ace-aac-gen1` 88 / 16.04s、条件排除 13、`ace-aac-bridge` 13 / 1.17s，驱动 19.91s）。AC-01～03 转第八轮独立复审。
 
 ## 10. 待澄清事项
 

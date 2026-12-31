@@ -1,11 +1,11 @@
 ---
 plan_id: PLAN-1535
-status: executing
+status: execution_done
 feature_name: m9-borrow-move-consistency
 author: [Codex]
 created_at: 2026-12-30
 updated_at: 2026-12-31
-plan_revision: 8
+plan_revision: 9
 priority: P1
 milestone: v0.6-M9
 depends_on: [PLAN-1532]
@@ -13,7 +13,7 @@ supersedes_spec_components: [docs/specs/auto-ac/aac-complete-semantics.md, docs/
 new_spec_components: []
 touched_goals: []
 affects: [auto-ac/aac-complete-semantics, auto-ac/aac-mir-lowering]
-current_step: 1
+current_step: 5
 total_steps: 7
 ---
 
@@ -283,7 +283,15 @@ r1 获确认后从含 1532 的最新 `master` 建 `~/autostack/.wt/lang-1535/aut
 - M4 生成回放 2+6 组、M7 闭包 6/6（130.70s）、Spark 集成 `spark_gen1` 5/5（8.46s）+ `spec_param_hir` 4/4（1.49s）均通过。三代自举 `$P/v15/m7-c1`（大核 `5-9`，2659.62s，收据 SHA-256 `bdc826123ec6bafbbd893b6b7d05167677232ec140bf7f99e15e5b3a632f25a5`）：三代 CL 各 821 行（752 实跑，646 PASS / 102 named_gap / 4 既有 1084 FAIL / 69 未配对），12 探针、AMP 57+26、1338 8+7+6 均通过；Gen2=Gen3 编译器 SHA-256 `08ce4b044cb55d21df1e1241f90528e3d80b2a16dece7e3bc0f16bcbc268ea48`、Boot SHA-256 `f77c9e918286335d7a5c2b4f8f382323a45a3961711ae0ed265ae3d3ed01a63b`（与 1533 跨树字节一致）。
 - 固定组 `$P/final13-run`：**281/281 通过**（`ace-aac-frontend` 167 / 36.55s、`ace-aac-gen1` 88 / 15.66s、`ace-aac-syntax` 13 / 2.53s、`ace-aac-bridge` 13 / 1.12s，条件排除 16，驱动 55.92s）。AC-01～04 转第七轮独立复审。
 
-**2026-12-31 · stage: review · 第七轮独审 `needs_fix`。** [第七轮独审](../reviews/plan-1535.md#round7) 文档提交 `plan-1535-dev@800c02361e7ed023b24820b6cb05c8783e5c0747` 核 `ef5196a7fe4d5fb64e0849699a650b2fd25b0b52`（基面 `30d29bbbbf`）：原 F-01～F-09 已全部闭合，8 组专测（≤ 5.55s）、B4 full、三代自举与固定组 281/281 全通过；176 项双 SDK 对抗探针新发现三项独立遗漏（**F-10a**：同调用双隐式 `Str` 移动 `foo2(s, s)` 漏检；**F-10b**：`verify_base.at::verify_initialization` 仅对 `OP_MOVE` 置已移动，未覆盖 `CALL`/`RECORD_NEW`/`VARIANT_PACK`/`FIELD_SET`/`LIST_PUSH`/`LIST_SET`/`LIST_INSERT` 后的非 `OP_MOVE` 移后使用；**F-10c**：单参 `take(expr)` 解析为 `take-atom` 绕过 `binding.at::map_call` 与 `bound_group`）。SD-01/SD-02 暂缓签核。追加授权的三轮修复额度已用完，专树与证据原样保留，等待用户确认是否继续修复或调整策略。
+**2026-12-31 · stage: review · 第七轮独审 `needs_fix`。** [第七轮独审](../reviews/plan-1535.md#round7) 文档提交 `plan-1535-dev@800c02361e7ed023b24820b6cb05c8783e5c0747` 核 `ef5196a7fe4d5fb64e0849699a650b2fd25b0b52`（基面 `30d29bbbbf`）：原 F-01～F-09 已全部闭合，8 组专测（≤ 5.55s）、B4 full、三代自举与固定组 281/281 全通过；176 项双 SDK 对抗探针新发现三项独立遗漏（**F-10a**：同调用双隐式 `Str` 移动 `foo2(s, s)` 漏检；**F-10b**：`verify_base.at::verify_initialization` 仅对 `OP_MOVE` 置已移动，未覆盖 `CALL`/`RECORD_NEW`/`VARIANT_PACK`/`FIELD_SET`/`LIST_PUSH`/`LIST_SET`/`LIST_INSERT` 后的非 `OP_MOVE` 移后使用；**F-10c**：单参 `take(expr)` 解析为 `take-atom` 绕过 `binding.at::map_call` 与 `bound_group`）。SD-01/SD-02 暂缓签核。用户再授权最多三轮修复，本轮为再追加授权第 1 轮。
+
+**2026-12-31 · stage: work · T-02～05 冻结（v17，含 v16 首败）。** `plan-1535-dev@c00dd9e0638985e67c8a422e9ba133b7cc319327`（已变基至 `master@24738e7fe6`，与 `plan-1533-dev` 逐提交一致）。共享修复 `e2f18be1b5` 闭合 F-10a（`resources.at::bound_group` 允许两项 `moved_reqs` 同根报 `verify.mut-conflict`）、F-10b（`verify_base.at::verify_initialization` 接入 `apply_instruction_moves` 跟踪 `CALL`/`RECORD_NEW`/`VARIANT_PACK`/`FIELD_SET`/`LIST_PUSH`/`LIST_SET`/`LIST_INSERT`/`CALL_CLOSURE` 隐式移动）与 F-10c（`binding.at` 与 `resources.at` 接通单参 `take-atom`）；1535 专测 `351ca8cbe5` 新增 `tests/m9/product/1535/implicit_moves.py`（39 项日常 + 6 项原生回归与正控）。
+- **v16 首败与修复。** 冻结前 v16（`0b55762c0a`）Debug 10 组全通过，但三代自举 `$P/v16/m7-c1` 中 Gen1 在 `legacy.99_plan231.001_nested_mutfn` 报 `trap:Budget`（645 PASS / 103 named_gap，而 Gen2/Gen3 均为 646/102）。`c00dd9e063` 在 `verify_base.at` 增加标量快路径、按槽位缓存 `slot_moves_cached` 与复用 `param_range`，并在 `binding.at`/`resources.at` 消除热路径多余 `kind_is` 扫描；v17 完整重跑全部门禁通过，无回归。
+- 编译器指纹 `896415715e0639a1a2205dba8a837512af760a9be43aa0fc00cdc6edf6b0c2f8`；`core_hir.at` 523,970 B ≤ 524,288 B；CLI 单测 4/4、依赖隔离与默认 RACE（`1/0`, `sdk_probed=false`）全通过。
+- Debug SDK（`pair15/sdk`, `3903a17c5ab1…`）与 Gen2 SDK（`gen2-15/sdk`, `a0775f2d96a5…`）10 组全通过：`replay` 6.82s / 5.71s、`--native` 2.55s / 2.12s；`regression` 5.63s / 4.19s、`--native` 3.17s / 2.60s；`receivers` 3.89s / 2.97s、`--native` 1.46s / 1.22s；`combined` 6.23s / 4.95s、`--native` 1.40s / 1.14s；`implicit_moves` 2.24s / 2.04s、`--native` 0.34s / 0.35s（均 ≤ 10s）。
+- B4 full（`$P/b4-15`，同字节 `plan-1510/prep/aa2r/aa2r`）通过且校验有效（`valid=true, errors=[]`，报告 SHA-256 `78e693d92d997e6c4188ebcaa9ccd509cddf93ab4c1abb8eb7f2c3199561649e`）。
+- M4 生成回放 2+6 组、M7 闭包 6/6、Spark 集成 `spark_gen1` 5/5（8.07s）+ `spec_param_hir` 4/4（1.39s）均通过。三代自举 `$P/v17/m7-c1`（大核 `5-9`，2625.89s，收据 SHA-256 `8baa14cdc976852eeded9a72c13e21406488ff3c78d53c25a7d045777246ffb8`）：三代 CL 各 821 行（752 实跑，646 PASS / 102 named_gap / 4 既有 1084 FAIL / 69 未配对），12 探针、AMP、1338（142/8/133/1/1）均通过；Gen2=Gen3 编译器 SHA-256 `7841032aed37d1f78f4ebfcd620ba133ae08e4d0a498248646f0135bd4c96336`、Boot SHA-256 `3a8992fe24902a86400cd8772ab2dd6a5cf343590a62a20c0c86073b5b4a3262`（与 1533 跨树字节一致）。
+- 固定组 `$P/final15-run`：**281/281 通过**（`ace-aac-syntax` 13 / 2.68s、`ace-aac-gen1` 88 / 16.22s、`ace-aac-frontend` 167 / 36.52s、`ace-aac-bridge` 13 / 1.17s，条件排除 16，驱动 56.64s）。AC-01～04 转第八轮独立复审。
 
 ## 10. 待澄清事项
 
