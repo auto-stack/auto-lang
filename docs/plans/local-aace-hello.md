@@ -296,5 +296,12 @@ Windows r9 在 4 个原始示例上检查了三路共 12 个程序，含 12 次�
 
 配合 `auto-ui`（`aace-spark-ui@37553000`，仅本地提交未推送，零修改示例与 Cranelift 后端）完成 `examples/ui/` 下剩余全部 5 个交互桌面应用（`038-minesweeper`、`031-paint`、`030-video-player`、`031-image-viewer`、`041-auto-edit`）的 AAV/AAC/AA2R 三路真窗实测与一致性验证（含 `031-paint` 与 `041-auto-edit` 重开持久化，以及 `030` 真实 `libmpv.so.2` 离线视频播放与 `041` 完整 `DockLayout` + `TreeView` + `View::CodeEditor` + `actions`/`toolbar`）。至此 `examples/ui/` 全套交互示例（`001–041`，除依赖外部慢速 HTTP 服务 `127.0.0.1:7072/slow` 的 65s 探针 `032-handler-async-probe` 外）已全部在 Spark Linux ARM64 通过三路真窗实测。
 
+### 2026-12-31 · Spark Linux ARM64 试点（r13：正式产品应用 `auto-edit 0.5.2` 与 `auto-calendar 0.5.2` 三路实窗）
+
+在语言侧补齐只读视图查询缓存（`scripts/aace_store_dispatch.py` 中 `query_cache`，按 `(symbol, args)` 记忆化并在每次提交状态变更时清空，保持只读纯度不变），配合 `auto-ui` 完成两款正式产品仓原生原源码（零修改产品代码与 Cranelift 后端，仅本地验证未推送）的三路（AAV / AAC Release / AA2R Release）真窗交互与持久化验证：
+
+- **AutoEdit 0.5.2**（`auto-edit@5cb23df`，`specs/auto-edit`，16 模块 / 535 字段 / 626 单元 / 456 KB `editor_store.at`）：三路 `--self-check` 均 `100 view nodes`；体积 AAV `48.06` / AAC `45.06` / AA2R `43.75 MiB`；X11 真窗全流程含目录树读盘、双标签切换、Console 切换及真实磁盘 `auto-edit-session.json` 写入与重开恢复（AAV `909 ms` / AAC `871 ms` / AA2R `908 ms`，3 张非路径图逐像素一致、4 份渲染树与会话 JSON 路径归一后全一致）。
+- **AutoCalendar 0.5.2**（`auto-calendar@2baf180`，11 模块 / 100 字段 / 545 单元，含 1900–2100 离线农历/节气/黄历运算核、`ScheduleTasksPanel` 与本地 JSON 仓库）：三路 `--self-check` 均 `600 view nodes`，接入 `query_cache` 后自检耗时分别降至 AAV `1930 ms` / AAC `401 ms` / AA2R `382 ms`（体积 `46.00` / `44.06` / `42.69 MiB`）；X11 真窗覆盖月/周/日/日程切换、跨月与 Today、新建日程落盘与重开恢复（AAV `13775 ms` / AAC `3197 ms` / AA2R `2710 ms`，**AAC 相对 AAV 提速 `4.3×`、AA2R 提速 `5.1×`，3 张截图与 3 份渲染树三路完全一致**）。
+
 ## 10. 待澄清事项
 正式取号、跨平台及纳入默认入口后置。Hello 的 AV 结果不用于认定 Calc、通用 UI 或 Release 性能已通过。

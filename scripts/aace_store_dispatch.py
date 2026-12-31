@@ -15,13 +15,17 @@ def query_methods(program, call):
     #[allow(dead_code, unused_mut, unused_variables)]
     fn query_{fn.symbol}(&self, args: Vec<V>) -> V {{
         if args.len() != {len(args)} {{ return V::Null; }}
+        let _ck = ("{fn.symbol}", serde_json::to_string(&args).unwrap_or_default());
+        if let Some(hit) = self.query_cache.borrow().get(&_ck) {{ return hit.clone(); }}
         let mut values = args.into_iter();
         heap(|a| a.load(&self.model, &self.db));
         let id = {call(fn, args)};
-        heap(|a| {{
+        let _out = heap(|a| {{
             let frame = std::mem::take(a);
             if frame.failed {{ V::Null }} else {{ frame.get(id).cloned().unwrap_or_default() }}
-        }})
+        }});
+        self.query_cache.borrow_mut().insert(_ck, _out.clone());
+        _out
     }}""")
     return "\n".join(methods)
 
