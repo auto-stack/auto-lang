@@ -32,6 +32,21 @@ class Tests(unittest.TestCase):
         event.update(eligible=False)
         self.assertFalse(aa.validate_pair(event, "D", 3, 1, "pin"))
 
+    def test_pinned_cores_pair_rejects_cross_mode(self):
+        event = dict(previous="pin", group="Boot", pair=1, attempt=1, arms=dict(A="a", B="b"),
+                     eligible=True, window=dict(mode="pinned-cores", clean=True, conflicts=[],
+                     external_observations=[dict(reason="cpu", sample=5, cores=1.5, total_cores=2.5)],
+                     samples=44, races=0, start_ns=1, end_ns=22000000001, wait_ns=2000000001,
+                     max_gap_ns=520000000, interval_ms=500, peak_process_cores=1.5,
+                     peak_external_cores=2.5))
+        self.assertTrue(aa.validate_pair(event, "Boot", 1, 1, "pin", occupancy_mode="pinned-cores"))
+        with self.assertRaises(ValueError):
+            aa.validate_pair(event, "Boot", 1, 1, "pin", occupancy_mode="strict")
+        strict_event = dict(event, window=dict(event["window"], mode="strict"))
+        strict_event["window"].pop("external_observations")
+        with self.assertRaises(ValueError):
+            aa.validate_pair(strict_event, "Boot", 1, 1, "pin", occupancy_mode="pinned-cores")
+
     def test_wall_and_peak(self):
         def sample(n):
             return dict(user_ns=n, sys_ns=n, io_in_blocks=n, io_out_blocks=n, samples=n,

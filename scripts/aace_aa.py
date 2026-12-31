@@ -87,7 +87,8 @@ def check_build(row, kind):
             "wrong cold output or budget")
 
 
-def identity():
+def identity(occupancy_mode="strict"):
+    require(occupancy_mode in occupancy.MODES, "unknown occupancy mode")
     p = plan()
     base = p / "t04/tools/base"
     sdk = tools()
@@ -127,6 +128,7 @@ def identity():
                 host=list(os.uname()), boot_id=Path("/proc/sys/kernel/random/boot_id").read_text().strip(),
                 cpu=CPU, governors=[(cpu / f"cpu{i}/cpufreq/scaling_governor").read_text().strip()
                                     for i in CPU], priority=os.getpriority(os.PRIO_PROCESS, 0),
+                occupancy_mode=occupancy_mode,
                 python=sys.version, linker=str(linker()), cli=str(CLI), seed=seed,
                 sdk=expected, tools_sha256=sha(sdk.parent / "prepare-sdk.json"),
                 inputs=CONTROL_SHA, oracle=PREVIOUS, cwd=str(REPO),
@@ -285,11 +287,11 @@ def results(rows, complete=True):
     return summary
 
 
-def validate_pair(event, group, pair, attempt, previous):
+def validate_pair(event, group, pair, attempt, previous, occupancy_mode="strict"):
     require(event["previous"] == previous and
             (event["group"], event["pair"], event["attempt"]) == (group, pair, attempt),
             "broken trial history")
-    clean = occupancy.validate(event["window"])
+    clean = occupancy.validate(event["window"], expected_mode=occupancy_mode)
     require(list(event["arms"]) == list(order(pair)) and event["eligible"] is clean,
             "missing arm or wrong eligibility")
     return clean
@@ -299,9 +301,9 @@ def label(group, pair, attempt):
     return f"{group}{pair:02d}-{attempt:03d}"
 
 
-def replay(root, pin, full):
+def replay(root, pin, full, occupancy_mode="strict"):
     frozen = pinned(root / "freeze.json", pin)
-    require(identity() == frozen, "different preflight identity")
+    require(identity(occupancy_mode) == frozen, "different preflight identity")
     control = reference()
     entries = sorted(root.glob("*/event.json"), key=lambda f: read(f)["serial"])
     require({d for d in root.iterdir() if d.is_dir()} == {f.parent for f in entries},
@@ -314,7 +316,7 @@ def replay(root, pin, full):
         event = read(path)
         require(event["serial"] == serial and path.parent.name == label(group, pair, attempt),
                 "missing or repeated attempt")
-        clean = validate_pair(event, group, pair, attempt, previous)
+        clean = validate_pair(event, group, pair, attempt, previous, occupancy_mode=occupancy_mode)
         report = event["window"]
         require(report["start_ns"] > prior_end, "window order")
         prior_end = report["end_ns"]
@@ -349,16 +351,16 @@ def note(*parts):
     print(time.strftime("%Y-%m-%dT%H:%M:%S%z"), *parts, flush=True)
 
 
-def campaign(root, pin):
+def campaign(root, pin, occupancy_mode="strict"):
     frozen = pinned(root / "freeze.json", pin)
     require(not (root / "complete.json").exists(), "campaign already closed")
     control = reference()
-    with occupancy.Window(root) as window:
-        state = replay(root, pin, False)
+    with occupancy.Window(root, mode=occupancy_mode) as window:
+        state = replay(root, pin, False, occupancy_mode=occupancy_mode)
         previous, serial, attempt = state["head"], state["serial"], state["attempt"]
         for group, pair in schedule()[state["index"]:]:
             while True:
-                require(identity() == frozen, "changed campaign identity")
+                require(identity(occupancy_mode) == frozen, "changed campaign identity")
                 while not window.wait_idle():
                     note("waiting", group, pair)
                 key = label(group, pair, attempt)
@@ -376,14 +378,18 @@ def campaign(root, pin):
                     write(directory / "failure.json", dict(error=repr(exc), window=window.end_pair()))
                     raise
                 report = window.end_pair()
-                clean = occupancy.validate(report)
+                clean = occupancy.validate(report, expected_mode=occupancy_mode)
                 serial += 1
                 event = dict(previous=previous, serial=serial, group=group, pair=pair,
                              attempt=attempt, arms=arms, window=report, eligible=clean)
                 write(directory / "event.json", event)
                 previous = sha(directory / "event.json")
-                note("accepted" if clean else "excluded", key, previous, report["conflicts"][:2])
-                require(identity() == frozen, "identity changed during trial")
+                note("accepted" if clean else "excluded", key, previous,
+                     dict(peak_proc=round(report["peak_process_cores"], 3),
+                          peak_ext=round(report["peak_external_cores"], 3),
+                          conflicts=report["conflicts"][:2],
+                          external_obs=len(report.get("external_observations", []))))
+                require(identity(occupancy_mode) == frozen, "identity changed during trial")
                 if clean:
                     attempt = 1
                     break
@@ -402,25 +408,29 @@ def main():
     parser.add_argument("--kind", choices=("compiler", "boot"))
     parser.add_argument("--pin")
     parser.add_argument("--seal")
+    parser.add_argument("--pinned-cores", action="store_true",
+                        help="Record external host load without excluding pairs on 20-core Spark.")
     args = parser.parse_args()
     root = local(args.root, plan() / "t04")
     cycle.disjoint(root, tools().parents[1], local(Path(os.environ["TMPDIR"]), plan()))
     require((args.phase == "cold") == bool(args.kind) and
+            not (args.phase == "cold" and args.pinned_cores) and
             (args.phase in ("run", "verify")) == bool(args.pin) and
             (args.phase == "verify") == bool(args.seal), "wrong mode or missing pin")
+    mode = "pinned-cores" if args.pinned_cores else "strict"
     if args.phase == "cold":
         cold(root, args.kind)
     elif args.phase == "freeze":
-        frozen = identity()
+        frozen = identity(mode)
         root.mkdir()
         write(root / "freeze.json", frozen)
         print(sha(root / "freeze.json"))
     elif args.phase == "run":
-        campaign(root, args.pin)
+        campaign(root, args.pin, occupancy_mode=mode)
     else:
         pinned(root / "complete.json", args.seal)
-        state = replay(root, args.pin, True)
-        print(json.dumps(dict(schema=SCHEMA, freeze=args.pin, seal=args.seal,
+        state = replay(root, args.pin, True, occupancy_mode=mode)
+        print(json.dumps(dict(schema=SCHEMA, occupancy_mode=mode, freeze=args.pin, seal=args.seal,
                               exclusions=state["excluded"], results=results(state["rows"])), indent=2))
 
 

@@ -97,6 +97,30 @@ class WindowTests(unittest.TestCase):
                     with patch.object(aa, "leases", return_value=["lease"]):
                         self.assertFalse(window.end_pair()["clean"])
 
+    def test_pinned_cores_mode_records_external_and_blocks_cross_mode(self):
+        obs = aa.Observer(mode="pinned-cores")
+        with patch.object(aa, "HZ", 100):
+            obs.record(0, {(1, 2): ("old", 0, False)}, 0, ["auto-lang/target/test-groups/active"])
+            self.assertTrue(obs.record(2_000_000_000, {(2, 3): ("cargo", 300, True)}, 0, []))
+        report = dict(obs.result(), wait_ns=aa.SPAN_NS)
+        self.assertTrue(report["clean"])
+        self.assertEqual(report["mode"], "pinned-cores")
+        self.assertEqual(report["conflicts"], [])
+        self.assertEqual({e["reason"] for e in report["external_observations"]}, {"lease", "job", "cpu"})
+        self.assertGreaterEqual(report["peak_process_cores"], 1.5)
+        self.assertTrue(aa.validate(report, expected_mode="pinned-cores"))
+        with self.assertRaises(ValueError):
+            aa.validate(report, expected_mode="strict")
+        with self.assertRaises(ValueError):
+            aa.validate(dict(report, mode="strict"), expected_mode="strict")
+        obs_gap = aa.Observer(mode="pinned-cores")
+        obs_gap.record(0, {}, 0, [])
+        obs_gap.record(aa.MAX_GAP_NS + 1, {}, 0, [])
+        gap_report = dict(obs_gap.result(), wait_ns=aa.SPAN_NS)
+        self.assertFalse(gap_report["clean"])
+        self.assertEqual([c["reason"] for c in gap_report["conflicts"]], ["gap"])
+        self.assertFalse(aa.validate(gap_report, expected_mode="pinned-cores"))
+
 
 if __name__ == "__main__":
     unittest.main()

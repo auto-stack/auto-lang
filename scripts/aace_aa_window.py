@@ -16,6 +16,7 @@ import time
 INTERVAL = 0.5
 MAX_GAP_NS = 2_000_000_000
 SPAN_NS = 2_000_000_000
+MODES = ("strict", "pinned-cores")
 HZ = os.sysconf("SC_CLK_TCK")
 STACK = Path(__file__).resolve().parents[4]
 JOBS = re.compile(
@@ -83,9 +84,13 @@ def leases():
 
 
 class Observer:
-    def __init__(self):
+    def __init__(self, mode="strict"):
+        if mode not in MODES:
+            raise ValueError(f"unknown occupancy mode: {mode!r}")
+        self.mode = mode
         self.history = deque()
         self.conflicts = {}
+        self.external_observations = {}
         self.report = dict(samples=0, races=0, max_gap_ns=0, peak_external_cores=0,
                            peak_process_cores=0, interval_ms=500, start_ns=time.time_ns())
 
@@ -95,7 +100,8 @@ class Observer:
         stats["races"] += races
 
         def mark(reason, key, **info):
-            self.conflicts.setdefault((reason, key), dict(reason=reason, sample=stats["samples"], **info))
+            target = self.conflicts if (self.mode == "strict" or reason == "gap") else self.external_observations
+            target.setdefault((reason, key), dict(reason=reason, sample=stats["samples"], **info))
 
         if self.history:
             gap = now - self.history[-1][0]
@@ -131,12 +137,18 @@ class Observer:
         return self.record(time.monotonic_ns(), external(tasks, os.getpid()), races, leases())
 
     def result(self):
-        return dict(self.report, end_ns=time.time_ns(), conflicts=list(self.conflicts.values()),
-                    clean=not self.conflicts and self.report["samples"] >= 2)
+        out = dict(self.report, mode=self.mode, end_ns=time.time_ns(),
+                   conflicts=list(self.conflicts.values()),
+                   clean=not self.conflicts and self.report["samples"] >= 2)
+        if self.mode == "pinned-cores":
+            out["external_observations"] = list(self.external_observations.values())
+        return out
 
 
-def validate(report):
+def validate(report, expected_mode="strict"):
     """Recheck the observation criteria when reading a saved pair report."""
+    if expected_mode not in MODES:
+        raise ValueError(f"unknown occupancy mode: {expected_mode!r}")
     integers = ("samples", "races", "start_ns", "end_ns", "wait_ns", "max_gap_ns", "interval_ms")
     if (not isinstance(report, dict) or type(report.get("clean")) is not bool
             or not isinstance(report.get("conflicts"), list)
@@ -148,8 +160,18 @@ def validate(report):
             or report["interval_ms"] != 500 or report["wait_ns"] < SPAN_NS
             or report["peak_external_cores"] < report["peak_process_cores"]):
         raise ValueError("incomplete window report")
-    clean = (not report["conflicts"] and 0 < report["max_gap_ns"] <= MAX_GAP_NS
-             and report["peak_process_cores"] < 0.8 and report["peak_external_cores"] < 2)
+    mode = report.get("mode", "strict")
+    if mode != expected_mode:
+        raise ValueError(f"window mode mismatch: {mode!r} != {expected_mode!r}")
+    if mode == "strict":
+        if "external_observations" in report:
+            raise ValueError("unexpected external_observations in strict report")
+        clean = (not report["conflicts"] and 0 < report["max_gap_ns"] <= MAX_GAP_NS
+                 and report["peak_process_cores"] < 0.8 and report["peak_external_cores"] < 2)
+    else:
+        if "mode" not in report or not isinstance(report.get("external_observations"), list):
+            raise ValueError("incomplete pinned-cores window report")
+        clean = (not report["conflicts"] and 0 < report["max_gap_ns"] <= MAX_GAP_NS)
     if clean != report["clean"]:
         raise ValueError("inconsistent window report")
     return clean
@@ -157,8 +179,11 @@ def validate(report):
 
 class Window:
     """Acquire once, then wait_idle -> start_pair -> end_pair for every attempt."""
-    def __init__(self, root):
+    def __init__(self, root, mode="strict"):
+        if mode not in MODES:
+            raise ValueError(f"unknown occupancy mode: {mode!r}")
         self.root = Path(root)
+        self.mode = mode
         self.lock = self.worker = None
         self.ready = False
 
@@ -188,7 +213,7 @@ class Window:
         if not self.lock or self.lock.closed or self.worker is not None:
             raise RuntimeError("missing lease or pair still active")
         start = time.monotonic_ns()
-        check = Observer()
+        check = Observer(self.mode)
         self.ready = False
         with (self.root / "window-waits.jsonl").open("a") as log:
             while True:
@@ -200,7 +225,7 @@ class Window:
                           file=log, flush=True)
                     if self.ready or self.wait_ns >= 60_000_000_000:
                         return self.ready
-                    check = Observer()
+                    check = Observer(self.mode)
                 time.sleep(min(INTERVAL, 60 - self.wait_ns / 1e9))
 
     def start_pair(self):
@@ -208,7 +233,7 @@ class Window:
             raise RuntimeError("wait for an idle window before every pair")
         self.ready = False
         self.stop = threading.Event()
-        self.check = Observer()
+        self.check = Observer(self.mode)
         self.check.sample()
 
         def observe():
