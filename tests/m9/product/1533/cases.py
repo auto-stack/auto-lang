@@ -366,3 +366,22 @@ fn main() int { var c = C("hello".clone()); let v str = c.s.to(str); let k = v.l
 fn touch<T>(mut c T) { c.s = "changed".clone() }
 fn main() int { var c = C("hello".clone()); var k = 0; if true { let v str = c.s.to(str); k = v.len() }; touch<C>(c.mut); return k + c.s.len() + 30 }
 """, 42)
+
+    # F-06a/b/c: generic return x.move, braced record ctor, and list literal with live str view.
+    yield Case("f06a-generic-return-move-with-view", """type C { s Str }
+fn pass<T>(move x T) T { let v str = x.s.to(str); let k = v.len(); return x.move }
+fn main() int { let c = C("hello".clone()); let r = pass<C>(c.move); return r.s.len() + 37 }
+""", "verify.mut-conflict")
+    yield Case("f06a-generic-return-move-inner-block-ok", """type C { s Str }
+fn pass<T>(move x T) T { var k = 0; if true { let v str = x.s.to(str); k = v.len() }; return x.move }
+fn main() int { let c = C("hello".clone()); let r = pass<C>(c.move); return r.s.len() + 37 }
+""", 42)
+    yield Case("f06b-generic-braced-ctor-str-move", """type Box<T> { s T }
+fn main() int { let s = "hello".clone(); let v str = s.to(str); let b = Box<Str> { s: s }; return v.len() + b.s.len() + 32 }
+""", "verify.mut-conflict")
+    yield Case("f06c-generic-array-lit-str-move", """fn id<T>(x T) int { return x }
+fn main() int { let s = "hello".clone(); let v str = s.to(str); let xs = [s]; return v.len() + xs.len() + id<int>(36) }
+""", "verify.mut-conflict")
+    yield Case("f06d-generic-braced-ctor-clone-ok", """type Box<T> { s T }
+fn main() int { let s = "hello".clone(); let v str = s.to(str); let b = Box<Str> { s: s.clone() }; return v.len() + b.s.len() + 32 }
+""", 42)
