@@ -13,7 +13,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-ac/aac-complete-semantics, auto-ac/aac-mir-lowering, auto-ac/aac-certification]
-current_step: 1
+current_step: 2
 total_steps: 9
 ---
 
@@ -70,7 +70,7 @@ Spark Linux ARM64，Auto AAC、离线 AACE SDK、Python 3 专测及 Rust `ace-av
 
 **T-00 独立准备。** 从本树原始 case 提取源码，保留末尾 LF。核对 1370 的 460/470 原文、改名与移位、改加数、同步后再捕获和恢复，建立真实 ABC 独立准入工具及拒绝判据，反控错误阶段、旧位置和错误产物。用 `python3 -B tests/m9/product/1536/replay.py --self-test` 核验用例及断言的区分能力。独立准入工具按下列显式开发构建命令制备，核已有同源样本或工具级正反控。工具自检、历史样本与真实候选分列。不得使用在途上游 SDK 或手工填补产品事实。
 
-**T-08 功能验证。** 从 1370 的 460、470 原文及改名、中文移位和先同步再捕获例核实际分析结果。区分同步标量和借用闭包，长度或名字相同的局部绑定不得混用。可在本树 `tests/m9/product/1536/` 和 `tests/aac-gen1/examples/` 增加观察实际生产路径的定向入口。仅用本树源码、锁和显式制备工具，分列改前缺口、通过与待接项。
+**T-08 功能验证。** 从 1370 的 460、470 原文及改名、中文移位和先同步再捕获例核实际分析结果。区分同步标量和借用闭包，长度或名字相同的局部绑定不得混用。可在本树 `tests/m9/product/1536/` 和 `tests/aac-syntax/examples/m9_1536_sched.rs` 增加观察实际生产路径的定向入口。仅用本树源码、锁和显式制备工具，分列改前缺口、通过与待接项。
 
 以下为上游交付后的候选验证，尚未执行。T-01 在 `tests/m9/product/1536/replay.py` 接入候选专测，改前按下述 CLI 命令记录两例。T-04 用真实候选补验 `tests/aac-syntax/examples/m9_1536_abc.rs`，复用 [execute_scheduler_auto_mir](../../tests/aac-syntax/tests/aac1050_mir.rs#L3809) 的所有者和 [verify_abc_bytes](../../crates/av-core/src/abc_verify.rs#L386) 作外部判据。工具与 SDK 从当前提交显式制备，`CLI`、`SDK`、`AAC1053_GEN1_DIR` 均用本案绝对路径，复验使用新输出目录。
 
@@ -110,9 +110,9 @@ python3 -B scripts/aace-module-dependencies.py --check --check-m8-isolation
 从 Spark 已提交的 `master` 建 `~/autostack/.wt/lang-1536/auto-lang`、`plan-1536-dev`，登记 P、实际基面和同组只读依赖，不建链接。T-00、T-08 先行并保留原树。待 1535 独立复审通过并合入后，同步含前置的主线，核对输入及接口变化，重放准备项，再执行 T-01。主检出仅簿记。
 
 - [x] T-00 work · 独立于上游，仅写 `tests/m9/product/1536/` 和 `tests/aac-syntax/examples/m9_1536_abc.rs`，完成 §6 测试准备及自检，记录可复用输入和未验项。不得改产品、例外表或提前签收 AC。
-- [ ] T-08 work · 接 T-00。在 `aac/semantics/desugar_sched.at` 通过原始 AST 分析同步闭包读取、异步体捕获及挂起位置，保留绑定所需来源和错误位置供后续复核。不得据此签发资源代次、末用或安全证明。按 §6 实跑定向正反控，保留独立提交，交 T-01 同步复验。
+- [x] T-08 work · 接 T-00。在 `aac/semantics/desugar_sched.at` 通过原始 AST 分析同步闭包读取、异步体捕获及挂起位置，保留绑定所需来源和错误位置供后续复核。不得据此签发资源代次、末用或安全证明。按 §6 实跑定向正反控，保留独立提交，交 T-01 同步复验。
 - [ ] T-01 work · 接 T-08，核 1535 交件，接入 §6 专测并复现 V-01、02，定位原节点、重写和首次拒绝，AC-01、02。
-- [ ] T-02 work · 接 T-01，在 desugar_source.at、desugar_sched.at 与资源模块接入捕获来源和挂起事实，核 V-01、03、05，AC-01。
+- [ ] T-02 work · 接 T-01，在 desugar_source.at 的原文重写前调用 T-08 的 scheduler_source_edges，以 1535 的真实绑定、代次和资源状态核对捕获与挂起事实，串起降糖后对应节点，核 V-01、03、05，AC-01。
 - [ ] T-03 work · 接 T-02，接入拒绝定位，更新 ac_gen1.rs 的 470 例外、实数断言和反控，核 V-02、03，AC-02。
 - [ ] T-04 work · 接 T-02，对接 §6 独立准入入口，核合法源码至 ABC 全链和变异，V-04，AC-03。
 - [ ] T-05 work · 接 T-03、04，重建候选并跑 §6，冻结交 1538、1537 与 1539 的依据，AC-01～03。
@@ -138,6 +138,15 @@ python3 -B scripts/aace-module-dependencies.py --check --check-m8-isolation
 - `next: work` 等 1535 合入后原树同步，再从 T-01 开始。实际 CLI 调度、上游捕获和资源记录、同工程恢复、例外表、固定组、自举与纯 Auto AAV 联验均待执行。工具严格检查 460 当前直线指令路径，若降层变化须重核等价路径。
 
 2026-12-31 · `stage: new` · PLAN-1536 r3 · `outcome: pass`。按用户要求拆出原计划中独立的功能实现，沿用 r2 `075503a0f7` 的范围和 AC，T-00 结果保留。`next: work` T-08。共享资源与驱动、工具链联合认证、最终复审与合入均待原前置。
+
+### 2026-12-31 · r3 · T-08 原始捕获与挂起分析
+
+`stage: work` · `outcome: pass`（仅 T-08）。原树 `plan-1536-dev@05b9f4a041253188c3560c8f10c7b774bdbec488`，承接 T-00。原调度降糖接到的节点已经过部分闭包改写。新增 `desugar_sched.at::scheduler_source_edges`，在原 AST 采集种类、表达式、标识符、词法声明、所属体、来源六个字段。后续按标识符行对照绑定，按表达式行生成定位。预算不足（-13）不交付半张表。
+
+- 原环境，`CARGO_BUILD_JOBS=3`，`AUTO_PARSER_DIR="$PWD/../auto-parser"`，材料在 `$P/t08`。运行 `cargo build --offline --locked -p ace-aac-syntax-conformance --example m9_1536_sched` 增量 2.57 s，`SCHED=$(target/debug/examples/m9_1536_sched)` 显式制备约 20 s。使用本树真实生成前端及生产函数，实跑工具 SHA-256 `21cd4a1cb859f56736cc00d559c61b6aecf00cd2823ded62ba328bc3d2a699df`，Auto 源 `d5acdfbb58c3…`。开发首轮局部名 task 触发 source.syntax，改 async_row 后通过。直接 str 原例最初漏记隐式异步函数，补入 `~T` 与 `#[async]` 函数体，再对照普通函数与显式异步块。
+- `python3 -B tests/m9/product/1536/scheduler.py "$SCHED"` 30/30，无排除，主体 0.266220 s，含进程 0.298320 s，提交后重放 0.286 s。按输出顺序单例 ms 为 8.005/7.952/9.079/9.910/9.831/10.069/10.016/10.214/8.277/10.508/11.584/5.328/10.425/11.743/10.621/10.232/4.598/3.514/2.187/4.452/2.294/4.872/11.573/9.978/12.263/10.015/8.754/11.784/11.421/13.388。覆盖中文移位、改名、近邻 1363、遮蔽、分组、别名、嵌套、同宽编辑、直接传参与预算边界。原 T-00 自检复跑 50/50。
+- 460 读 `71..78`，同步调用 `93..99`，异步只捕获 `126..127` 的 n，来源是同步调用。sleep 与 wait 在 `115..124`、`146..152`。470 `130..136` 指回 `20..40` 的借用源，先同步再捕获仍在 `149..155`。直接 str 参数只形成自由值关系。模块依赖和 M8 隔离检查 2.915 s 零违规，rustfmt、git show --check 通过，构建仅见既有依赖及清单告警。
+- `next: work` 等 1535 合入，T-01 同步重放后，在首次资源改写前接入。当前 wait 来源覆盖显式异步块和不可变别名。调用返回、全局同名、变更后绑定、资源代次、末用和转移仍由真实上游复核。未更新 CLI 与例外表，尚未签收 AC、候选 SDK、固定组或联合执行。
 
 ## 10. 待澄清事项
 

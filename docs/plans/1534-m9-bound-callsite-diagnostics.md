@@ -13,7 +13,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-ac/aac-instantiation-and-cte, auto-ac/aac-service-boundary]
-current_step: 1
+current_step: 2
 total_steps: 9
 ---
 
@@ -67,6 +67,16 @@ Spark Linux ARM64，Auto AAC，生成式前端，离线 AACE SDK，Rust CLI 和�
 
 **T-08 功能验证。** 用真实 Auto 实现重放 1364 原文和混合、换序、恢复，核重复点、实参和声明槽。对准生产求解入口核继承、缺边、环、未知和耗尽的结果。可在本树 `tests/m9/product/1534/` 和 `tests/aac-gen1/examples/` 增加观察实际生产路径的定向入口。仅用本树源码、锁和显式制备工具，分列改前缺口、通过与待接项。
 
+在专树按[直接 AC 制备](../guides/gen1-direct-ac.md)设置运行库、链接器和本案材料目录。下列为 T-08 定向入口，`T` 和 `OUT` 每次取本案材料目录下新路径，预先创建 T。观察器在测试副本中把真实实例入口换成带来源的同一入口。显式工作表与未插桩的 MIR 编译分开执行。
+
+```bash
+ulimit -s 65536
+cargo build --offline --locked -p ace-aac-gen1-conformance --example m9_1534_bounds --bin probe-native-compile --bin abc-av-run
+target/debug/examples/m9_1534_bounds "$T/trace"
+rustc --edition=2021 -C debuginfo=0 "$T/trace/main.rs" -o "$T/driver"
+python3 -B tests/m9/product/1534/bounds.py --driver "$T/driver" --out "$OUT"
+```
+
 以下为上游交付后的候选验证，尚未执行。按[共同门禁](../design/strategy/v06-m9-m13-delivery-roadmap.md#m9-gates)在含 1533、1535 的最新候选自举及重装 SDK，核源码、依赖锁、工具、目标与前端身份。`P=$HOME/autostack/plan-artifacts/plan-1534`，`CLI`、`SDK`、`AAC1053_GEN1_DIR` 用本案绝对路径，`OUT` 每轮取 P 下新目录。T-02 按真实候选补齐专测。
 
 ```bash
@@ -100,11 +110,11 @@ cargo test --offline --locked -p ace-aac-gen1-conformance --features spark-integ
 从 Spark 已提交的 `master` 建 `~/autostack/.wt/lang-1534/auto-lang`、`plan-1534-dev`，登记 P、实际基面和同组只读依赖，不建链接。T-00、T-08 先行并保留原树。待 1533、1535 独立复审通过并合入后，同步含前置的主线，核对输入及接口变化，重放准备项，再执行 T-01。主检出仅簿记。
 
 - [x] T-00 work · 独立于上游，仅写 `tests/m9/product/1534/`，完成 §6 测试准备及自检，记录可复用输入和未验项。不得改产品、例外表或提前签收 AC。
-- [ ] T-08 work · 接 T-00。在 `aac/semantics/instances/` 的 solve、core、types 及 expand 的需求检查处实现每次调用及槽位的来源、记录应用位置和共用名义约束求解。保留明确冲突、缺证、环与预算耗尽的区别。保留现有工作表兼容路径，不改 1533 的 concrete_fn_text。按 §6 实跑定向正反控，保留独立提交，交 T-01 同步复验。
+- [x] T-08 work · 接 T-00。在 `aac/semantics/instances/` 的 solve、core、types 及 expand 的需求检查处实现每次调用及槽位的来源、记录应用位置和共用名义约束求解。保留明确冲突、缺证、环与预算耗尽的区别。保留现有工作表兼容路径，不改 1533 的 concrete_fn_text。按 §6 实跑定向正反控，保留独立提交，交 T-01 同步复验。
 - [ ] T-01 work · 接 T-08 和 1533、1535。核前置提交、1527 输入、驱动及 CLI，按 §6 重放 V-01/02 改前结果，确定 §10 映射，AC-01。
 - [ ] T-02 work · 接 T-01。在 `tests/m9/product/1534/` 补齐 `replay.py` 的产品接入与必要夹具，独立核 V-01～05 原文切片、工具与变异，AC-01/02。
-- [ ] T-03 work · 接 T-02。修改 `aac/semantics/instances/instances_{solve,types,expand}.at` 的需求和类型使用来源，保留去重前逐处关联，核 V-02/03，AC-01。
-- [ ] T-04 work · 接 T-03。统一同目录 `instances_core.at` 两个约束入口及继承遍历的状态与依据，核 V-01/03/04，AC-01。
+- [ ] T-03 work · 接 T-02。在 T-08 的逐处来源上接入 1533 的实例展开和 1535 的源版本、重解析映射，复核去重前后每个需求和类型使用点，核 V-02/03，AC-01。
+- [ ] T-04 work · 接 T-03。对照 T-08 的两条共用约束路径，在含上游的候选中复核声明身份、继承依据及状态传递，保留原有首错分类，核 V-01/03/04，AC-01。
 - [ ] T-05 work · 接 T-04。接入 `tests/aac-syntax/semantic_driver.at` 的 `project_tail/expand_instances`，必要时调整 `crates/auto-lang-ace-host/examples/m8-aace-cli.rs` 投影。实跑 §6 与共同门禁，冻结 V-01～05 和交件，AC-01/02。
 - [ ] T-06 review · 接 T-05。停写，在原树独立核 AC-03，定稿规范影响与交接版本。
 - [ ] T-07 merge · 接 T-06。按共同门禁完成 AC-04，交 1538，归档并经守卫清理专树及材料，核终态。
@@ -125,6 +135,18 @@ cargo test --offline --locked -p ace-aac-gen1-conformance --features spark-integ
 - `next: work` 等 1533、1535 联合合入，同树同步后从 T-01 开始。T-02 用真实记录填 `observed`，在首诊展示格式确定后补验实参范围、槽号缺失和错配，独立核 SDK、子进程及失败保旧。T-00 不覆盖 V-03/04 的生产求解、真实四入口、固定组、自举及正式复审。
 
 2026-12-31 · `stage: new` · PLAN-1534 r3 · `outcome: pass`。按用户要求拆出原计划中独立的功能实现，沿用 r2 `075503a0f7` 的范围和 AC，T-00 结果保留。`next: work` T-08。共享资源与驱动、工具链联合认证、最终复审与合入均待原前置。
+
+### 2026-12-31 · r3 · T-08 调用来源与约束判定
+
+`stage: work` · `outcome: pass`（仅 T-08）。承接 T-00，原树 `plan-1534-dev@3e1bcaefa26818eb34a489bafa21df17d96d54b1`。原需求没有逐槽来源，记录应用去重后只剩实例。现在两路沿用同一组声明和继承检查，按出现点保留模块、原调用或应用范围、贡献实参、槽、判定及声明和继承边的 AST 行号。当前只对该次解析有效。`run_instance_pass` 仍供原驱动调用，`run_instance_pass_with_origins` 供接入时读取。未改 1533 的 `concrete_fn_text`。
+
+- §6 命令退出 0。原环境加 `CARGO_BUILD_JOBS=4 CARGO_PROFILE_DEV_DEBUG=0 RUSTC_WRAPPER= CARGO_TARGET_DIR=$PWD/target AUTO_PARSER_DIR=$PWD/../auto-parser`，材料 `$P/t08`。运行库 1.357 s，基线工具冷建 39.472 s，定稿增量 3.927 s，Auto 装配与生成 40.663 s，rustc 30.366 s，AV 对照工具 2.073 s。编译输入指纹 `71b2d02745f1b1e992e81280b55e419c9d1d26427c3c3480fdf23495c33b6762`，观察器 SHA-256 `194af8f7e41c3f329ebe8bb99dea582290d0650022b556c7b03df75be01ef425`。Cargo 清单及依赖有既有告警，生成 Rust 有命名、未用项、静态引用等告警，未抑制，手写例无新增告警。rustfmt 和 git 差异检查通过，模块依赖及 M8 隔离检查 2.904 s 零违规。T-00 自检复跑通过。
+- 首轮 28 项只读观察值，工作表叠用 mir 造成下游 os.write 和 hir.unsupported，改用独立工作表并严核完整报告及发布物。追加反例先见具名实参换序错槽、`Box_i32` 同名声明被当作 `Box<int>` 的依据、未导入 spec 被选用、发现阶段燃料不足误报 mir.use-after-move。改为按形参名取值、保存实际模板头边界、只取本模块或显式导入的 spec、统一翻译内部耗尽码。补导入分支时遇 source.syntax，调整局部命名后重新制备。手工追加的反向碰撞有合法声明，求解成立后重写仍触发 bind.duplicate，该命名冲突未计成功。
+- 定稿 41/41，无排除，83 条逐槽记录。准备 0.000693 s，主体 2.044341 s，含进程 2.108 s，提交后同输入重放 2.685 s，4 路并行，证据保留待合入清理。18 例成功均核工作表与类型报告，15 例明确冲突、5 例未决、3 例耗尽均无新表，工作表模式无 ABC。mixed 落槽 1 的 `471..483 / 478..479`，换序加中文后 `460..472 / 467..468`，移到模块 1 后 `477..489 / 484..485`。恢复三调用两键，记录模板经同一函数两次代换仍保留四处来源。菱形保留两条独立路径，含目标回边仍未决。缺边充足与恰好 845 步均 -96，844 及发现阶段 507 步均 -13。
+- 按 `bounds.py` 输出顺序的单例 ms 为 271.172/316.606/907.237/93.922/62.346/81.022/319.597/128.353/123.158/471.824/456.409/923.171/162.178/275.872/294.007/70.793/81.766/280.738/97.383/115.700/364.930/95.473/82.511/206.038/191.718/59.741/137.590/46.337/142.018/44.205/44.523/45.291/44.828/135.416/171.571/58.393/40.810/25.982/44.507/43.686/42.696。
+- **未插桩对照。** 在干净提交执行 `target/debug/probe-native-compile --spark-compile "$P/t08/direct-02"` 用时 150.097 s，收据核对 60 个输入、88 个装配模块、source_dirty=false。给本案生成的 ELF 补用户执行位，SHA-256 `8f570dd915e63074f8e733f10dbc99818e36400c1d66c0827f8c1758d2b52683`。按 §6 的 12 份原文各建独立工程。只用该 ELF 编译（包 app、inventory main、Linux、typed、mir，2 亿步，显式 report 与 s.abc），成功轮运行 `target/debug/abc-av-run "$ABC" app.main`。旧轮首次无执行位，补位后串行 28.072 s，定稿改 7 路并行。定稿初跑的探针误把标准资源统计视为错误，改为逐项核对分配释放相等、存活及无效计数为零，重放退出 0。
+- 12/12，无排除，准备 0.038261 s，主体 5.101621 s，含进程 5.157 s。交替、恢复、legal-x、legal-z、继承嵌套、双约束嵌套、组合共 7 份 ABC 独立 Rust AV 对照均为 42，用时 4.208/4.477/2.791/2.852/4.700/3.516/2.100 s。首槽、次槽、相似未声明、mixed、swapped 五例均命中原类型与约束，报 resolve/source.instances-bound 且无 ABC，用时 1.006/0.891/0.836/1.555/1.544 s。核同输入前轮报告和 ABC 相同。原驱动仍打印 `0 0..0`，实际原文范围只在本轮的来源表得到验证。此处 AV 对照不计纯 Auto AAV、原生程序或 CLI 通过。
+- `next: work` 等 1533、1535 合入再做 T-01。同文件 `instances_expand.at` 与上游已提交改动所处行段不同，仍需核对最终共同候选。接入原始源版本与重写映射、verify 与 mir 同检、CLI 四入口和失败保旧，复验 SDK、固定组及交接。未签收 AC。
 
 ## 10. 待澄清事项
 
