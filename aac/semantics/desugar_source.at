@@ -4962,11 +4962,15 @@ fn desugar_local_closures_fn(pg List<int>, ast List<List<int>>, links List<List<
                     if (nm >= 0 && lp < 0) {
                         let sync_ok = ds_closure_direct_sync_only(pg, ast, links, src, fn_row, r, fuel, deadline)
                         if (sync_ok < 0) { return sync_ok }
-                        if (sync_ok > 0) {
+                        if (sync_ok == 1) {
                             paged_push(cl_rows, r)
                         } else {
-                            if (has_escaping_borrow_closure(pg, ast, links, src, fn_row, r)) {
-                                return sched_capture_unsupported_error()
+                            if (sync_ok == 2) {
+                                insert_edit(edits, start_of(ast, r), end_of(ast, r), 0, 0, fuel, deadline)
+                            } else {
+                                if (sync_ok == 0 && has_escaping_borrow_closure(pg, ast, links, src, fn_row, r)) {
+                                    return sched_capture_unsupported_error()
+                                }
                             }
                         }
                     }

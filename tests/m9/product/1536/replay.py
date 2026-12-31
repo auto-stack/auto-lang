@@ -546,6 +546,141 @@ def run_restore_control(args, samples, manifest):
     return "control-restore", perf_counter() - start, {"restore_abc_sha256": prior_sha}
 
 
+def round1_regression_specs():
+    """Round-1 independent review regressions (F-01, F-02a/b/c/d, F-03a/b)."""
+    return [
+        # (name, source_bytes, expected_kind, expected_value_or_span_text)
+        ("r1-f01-var-future",
+         b'fn main() int {\n    var f = ~{ sleep(1); 10 }\n    let a = f.wait\n    f = ~{ sleep(1); 32 }\n    return a + f.wait\n}\n',
+         "run", "i32:42"),
+        ("r1-f01-var-s-two-sync",
+         b'fn main() int {\n    var s Str = "abcdef"\n    let size = () => { return s.len() }\n    let a = size()\n    s = "xy"\n    let b = size()\n    let f = ~{ sleep(25); a + b + 34 }\n    return f.wait\n}\n',
+         "run", "i32:42"),
+        ("r1-f01-var-n-two-async",
+         b'fn main() int {\n    let s Str = "abcdef"\n    let size = () => { return s.len() }\n    var n = size()\n    let f1 = ~{ sleep(1); n }\n    n = 36\n    let f2 = ~{ sleep(1); n }\n    return f1.wait + f2.wait\n}\n',
+         "no-verify-error", ("gen=1", "gen=2")),
+        ("r1-f01-var-s-470",
+         b'fn main() int {\n    var s Str = "abcdef"\n    let size = () => { return s.len() }\n    s = "xy"\n    let f = ~{ sleep(25); size() }\n    return f.wait\n}\n',
+         "reject", b"size()"),
+        ("r1-f02a-transitive",
+         b'fn main() int {\n    let s Str = "abcdef"\n    let a = () => { return s.len() }\n    let b = () => { return a() }\n    let f = ~{ sleep(25); b() }\n    return f.wait\n}\n',
+         "reject", b"b()"),
+        ("r1-f02a-transitive-param",
+         b'fn main() int {\n    let s Str = "abcdef"\n    let a = () => { return s.len() }\n    let b = (k int) => { return a() + k }\n    let f = ~{ sleep(25); b(1) }\n    return f.wait\n}\n',
+         "reject", b"b(1)"),
+        ("r1-f02b-var-alias",
+         b'fn main() int {\n    let s Str = "abcdef"\n    let size = () => { return s.len() }\n    var g = size\n    let f = ~{ sleep(25); g() }\n    return f.wait\n}\n',
+         "reject", b"g()"),
+        ("r1-f02b-var-reassign",
+         b'fn main() int {\n    let s Str = "abcdef"\n    let other = () => { return 0 }\n    let size = () => { return s.len() }\n    var g = other\n    g = size\n    let f = ~{ sleep(25); g() }\n    return f.wait\n}\n',
+         "reject", b"g()"),
+        ("r1-f02c-clone",
+         b'fn main() int {\n    let s = "abcdef".clone()\n    let size = () => { return s.len() }\n    let f = ~{ sleep(25); size() }\n    return f.wait\n}\n',
+         "reject", b"size()"),
+        ("r1-f02c-fn-ret",
+         b'fn make() Str { return "abcdef".clone() }\nfn main() int {\n    let s = make()\n    let size = () => { return s.len() }\n    let f = ~{ sleep(25); size() }\n    return f.wait\n}\n',
+         "reject", b"size()"),
+        ("r1-f02c-view",
+         b'fn main() int {\n    let s Str = "abcdef"\n    let v = s.view\n    let size = () => { return v.len() }\n    let f = ~{ sleep(25); size() }\n    return f.wait\n}\n',
+         "reject", b"size()"),
+        ("r1-f02c-box",
+         b'type Box { s Str }\nfn main() int {\n    let b = Box { s: "abcdef".clone() }\n    let size = () => { return b.s.len() }\n    let f = ~{ sleep(25); size() }\n    return f.wait\n}\n',
+         "reject", b"size()"),
+        ("r1-f02c-list",
+         b'fn main() int {\n    let xs = List<int>.new()\n    let size = () => { return xs.len() }\n    let f = ~{ sleep(25); size() }\n    return f.wait\n}\n',
+         "reject", b"size()"),
+        ("r1-f02d-inline",
+         b'fn main() int {\n    let s Str = "abcdef"\n    let f = ~{ sleep(25); let g = () => { return s.len() }; g() }\n    return f.wait\n}\n',
+         "reject", b"g()"),
+        ("r1-f02-local-str-view",
+         b'fn main() int {\n    let s Str = "abcdef"\n    let v str = s.view\n    let f = ~{ sleep(25); v.len() }\n    return f.wait\n}\n',
+         "reject", b"v"),
+        ("r1-f03a-unused-shadow",
+         b'fn main() int {\n    let s Str = "abcdef"\n    let size = () => { return s.len() }\n    let f = ~{ sleep(25); let size = () => { return 42 }; size() }\n    return f.wait\n}\n',
+         "run", "i32:42"),
+        ("r1-f03b-inside-tilde-fn",
+         b'fn work() ~int {\n    let s Str = "abcdef"\n    let size = () => { return s.len() }\n    let n = size()\n    sleep(25)\n    return n + 36\n}\nfn main() int { return work().wait }\n',
+         "check", ("SYNC-CALL", "BORROW-END")),
+        ("r1-f03b-after-sleep",
+         b'fn work() ~int {\n    let s Str = "abcdef"\n    let size = () => { return s.len() }\n    sleep(25)\n    return size()\n}\nfn main() int { return work().wait }\n',
+         "reject", b"size()"),
+    ]
+
+
+def run_round1_case(args, name, src, kind, expected, manifest):
+    start = perf_counter()
+    case_dir = args.out / "round1" / name
+    proj = case_dir / "project"
+    proj.mkdir(parents=True)
+    (proj / "main.at").write_bytes(src)
+    if kind == "run":
+        for cmd in ("check", "run"):
+            rc, _pid, rec, _rep, stderr, _abcs, _arts = run_cli(
+                args.cli, args.sdk, case_dir / cmd, proj, cmd, manifest)
+            require(rc == 0 and rec["ok"] is True and not stderr, (name, cmd, rec, stderr))
+            if cmd == "run":
+                require(rec["aav_result"] == expected and rec["aav_live_allocs"] == 0,
+                        (name, expected, rec))
+        if args.facts is not None:
+            p = subprocess.run([str(args.facts)], check=True, capture_output=True,
+                               env={"SCHED_SOURCE": src.decode()}, timeout=8)
+            out = p.stdout.decode()
+            require(not p.stderr and "STATUS 0\n" in out and "SUSPENSION-STATUS resolved\n" in out,
+                    (name, "facts", out, p.stderr))
+            if name == "r1-f01-var-future":
+                require(":1 task=" in out and ":2 task=" in out, (name, "two future gens", out))
+            if name == "r1-f01-var-s-two-sync":
+                require("gen=1" in out and "gen=2" in out, (name, "two s gens", out))
+    elif kind == "check":
+        rc, _pid, rec, _rep, stderr, _abcs, _arts = run_cli(
+            args.cli, args.sdk, case_dir / "check", proj, "check", manifest)
+        require(rc == 0 and rec["ok"] is True and not stderr, (name, "check", rec, stderr))
+        if args.facts is not None:
+            p = subprocess.run([str(args.facts)], check=True, capture_output=True,
+                               env={"SCHED_SOURCE": src.decode()}, timeout=8)
+            out = p.stdout.decode()
+            require(not p.stderr and "STATUS 0\n" in out and "SUSPENSION-STATUS resolved\n" in out,
+                    (name, "facts", out, p.stderr))
+            for needle in expected:
+                require(needle in out, (name, needle, out))
+    elif kind == "no-verify-error":
+        rc, _pid, rec, _rep, stderr, _abcs, _arts = run_cli(
+            args.cli, args.sdk, case_dir / "check", proj, "check", manifest)
+        require(not stderr, (name, stderr))
+        for diag in rec.get("diagnostics", []):
+            require(diag["code"] not in ("verify.resource-unknown", "verify.closure-borrow-escape"),
+                    (name, "unexpected suspension error", diag))
+        if args.facts is not None:
+            p = subprocess.run([str(args.facts)], check=True, capture_output=True,
+                               env={"SCHED_SOURCE": src.decode()}, timeout=8)
+            out = p.stdout.decode()
+            require(not p.stderr and "STATUS 0\n" in out and "SUSPENSION-STATUS resolved\n" in out,
+                    (name, "facts", out, p.stderr))
+            for needle in expected:
+                require(needle in out, (name, needle, out))
+    else:
+        lo = src.rindex(expected)
+        hi = lo + len(expected)
+        want_span = f"0 {lo}..{hi}"
+        want_cli_loc = f"module=0 span={lo}..{hi}"
+        for cmd in COMMANDS:
+            rc, _pid, rec, _rep, stderr, _abcs, arts = run_cli(
+                args.cli, args.sdk, case_dir / cmd, proj, cmd, manifest)
+            require(rc == 1 and rec["ok"] is False and not arts and not stderr, (name, cmd, rec, arts))
+            diag = rec["diagnostics"][0]
+            require(diag["stage"] == "verify" and diag["code"] == "verify.closure-borrow-escape"
+                    and diag["location"] == want_cli_loc and "cannot be captured by another closure" in diag["message"],
+                    (name, cmd, want_cli_loc, diag))
+        if args.facts is not None:
+            p = subprocess.run([str(args.facts)], check=True, capture_output=True,
+                               env={"SCHED_SOURCE": src.decode()}, timeout=8)
+            out = p.stdout.decode()
+            require(not p.stderr and "STATUS -233\n" in out and f"ERROR-SPAN {want_span}\n" in out
+                    and "SUSPENSION-STATUS resolved" not in out and "BORROW-END" not in out,
+                    (name, "facts", out, p.stderr))
+    return name, perf_counter() - start, None
+
+
 def run_candidate(args):
     start = perf_counter()
     require(all(x.is_absolute() for x in (args.cli, args.sdk, args.admit, args.out)), "absolute paths required")
@@ -560,7 +695,8 @@ def run_candidate(args):
     require(identity["valid"], identity)
     args.out.mkdir(parents=True, exist_ok=False)
     samples = cases()
-    workers = min(len(samples) + 4, os.cpu_count() or 4)
+    r1_specs = round1_regression_specs()
+    workers = min(len(samples) + len(r1_specs) + 4, os.cpu_count() or 4)
     times = {}
     details = {}
     with ThreadPoolExecutor(max_workers=workers) as pool:
@@ -569,6 +705,8 @@ def run_candidate(args):
         futs.append(pool.submit(run_1363_neighbors, args, manifest))
         futs.append(pool.submit(run_direct_str_neighbor, args, manifest))
         futs.append(pool.submit(run_restore_control, args, samples, manifest))
+        for rname, rsrc, rkind, rexp in r1_specs:
+            futs.append(pool.submit(run_round1_case, args, rname, rsrc, rkind, rexp, manifest))
         for fut in futs:
             name, elapsed, info = fut.result()
             times[name] = elapsed

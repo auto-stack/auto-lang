@@ -113,6 +113,50 @@ def controls(src):
             tags = (READ, BORROW, WAIT) if name == "no-sleep" else (READ, SLEEP, BORROW, WAIT)
             yield name, source, tags, edge(BORROW, expression, ident, declaration, owner, origin)
 
+    # Round-1 review regressions (F-01, F-02a/b/c/d, F-03b):
+    r1_transitive = (
+        b'fn main() int {\n'
+        b'    let s Str = "abcdef"\n'
+        b'    let a = () => { return s.len() }\n'
+        b'    let b = () => { return a() }\n'
+        b'    let f = ~{ sleep(25); b() }\n'
+        b'    return f.wait\n'
+        b'}\n'
+    )
+    yield "r1-f02a-transitive", r1_transitive, (READ, READ, SLEEP, BORROW, WAIT), None
+    r1_var_alias = (
+        b'fn main() int {\n'
+        b'    let s Str = "abcdef"\n'
+        b'    let other = () => { return 0 }\n'
+        b'    let size = () => { return s.len() }\n'
+        b'    var g = other\n'
+        b'    g = size\n'
+        b'    let f = ~{ sleep(25); g() }\n'
+        b'    return f.wait\n'
+        b'}\n'
+    )
+    yield "r1-f02b-var-reassign", r1_var_alias, (READ, SLEEP, BORROW, WAIT), None
+    for name, src_code in [
+        ("r1-f02c-clone", b'fn main() int {\n    let s = "abcdef".clone()\n    let size = () => { return s.len() }\n    let f = ~{ sleep(25); size() }\n    return f.wait\n}\n'),
+        ("r1-f02c-fn-ret", b'fn make() Str { return "abcdef".clone() }\nfn main() int {\n    let s = make()\n    let size = () => { return s.len() }\n    let f = ~{ sleep(25); size() }\n    return f.wait\n}\n'),
+        ("r1-f02c-view", b'fn main() int {\n    let s Str = "abcdef"\n    let v = s.view\n    let size = () => { return v.len() }\n    let f = ~{ sleep(25); size() }\n    return f.wait\n}\n'),
+        ("r1-f02c-box", b'type Box { s Str }\nfn main() int {\n    let b = Box { s: "abcdef".clone() }\n    let size = () => { return b.s.len() }\n    let f = ~{ sleep(25); size() }\n    return f.wait\n}\n'),
+        ("r1-f02c-list", b'fn main() int {\n    let xs = List<int>.new()\n    let size = () => { return xs.len() }\n    let f = ~{ sleep(25); size() }\n    return f.wait\n}\n'),
+    ]:
+        yield name, src_code, (READ, SLEEP, BORROW, WAIT), None
+    yield ("r1-f02d-inline",
+           b'fn main() int {\n    let s Str = "abcdef"\n    let f = ~{ sleep(25); let g = () => { return s.len() }; g() }\n    return f.wait\n}\n',
+           (SLEEP, READ, VALUE, BORROW, WAIT), None)
+    r1_var_fut = (
+        b'fn main() int {\n'
+        b'    var f = ~{ sleep(1); 10 }\n'
+        b'    let a = f.wait\n'
+        b'    f = ~{ sleep(1); 32 }\n'
+        b'    return a + f.wait\n'
+        b'}\n'
+    )
+    yield "r1-f01-var-future", r1_var_fut, (SLEEP, WAIT, SLEEP, WAIT), None
+
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)

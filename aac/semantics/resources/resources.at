@@ -1484,10 +1484,7 @@ fn sched_ensure_state(pg List<int>, ast List<List<int>>, links List<List<int>>, 
     let existing = sched_find_state(states, root)
     let gen = sched_decl_generation_before(pg, ast, links, src, root, ref_row, fuel, deadline)
     if (gen < 0) { return gen }
-    if (existing >= 0) {
-        if (gen > paged_get(states, existing + 2)) { paged_set(states, existing + 2, gen) }
-        return 0
-    }
+    if (existing >= 0) { return 0 }
     let owner = sched_enclosing_owner(pg, ast, root)
     if (owner < 0) { return resource_unknown() }
     new_state(states, root, owner, gen)
@@ -1558,6 +1555,75 @@ fn sched_push_unique_pair(items List<List<int>>, root int, gen int) int {
     return 0
 }
 
+fn sched_check_gen(states List<List<int>>, cur_gen List<List<int>>, seen List<List<int>>, at int, expected_gen int) bool {
+    if (at < 0 || paged_get(states, at + 1) < 0 || paged_get(states, at + 2) < 1 || expected_gen < 1) { return false }
+    let slot = at / state_stride()
+    let cg = paged_get(cur_gen, slot)
+    if (paged_get(seen, slot) == 0) {
+        if (cg != expected_gen) { return false }
+        paged_set(seen, slot, 1)
+        return true
+    }
+    if (expected_gen < cg) { return false }
+    paged_set(cur_gen, slot, expected_gen)
+    return true
+}
+
+fn sched_ident_matches_decl(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, ident int, decl int) bool {
+    if (ident < 0 || ident >= row_count(ast) || !kind_is(pg, ast, ident, "ident")) { return false }
+    let nm = child_with_role(pg, ast, links, decl, "name")
+    if (nm < 0) { return false }
+    return spelling(src, ast, ident) == spelling(src, ast, nm)
+}
+
+fn sched_local_is_borrowed_view(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, decl int, origin int) bool {
+    let dk = kind(pg, ast, decl)
+    if (dk != "let-stmt" && dk != "var-stmt") { return false }
+    var ty = child_with_role(pg, ast, links, decl, "ann")
+    if (ty < 0) { ty = child_with_role(pg, ast, links, decl, "ty") }
+    if (ty >= 0) {
+        let lo = start_of(ast, ty)
+        let hi = end_of(ast, ty)
+        if (hi - lo == 3 && span_text(src, lo, hi) == "str") { return true }
+    }
+    if (origin >= 0 && origin < row_count(ast)) {
+        let ok = kind(pg, ast, origin)
+        if (ok == "postfix-expr" || ok == "condition-postfix") {
+            var ch = first_child(links, origin)
+            var last_step = -1
+            for (ch >= 0) {
+                let ck = kind(pg, ast, ch)
+                if (ck == "postfix-tail") {
+                    var sub = first_child(links, ch)
+                    for (sub >= 0) {
+                        if (kind_is(pg, ast, sub, "postfix-step")) { last_step = sub }
+                        sub = next_sibling(links, sub)
+                    }
+                } else {
+                    if (ck == "postfix-step") { last_step = ch }
+                }
+                ch = next_sibling(links, ch)
+            }
+            if (last_step >= 0) {
+                let mem = child_with_role(pg, ast, links, last_step, "member")
+                if (mem >= 0 && spelling(src, ast, mem) == "view") { return true }
+            }
+        }
+    }
+    return false
+}
+
+fn sched_enclosing_async_block(pg List<int>, ast List<List<int>>, row int) int {
+    var cur = parent(ast, row)
+    for (cur >= 0) {
+        let k = kind(pg, ast, cur)
+        if (k == "async-block") { return cur }
+        if (k == "fn-item" || k == "nested-fn-stmt" || k == "method-item") { break }
+        cur = parent(ast, cur)
+    }
+    return -1
+}
+
 pub fn check_suspension_edges(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, bases List<List<int>>, edges List<List<int>>, states List<List<int>>, emit_facts bool, lines List<Str>, errors List<int>, fuel List<int>, deadline i64) int {
     if (paged_len(edges) % sched_edge_stride() != 0 || paged_len(states) % state_stride() != 0) {
         return reject_access(errors, 0, resource_unknown())
@@ -1566,12 +1632,33 @@ pub fn check_suspension_edges(pg List<int>, ast List<List<int>>, links List<List
     var sync_ends = paged_new()
     var task_captures = paged_new()
     var pending_last = paged_new()
+    var cur_gen = paged_new()
+    var seen_state = paged_new()
+    var edge_gens = paged_new()
+    var suspend_sites = paged_new()
+    var inline_async_reads = paged_new()
+    var slot_at = 0
+    for (slot_at < paged_len(states)) {
+        if (!take_step(fuel, deadline)) { return reject_access(errors, 0, bind_budget()) }
+        paged_push(cur_gen, paged_get(states, slot_at + 2))
+        paged_push(seen_state, 0)
+        slot_at = slot_at + state_stride()
+    }
     var i = 0
     for (i < paged_len(edges)) {
         if (!take_step(fuel, deadline)) { return reject_access(errors, 0, bind_budget()) }
-        if (paged_get(edges, i) == sched_borrow_read()) {
+        let etag = paged_get(edges, i)
+        if (etag == sched_borrow_read()) {
             let lam = paged_get(edges, i + 4)
             if (lam >= 0) { push_unique_id(borrow_lambdas, lam) }
+        }
+        if (etag == sched_sleep_site() || etag == sched_wait_site()) {
+            let s_owner = paged_get(edges, i + 4)
+            let s_site = paged_get(edges, i + 1)
+            if (s_owner >= 0 && s_site >= 0) {
+                paged_push(suspend_sites, s_owner)
+                paged_push(suspend_sites, s_site)
+            }
         }
         i = i + sched_edge_stride()
     }
@@ -1581,62 +1668,95 @@ pub fn check_suspension_edges(pg List<int>, ast List<List<int>>, links List<List
     for (i < paged_len(edges)) {
         let tag = paged_get(edges, i)
         let site = paged_get(edges, i + 1)
+        let ident = paged_get(edges, i + 2)
         let decl = paged_get(edges, i + 3)
         let owner = paged_get(edges, i + 4)
         let origin = paged_get(edges, i + 5)
         if (!take_step(fuel, deadline)) { return reject_access(errors, site, bind_budget()) }
         if (site < 0 || site >= row_count(ast)) { return reject_access(errors, 0, resource_unknown()) }
+        if (ident < 0 || ident >= row_count(ast) || !kind_is(pg, ast, ident, "ident") || start_of(ast, ident) < start_of(ast, site) || end_of(ast, ident) > end_of(ast, site)) {
+            return reject_access(errors, site, resource_unknown())
+        }
+        var this_gen = 0
         if (tag == sched_borrow_read()) {
             let at = sched_find_state(states, decl)
-            if (at < 0 || paged_get(states, at + 1) < 0 || paged_get(states, at + 2) < 1 || owner < 0 || !kind_is(pg, ast, owner, "lambda-expr")) {
+            if (at < 0 || owner < 0 || !kind_is(pg, ast, owner, "lambda-expr")) {
                 return reject_access(errors, site, resource_unknown())
             }
             let expected_gen = sched_decl_generation_before(pg, ast, links, src, decl, site, fuel, deadline)
             if (expected_gen == bind_budget()) { return reject_access(errors, site, bind_budget()) }
-            if (expected_gen < 1 || paged_get(states, at + 2) != expected_gen) {
+            if (!sched_check_gen(states, cur_gen, seen_state, at, expected_gen)) {
                 return reject_access(errors, site, resource_unknown())
+            }
+            this_gen = expected_gen
+            let enc_async = sched_enclosing_async_block(pg, ast, owner)
+            if (enc_async >= 0 && decl < enc_async) {
+                paged_push(inline_async_reads, site)
             }
         }
         if (tag == sched_sync_call()) {
             let d_at = sched_find_state(states, decl)
             let o_at = sched_find_state(states, origin)
-            if (d_at < 0 || o_at < 0 || paged_get(states, d_at + 1) < 0 || paged_get(states, d_at + 2) < 1 || paged_get(states, o_at + 1) < 0 || paged_get(states, o_at + 2) < 1 || paged_get(states, o_at + 4) >= 0) {
+            if (d_at < 0 || o_at < 0 || !sched_ident_matches_decl(pg, ast, links, src, ident, decl) || paged_get(states, o_at + 4) >= 0) {
+                return reject_access(errors, site, resource_unknown())
+            }
+            let d_gen = sched_decl_generation_before(pg, ast, links, src, decl, site, fuel, deadline)
+            if (d_gen == bind_budget()) { return reject_access(errors, site, bind_budget()) }
+            if (!sched_check_gen(states, cur_gen, seen_state, d_at, d_gen)) {
                 return reject_access(errors, site, resource_unknown())
             }
             let o_gen = sched_decl_generation_before(pg, ast, links, src, origin, site, fuel, deadline)
             if (o_gen == bind_budget()) { return reject_access(errors, site, bind_budget()) }
-            if (o_gen < 1 || paged_get(states, o_at + 2) != o_gen) {
+            if (!sched_check_gen(states, cur_gen, seen_state, o_at, o_gen)) {
                 return reject_access(errors, site, resource_unknown())
             }
+            if (owner >= 0) {
+                var sp = 0
+                for (sp < paged_len(suspend_sites)) {
+                    if (paged_get(suspend_sites, sp) == owner) {
+                        let s_site = paged_get(suspend_sites, sp + 1)
+                        if (end_of(ast, decl) <= start_of(ast, s_site) && end_of(ast, s_site) <= start_of(ast, site)) {
+                            return reject_access(errors, site, closure_borrow_escape())
+                        }
+                    }
+                    sp = sp + 2
+                }
+            }
+            this_gen = o_gen
             paged_push(pending_last, o_at)
             paged_push(pending_last, site)
             paged_push(pending_last, d_at)
             paged_push(pending_last, site)
             paged_push(sync_ends, origin)
             paged_push(sync_ends, site)
-            paged_push(sync_ends, paged_get(states, o_at + 2))
+            paged_push(sync_ends, o_gen)
         }
         if (tag == sched_borrow_capture()) {
             let d_at = sched_find_state(states, decl)
             let o_at = sched_find_state(states, origin)
-            if (d_at < 0 || o_at < 0 || paged_get(states, d_at + 1) < 0 || paged_get(states, d_at + 2) < 1 || paged_get(states, o_at + 1) < 0 || paged_get(states, o_at + 2) < 1) {
+            if (d_at < 0 || o_at < 0 || !sched_ident_matches_decl(pg, ast, links, src, ident, decl)) {
+                return reject_access(errors, site, resource_unknown())
+            }
+            let d_gen = sched_decl_generation_before(pg, ast, links, src, decl, site, fuel, deadline)
+            if (d_gen == bind_budget()) { return reject_access(errors, site, bind_budget()) }
+            if (!sched_check_gen(states, cur_gen, seen_state, d_at, d_gen)) {
                 return reject_access(errors, site, resource_unknown())
             }
             let o_gen = sched_decl_generation_before(pg, ast, links, src, origin, site, fuel, deadline)
             if (o_gen == bind_budget()) { return reject_access(errors, site, bind_budget()) }
-            if (o_gen < 1 || paged_get(states, o_at + 2) != o_gen) {
+            if (!sched_check_gen(states, cur_gen, seen_state, o_at, o_gen)) {
                 return reject_access(errors, site, resource_unknown())
             }
             return reject_access(errors, site, closure_borrow_escape())
         }
         if (tag == sched_value_capture()) {
             let at = sched_find_state(states, decl)
-            if (at < 0 || owner < 0 || owner >= row_count(ast) || paged_get(states, at + 1) < 0 || paged_get(states, at + 2) < 1) {
+            if (at < 0 || owner < 0 || owner >= row_count(ast) || !sched_ident_matches_decl(pg, ast, links, src, ident, decl)) {
                 return reject_access(errors, site, resource_unknown())
             }
             let expected_gen = sched_decl_generation_before(pg, ast, links, src, decl, owner, fuel, deadline)
             if (expected_gen == bind_budget()) { return reject_access(errors, site, bind_budget()) }
-            if (expected_gen < 1 || paged_get(states, at + 2) != expected_gen) {
+            if (!sched_check_gen(states, cur_gen, seen_state, at, expected_gen)) {
                 return reject_access(errors, site, resource_unknown())
             }
             if (origin < 0) {
@@ -1646,6 +1766,9 @@ pub fn check_suspension_edges(pg List<int>, ast List<List<int>>, links List<List
             } else {
                 if (origin >= row_count(ast)) { return reject_access(errors, site, resource_unknown()) }
                 if (has_id(borrow_lambdas, origin)) { return reject_access(errors, site, closure_borrow_escape()) }
+                if (sched_local_is_borrowed_view(pg, ast, links, src, decl, origin)) {
+                    return reject_access(errors, site, closure_borrow_escape())
+                }
                 var si = 0
                 for (si < paged_len(sync_ends)) {
                     if (paged_get(sync_ends, si + 1) == origin && end_of(ast, origin) > start_of(ast, owner)) {
@@ -1654,28 +1777,41 @@ pub fn check_suspension_edges(pg List<int>, ast List<List<int>>, links List<List
                     si = si + 3
                 }
             }
+            this_gen = expected_gen
             paged_push(pending_last, at)
             paged_push(pending_last, site)
             paged_push(task_captures, owner)
             paged_push(task_captures, decl)
-            paged_push(task_captures, paged_get(states, at + 2))
+            paged_push(task_captures, expected_gen)
         }
         if (tag == sched_wait_site()) {
             let at = sched_find_state(states, decl)
-            if (at < 0 || origin < 0 || origin >= row_count(ast) || !kind_is(pg, ast, origin, "async-block") || paged_get(states, at + 1) < 0 || paged_get(states, at + 2) < 1) {
+            if (at < 0 || origin < 0 || origin >= row_count(ast) || !kind_is(pg, ast, origin, "async-block") || !sched_ident_matches_decl(pg, ast, links, src, ident, decl)) {
                 return reject_access(errors, site, resource_unknown())
             }
             let expected_gen = sched_decl_generation_before(pg, ast, links, src, decl, site, fuel, deadline)
             if (expected_gen == bind_budget()) { return reject_access(errors, site, bind_budget()) }
-            if (expected_gen < 1 || paged_get(states, at + 2) != expected_gen) {
+            if (!sched_check_gen(states, cur_gen, seen_state, at, expected_gen)) {
                 return reject_access(errors, site, resource_unknown())
             }
+            this_gen = expected_gen
             paged_push(pending_last, at)
             paged_push(pending_last, site)
         }
+        paged_push(edge_gens, this_gen)
         i = i + sched_edge_stride()
     }
+    if (paged_len(inline_async_reads) > 0) {
+        return reject_access(errors, paged_get(inline_async_reads, 0), closure_borrow_escape())
+    }
     // Phase 2: atomic commit. No fallible operation or fuel check follows.
+    slot_at = 0
+    var slot_idx = 0
+    for (slot_at < paged_len(states)) {
+        paged_set(states, slot_at + 2, paged_get(cur_gen, slot_idx))
+        slot_at = slot_at + state_stride()
+        slot_idx = slot_idx + 1
+    }
     var pi = 0
     for (pi < paged_len(pending_last)) {
         paged_set(states, paged_get(pending_last, pi) + 5, paged_get(pending_last, pi + 1))
@@ -1684,31 +1820,30 @@ pub fn check_suspension_edges(pg List<int>, ast List<List<int>>, links List<List
     if (emit_facts) {
         var emitted_cleanup = paged_new()
         i = 0
+        var eidx = 0
         for (i < paged_len(edges)) {
             let tag = paged_get(edges, i)
             let site = paged_get(edges, i + 1)
             let decl = paged_get(edges, i + 3)
             let owner = paged_get(edges, i + 4)
             let origin = paged_get(edges, i + 5)
+            let egen = paged_get(edge_gens, eidx)
             if (tag == sched_borrow_read()) {
-                let at = sched_find_state(states, decl)
-                let line = "BORROW-READ " + location(ast, site, bases) + " root=" + from_int(decl) + " gen=" + from_int(paged_get(states, at + 2)) + " owner=" + from_int(owner) + "\n"
+                let line = "BORROW-READ " + location(ast, site, bases) + " root=" + from_int(decl) + " gen=" + from_int(egen) + " owner=" + from_int(owner) + "\n"
                 lines.push(line.move)
             }
             if (tag == sched_sync_call()) {
                 let o_at = sched_find_state(states, origin)
                 let caller = paged_get(states, o_at + 1)
-                let gen = paged_get(states, o_at + 2)
-                let line1 = "SYNC-CALL " + location(ast, site, bases) + " closure=" + from_int(decl) + " root=" + from_int(origin) + " gen=" + from_int(gen) + " owner=" + from_int(caller) + "\n"
+                let line1 = "SYNC-CALL " + location(ast, site, bases) + " closure=" + from_int(decl) + " root=" + from_int(origin) + " gen=" + from_int(egen) + " owner=" + from_int(caller) + "\n"
                 lines.push(line1.move)
-                let line2 = "BORROW-END " + location(ast, site, bases) + " root=" + from_int(origin) + " gen=" + from_int(gen) + " owner=" + from_int(caller) + " reason=sync-call\n"
+                let line2 = "BORROW-END " + location(ast, site, bases) + " root=" + from_int(origin) + " gen=" + from_int(egen) + " owner=" + from_int(caller) + " reason=sync-call\n"
                 lines.push(line2.move)
             }
             if (tag == sched_value_capture()) {
-                let at = sched_find_state(states, decl)
                 var origin_desc = "param"
                 if (origin >= 0) { origin_desc = sched_loc_colon(ast, origin, bases) }
-                let line = "CAPTURE " + location(ast, site, bases) + " root=" + from_int(decl) + " gen=" + from_int(paged_get(states, at + 2)) + " kind=value origin=" + origin_desc + " task=" + from_int(owner) + " owner=" + from_int(owner) + "\n"
+                let line = "CAPTURE " + location(ast, site, bases) + " root=" + from_int(decl) + " gen=" + from_int(egen) + " kind=value origin=" + origin_desc + " task=" + from_int(owner) + " owner=" + from_int(owner) + "\n"
                 lines.push(line.move)
             }
             if (tag == sched_sleep_site()) {
@@ -1727,7 +1862,7 @@ pub fn check_suspension_edges(pg List<int>, ast List<List<int>>, links List<List
                     let s_root = paged_get(sync_ends, si)
                     let s_at = sched_find_state(states, s_root)
                     if (s_at >= 0 && paged_get(states, s_at + 1) == caller) {
-                        sched_push_unique_pair(live_caller, s_root, paged_get(states, s_at + 2))
+                        sched_push_unique_pair(live_caller, s_root, paged_get(sync_ends, si + 2))
                     }
                     si = si + 3
                 }
@@ -1751,18 +1886,19 @@ pub fn check_suspension_edges(pg List<int>, ast List<List<int>>, links List<List
                     let s_root = paged_get(sync_ends, si)
                     let s_at = sched_find_state(states, s_root)
                     if (s_at >= 0 && paged_get(states, s_at + 1) == caller) {
-                        sched_push_unique_pair(live_caller, s_root, paged_get(states, s_at + 2))
+                        sched_push_unique_pair(live_caller, s_root, paged_get(sync_ends, si + 2))
                     }
                     si = si + 3
                 }
-                sched_push_unique_pair(live_caller, decl, paged_get(states, f_at + 2))
-                let line = "SUSPEND " + location(ast, site, bases) + " kind=wait future=" + from_int(decl) + ":" + from_int(paged_get(states, f_at + 2)) + " task=" + from_int(origin) + " owner=" + from_int(caller) + " live_caller=" + sched_format_live_list(live_caller) + " live_task=" + sched_format_live_list(live_task) + "\n"
+                sched_push_unique_pair(live_caller, decl, egen)
+                let line = "SUSPEND " + location(ast, site, bases) + " kind=wait future=" + from_int(decl) + ":" + from_int(egen) + " task=" + from_int(origin) + " owner=" + from_int(caller) + " live_caller=" + sched_format_live_list(live_caller) + " live_task=" + sched_format_live_list(live_task) + "\n"
                 lines.push(line.move)
             }
             i = i + sched_edge_stride()
+            eidx = eidx + 1
         }
-        var si = 0
-        for (si < paged_len(sync_ends)) {
+        var si = paged_len(sync_ends) - 3
+        for (si >= 0) {
             let s_root = paged_get(sync_ends, si)
             let s_site = paged_get(sync_ends, si + 1)
             let s_gen = paged_get(sync_ends, si + 2)
@@ -1776,7 +1912,7 @@ pub fn check_suspension_edges(pg List<int>, ast List<List<int>>, links List<List
                 let line = "CLEANUP-OWNER " + location(ast, loc_row, bases) + " root=" + from_int(s_root) + " gen=" + from_int(s_gen) + " owner=" + from_int(paged_get(states, s_at + 1)) + " scope=" + from_int(blk) + " borrow_ended=" + sched_loc_colon(ast, s_site, bases) + " release=scope\n"
                 lines.push(line.move)
             }
-            si = si + 3
+            si = si - 3
         }
         lines.push("SUSPENSION-STATUS resolved\n")
     }
