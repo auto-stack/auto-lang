@@ -200,7 +200,7 @@ class Lower:
 
     def emit(self):
         params = ", ".join(self.bind(n, t) + " int" for n, t in self.fn.params)
-        body = "if (ahost(51, 0, 0, 0) != 0) { return 0 }\n"
+        body = ""
         if self.fn.initializer:
             for field in self.p.initial_fields:
                 ty, slot = self.p.fields[role(field, "field")]
@@ -213,8 +213,17 @@ class Lower:
                 body += self.block(self.fn.body)
         else:
             body += self.block(self.fn.body)
+        pure_leaf = (
+            not self.fn.handler
+            and not self.fn.initializer
+            and not self.fn.input_field
+            and "for (" not in body
+            and not re.search(r"\bahost\((?:2|12|14|16|71|72|75|76),", body)
+            and all(int(n) >= len(self.p.functions) for n in re.findall(r"\bau(\d+)\(", body))
+        )
+        guard = "" if pure_leaf else "if (ahost(51, 0, 0, 0) != 0) { return 0 }\n"
         end = "return 0\n" if self.fn.handler else ""
-        return f"fn {self.fn.symbol}({params}) int {{\n{body}{end}}}\n"
+        return f"fn {self.fn.symbol}({params}) int {{\n{guard}{body}{end}}}\n"
 
     def block(self, t):
         outer = self.env.copy()
@@ -234,7 +243,19 @@ class Lower:
         if k in ("if-stmt", "age-on-if", "age-view-if-stmt", "while-stmt"):
             cond = self.condition(t.one(role="cond"))
             if k == "while-stmt":
-                return f"for (ahost(51, 0, 0, 0) == 0 && ({cond})) {{\n{self.block(t.one(role='body'))}}}\n"
+                guard_var = f"v{self.count}"
+                self.count += 1
+                loop_body = self.block(t.one(role="body"))
+                return (
+                    f"var {guard_var} = 16\n"
+                    f"for ({cond}) {{\n"
+                    f"if ({guard_var} == 0) {{\n"
+                    f"if (ahost(51, 0, 0, 0) != 0) {{ break }}\n"
+                    f"{guard_var} = 16\n"
+                    f"}}\n"
+                    f"{guard_var} = {guard_var} - 1\n"
+                    f"{loop_body}}}\n"
+                )
             content = self.block(t.one(role="then") if k == "if-stmt" else t)
             result = f"if ({cond}) {{\n{content}}}"
             for c in parts(t, "else-block") + parts(t, "age-on-else"):
@@ -478,8 +499,20 @@ def checked_int(index, op):
         guard = (f"if (b == 0) {{ {fail} }}\n"
                  f"if (b == -1 && a == {lo}) {{ {fail} }}\n")
     else:
-        # checked_mul covers the full signed domain in one host operation.
-        guard = "if (ahost(62, a, b, 0) == 0) { return 0 }\n"
+        # Native signed i32 checked multiplication: fast path for small
+        # operands (|a|, |b| < 46340 cannot overflow i32), exact 4-quadrant
+        # division bounds otherwise, avoiding a host call on every multiply.
+        guard = (
+            f"if (a > -46340 && a < 46340 && b > -46340 && b < 46340) {{ return a * b }}\n"
+            f"if (a > 0) {{\n"
+            f"if (b > 0) {{\nif (a > ({hi} / b)) {{ {fail} }}\n"
+            f"}} else {{\nif (b < 0) {{\nif (b < ({lo} / a)) {{ {fail} }}\n}}\n}}\n"
+            f"}} else {{\n"
+            f"if (a < 0) {{\n"
+            f"if (b > 0) {{\nif (a < ({lo} / b)) {{ {fail} }}\n"
+            f"}} else {{\nif (b < 0) {{\nif (a < ({hi} / b)) {{ {fail} }}\n}}\n}}\n"
+            f"}}\n}}\n"
+        )
     return f"fn au{index}(a int, b int) int {{\n{guard}return a {op} b\n}}\n"
 
 

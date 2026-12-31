@@ -80,7 +80,9 @@ class AppIR(unittest.TestCase):
         parts = list(partition(p, limit=1))
         self.assertEqual(len(parts), 2)
         self.assertIn("return au4(v0, v1)", parts[0][1])
-        self.assertIn("ahost(62, a, b, 0)", parts[0][1])
+        self.assertIn("a > -46340 && a < 46340", parts[0][1])
+        self.assertNotIn("ahost(62,", parts[0][1])
+        self.assertNotIn("ahost(51,", p.units[0])
         self.assertIn("return ahost(100, x0, x1, 0)", parts[1][1])
         self.assertNotIn("v0 * v1", parts[1][1])
 
@@ -99,6 +101,10 @@ class AppIR(unittest.TestCase):
             self.assertIn(f"2147483647 {sign} b", text)
             self.assertIn(f"(-2147483647 - 1) {sign} b", text)
             self.assertEqual(text.count("return ahost(52,"), 2)
+        mul_text = checked_int(9, "*")
+        self.assertIn("a > -46340 && a < 46340 && b > -46340 && b < 46340", mul_text)
+        self.assertNotIn("ahost(62,", mul_text)
+        self.assertEqual(mul_text.count("return ahost(52,"), 4)
 
     def test_import_table_and_counter_binding(self):
         p = self.program(["mul"])
