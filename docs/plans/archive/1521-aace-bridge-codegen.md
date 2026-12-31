@@ -108,7 +108,8 @@ cargo t ace-native ace-aac-bridge ace-aac-gen1 ace-facade
 ### 2026-12-31 · T-05 独立终审与 T-06 合入归档
 
 - **T-05 独立终审**：[docs/reviews/plan-1521.md](../../reviews/plan-1521.md) · `verdict: pass`（复核 `c6ddac5565`，零导入重算 48/48 对事件链与统计完全吻合，冻结 `SD-01` 合同 1:1 匹配实现）。
-- **T-06 合入与归档**：变基合流 `master@c12368f441`（保留 `master` 新增的 `record_capabilities(abc)?`、`aace_invocations: &mut u64` 与 `runtime_kind == "text"`，复验受影响组与实时 CLI 全绿），已落地 `SD-01` 规范、交付报告 [plan-1521.md](../../reports/plan-1521.md) 并更新专项路线与后端设计。清理收据待守卫清理后补记于下方。
+- **T-06 合入与归档**：变基合流 `master@c12368f441`（保留 `master` 新增的 `record_capabilities(abc)?`、`aace_invocations: &mut u64` 与 `runtime_kind == "text"`，复验受影响组与实时 CLI 全绿），已落地 `SD-01` 规范、交付报告 [plan-1521.md](../../reports/plan-1521.md) 并更新专项路线与后端设计（归档提交 `bb164235a7`）。
+- **T-06 守卫清理收据（2027-01-01）**：移除前全部三专树均 clean、`plan-1521-dev` 已祖先合并入 `master`、专树与材料目录符号链接数均为 `0`。已删除 `.wt/lang-1521/auto-lang`（72,748 文件，25,613,691,337 B，2.9244 s）、`.wt/lang-1521/auto-parser`（318 文件，3,935,399 B，0.0108 s）、`.wt/lang-1521/auto-down`（1,444 文件，28,167,692 B，0.0316 s）、分支 `plan-1521-dev` 与 `/home/zpm/autostack/plan-artifacts/plan-1521`（9,523 文件，884,038,536 B，0.1968 s），并已更新 `plan-artifacts/.retention/policy.json` 状态为 `cleaned`（`holds: []`）。
 
 ## 10. 待澄清事项
 
