@@ -252,44 +252,6 @@ fn text_ordinal(texts List<List<int>>, row int) int {
     return -1
 }
 
-// The offline A/B preparation changes only this return value.
-fn text_index_enabled() bool { return true }
-
-// The ordinary source walk emits non-increasing AST rows. Synthetic keys
-// (-10/-11) don't take part in the order, but still consume an ordinal.
-// A negative first key invalidates the entire index, including its prefix.
-fn text_index_push(rows List<int>, ordinals List<int>, row int, ordinal int) int {
-    if (row < 0) { return 0 }
-    let size = rows.len()
-    if (size > 0) {
-        if (rows.get(0) < 0) { return 0 }
-        if (rows.get(size - 1) < row) {
-            rows.set(0, -1)
-            return 0
-        }
-    }
-    rows.push(row)
-    ordinals.push(ordinal)
-    return 0
-}
-
-fn indexed_text_ordinal(texts List<List<int>>, row int, rows List<int>, ordinals List<int>) int {
-    var high = rows.len()
-    if (row < 0 || high == 0 || rows.get(0) < 0) { return text_ordinal(texts, row) }
-    // Descending lower bound preserves the first occurrence of a repeated key.
-    var low = 0
-    for (low < high) {
-        let mid = (low + high) / 2
-        if (rows.get(mid) > row) {
-            low = mid + 1
-        } else {
-            high = mid
-        }
-    }
-    if (low < rows.len() && rows.get(low) == row) { return ordinals.get(low) }
-    return text_ordinal(texts, row)
-}
-
 fn write_text_const(out List<List<int>>, texts List<List<int>>, at int) int {
     paged_push(out, 7)
     let count = paged_get(texts, at + 1)
@@ -645,7 +607,7 @@ fn has_wide_display(instrs List<List<int>>, slots List<List<int>>, block_map Lis
     return false
 }
 
-fn write_instr(out List<List<int>>, text_rows List<int>, text_ordinals List<int>, instrs List<List<int>>, at int, slots List<List<int>>, slot_map List<List<int>>, operands List<List<int>>, recs List<List<int>>, texts List<List<int>>, exact List<List<int>>, extra int, platform List<int>, foreign_page List<List<int>>, foreign_decls List<List<int>>) int {
+fn write_instr(out List<List<int>>, instrs List<List<int>>, at int, slots List<List<int>>, slot_map List<List<int>>, operands List<List<int>>, recs List<List<int>>, texts List<List<int>>, exact List<List<int>>, extra int, platform List<int>, foreign_page List<List<int>>, foreign_decls List<List<int>>) int {
     let op = paged_get(instrs, at + 1)
     let dst = paged_get(slot_map, paged_get(instrs, at + 2))
     let first = paged_get(instrs, at + 3)
@@ -861,7 +823,7 @@ fn write_instr(out List<List<int>>, text_rows List<int>, text_ordinals List<int>
         if (detail == 1) {
             // Text const: the wire index is the scalar count plus the
             // literal's ordinal in the text table.
-            let ordinal = indexed_text_ordinal(texts, first, text_rows, text_ordinals)
+            let ordinal = text_ordinal(texts, first)
             if (ordinal < 0) { return invalid_mir_reference() }
             word(out, paged_len(exact) / exact_literal_stride() + ordinal, 4)
             return 0
@@ -1022,7 +984,7 @@ fn source_row(ast List<List<int>>, origin int) int {
     return 0
 }
 
-fn write_function(out List<List<int>>, text_rows List<int>, text_ordinals List<int>, sidecar List<List<int>>, ast List<List<int>>, src List<List<int>>, declarations List<List<int>>, recs List<List<int>>, texts List<List<int>>, function int, functions List<List<int>>, slots List<List<int>>, blocks List<List<int>>, instrs List<List<int>>, operands List<List<int>>, exact List<List<int>>, views List<List<int>>, slot_map List<List<int>>, block_map List<List<int>>, fuel List<int>, deadline i64, text_types int, extra int, platform List<int>, function_types int, environment int, env_wire List<List<int>>, env_ofs int, env_count int, foreign_page List<List<int>>, foreign_decls List<List<int>>) int {
+fn write_function(out List<List<int>>, sidecar List<List<int>>, ast List<List<int>>, src List<List<int>>, declarations List<List<int>>, recs List<List<int>>, texts List<List<int>>, function int, functions List<List<int>>, slots List<List<int>>, blocks List<List<int>>, instrs List<List<int>>, operands List<List<int>>, exact List<List<int>>, views List<List<int>>, slot_map List<List<int>>, block_map List<List<int>>, fuel List<int>, deadline i64, text_types int, extra int, platform List<int>, function_types int, environment int, env_wire List<List<int>>, env_ofs int, env_count int, foreign_page List<List<int>>, foreign_decls List<List<int>>) int {
     var slot_rows = List<int>.new()
     slot_rows.push(0)
     slot_rows.push(0)
@@ -1081,7 +1043,7 @@ fn write_function(out List<List<int>>, text_rows List<int>, text_ordinals List<i
             for (instruction < instr_count) {
                 let index = paged_get(views, instruction_rows.get(0) + instruction)
                 if (paged_len(out) > 8388608 - 1032 || !account(fuel, deadline, 0)) { return bind_budget() }
-                let status = write_instr(out, text_rows, text_ordinals, instrs, index, slots, slot_map, operands, recs, texts, exact, extra, platform, foreign_page, foreign_decls)
+                let status = write_instr(out, instrs, index, slots, slot_map, operands, recs, texts, exact, extra, platform, foreign_page, foreign_decls)
                 if (status != 0) { return status }
                 let row = source_row(ast, paged_get(instrs, index + 6))
                 word(spans, ordinal, 4)
@@ -1479,20 +1441,10 @@ pub fn encode_base_abc_with_foreign(out List<List<int>>, ast List<List<int>>, sr
         write_const(out, exact, at)
         at = at + exact_literal_stride()
     }
-    // types + constants + count was admitted above. Each list can grow
-    // by at most one element per text constant, independent of key size.
-    var text_rows = List<int>.new()
-    var text_ordinals = List<int>.new()
-    let build_index = text_index_enabled() && constants - literals >= 32
-    var text_number = 0
     at = 0
     for (at < paged_len(texts)) {
         if (!account(fuel, deadline, 0)) { return bind_budget() }
         write_text_const(out, texts, at)
-        if (build_index) {
-            text_index_push(text_rows, text_ordinals, paged_get(texts, at), text_number)
-            text_number = text_number + 1
-        }
         at = at + 2 + paged_get(texts, at + 1)
     }
     var sidecar = paged_new()
@@ -1501,7 +1453,7 @@ pub fn encode_base_abc_with_foreign(out List<List<int>>, ast List<List<int>>, sr
         var environment = -1
         if (closures) { environment = 0 }
         if (closure_types) { environment = paged_get(environments, func) }
-        let status = write_function(out, text_rows, text_ordinals, sidecar, ast, src, declarations, recs, texts, func, functions, slots, blocks, instrs, operands, exact, views, slot_indices, block_indices, fuel, deadline, text_types, extra, platform, function_types, environment, env_wire, paged_get(env_span, func * 2), paged_get(env_span, func * 2 + 1), foreign_page, foreign_decls)
+        let status = write_function(out, sidecar, ast, src, declarations, recs, texts, func, functions, slots, blocks, instrs, operands, exact, views, slot_indices, block_indices, fuel, deadline, text_types, extra, platform, function_types, environment, env_wire, paged_get(env_span, func * 2), paged_get(env_span, func * 2 + 1), foreign_page, foreign_decls)
         if (status != 0) { return status }
         func = func + 1
     }

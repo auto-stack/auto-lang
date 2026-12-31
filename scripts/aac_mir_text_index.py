@@ -236,8 +236,12 @@ def check_subjects(root, read):
     old = read("t01/compiler/base_abc.at").decode()
     require(sha(old.encode()) == "70500bb85ed70acd8197182104f78ef597668428e059ace56886939c280bf8d1",
             "not the approved original")
-    versions = dict(old=old, observer=observer(old), on=current, off=disabled(current),
-                    candidate_observer=observer(current), counted=counted_observer(current))
+    on = read("t01/on/base_abc.at").decode()
+    require(sha(on.encode()) != sha(old.encode()), "candidate matches original")
+    require(sha(current.encode()) in (sha(old.encode()), sha(on.encode())),
+            "repo base_abc.at matches neither original nor evaluated candidate")
+    versions = dict(old=old, observer=observer(old), on=on, off=disabled(on),
+                    candidate_observer=observer(on), counted=counted_observer(on))
     shared, tools = None, set()
     for role, (src, label) in ROLES.items():
         d = root / "t01" / src

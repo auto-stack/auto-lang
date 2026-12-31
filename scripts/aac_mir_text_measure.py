@@ -741,18 +741,119 @@ def campaign(root, pin, occupancy_mode="strict"):
         note("complete", seal)
 
 
+def replay_campaign_archive(root, pin, *, seal=None, expected_groups=None, occupancy_mode="strict"):
+    """Verify a historical frozen campaign directory without requiring HEAD == freeze commit."""
+    raw = (root / "freeze.json").read_bytes()
+    require(digest(raw) == pin, "freeze pin mismatch")
+    frozen = json.loads(raw)
+    require(frozen.get("schema") == SCHEMA and frozen.get("occupancy_mode") == occupancy_mode,
+            "campaign schema or occupancy mode mismatch")
+    selected = list(frozen["counts"]) if expected_groups is None else list(expected_groups)
+    require(all(g in frozen["counts"] for g in selected), "requested group missing from freeze")
+    entries = sorted(root.glob("*/event.json"), key=lambda f: read_json(f)["serial"])
+    jobs = schedule(selected)
+    rows, excluded = [], []
+    previous, attempt, index, last, prior_end = pin, 1, 0, 0, 0
+    for serial, path in enumerate(entries, 1):
+        event = read_json(path)
+        g = event["group"]
+        if expected_groups is not None and g not in expected_groups:
+            break
+        require(index < len(jobs), "unexpected extra pair")
+        group, pair = jobs[index]
+        require(event["serial"] == serial and path.parent.name == label(group, pair, attempt),
+                "missing or repeated attempt")
+        clean = validate_pair(event, group, pair, attempt, previous, occupancy_mode=occupancy_mode)
+        report = event["window"]
+        require(report["start_ns"] > prior_end, "window order")
+        prior_end = report["end_ns"]
+        begin = last
+        for arm, arm_pin in event["arms"].items():
+            arm_path = path.parent / arm / "arm.json"
+            arm_raw = arm_path.read_bytes()
+            require(digest(arm_raw) == arm_pin, f"arm digest mismatch {arm_path}")
+            row = json.loads(arm_raw)
+            require(row["group"] == group and row["arm"] == arm and last < row["start"] < row["end"],
+                    "arm overlap or drift")
+            if arm == order(pair)[0]:
+                begin = row["start"]
+            last = row["end"]
+            if clean:
+                rows.append((pair, row))
+        require(last - begin <= report["end_ns"] - report["start_ns"] + 15_000_000
+                and last - begin <= report["samples"] * report["max_gap_ns"], "observer coverage")
+        previous = sha(path)
+        if clean:
+            index += 1
+            attempt = 1
+        else:
+            excluded.append(path.parent.name)
+            attempt += 1
+    require(index == len(jobs), f"incomplete archive: {index}/{len(jobs)} pairs")
+    if seal is not None:
+        require(sha(root / "complete.json") == seal
+                and read_json(root / "complete.json") ==
+                dict(freeze=pin, head=previous, attempts=len(entries)), "seal mismatch")
+    return dict(frozen=frozen, excluded=excluded, rows=rows, head=previous, pairs=index)
+
+
+def combine_campaigns(specs, occupancy_mode="strict"):
+    """Combine independently frozen group slices that share identical tools, closures, and host."""
+    require(bool(specs), "no campaign specs")
+    ref = None
+    all_rows, sources, seen_groups = [], [], set()
+    for spec in specs:
+        root, pin, groups, seal = spec
+        res = replay_campaign_archive(root, pin, seal=seal, expected_groups=groups,
+                                      occupancy_mode=occupancy_mode)
+        fr = res["frozen"]
+        if ref is None:
+            ref = fr
+        else:
+            for key in ("boot_id", "cpu", "controls_sha256", "tools", "closures", "thresholds_pct"):
+                require(fr[key] == ref[key], f"campaign identity drift on {key}")
+        for g in groups:
+            require(g not in seen_groups, f"duplicate group {g}")
+            seen_groups.add(g)
+        all_rows.extend(res["rows"])
+        sources.append(dict(root=root.name, freeze=pin, commit=fr["commit"], groups=groups,
+                            pairs=res["pairs"], excluded=res["excluded"], seal=seal))
+    summary = summarize_rows(all_rows)
+    decision = evaluate_decision(summary) if all(
+        k in summary for k in ("M_AA/aac", "M_AB/aac", "M_AA/e2e", "M_AB/e2e", "B_AB/cold")
+    ) else None
+    return dict(schema="aac-mir-text-combined/1", occupancy_mode=occupancy_mode,
+                sources=sources, total_pairs=sum(s["pairs"] for s in sources),
+                decision=decision, results=summary)
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("phase", choices=("freeze", "run", "verify", "arm"))
-    parser.add_argument("--root", type=Path, required=True)
+    parser.add_argument("phase", choices=("freeze", "run", "verify", "combine", "arm"))
+    parser.add_argument("--root", type=Path)
     parser.add_argument("--pin")
     parser.add_argument("--seal")
+    parser.add_argument("--slice", action="append", default=[],
+                        help="dir:pin:G1,G2[:seal] for combine")
     parser.add_argument("--group")
     parser.add_argument("--groups", help="comma-separated subset of groups for freeze")
     parser.add_argument("--arm", choices=("A", "B"))
     parser.add_argument("--freeze", type=Path)
     parser.add_argument("--pinned-cores", action="store_true")
     args = parser.parse_args(argv)
+    mode = "pinned-cores" if args.pinned_cores else "strict"
+    if args.phase == "combine":
+        base = plan_root() / "t04"
+        specs = []
+        for raw in args.slice:
+            parts = raw.split(":")
+            require(len(parts) in (3, 4), f"bad slice {raw}")
+            r = local(Path(parts[0]), base)
+            seal = parts[3] if len(parts) == 4 and parts[3] else None
+            specs.append((r, parts[1], parts[2].split(","), seal))
+        print(json.dumps(combine_campaigns(specs, occupancy_mode=mode), indent=2))
+        return
+    require(args.root is not None, "missing --root")
     root = local(args.root, plan_root() / "t04")
     if args.phase == "arm":
         require(bool(args.group) and bool(args.arm) and bool(args.freeze) and not args.pinned_cores,
@@ -762,7 +863,6 @@ def main(argv=None):
         return
     require((args.phase in ("run", "verify")) == bool(args.pin)
             and (args.phase == "verify") == bool(args.seal), "missing pin or seal")
-    mode = "pinned-cores" if args.pinned_cores else "strict"
     if args.phase == "freeze":
         selected = args.groups.split(",") if args.groups else None
         frozen = identity(mode, groups=selected)
