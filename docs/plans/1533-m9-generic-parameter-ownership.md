@@ -255,6 +255,14 @@ cargo test --offline --locked -p ace-aac-gen1-conformance --features spark-integ
 - M7 闭包 6/6；Spark 集成 `spark_gen1` 5/5（3.71s）。三代自举 `$P/v18b/m7-c1`（大核 `15-19`，2639.15s，收据 SHA-256 `f6346aa7eaca89e16e9bd19329ed13a8c676a7c062fe96ac94b5c435ba141d86`）：三代 CL 各 821 行（752 实跑，646 PASS / 102 named_gap / 4 既有 1084 FAIL / 69 未配对），Gen2=Gen3 编译器 SHA-256 `3ae983a7f1c321509a1b30f3c9da9c070309748515777ec4f1e07cead589ada8`、Boot SHA-256 `1d37c4db509d25afde6923a65659c2bcae13f9fa95e35e9274385f217ac2fd97`（与 1535 跨树字节一致）。
 - 固定组 `$P/final16-run`：**114/114 通过**（`ace-aac-syntax` 13 / 2.57s、`ace-aac-gen1` 88 / 15.76s、条件排除 13、`ace-aac-bridge` 13 / 1.13s，驱动 19.50s）。AC-01～03 转第九轮独立复审。
 
+**2026-12-31 · stage: review · 第九轮独审 `pass`。** [第九轮独审](../reviews/plan-1533.md#round9) 文档提交 `plan-1533-dev@37b756ac14`（原 `5b6d02185f`）核 `71c74a97e6`：AC-01～03 与 SD-01 全部签核，三组套件（55+44+44=143 项逐字节一致且 ≤ 7.48s）、固定组 114/114、三代自举与 105 项双 SDK 对抗探针全通过，零阻断发现；因与 1535 联合交付，随 1535 修复 F-12a/b/c 于 v19 同版复核。
+
+**2026-12-31 · stage: work · T-02～05 同版复核冻结（v19）。** `plan-1533-dev@37b756ac144cdaa8c1cd6d3f8acae8b3336a6047`（已变基至 `master@19f4b125e1`，与 `plan-1535-dev` 逐提交一致）。承接共享修复 `94ab377cdd`（F-12a/b/c 闭包同调用/字段/下标视图冲突与变体载荷二次移出）与 1535 专测 `9701ffbe85`。
+- 编译器指纹 `6675e8253e464843df5bdb1be51893bfd99675a1fd7e570630b28f084bf297d3`（`trace18` 与 `pair17/debug` 一致）；CLI 单测 4/4、依赖隔离（0 违例）与默认 RACE（`1/0`, `sdk_probed=false`）全通过。
+- Debug SDK（`pair17/sdk`, `41968e6aa5aa…`）与 Gen2 SDK（`gen2-17/sdk`, `ef7e424987b9…`）三组全通过：`replay`（55 项）7.73s / 5.92s、`--variants`（44 项）8.51s / 7.19s、`--combined`（44 项）5.31s / 3.26s（均 ≤ 10s）。
+- M7 闭包 6/6（158.00s）；Spark 集成 `spark_gen1` 5/5（3.19s）。三代自举 `$P/v19/m7-c1`（大核 `15-19`，`ld.lld`，2701.06s，收据 SHA-256 `df727229631441d737ea5065561a55f743bb1b9b19c0425f0ac9a2ac447251b6`）：三代 CL 各 821 行（752 实跑，646 PASS / 102 named_gap / 4 既有 1084 FAIL / 69 未配对），Gen2=Gen3 编译器 SHA-256 `e579c2ddc3eb1b67481fe186d25acbb074892e2cb1f2f07b32e78c91b12452b9`、Boot SHA-256 `310cb82ce058ffcccbe4bffb38789871b2da4d658373cc6294bb8faca21dc956`（与 1535 跨树字节一致）。
+- 固定组 `$P/final17-run`：**114/114 通过**（`ace-aac-syntax` 13 / 2.68s、`ace-aac-gen1` 88 / 15.90s、条件排除 13、`ace-aac-bridge` 13 / 1.16s，驱动 19.78s）。AC-01～03 转第十轮独立复审。
+
 ## 10. 待澄清事项
 
 T-01 由本案与 1535 负责人用具体声明、既有所有权合同和实际调用指令核定裸实参传 `move` 形参的消费及再用规则。原生返回 42 或 AAV 中止均不能证明合法。若现有语义不能裁决，列出最小差异交语言负责人裁定，再实施依赖该决定的路径。
