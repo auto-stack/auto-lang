@@ -1,0 +1,53 @@
+// Observe original AST row identities before either closure or scheduler rewriting.
+use app.aace_frontend_rt.paged_to_host_checked
+use app.aace_frontend_rt.rt_str_to_paged_bytes
+use app.desugar_sched.scheduler_source_edges
+use app.desugar_sched.sched_edge_stride
+use app.paged.paged_new
+use app.paged.paged_get
+use app.paged.paged_len
+use app.semantic_tree.active_frontend_id
+use app.semantic_tree.build_child_index
+use app.semantic_tree.parse_semantic_source
+use app.semantic_tree.source_id
+use app.semantic_tree.start_of
+use app.semantic_tree.end_of
+use std.conv.from_int
+use std.conv.to_int
+use std.env.get
+use std.time.mono_ms
+
+fn main() Str {
+    var src = paged_new()
+    if (paged_to_host_checked(rt_str_to_paged_bytes(get("SCHED_SOURCE")), src) < 0) { return "layout" }
+    var pg = List<int>.new()
+    var ast = paged_new()
+    let root = parse_semantic_source(pg, 0, src, 0, 0, ast, paged_new(), paged_new(), paged_new())
+    if (root < 0) { return "parse " + from_int(root) }
+    var links = paged_new()
+    if (!build_child_index(ast, links)) { return "index" }
+    var fuel = List<int>.new()
+    is to_int(get("SCHED_STEPS")) {
+        Some(value) -> { fuel.push(value) }
+        None -> { return "steps" }
+    }
+    var edges = paged_new()
+    let status = scheduler_source_edges(pg, ast, links, src, edges, fuel, mono_ms() + 3000i64)
+    var out = active_frontend_id() + " " + from_int(status) + " " + from_int(fuel.get(0))
+    var i = 0
+    for (i < paged_len(edges)) {
+        out = out + "\n" + from_int(paged_get(edges, i))
+        var j = 1
+        for (j < sched_edge_stride()) {
+            let r = paged_get(edges, i + j)
+            if (r < 0) {
+                out = out + " -"
+            } else {
+                out = out + " " + from_int(source_id(ast, r)) + ":" + from_int(start_of(ast, r)) + ".." + from_int(end_of(ast, r))
+            }
+            j = j + 1
+        }
+        i = i + sched_edge_stride()
+    }
+    return out
+}

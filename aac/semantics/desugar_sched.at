@@ -3,6 +3,7 @@
 // `send`/`ask`/`reply`/`stop`/`sleep`, `~{ ... }`, `fn ... ~T`, `#[async]`,
 // `.wait`/`go` into `__sched_*` intrinsics and driver functions.
 
+use app.paged.paged_copy_into
 use app.paged.paged_get
 use app.paged.paged_len
 use app.paged.paged_new
@@ -746,6 +747,244 @@ fn ds_local_scope(pg List<int>, ast List<List<int>>, decl int, parameter bool) i
     return -1
 }
 
+// Pre-rewrite scheduler evidence. Each six-word edge stores its kind and
+// five original AST rows: expression, identifier, local declaration, owner
+// (lambda, async block or async function body), and origin. For a borrowing closure the origin is
+// the borrowed declaration, for a value or wait it is the initializer after
+// immutable alias resolution. -1 means not applicable. Retain the
+// identifier separately for rechecking against the binder's uses table.
+// These are source relations, never proof of a resource generation or last use.
+pub fn sched_edge_stride() int { return 6 }
+pub fn sched_borrow_read() int { return 1 }
+pub fn sched_sync_call() int { return 2 }
+pub fn sched_value_capture() int { return 3 }
+pub fn sched_borrow_capture() int { return 4 }
+pub fn sched_sleep_site() int { return 5 }
+pub fn sched_wait_site() int { return 6 }
+
+fn ds_edge(edges List<List<int>>, tag int, site int, ident int, decl int, owner int, origin int) int {
+    paged_push(edges, tag)
+    paged_push(edges, site)
+    paged_push(edges, ident)
+    paged_push(edges, decl)
+    paged_push(edges, owner)
+    paged_push(edges, origin)
+    return 0
+}
+
+fn ds_register_local(pg List<int>, ast List<List<int>>, links List<List<int>>, locals List<List<int>>, row int, parameter bool) int {
+    let name_n = child_with_role(pg, ast, links, row, "name")
+    if (name_n >= 0) {
+        let scope = ds_local_scope(pg, ast, row, parameter)
+        if (scope >= 0) {
+            paged_push(locals, row)
+            paged_push(locals, name_n)
+            paged_push(locals, scope)
+        }
+    }
+    return 0
+}
+
+// A local's initializer sees the previous binding. Walking parents instead
+// of comparing byte offsets alone also keeps sibling blocks/modules apart.
+fn ds_source_binding(ast List<List<int>>, src List<List<int>>, locals List<List<int>>, ident int, fuel List<int>, deadline i64) int {
+    let name = spelling(src, ast, ident)
+    var at = paged_len(locals) - 3
+    for (at >= 0) {
+        if (!take_step(fuel, deadline)) { return bind_budget() }
+        let decl = paged_get(locals, at)
+        if (end_of(ast, decl) <= start_of(ast, ident) && spelling(src, ast, paged_get(locals, at + 1)) == name) {
+            let scope = paged_get(locals, at + 2)
+            var p = parent(ast, ident)
+            for (p >= 0) {
+                if (!take_step(fuel, deadline)) { return bind_budget() }
+                if (p == scope) { return decl }
+                p = parent(ast, p)
+            }
+        }
+        at = at - 3
+    }
+    return -1
+}
+
+// Keep calls intact. A local initialized by a call is not an alias of the
+// closure being called. Peel only transparent wrappers and groupings.
+fn ds_value_node(pg List<int>, ast List<List<int>>, links List<List<int>>, node int) int {
+    var cur = node
+    for (cur >= 0) {
+        let k = kind(pg, ast, cur)
+        if (k != "expr" && k != "unary-expr" && k != "postfix-expr" && k != "atom-expr" && k != "condition-atom" && k != "condition-postfix" && k != "condition-unary") { break }
+        let head = first_child(links, cur)
+        if (head < 0) { break }
+        if (kind_is(pg, ast, head, "lparen")) {
+            cur = next_sibling(links, head)
+        } else {
+            if (next_sibling(links, head) >= 0) { break }
+            cur = head
+        }
+    }
+    return cur
+}
+
+fn ds_borrow_source(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, decl int, value int) bool {
+    var ty = child_with_role(pg, ast, links, decl, "ann")
+    if (ty < 0) { ty = child_with_role(pg, ast, links, decl, "ty") }
+    if (ty >= 0) {
+        let name = span_text(src, start_of(ast, ty), end_of(ast, ty))
+        return name == "Str" || name == "str" || (name.len() > 5 && name.slice(0, 5) == "List<")
+    }
+    if (value < 0) { return false }
+    let k = kind(pg, ast, value)
+    return k == "str-lit" || k == "array-lit" || k == "auto-array-lit"
+}
+
+// Match the actual receiver, including grouped (f).wait. A future used as
+// an argument in another expression ending in .wait is not its receiver.
+fn ds_source_wait(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, ident int) int {
+    var receiver = parent(ast, ident)
+    for (receiver >= 0) {
+        let k = kind(pg, ast, receiver)
+        if (k == "postfix-expr" || k == "condition-postfix") {
+            if (ds_value_node(pg, ast, links, first_child(links, receiver)) != ident) { break }
+            let steps = ds_postfix_steps(pg, ast, links, receiver)
+            if (steps.len() == 1) {
+                let member = child_with_role(pg, ast, links, steps.get(0), "member")
+                if (member >= 0 && spelling(src, ast, member) == "wait") { return receiver }
+            }
+        }
+        if (k == "block" || k == "call") { break }
+        receiver = parent(ast, receiver)
+    }
+    return -1
+}
+
+// The scheduler wraps a ~T or #[async] function body in an async block.
+// Preserve the original body as owner so parameters precede it, while
+// declarations made inside the body remain local.
+fn ds_async_body(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, body int) bool {
+    let tail = parent(ast, body)
+    if (tail < 0 || !kind_is(pg, ast, tail, "fn-tail")) { return false }
+    if (ds_fn_has_tilde(pg, ast, links, src, tail) >= 0) { return true }
+    let fn_row = parent(ast, tail)
+    if (fn_row < 0) { return false }
+    let item = parent(ast, fn_row)
+    if (item < 0) { return false }
+    let attr = parent(ast, item)
+    return attr >= 0 && kind_is(pg, ast, attr, "attributed-item") && ds_attr_has(pg, ast, links, src, attr, "async")
+}
+
+fn ds_source_use(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, locals List<List<int>>, edges List<List<int>>, ident int, fuel List<int>, deadline i64) int {
+    let decl = ds_source_binding(ast, src, locals, ident, fuel, deadline)
+    if (decl == bind_budget()) { return decl }
+    var call = -1
+    var pf = -1
+    var owner = -1
+    var async_row = -1
+    var p = parent(ast, ident)
+    for (p >= 0) {
+        if (!take_step(fuel, deadline)) { return bind_budget() }
+        let k = kind(pg, ast, p)
+        if (k == "fn-item" || k == "nested-fn-stmt") { break }
+        if (owner < 0 && (k == "async-block" || k == "lambda-expr")) { owner = p }
+        // A lambda inside a task can still mention a binding from outside it.
+        if (k == "async-block" || (k == "block" && ds_async_body(pg, ast, links, src, p))) {
+            async_row = p
+            if (owner < 0) { owner = p }
+            break
+        }
+        if (k == "call" && call < 0 && owner < 0) {
+            let callee = call_postfix(pg, ast, links, p)
+            if (callee >= 0 && ds_value_node(pg, ast, links, first_child(links, callee)) == ident) {
+                call = p
+                pf = callee
+            }
+        }
+        p = parent(ast, p)
+    }
+    let direct = call >= 0 && ds_postfix_steps(pg, ast, links, pf).len() == 0
+    if (decl < 0) {
+        if (direct && spelling(src, ast, ident) == "sleep" && ds_call_args_list(pg, ast, links, call).len() == 1) {
+            ds_edge(edges, sched_sleep_site(), call, ident, -1, owner, -1)
+        }
+        return 0
+    }
+    // Follow an immutable alias to its initializer, keeping the use bound to
+    // the immediate declaration. A call result deliberately stops this walk.
+    var source = decl
+    var value = ds_value_node(pg, ast, links, child_with_role(pg, ast, links, source, "value"))
+    for (value >= 0 && kind_is(pg, ast, value, "ident") && kind_is(pg, ast, source, "let-stmt")) {
+        let previous = ds_source_binding(ast, src, locals, value, fuel, deadline)
+        if (previous == bind_budget()) { return previous }
+        if (previous < 0 || previous >= source || !kind_is(pg, ast, previous, "let-stmt")) { break }
+        source = previous
+        value = ds_value_node(pg, ast, links, child_with_role(pg, ast, links, source, "value"))
+    }
+    if (value >= 0 && kind_is(pg, ast, value, "async-block")) {
+        let receiver = ds_source_wait(pg, ast, links, src, ident)
+        if (receiver >= 0) { ds_edge(edges, sched_wait_site(), receiver, ident, decl, owner, value) }
+    }
+    // AST rows are preordered. Once lexical visibility is established, a
+    // declaration earlier than an enclosing task was made outside that task.
+    let crosses = decl < async_row
+    if (decl < owner && kind_is(pg, ast, owner, "lambda-expr") && ds_borrow_source(pg, ast, links, src, source, value)) {
+        var read = ident
+        if (call >= 0) { read = call }
+        ds_edge(edges, sched_borrow_read(), read, ident, decl, owner, -1)
+    }
+    if (value >= 0 && kind_is(pg, ast, value, "lambda-expr")) {
+        // A previous synchronous use never discharges a later capture.
+        let limit = paged_len(edges)
+        var found = false
+        var i = 0
+        for (i < limit) {
+            if (!take_step(fuel, deadline)) { return bind_budget() }
+            if (paged_get(edges, i) == sched_borrow_read() && paged_get(edges, i + 4) == value) {
+                let root = paged_get(edges, i + 3)
+                if (crosses) {
+                    var site = ident
+                    if (direct) { site = call }
+                    ds_edge(edges, sched_borrow_capture(), site, ident, decl, async_row, root)
+                } else {
+                    if (direct) { ds_edge(edges, sched_sync_call(), call, ident, decl, owner, root) }
+                }
+                found = true
+            }
+            i = i + sched_edge_stride()
+        }
+        if (found) { return 0 }
+    }
+    // Only record where a free value came from. Its type, transfer mode and
+    // liveness must be checked by the resource pass before publication.
+    if (crosses) { ds_edge(edges, sched_value_capture(), ident, ident, decl, async_row, value) }
+    return 0
+}
+
+// Call on the original AST, before local closures and async blocks are
+// lowered. Publish no partial edges when the caller's budget is exhausted.
+pub fn scheduler_source_edges(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, edges List<List<int>>, fuel List<int>, deadline i64) int {
+    var pending = paged_new()
+    var locals = paged_new()
+    var row = 0
+    for (row < row_count(ast)) {
+        if (!take_step(fuel, deadline)) { return bind_budget() }
+        let k = kind(pg, ast, row)
+        let parameter = k == "param" || k == "lambda-param" || k == "auto-lambda-param"
+        if (parameter || k == "let-stmt" || k == "var-stmt") {
+            ds_register_local(pg, ast, links, locals, row, parameter)
+        }
+        if (k == "ident") {
+            let outer = parent(ast, row)
+            if (outer >= 0 && (kind_is(pg, ast, outer, "atom-expr") || kind_is(pg, ast, outer, "condition-atom"))) {
+                let status = ds_source_use(pg, ast, links, src, locals, pending, row, fuel, deadline)
+                if (status != 0) { return status }
+            }
+        }
+        row = row + 1
+    }
+    paged_copy_into(edges, pending)
+    return 0
+}
+
 fn ds_local_binding(ast List<List<int>>, src List<List<int>>, locals List<List<int>>, use_row int, name Str) int {
     var at = paged_len(locals) - 3
     for (at >= 0) {
@@ -896,15 +1135,7 @@ fn ds_sched_pass1(
         let k = kind(pg, ast, row)
         let parameter = k == "param" || k == "lambda-param" || k == "auto-lambda-param"
         if (parameter || k == "let-stmt" || k == "var-stmt") {
-            let name_n = child_with_role(pg, ast, links, row, "name")
-            if (name_n >= 0) {
-                let scope = ds_local_scope(pg, ast, row, parameter)
-                if (scope >= 0) {
-                    paged_push(locals, row)
-                    paged_push(locals, name_n)
-                    paged_push(locals, scope)
-                }
-            }
+            ds_register_local(pg, ast, links, locals, row, parameter)
         }
         if (k == "type-item") {
             let name_n = child_with_role(pg, ast, links, row, "name")
