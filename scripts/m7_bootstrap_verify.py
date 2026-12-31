@@ -55,12 +55,12 @@ def expected_boot_exit(repo_root):
     require(len(profiles) == 1, "expected a single locked AAC profile")
     profile = profiles[0]
     require(sha(grammar) == profile["grammar_source_sha256"] ==
-            "1c79dc913383b1ca0564892f26d2f9bb6a727d4c0aeb4b724102550ccc50aa03",
+            "e9b142d0f4cd9ad55e511b8a08ec8f8882843a96ca6e4160fb10ef8547eb5dc3",
             "unexpected Boot grammar source")
-    require(profile["grammar_id"] == "f0c1870a242d079ba57b880a9854f69bd4bbc6192d293d86b4f1156ad3138549"
-            and (profile["n_tokens"], profile["n_rules"], profile["n_fields"]) == (125, 487, 182),
+    require(profile["grammar_id"] == "281b2a67c3e787674b14daa71485a168dac590ea673e988f306eb9a9e847c23b"
+            and (profile["n_tokens"], profile["n_rules"], profile["n_fields"]) == (125, 488, 182),
             "unexpected Boot grammar profile")
-    return 1272708636
+    return 1128033384
 
 
 def check_boot_validation(validation, repo_root):

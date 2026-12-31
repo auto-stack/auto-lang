@@ -1917,7 +1917,7 @@ fn v03_delimiter_mismatch_lists_every_raw_record() {
             "===mismatch===\nCHECK syntax 1",
             "RAW 0 10 68..68 0",
             "===no-brace===\nCHECK syntax 2",
-            "RAW 0 2 0..66 219",
+            "RAW 0 2 0..66 220",
             "RAW 0 10 67..67 0",
         ];
         for e in expected {

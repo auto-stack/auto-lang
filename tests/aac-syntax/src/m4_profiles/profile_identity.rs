@@ -45,7 +45,7 @@ pub const AUTO_PARSER_COMMIT: &str = "58dfaa8437e86ce0dab69cc2ab81883684975d03";
 pub const GRAMMAR_PATH: &str = "grammars/auto-source.at";
 /// SHA-256 of that grammar source at the locked commit.
 pub const GRAMMAR_SOURCE_SHA256: &str =
-    "1c79dc913383b1ca0564892f26d2f9bb6a727d4c0aeb4b724102550ccc50aa03";
+    "e9b142d0f4cd9ad55e511b8a08ec8f8882843a96ca6e4160fb10ef8547eb5dc3";
 pub const CONTRACT_VERSION: u32 = 2;
 pub const CODEC_VERSION: u32 = 6;
 pub const INTERNAL_PAGE_ELEMS: u32 = 256;
