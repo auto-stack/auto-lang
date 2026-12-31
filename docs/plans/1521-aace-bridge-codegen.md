@@ -12,7 +12,7 @@ supersedes_spec_components: [docs/specs/auto-ac/aac-service-boundary.md]
 new_spec_components: []
 touched_goals: []
 affects: [auto-ac/aac-service-boundary, auto-ac/linux-native-platform]
-current_step: 1
+current_step: 3
 total_steps: 6
 ---
 
@@ -89,9 +89,9 @@ cargo t ace-native ace-aac-bridge ace-aac-gen1 ace-facade
 
 确认后在 Spark 从已验 `master` 建 `$HOME/autostack/.wt/lang-1521/auto-lang`、`plan-1521-dev`。登记唯一材料根 `P="$HOME/autostack/plan-artifacts/plan-1521"` 的 owner、用途、路径和在途状态，核实际依赖与任务跟踪。同树实施与独立复审，主检出仅记进度。
 
-- [ ] T-01 work · 接 1520。核两客户端和 emit.rs，重建默认值与分母，锁 V-01～04 判据，AC-01～03。
-- [ ] T-02 work · 接 T-01。接通实验 worker、两宿主和 collections_lower，跑 V-01/02，AC-01。
-- [ ] T-03 work · 接 T-02。在 gen-next、实验 SDK 和共用驱动补隔离与消费核对，V-02/03，AC-02。
+- [✅] T-01 work · 接 1520。核两客户端和 emit.rs，重建默认值与分母，锁 V-01～04 判据，AC-01～03。
+- [✅] T-02 work · 接 T-01。接通实验 worker、两宿主和 collections_lower，跑 V-01/02，AC-01。
+- [✅] T-03 work · 接 T-02。在 gen-next、实验 SDK 和共用驱动补隔离与消费核对，V-02/03，AC-02。
 - [ ] T-04 work · 接 T-03。执行 V-04、固定组及恢复，交逐场景结论与 1485 可用入口，AC-03。
 - [ ] T-05 review · 接 T-04。独立复审并记录 `docs/reviews/plan-1521.md`，AC-04。
 - [ ] T-06 merge · 接通过。复验并集、合入、沉淀实际规范与报告、归档，按守卫清理和核批量到期，AC-05。
@@ -103,6 +103,12 @@ cargo t ace-native ace-aac-bridge ace-aac-gen1 ace-facade
 ### 2026-12-31 · r2 启动
 
 `stage: work` · `PLAN-1521` · `plan_revision: 2` · `executing` · T-01。用户于 2026-12-31 `/goal` 授权完成 1540 后继续端到端完成 1521（含 T-04 绑核计量、T-05 独立终审、T-06 合入归档清理），保留主检出用户 WIP（`crates/auto-ape/*`、`time_shims.rs`）。专树 `/home/zpm/autostack/.wt/lang-1521/auto-lang`（分支 `plan-1521-dev`），唯一材料根 `P=/home/zpm/autostack/plan-artifacts/plan-1521`，已在 `.retention/policy.json` 登记在途。
+
+### 2026-12-31 · T-01～T-03 完成，进入 T-04 计量
+
+`stage: work` · `PLAN-1521` · `plan_revision: 2` · `executing` · T-04（`plan-1521-dev@6b71bb7b84`）。
+- **T-01 基线与有效默认值确认**：Cranelift `0.126.2` / regalloc2 `0.13.5` 在 Spark Linux ARM64 上托管集合（`emit_hosted_unit_elf_for_target`，`m8-aace-cli` profile 4/6 与 `gen-next`）有效默认为 `speed + backtracking`（`is_pic=false`、`enable_verifier=true`、`has_lse=false`），普通集合（`emit_unit_elf_language_with_sched_for_target`，Bridge conformance 覆盖）有效默认为 `none + backtracking`。单因素对照矩阵固定为控制 `speed+backtracking`、优化级因子 `none+backtracking`、分配器因子 `speed+single_pass`（MIR 规则固定 `off`）。重建基线 `compiler-1`（`compile_ms=250385`、`bridge_ms=6505`、`link_ms=1229`、`object_bytes=22174800`、`elf=13943488 B`/`.text=12296324 B`/`stripped=12488104 B`）、`boot-1`（`boot-exit=1272708636`、`elf=1205344 B`）、AAV、AA2R、APA 与基线 SDK（`sdk_digest=3d45dfadf253dd5c…`）。
+- **T-02 / T-03 实施与 V-01～V-03 验证**：新增隔离 `--worker-experiment <cfg> <blake3> <witness>`（公开 AQ01/AR01 与正常路径零改动）、`collections_lower` 在 `ObjectModule::isa()` 构造处逐单元回读核验、两宿主（`m8-aace-cli` 与 `gen-next`）链接前 AR01 `id`/`request_hash` + witness 独立校验与 `stage2-exp` 独立账本隔离缓存。`ace-native::gen1_codegen`、`ace-aac-bridge`（4 lib + 11 conformance）、`m8-aace-cli`（2/2）、`gen-next`（13/13）、Python 28/28、`aace-module-dependencies --check --check-m8-isolation`（0 违规）、`--suite configs`（V-01/V-02/V-03 全通，显式 `speed+backtracking` 与默认 ELF 逐字节一致，标量非适用且逐字节一致，首单元双故障在 `index=0` 拦截，`divzero`/`overflow` 同陷阱零泄漏，`check`/`run`/`emit-rust` 零污染）与 `gen-next-configs`（Boot 160 单元三配置、A→B→A 命中、首单元双故障拦截、实盘 `stage2-exp` 整套换键篡改拒用→重建→重开命中）全部通过。
 
 ## 10. 待澄清事项
 
