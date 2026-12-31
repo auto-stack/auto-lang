@@ -95,8 +95,11 @@ def order(pair):
     return "AB" if pair % 2 else "BA"
 
 
-def schedule():
-    return [(g, i) for g, n in COUNTS.items() for i in range(1, n + 1)]
+def schedule(groups=None):
+    selected = list(COUNTS) if groups is None else list(groups)
+    require(bool(selected) and all(g in COUNTS for g in selected)
+            and len(selected) == len(set(selected)), "invalid group list")
+    return [(g, i) for g in selected for i in range(1, COUNTS[g] + 1)]
 
 
 def label(group, pair, attempt):
@@ -211,8 +214,11 @@ def paths():
     )
 
 
-def identity(occupancy_mode="strict"):
+def identity(occupancy_mode="strict", groups=None):
     require(occupancy_mode in occupancy.MODES, "unknown occupancy mode")
+    selected = list(COUNTS) if groups is None else list(groups)
+    require(bool(selected) and all(g in COUNTS for g in selected)
+            and len(selected) == len(set(selected)), "invalid group list")
     pt = paths()
     p = pt["plan"]
     require(sha(p / "controls.json") == CONTROLS_SHA, "controls.json changed")
@@ -274,7 +280,7 @@ def identity(occupancy_mode="strict"):
             base_abc_old=OLD_BASE_SHA,
             base_abc_on=sha(REPO / "aac/mir/base_abc.at"),
         ),
-        counts=COUNTS,
+        counts={g: COUNTS[g] for g in selected},
         cases=CASE_NAMES,
         thresholds_pct=dict(m_aac_gain=10.0, regression_max=5.0),
     )
@@ -379,9 +385,14 @@ def run_d_batch(root, sdk_dir, pt):
                 and rec_obj["race_invocations"] == rec_obj["project_rs_invocations"] == 0,
                 f"CLI identity failed on {name}")
         if isinstance(expected, tuple):
-            require(m["rc"] == 2 and rec_obj["ok"] is False and rec_obj["verdict"] == "diagnostics"
-                    and rec_obj["aace_invocations"] == 1 and not elf.exists(),
-                    f"rejection failed on {name}")
+            exp_stage, exp_code, exp_loc = expected
+            diags = rec_obj.get("diagnostics") or []
+            require(m["rc"] == 1 and rec_obj["ok"] is False and rec_obj["verdict"] == "diagnostics"
+                    and rec_obj["aace_invocations"] == 1 and not elf.exists()
+                    and bool(diags) and diags[0]["stage"] == exp_stage
+                    and diags[0]["code"] == exp_code
+                    and diags[0]["location"] == f"module={exp_loc.split()[0]} span={exp_loc.split()[1]}",
+                    f"rejection failed on {name}: rc={m['rc']} diags={diags!r}")
             row = dict(case=name, rc=m["rc"], ok=False, elf_sha256=None, elf_bytes=0,
                        abc_sha256=None, value=None, metrics=m)
         else:
@@ -607,11 +618,12 @@ def replay(root, pin, full, occupancy_mode="strict"):
     raw = (root / "freeze.json").read_bytes()
     require(digest(raw) == pin, "freeze pin mismatch")
     frozen = json.loads(raw)
-    require(identity(occupancy_mode) == frozen, "different preflight identity")
+    selected = list(frozen["counts"])
+    require(identity(occupancy_mode, groups=selected) == frozen, "different preflight identity")
     entries = sorted(root.glob("*/event.json"), key=lambda f: read_json(f)["serial"])
     require({d for d in root.iterdir() if d.is_dir()} == {f.parent for f in entries},
             "retained unfinished attempt")
-    jobs, rows, excluded = schedule(), [], []
+    jobs, rows, excluded = schedule(selected), [], []
     previous, attempt, index, last, prior_end = pin, 1, 0, 0, 0
     for serial, path in enumerate(entries, 1):
         require(index < len(jobs), "unexpected extra pair")
@@ -668,13 +680,14 @@ def campaign(root, pin, occupancy_mode="strict"):
     raw = (root / "freeze.json").read_bytes()
     require(digest(raw) == pin, "freeze pin mismatch")
     frozen = json.loads(raw)
+    selected = list(frozen["counts"])
     require(not (root / "complete.json").exists(), "campaign already closed")
     with PlanWindow(root, mode=occupancy_mode) as window:
         state = replay(root, pin, False, occupancy_mode=occupancy_mode)
         previous, serial, attempt = state["head"], state["serial"], state["attempt"]
-        for group, pair in schedule()[state["index"]:]:
+        for group, pair in schedule(selected)[state["index"]:]:
             while True:
-                require(identity(occupancy_mode) == frozen, "changed campaign identity")
+                require(identity(occupancy_mode, groups=selected) == frozen, "changed campaign identity")
                 while not window.wait_idle():
                     note("waiting", group, pair)
                 key = label(group, pair, attempt)
@@ -702,7 +715,7 @@ def campaign(root, pin, occupancy_mode="strict"):
                           peak_ext=round(report["peak_external_cores"], 3),
                           max_gap_ms=round(report["max_gap_ns"] / 1e6, 1),
                           external_obs=len(report.get("external_observations", []))))
-                require(identity(occupancy_mode) == frozen, "identity changed during trial")
+                require(identity(occupancy_mode, groups=selected) == frozen, "identity changed during trial")
                 if clean:
                     attempt = 1
                     break
@@ -721,6 +734,7 @@ def main(argv=None):
     parser.add_argument("--pin")
     parser.add_argument("--seal")
     parser.add_argument("--group")
+    parser.add_argument("--groups", help="comma-separated subset of groups for freeze")
     parser.add_argument("--arm", choices=("A", "B"))
     parser.add_argument("--freeze", type=Path)
     parser.add_argument("--pinned-cores", action="store_true")
@@ -736,7 +750,8 @@ def main(argv=None):
             and (args.phase == "verify") == bool(args.seal), "missing pin or seal")
     mode = "pinned-cores" if args.pinned_cores else "strict"
     if args.phase == "freeze":
-        frozen = identity(mode)
+        selected = args.groups.split(",") if args.groups else None
+        frozen = identity(mode, groups=selected)
         root.mkdir(parents=True, exist_ok=False)
         print(write_json(root / "freeze.json", frozen))
     elif args.phase == "run":
@@ -745,7 +760,9 @@ def main(argv=None):
         require(sha(root / "complete.json") == args.seal, "seal mismatch")
         state = replay(root, args.pin, True, occupancy_mode=mode)
         summary = summarize_rows(state["rows"])
-        decision = evaluate_decision(summary)
+        decision = evaluate_decision(summary) if all(
+            k in summary for k in ("M_AA/aac", "M_AB/aac", "M_AA/e2e", "M_AB/e2e", "B_AB/cold")
+        ) else None
         print(json.dumps(dict(schema=SCHEMA, occupancy_mode=mode, freeze=args.pin, seal=args.seal,
                               exclusions=state["excluded"], decision=decision,
                               results=summary), indent=2))
