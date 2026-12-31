@@ -6,6 +6,8 @@
 
 <a id="order"></a>
 
+[Spark 桌面试点接续](#spark-handoff) · [AutoUI 020–024 验收顺序](https://github.com/auto-stack/auto-ui/blob/fix-aace-hello/docs/design/autoui/desktop-release-roadmap.md#spark-handoff)
+
 ## 1. 先交什么，什么可以并行
 
 | 时段 | 由谁推进 | 可独立交付 | 下一步的条件 |
@@ -74,25 +76,40 @@
 
 ### 4.1 桌面 AC 与 A2R 的双轨交接和后续优化
 
-2026-12-30 · **候选，尚未立项**。本表负责语言仓与跨仓验收顺序，依据 [Design 78 §5.1](../78-v06-aace-and-product-architecture.md#desktop-parity)。[AutoUI 路线](../../../../auto-ui/docs/design/autoui/desktop-release-roadmap.md)单独跟踪界面、宿主和应用场景。沿用 §1 和 §5 的分站安排。开始时先保存现有材料，正式实施随 M8.5-E 后的真实应用齐平批次推进。下列步骤没有占用计划编号，也不改变 M8.5 的前置或签收状态。
+2026-12-30 · **候选，尚未立项**。本表负责语言仓与跨仓验收顺序，依据 [Design 78 §5.1](../78-v06-aace-and-product-architecture.md#desktop-parity)。[AutoUI 路线](https://github.com/auto-stack/auto-ui/blob/fix-aace-hello/docs/design/autoui/desktop-release-roadmap.md)单独跟踪界面、宿主和应用场景。沿用 §1 和 §5 的分站安排。开始时先保存现有材料，正式实施随 M8.5-E 后的真实应用齐平批次推进。下列步骤没有占用计划编号，也不改变 M8.5 的前置或签收状态。
 
 | 优先顺序与依赖 | 工作和责任方 | 完成时应能回答的问题 |
 |---|---|---|
 | 先保留样本，双仓共同维护 | 从本地两仓快照和原应用提取最小源码、独立预期和失败反例。固定工具、输入清单、资源与离线构建命令。复用 [AA2R 差分](../../../crates/a2x-rust/tests/m7_aa2r_full_diff.rs)与 [M8 驱动](../../../scripts/m8_b2_apps_host_verify.py)的隔离方法，补全应用入口 | 在缺少原工作树和缓存时能否重放。每个样本均列 RACE × AC、RACE × A2R、AACE × AC、AACE × A2R 的状态、首败及接手层。先收录红例，避免旧链继续变化后无从追查 |
-| Hello 与 Counter 的共享前端 | [语言侧](../../plans/local-aace-hello.md) 与 [AutoUI](../../../../auto-ui/docs/plans/local-aace-hello.md) 从同一源文件生成共享 AGE 树及桌面组件表示，先在 AAV 验证 | 通过受限静态视图子集。两份样本各自的三路 AST、字段、文本、处理器、绑定和设计一致 |
+| Hello 与 Counter 的共享前端 | [语言侧](../../plans/local-aace-hello.md) 与 [AutoUI](https://github.com/auto-stack/auto-ui/blob/fix-aace-hello/docs/plans/local-aace-hello.md) 从同一源文件生成共享 AGE 树及桌面组件表示，先在 AAV 验证 | 通过受限静态视图子集。两份样本各自的三路 AST、字段、文本、处理器、绑定和设计一致 |
 | Hello 和 Counter 的 AAC、AA2R | 以相同的模型与事件计算单元生成 COFF 或 Rust，与生成的原生窗口代码一起链接 | 两路均通过 Windows 单文件隔离验证。13 帧状态与像素逐帧一致。按钮经渲染节点触发。普通 SDK 的工程入口及全量组件降低待接入 |
 | Calc 2.1.1 Windows x64 原文试点 | [七模块桌面驱动](../../plans/local-aace-hello.md) 已接入同级模块、样式、带参消息和条件视图。AAV 执行 ABC，AAC 与 AA2R 生成单文件原生程序 | 各 10 个真窗场景，74 条事件、12 张截图和独立存储一致。后续将应用级入口并入普通 CLI，完善跨模块 ABI 与资源诊断，另测跨平台与长会话 |
-| Calc r5 三路成本 | [本机实测](D:/autostack/plan-artifacts/fix-aace-hello/calc/perf/性能报告.md)以同一份源码做 9 次构建、18 个真窗和 4,257 个主计时样本。六项连续计算中 AAV 的单次中位耗时为原生的 135–183 倍。AAC 与 AA2R 的 EXE 相差 136.5 KiB | 先验证常量和切片复用、跨单元有类型调用和 AAV 调用帧复用。再核受检整数与状态传播，保留错误和预算反例。独立复测温热宿主复用、冷构建与空壳尺寸。共享桌面的首帧无法单独给后端排名 |
-| Calc r6 实测 | [本机对照](D:/autostack/plan-artifacts/fix-aace-hello/calc/r6/性能报告.md)完成字符串复用、受检整数、8 个单元的跨模块调度与 AAV 帧复用。三路 391 个应用入口和 2,535 项算术边界已核对 | 下一步按热点分组，降低 VM 跨单元开销，核对部分视图回退、代码尺寸、冷构建和其他应用。仅本机 Windows 试点，未改 Cranelift |
-| 原始示例 r7 | [本机验证](D:/autostack/plan-artifacts/fix-aace-hello/demos/验证报告.md)以 001–010 扩展共享标量事件，验证无消息初始化、内联输入、类型推断、取整与只读记录。与 Calc 共用 SDK 和桌面入口 | 35 个编号目录中另 25 个仍有首个阻断。先补整模块导入与 store 依赖表示，再处理 011 可见性、012 多参数消息和计时器。禁止把预检当成功能验收 |
-| 原始示例 r8 | [本机验证](D:/autostack/plan-artifacts/fix-aace-hello/series2/验证报告.md)扩展到 011–015，三路原始输入、可变集合、双参数、Store 服务调用和保存恢复均有窗口证据。单列示例计算与城市数据错误 | 把兼容语法归入 AGE，统一 Store 与一般组件的类型表示，逐步消除跨事件 JSON 转换。继续 016，验证时间范围、状态隔离、并发请求和超时，不据此放开通用发布 |
-| 原始示例 r9 | [本机验证](D:/autostack/plan-artifacts/fix-aace-hello/series3/验证报告.md)覆盖 016–019。AAV、AAC、AA2R 在同一包内解析类型化服务和路由。独立查询帧和页面重定向支持错误回滚 | 从 020 验证媒体事件与资源回收。继续完善流式订阅、取消、异步错误与并发状态隔离，向 AGE 迁移兼容处理。仅验证 Windows 试点 |
+| Calc r5 三路成本 | [Windows r5 记录](../../plans/local-aace-hello.md#windows-r5)以同一份源码做 9 次构建、18 个真窗和 4,257 个主计时样本。六项连续计算中 AAV 的单次中位耗时为原生的 135–183 倍。AAC 与 AA2R 的 EXE 相差 136.5 KiB | 先验证常量和切片复用、跨单元有类型调用和 AAV 调用帧复用。再核受检整数与状态传播，保留错误和预算反例。独立复测温热宿主复用、冷构建与空壳尺寸。共享桌面的首帧无法单独给后端排名 |
+| Calc r6 实测 | [Windows r6 记录](../../plans/local-aace-hello.md#windows-r6)完成字符串复用、受检整数、8 个单元的跨模块调度与 AAV 帧复用。三路 391 个应用入口和 2,535 项算术边界已核对 | 下一步按热点分组，降低 VM 跨单元开销，核对部分视图回退、代码尺寸、冷构建和其他应用。仅本机 Windows 试点，未改 Cranelift |
+| 原始示例 r7 | [Windows r7 记录](../../plans/local-aace-hello.md#windows-r7)以 001–010 扩展共享标量事件，验证无消息初始化、内联输入、类型推断、取整与只读记录。与 Calc 共用 SDK 和桌面入口 | r7 预检时另 25 个目录有阻断。011–019 已在 r8、r9 按窗口场景复验，其余目录仍需逐项验证 |
+| 原始示例 r8 | [Windows r8 记录](../../plans/local-aace-hello.md#windows-r8)扩展到 011–015，三路原始输入、可变集合、双参数、Store 服务调用和保存恢复均有窗口证据。单列示例计算与城市数据错误 | 把兼容语法归入 AGE，统一 Store 与一般组件的类型表示，逐步消除跨事件 JSON 转换。016 见 r9，继续验证时间范围、状态隔离、并发请求和超时 |
+| 原始示例 r9 | [Windows r9 记录](../../plans/local-aace-hello.md#windows-r9)覆盖 016–019。AAV、AAC、AA2R 在同一包内解析类型化服务和路由。独立查询帧和页面重定向支持错误回滚 | 从 020 验证媒体事件与资源回收。继续完善流式订阅、取消、异步错误与并发状态隔离，向 AGE 迁移兼容处理。仅验证 Windows 试点 |
 | AC 扩面，依赖受检事实 | AAC 与运行库对接多根静态装配、Store、生命周期、列表所有权、嵌套记录、可达服务及失败回滚。先验清单兼容性，分开测检查、MIR、ABC、对象、归档及链接成本 | 三应用的服务、存储、根和视图可联动，误裁回调、跨根写入、错版布局均可检出。对照触达单元数、生成字节、峰值和重编范围，只有真实命中的重复工作才做缓存或裁剪 |
 | A2R 扩面，可与 AC 分开验证 | AA2R 从受检 HIR 补齐表达式、闭包、容器与服务绑定，复核 [AGE 多实例输出](../../../aa2r/core/ffi_age_emit.at)、标准库兼容导出和 UI 边界。分开测 HIR 转换、Rust 生成、依赖编译、rustc 和链接 | 相同业务数据有相同结果与副作用，离线工程可重建。按生成行数、重复辅助函数、泛型实例、字符串及 JSON 拷贝次数排序。先验证共用辅助函数、按需依赖和稳定模块边界能否减少重编，再决定保留 |
 | 两路会合后做性能取舍 | 接 AutoUI 的三应用实窗和持久化验证。先固定宿主、分配器与后端，对相同实现做单项开关和组合回退，再对比同一路径跨实现、同一实现跨路径。同步路径先验，通用挂起和任务分别衔接 M11/M12 | 能否将收益归到编译器、链接、宿主或业务层。分列冷构建、无改动、局部编辑、跨模块签名变更和缓存失效。错实现、错依赖、工具更新及撤销后必须与干净构建行为一致 |
 | 交付给切换评审 | 按 §5 复验 Spark、Windows、Aunix 的适用产物，附两条生成链、回归清单、性能差异、未覆盖项和回退演练 | 三应用证据只覆盖桌面子集。继续按 [M8.5 后置条件](v06-m85-delivery-roadmap.md)核库级能力、AutoUI 示例集、完整 AutoOS、首发应用及恢复。切换与删除仍需独立裁定 |
 
 **数据口径。** 各版本保留全量签收记录和可重放差异，禁止只替换最快样本。按[性能专项测量约定](v06-ace-performance-roadmap.md#measure)先做 A/A 校准、交错配对、分离诊断与计时，记录 P50、P90、峰值内存、最终 PE 或 ELF 及各段字节。先冻结指标和噪声范围。若正确性回归则保留旧实现和失败样本，差异落在噪声内则标未证实。新增真实消费样本交给 [Design 85](../85-aace-native-optimization.md) 对应专项，桌面侧固定并记录 Cranelift 配置，不另开后端改动。
+
+<a id="spark-handoff"></a>
+
+### 4.2 Spark Linux ARM64 接续 · 2026-12-31
+
+**从两仓的 `fix-aace-hello` 分支接续。** 交接代码基线为 auto-lang [`50a862b36f`](https://github.com/auto-stack/auto-lang/commit/50a862b36fcfc490ce60d3aa9f8f54b17160d048)、auto-ui [`663a8bd032`](https://github.com/auto-stack/auto-ui/commit/663a8bd032bcbf80d4fbb7b537298c37a4adb238)。该分支已推送，未合入主线。Windows x64 已做 AutoCalc 与 001–019 的三路试点。[AutoUI 接续页](https://github.com/auto-stack/auto-ui/blob/fix-aace-hello/docs/design/autoui/desktop-release-roadmap.md#spark-handoff)给出同级检出方法、起步检查和 020–024 逐项验收表。020 尚未开始。
+
+| 顺序 | 接手工作 | 可核查的结果 |
+|---|---|---|
+| 1. 固定输入 | 在 Spark 记录两仓提交、主机架构、Rust 目标、SDK 清单和前端身份，先跑包、服务与视图检查。保留未修改的示例 | 记录首个失败的文件、命令和阶段。无窗口检查与真窗验收分开报告 |
+| 2. 拆开平台假设 | [编译驱动](../../../scripts/aace_app_codegen.py) 在分派前校验 Windows SDK 和 `aac1053-compile.exe`，生成流程还使用 Windows 目标、MSVC 链接器及 `app.lib`。先按宿主和目标选择工具、清单、归档格式，再核对 Linux 原生 ABI | 从 001 Hello 开始，AAV 能执行预编译字节码，AAC 链接本机目标代码，AA2R 生成 Rust 并编译。两条原生路径均须脱离 AAV 执行业务 |
+| 3. 复验窗口与退出 | UI 侧替换测试器中的 EXE 和 Win32 窗口假设。用 002 Counter 对照三路点击、状态、重绘，再复验 018、019 的关闭与重开 | 记录独立进程、保存结果和资源释放，保留超时日志。Windows 两次偶发退出超时仍待定位 |
+| 4. 从 020 扩面 | 每个原包依次跑 AAV、AAC、AA2R。先覆盖媒体扫描、队列、控制与生命周期，再推进博客、看板、RealWorld 和图表 | 分开登记语言语义、UI 生成、宿主缺口及示例自身问题。继续维护旧样例和受检运算边界，Cranelift 优化由另一工作线负责 |
+
+**对照分支。** 两仓的 `codex/spark-desktop-handoff` 保存之前的 RACE 桌面实验，基线为 auto-lang [`0f088be555`](https://github.com/auto-stack/auto-lang/commit/0f088be555575f490f6b1fe53c5fa0141286b330)、auto-ui [`09568c64b4`](https://github.com/auto-stack/auto-ui/commit/09568c64b4d7faaee36f224462aa157e5716f900)。Edit、Jade 和 AutoPacs 同名分支分别保存应用试验与发布规范。旧实现需要逐项核对移植，不能把它们的运行结果计入 AACE。此次 rebase 后已做脚本和清单检查，未重建全部应用，也未在 Spark 完成桌面复验。
 
 <a id="platforms"></a>
 

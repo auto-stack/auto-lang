@@ -4,7 +4,7 @@ status: execution_done
 feature_name: aace-hello
 author: [Codex]
 created_at: 2026-12-30
-updated_at: 2026-12-30
+updated_at: 2026-12-31
 plan_revision: 9
 current_step: 38
 total_steps: 38
@@ -14,6 +14,8 @@ new_spec_components: []
 touched_goals: []
 ---
 # auto-lang · 生成式前端与 AAV 执行
+
+> **2026-12-31 交接**　[从 Spark 接续](../design/strategy/v06-m9-m13-delivery-roadmap.md#spark-handoff)。两仓 `fix-aace-hello` 已推送，代码基线为 auto-lang [`50a862b36f`](https://github.com/auto-stack/auto-lang/commit/50a862b36fcfc490ce60d3aa9f8f54b17160d048)、auto-ui [`663a8bd032`](https://github.com/auto-stack/auto-ui/commit/663a8bd032bcbf80d4fbb7b537298c37a4adb238)。下方的旧提交、磁盘路径及“未上传”描述均对应当时的本地验证。进度到 019，020 待验。
 
 ## 0. 变更摘要
 按用户更正，把首个样本从 Calc 前移到 Hello，先验证 AV。仅 Windows x64 本地试点，不上传、不并入主线、不动 Cranelift。Spark 统一取号前使用本地标识。
@@ -178,6 +180,8 @@ stage: work · revision: 3 · next: review。分支保留在本地，未合入�
 
 stage: work · revision: 4 · outcome: pass · next: review。仅 Windows x64 专用工程驱动。普通 M8 CLI、全部语法和平台、长时间内存和性能回归另行验证。单次调用对字符串与浮点临时值设 64 MiB 估算预算。分号后无空白的写法沿用原文法。
 
+<a id="windows-r5"></a>
+
 ### r5 · AutoCalc 三路性能与宿主边界
 
 两仓沿用 `D:/autostack/.wt/fix-aace-hello` 的 `fix-aace-hello` 分支。auto-lang `d6e3b6b26e` → `1f2875f874`，auto-ui `92defc16a` → `e79984aba`。原应用 `e3b63e935c`，包与 r4 一致。Windows x64 SDK `5136ca30ce5a`，rustc 1.98.0。[本机实测](D:/autostack/plan-artifacts/fix-aace-hello/calc/perf/性能报告.md)附[复现命令](D:/autostack/plan-artifacts/fix-aace-hello/calc/perf/复现.md)、[逐例耗时](D:/autostack/plan-artifacts/fix-aace-hello/calc/perf/cases.csv)与[追加对照](D:/autostack/plan-artifacts/fix-aace-hello/calc/perf/other-cases.csv)。
@@ -188,6 +192,8 @@ stage: work · revision: 4 · outcome: pass · next: review。仅 Windows x64 �
 - T-18 原生数字复用对照省 17%–36%，AAV 待验证跨单元帧复用。语言侧先做字符串基本操作和有类型边界，桌面侧先做持久化与控件复用。设计与路线已记录分工。图表 8 组共 40 项切换逻辑、报告链接与源码摘要复核耗时 0.107 s。未改应用源码或 Cranelift，未上传、合入或替换本机安装。
 
 stage: work · revision: 5 · outcome: pass · next: review。冷缓存、长会话、物理输入、呈帧精确归因和跨平台均未验证，未宣告普通 CLI 或产品发布验收。
+
+<a id="windows-r6"></a>
 
 ### r6 · 同源优化与复测
 
@@ -201,6 +207,8 @@ stage: work · revision: 5 · outcome: pass · next: review。冷缓存、长会
 
 stage: work · revision: 6 · outcome: pass · next: review。跨平台、长会话、强制关闭前的持久化、GPU 呈帧和冷启动仍需另验。
 
+<a id="windows-r7"></a>
+
 ### r7 · AutoUI 原始示例 001–010
 
 2026-12-30，Windows x64。本地提交 auto-lang `c68c38e498`，auto-ui `9fe8ebef3`、`741f3a260`。[报告与产物](D:/autostack/plan-artifacts/fix-aace-hello/demos/验证报告.md)和[逐路检查](D:/autostack/plan-artifacts/fix-aace-hello/demos/matrix.json)可复核。
@@ -211,6 +219,8 @@ stage: work · revision: 6 · outcome: pass · next: review。跨平台、长会
 - T-27 / AC-12 原 Calc 重新构建三路，391 个函数和处理器，8 个编译单元同 r6。每路 10 场、74 条事件和 12 张截图一致。交错构建期间有锁等待和其他编译负载，本轮不作性能排序。未改示例、Calc 或 Cranelift，未发布或合并。
 
 下一轮复审关注 Iced 离屏编辑器、整模块导入、Store、多参数与时钟任务，保留 CLI 和平台验证边界。
+
+<a id="windows-r8"></a>
 
 ### r8 · AutoUI 011–015
 
@@ -227,6 +237,8 @@ stage: work · revision: 6 · outcome: pass · next: review。跨平台、长会
 
 stage: work · revision: 8 · outcome: pass · next: review。复审范围包括兼容前端、单实例 Store、临时数据回退、定时器与受控组件。后续从 016 Calendar 起验证多实例、跨帧开销、远程异步请求。Linux 和普通 CLI 尚未通过本轮验证。
 
+<a id="windows-r9"></a>
+
 ### r9 · AutoUI 016–019
 
 2026-12-30，Windows x64。工作树 `D:/autostack/.wt/fix-aace-hello/auto-lang`，分支 `fix-aace-hello`，基点 `1bc6049249`，代码 `cc8a34b3e7`。对应 auto-lang `cc8a34b3e7`、auto-ui `e12ddde9c` 和比较器 `3832442fb`。把包内声明的 HTTP 方法、路径、整数参数和记录载荷绑定到同包函数。用独立帧执行只读查询。页面匹配、初始化和状态变更共享提交点，阻止无界重定向。
@@ -240,6 +252,12 @@ stage: work · revision: 8 · outcome: pass · next: review。复审范围包括
 - T-38 / AC-14 / V-14　28 个原始模块。12 次隔离自检、12 场主窗口与 9 场重启均通过。构建阶段记录合计 1401.14 秒，含并发和等待，未独立计量锁时间。窗口每场 3.825–8.547 秒，重启每场 1.421–2.243 秒，含启动、断言及正常退出。语言 19 项 0.354 秒，UI 67 项 16.146 秒，Rust 宿主 7 项通过。另有开发期 12 组无窗测试，复核上一轮 011–015 的原始记录。保留调试、失败及验收目录，未改示例或 Cranelift，未上传、合并或替换安装。
 
 stage: work · revision: 9 · outcome: pass · next: review。复审范围含前端兼容转换、本地 API、路由回滚、滚动容器及原生播放。后续从 020 开始。多实例、网络订阅、Linux 与普通 CLI 仍需独立验收。
+
+### 2026-12-31 · 跨机交接
+
+Windows r9 在 4 个原始示例上检查了三路共 12 个程序，含 12 次单进程自检、12 场窗口操作和 9 次重开。016、018、019 主场景截图一致，017 差异限于时钟数字。018 AAV 和 019 AAC 各有一次退出超时，后续复测通过，原因未定。详细场景及限制见 [r9](#windows-r9)。
+
+两仓工作分支分别 rebase 到各自远端主线后推送。Windows 上重新执行 19 项语言和 67 项 UI 测试。旧桌面分支另有 55 项 Python 测试通过。原始 EXE、媒体样片、运行日志及截图留在验证机。以上不计入 Linux 验收，也未改变正式发布默认值。
 
 ## 10. 待澄清事项
 正式取号、跨平台及纳入默认入口后置。Hello 的 AV 结果不用于认定 Calc、通用 UI 或 Release 性能已通过。
