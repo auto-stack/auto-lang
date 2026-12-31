@@ -124,7 +124,17 @@ def check_accesses(key, text, trace, groups):
     for call, expected in groups:
         start = source.index(call.encode())
         span = f'0 {start}..{start + len(call)}'
-        callee = call.split('(')[0]
+        depth = 0
+        split_at = -1
+        for idx, ch in enumerate(call):
+            if ch == '(':
+                if depth == 0 and idx > 0:
+                    split_at = idx
+                    break
+                depth += 1
+            elif ch == ')':
+                depth -= 1
+        callee = call[:split_at]
         name = callee.split('.')[-1]
         target = decl('9' if '.' in callee else '1', name)
         at = start + len(callee) - len(name)
@@ -132,7 +142,7 @@ def check_accesses(key, text, trace, groups):
         actual = [row for row in trace.splitlines() if row.startswith(f'ACCESS {span} ')]
         require(len(actual) == len(expected), (key, call, trace))
         for row, (slot, expr, root, action) in zip(actual, expected):
-            lo = start if slot == -1 else start + call.index(expr, call.index('(') + 1)
+            lo = start if slot == -1 else start + call.index(expr, split_at + 1)
             arg = f'0 {lo}..{lo + len(expr)}'
             binding = decl('[34]', root)
             use = lo + expr.index(root)
