@@ -148,6 +148,157 @@ def view_return_cases():
     const_body_sig = PROXY_STR.replace('return c', 'return "aa"') + 'return sum(proxy(c.s), tick(c.mut)) }\n'
     yield 'view-sig-bound-alias', const_body_sig, conflict(const_body_sig, 'tick(c.mut)', 'c.mut'), [], False
 
+    # F-08a: for (cond) and for (true) loop-carried live str view conflicts.
+    for_cond_proxy = (
+        'type C { s Str }\nfn proxy(s str) str { return s }\n'
+        'fn tick(mut c C) int { c.s = "changed".clone(); return c.s.len() }\n'
+        'fn main() int { var c = C("hello".clone()); let v = proxy(c.s); var acc = 0; var i = 0; '
+        'for i < 2 { acc = acc + v.len(); let n = tick(c.mut); i = i + 1 }; return acc }\n'
+    )
+    yield 'view-for-cond-proxy', for_cond_proxy, conflict(for_cond_proxy, 'tick(c.mut)', 'c.mut'), [], False
+
+    for_true_proxy = (
+        'type C { s Str }\nfn proxy(s str) str { return s }\n'
+        'fn tick(mut c C) int { c.s = "changed".clone(); return c.s.len() }\n'
+        'fn main() int { var c = C("hello".clone()); let v = proxy(c.s); var i = 0; '
+        'for (true) { let k = v.len(); let n = tick(c.mut); i = i + 1; if i >= 2 { break } }; return i }\n'
+    )
+    yield 'view-for-true-proxy', for_true_proxy, conflict(for_true_proxy, 'tick(c.mut)', 'c.mut'), [], False
+
+    for_cond_var = (
+        'type C { s Str }\nfn proxy(s str) str { return s }\n'
+        'fn tick(mut c C) int { c.s = "changed".clone(); return c.s.len() }\n'
+        'fn main() int { var c = C("hello".clone()); let d = C("ok".clone()); var v = d.s.to(str); '
+        'var i = 0; var acc = 0; for i < 2 { acc = acc + v.len(); let n = tick(c.mut); v = proxy(c.s); i = i + 1 }; return acc }\n'
+    )
+    yield 'view-for-cond-var-reassign', for_cond_var, conflict(for_cond_var, 'tick(c.mut)', 'c.mut'), [], False
+
+    for_cond_ok = (
+        'type C { s Str }\nfn proxy(s str) str { return s }\n'
+        'fn tick(mut c C) int { c.s = "changed".clone(); return c.s.len() }\n'
+        'fn main() int { var c = C("hello".clone()); var i = 0; var acc = 0; '
+        'for i < 2 { let n = tick(c.mut); let v = proxy(c.s); acc = acc + v.len() + n; i = i + 1 }; return acc }\n'
+    )
+    yield 'view-for-cond-after-mut-ok', for_cond_ok, 28, [
+        TICK, ('proxy(c.s)', [(0, 'c.s', 'c', 'shared')])], False
+
+    straight_var_ok = (
+        'type C { s Str }\nfn proxy(s str) str { return s }\n'
+        'fn tick(mut c C) int { c.s = "changed".clone(); return c.s.len() }\n'
+        'fn main() int { var c = C("hello".clone()); let d = C("ok".clone()); var v = d.s.to(str); '
+        'let n = tick(c.mut); v = proxy(c.s); return n + v.len() }\n'
+    )
+    yield 'view-straight-var-reassign-ok', straight_var_ok, 14, [
+        TICK, ('proxy(c.s)', [(0, 'c.s', 'c', 'shared')])], False
+
+    # F-08c: lexical-block lifetime for same-block dead str views (matches MIR).
+    dead_to_str = (
+        'type C { s Str }\nfn tick(mut c C) int { c.s = "changed".clone(); return c.s.len() }\n'
+        'fn main() int { var c = C("hello".clone()); let v = c.s.to(str); let k = v.len(); let n = tick(c.mut); return k + n }\n'
+    )
+    yield 'view-dead-same-block-to-str', dead_to_str, conflict(dead_to_str, 'tick(c.mut)', 'c.mut'), [], False
+
+    dead_proxy = (
+        'type C { s Str }\nfn proxy(s str) str { return s }\n'
+        'fn tick(mut c C) int { c.s = "changed".clone(); return c.s.len() }\n'
+        'fn main() int { var c = C("hello".clone()); let v = proxy(c.s); let k = v.len(); let n = tick(c.mut); return k + n }\n'
+    )
+    yield 'view-dead-same-block-proxy', dead_proxy, conflict(dead_proxy, 'tick(c.mut)', 'c.mut'), [], False
+
+    # F-08b: explicit/implicit move and direct field/root writes while str view is live.
+    move_outer_field = (
+        'type C { s Str }\nfn sum(a str, b int) int { return a.len() + b }\n'
+        'fn drop_c(move x C) int { return x.s.len() }\n'
+        'fn main() int { var c = C("x".clone()); return sum(c.s, drop_c(c.move)) }\n'
+    )
+    yield 'move-outer-field-live', move_outer_field, conflict(move_outer_field, 'drop_c(c.move)', 'c.move'), [], False
+
+    move_outer_proxy = (
+        'type C { s Str }\nfn proxy(s str) str { return s }\n'
+        'fn sum(a str, b int) int { return a.len() + b }\n'
+        'fn drop_c(move x C) int { return x.s.len() }\n'
+        'fn main() int { var c = C("x".clone()); return sum(proxy(c.s), drop_c(c.move)) }\n'
+    )
+    yield 'move-outer-proxy-live', move_outer_proxy, conflict(move_outer_proxy, 'drop_c(c.move)', 'c.move'), [], False
+
+    move_local_proxy = (
+        'type C { s Str }\nfn proxy(s str) str { return s }\n'
+        'fn drop_c(move x C) int { return x.s.len() }\n'
+        'fn main() int { var c = C("x".clone()); let v = proxy(c.s); let n = drop_c(c.move); return v.len() + n }\n'
+    )
+    yield 'move-local-proxy-live', move_local_proxy, conflict(move_local_proxy, 'drop_c(c.move)', 'c.move'), [], False
+
+    move_local_to_str = (
+        'type C { s Str }\nfn drop_c(move x C) int { return x.s.len() }\n'
+        'fn main() int { var c = C("x".clone()); let v = c.s.to(str); let n = drop_c(c.move); return v.len() + n }\n'
+    )
+    yield 'move-local-to-str-live', move_local_to_str, conflict(move_local_to_str, 'drop_c(c.move)', 'c.move'), [], False
+
+    move_implicit_let = (
+        'fn proxy(s str) str { return s }\n'
+        'fn main() int { let s = "x".clone(); let v = proxy(s); let t = s; return v.len() + t.len() }\n'
+    )
+    yield 'move-local-implicit-str', move_implicit_let, conflict(move_implicit_let, 'let t = s', 'let t = s'), [], False
+
+    move_same_call = (
+        'type C { s Str }\nfn proxy(s str) str { return s }\n'
+        'fn take_both(a str, move x C) int { return a.len() + x.s.len() }\n'
+        'fn main() int { var c = C("x".clone()); let v = proxy(c.s); return take_both(v, c.move) }\n'
+    )
+    yield 'move-same-call-view', move_same_call, conflict(move_same_call, 'take_both(v, c.move)', 'c.move'), [], False
+
+    move_str_call = (
+        'fn proxy(s str) str { return s }\nfn eat(x Str) int { return x.len() }\n'
+        'fn main() int { let s = "x".clone(); let v = proxy(s); let n = eat(s); return v.len() + n }\n'
+    )
+    yield 'move-local-str-call', move_str_call, conflict(move_str_call, 'eat(s)', 's'), [], False
+
+    move_str_ctor = (
+        'type W { s Str }\nfn proxy(s str) str { return s }\n'
+        'fn main() int { let s = "x".clone(); let v = proxy(s); let w = W(s); return v.len() + w.s.len() }\n'
+    )
+    yield 'move-local-str-ctor', move_str_ctor, conflict(move_str_ctor, 'W(s)', 's'), [], False
+
+    move_let_explicit = (
+        'type C { s Str }\nfn proxy(s str) str { return s }\n'
+        'fn main() int { var c = C("x".clone()); let v = proxy(c.s); let t = c.move; return v.len() + t.s.len() }\n'
+    )
+    yield 'move-local-let-explicit', move_let_explicit, conflict(move_let_explicit, 'let t = c.move', 'c.move'), [], False
+
+    move_list_push = (
+        'fn proxy(s str) str { return s }\n'
+        'fn main() int { let s = "x".clone(); var xs = List<Str>.new(); let v = proxy(s); xs.push(s); return v.len() + xs.len() }\n'
+    )
+    yield 'move-local-list-push', move_list_push, conflict(move_list_push, 'xs.push(s)', 's'), [], False
+
+    write_field_live = (
+        'type C { s Str }\nfn proxy(s str) str { return s }\n'
+        'fn main() int { var c = C("x".clone()); let v = proxy(c.s); c.s = "ok".clone(); return v.len() + c.s.len() }\n'
+    )
+    yield 'write-field-while-view-live', write_field_live, conflict(write_field_live, 'c.s =', 'c'), [], False
+
+    write_root_live = (
+        'type C { s Str }\nfn proxy(s str) str { return s }\n'
+        'fn main() int { var c = C("x".clone()); let v = proxy(c.s); c = C("ok".clone()); return v.len() + c.s.len() }\n'
+    )
+    yield 'write-root-while-view-live', write_root_live, conflict(write_root_live, '; c = C', 'c'), [], False
+
+    move_other_ctrl = (
+        'type C { s Str }\nfn sum(a str, b int) int { return a.len() + b }\n'
+        'fn drop_c(move x C) int { return x.s.len() }\n'
+        'fn main() int { var c = C("x".clone()); let d = C("ab".clone()); return sum(d.s, drop_c(c.move)) }\n'
+    )
+    yield 'move-outer-other-root-ok', move_other_ctrl, 3, [
+        ('drop_c(c.move)', [(0, 'c.move', 'c', 'move')]),
+        ('sum(d.s, drop_c(c.move))', [(0, 'd.s', 'd', 'shared')])], False
+
+    write_inner_block_ctrl = (
+        'type C { s Str }\nfn proxy(s str) str { return s }\n'
+        'fn main() int { var c = C("x".clone()); var k = 0; if true { let v = proxy(c.s); k = v.len() }; c.s = "ok".clone(); return k + c.s.len() }\n'
+    )
+    yield 'write-field-after-block-ok', write_inner_block_ctrl, 3, [
+        ('proxy(c.s)', [(0, 'c.s', 'c', 'shared')])], False
+
 
 def template_interaction_cases():
     """F-07: template declarations must never bypass pre-rewrite borrow checks."""

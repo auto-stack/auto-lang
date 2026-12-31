@@ -150,7 +150,8 @@ def check_accesses(key, text, trace, groups):
             if slot >= 0:
                 require(f'ARG {span} {slot} {arg}\n' in trace, (key, trace))
             prefix = f'ACCESS {span} def={target} slot={slot} arg={arg} root={binding} gen=1 {action}'
-            require(re.fullmatch(re.escape(prefix) + rf' last=\d+ owner={owner}', row), (key, prefix, row))
+            expected_owner = '-1' if action == 'move' else owner
+            require(re.fullmatch(re.escape(prefix) + rf' last=\d+ owner={expected_owner}', row), (key, prefix, row))
 
 
 def exercise(args, manifest, cases, key):
