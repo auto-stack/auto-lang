@@ -1,11 +1,11 @@
 ---
 plan_id: PLAN-1540
 status: executing
-plan_revision: 1
+plan_revision: 2
 feature_name: aac-mir-text-ordinal-index
 author: [Codex]
 created_at: 2026-12-30
-updated_at: 2026-12-30
+updated_at: 2026-12-31
 priority: P0
 depends_on: [PLAN-1490]
 supersedes_spec_components: []
@@ -20,7 +20,7 @@ total_steps: 6
 
 ## 0. 变更摘要
 
-r1 已确认，Spark 执行中。2026-12-30 用户要求本会话继续空闲的优化专项，先中端再考虑后端。首案只试验 AAC 自身将 MIR 编成 ABC 时的文本常量查找。保持程序 MIR 和 ABC 逐字节一致，不申领用户程序执行提速。无净收益可以否决。
+r2 已获确认，Spark 执行中。2026-12-30 用户要求先中端再考虑后端；2026-12-31 1520 r3 已合入归档，用户授权本会话连续完成 1540 与 1521，并在 20 核 / 121 GiB Spark 沿用显式绑核（`--pinned-cores`、`taskset -c 15-18`）模式执行 T-04 正式计量。本案只试验 AAC 自身将 MIR 编成 ABC 时的文本常量查找。保持程序 MIR 和 ABC 逐字节一致，不申领用户程序执行提速。无净收益时移除候选并记录完整否决。
 
 ## 1. 目标
 
@@ -49,6 +49,10 @@ Spark Linux ARM64、Auto AAC、ABC、Rust AV 与既有 Bridge 消费者、Python
 3. **保持检查。** 不改 verify_base、account 调用次序和扣费、take_step、截止、取消、8 MiB、清理、故障注入、闭包/外部声明和校验和。索引构建、查询和释放纳入实测。失败不得部分发布或跳过验证。资源边界改变即停用候选。实验开关可由测试专用制备器在独立输入中绑定单一 Auto 常量，原路和候选来自同一冻结提交，显式核唯一差异与各自指纹。不得改签旧件。保留真正未改版 A/A 成本对照。
 4. **范围。** 拟增加 tests/aac-gen1 的针对性用例和 scripts/aac_mir_text_index.py 离线驱动及小测。仅复用既有制备、准入、计量和 [AV 解码](../../crates/av-core/src/abc.rs)及[验证](../../crates/av-core/src/abc_verify.rs)。不改 Rust 降级、机器后端、运行库、ABC 格式、共享缓存和普通认证。验证器查表、源码位置表复制、帧及语言级改写各自保留为线索。
 5. **结论。** 达标才推荐保留。无收益时移除候选，重放原路并记录否决。无独占窗口、证据缺失、同源失败不得写成否决或通过。合并时更新专项 §2/4、中端设计和本案报告，公开区分编译器运行与用户程序运行。
+
+### r2 · T-04 绑核计量窗口
+
+1520 r3 已归档至 [archive/1520-aace-native-baseline.md](archive/1520-aace-native-baseline.md)（`master@2e2f6e0afd`）。按 2026-12-31 用户裁定，本案专树变基至含 1520 共用计量工具的最新主线（`aac/`、`stdlib/`、`Cargo.lock` 均无变动，T-01～03 产物保持同源有效），T-04 复用 1520 的 `scripts/aace_aa_window.py`（显式 `--pinned-cores` 模式、`taskset -c 15-18` 绑定 4 颗同构 Cortex-X925 `performance` 核、单实例锁、500 ms 全程采样并如实记录 `external_observations` 与采样间隙 ≤2 s 校验）与 `scripts/aace_aa_stats.py`，完整执行 M（生成器 A/A 10 对 + AB/BA 10 对，分报 AAC 编译与端到端五模块断言）、D（A/A 10 对 + AB/BA 10 对）、Boot（AB 1 对）与 B（AB/BA 6 对，冷建 + 单批 + 四批 + 暖批）。所有原定 10% 主指标、5% 保护项与噪声门槛保持不变。
 
 ### 规范增量
 
@@ -150,7 +154,10 @@ cargo t ace-aac-gen1 ace-aac-frontend ace-aac-bridge --out "$P/frozen"
 
 `outcome: blocked`（仅 T-04 及依赖步骤）。23:33:05 +08:00 无本案在测任务时，在 1520 原树执行 taskset -c 15-18 python3 -B "$P/t04/check_long_window.py"（此处 P 为 1520 根）。0.022517771 s 后首样本退出 75，live-preview 3438112、3548688 和 1533/1535 gen-next 3556609、3556610、3561227、3561228。三次预检未消费新轮次或改写冻结事件。1520 的 12 分钟预检和已验共用方法就绪后才可做本案 M、D、B。未运行正式计量、最终并集和批量回归。不得依据单次诊断保留或否决。工作树与 P 按在途登记保留，不进入最终复审及合并。
 
+### 2026-12-31 · r2 绑核计量修订与 1520 解阻
+
+`stage: new` · `PLAN-1540` · `plan_revision: 2` · `outcome: pass` · `next: work`（T-04）。1520 r3 已合入主线并归档（`master@2e2f6e0afd`），解除本案 §10 对 1520 共用计量工具的阻塞。按用户 2026-12-31 `/goal` 授权与 20 核 Spark 绑核裁定，本案专树变基引入 1520 共用观察器与统计模块，在 `cpu15-18` 以显式 `--pinned-cores` 模式执行完整 V-04（M/D/Boot/B）正式计量，不放宽任何门槛与反控。
+
 ## 10. 待澄清事项
 
-- 实施负责人于 T-01 核真实文本顺序、长表阈值、List 上限与额外开销。无法支持单一因素或维持资源等价时，先停止候选并交具名证据。
-- 1520 尚缺独占长批次。各案不得并跑正式计量。共享计量未就绪时先做可独立验收的部分，保留缺项，禁止另建低标准替代。
+- 1520 已于 2026-12-31 归档并交付共用绑核计量工具，原阻塞解除；T-04 按实测 M/D/B 数据客观判定保留或否决（无收益则移除 `aac/mir/base_abc.at` 候选并重放原路）。
