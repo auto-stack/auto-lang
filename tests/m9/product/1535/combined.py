@@ -299,6 +299,91 @@ def view_return_cases():
     yield 'write-field-after-block-ok', write_inner_block_ctrl, 3, [
         ('proxy(c.s)', [(0, 'c.s', 'c', 'shared')])], False
 
+    # F-09a: return x.move while str view is live.
+    ret_c_move = (
+        'type C { s Str }\nfn proxy(s str) str { return s }\n'
+        'fn make() C { var c = C("x".clone()); let v = proxy(c.s); let _k = v.len(); return c.move }\n'
+        'fn main() int { let r = make(); return r.s.len() }\n'
+    )
+    yield 'move-return-c-while-view-live', ret_c_move, conflict(ret_c_move, 'return c.move', 'c.move'), [], False
+
+    ret_s_move = (
+        'fn proxy(s str) str { return s }\n'
+        'fn make() Str { let s = "x".clone(); let v = proxy(s); let _k = v.len(); return s.move }\n'
+        'fn main() int { let r = make(); return r.len() }\n'
+    )
+    yield 'move-return-s-while-view-live', ret_s_move, conflict(ret_s_move, 'return s.move', 's.move'), [], False
+
+    # F-09b: same-call str view + implicit Str move on same root (both orders).
+    both_str_Str = (
+        'fn both(a str, x Str) int { return a.len() + x.len() }\n'
+        'fn main() int { let s = "x".clone(); return both(s, s) }\n'
+    )
+    yield 'move-same-call-str-Str', both_str_Str, conflict(both_str_Str, 'both(s, s)', 's'), [], False
+
+    both_Str_str = (
+        'fn both(x Str, a str) int { return a.len() + x.len() }\n'
+        'fn main() int { let s = "x".clone(); return both(s, s) }\n'
+    )
+    yield 'move-same-call-Str-str', both_Str_str, conflict(both_Str_str, 'both(s, s)', 's'), [], False
+
+    both_proxy_s = (
+        'fn proxy(s str) str { return s }\nfn both(a str, x Str) int { return a.len() + x.len() }\n'
+        'fn main() int { let s = "x".clone(); return both(proxy(s), s) }\n'
+    )
+    yield 'move-same-call-proxy-Str', both_proxy_s, conflict(both_proxy_s, 'both(proxy(s), s)', 's'), [], False
+
+    # F-09c: braced ctor, named-arg positional ctor, and list literal moving Str.
+    braced_str = (
+        'type W { s Str }\nfn proxy(s str) str { return s }\n'
+        'fn main() int { let s = "x".clone(); let v = proxy(s); let w = W { s: s }; return v.len() + w.s.len() }\n'
+    )
+    yield 'move-braced-ctor-str', braced_str, conflict(braced_str, 'W { s: s }', 's'), [], False
+
+    named_pos_str = (
+        'type W { s Str }\nfn proxy(s str) str { return s }\n'
+        'fn main() int { let s = "x".clone(); let v = proxy(s); let w = W(s: s); return v.len() + w.s.len() }\n'
+    )
+    yield 'move-named-pos-ctor-str', named_pos_str, conflict(named_pos_str, 'W(s: s)', 's'), [], False
+
+    array_lit_str = (
+        'fn proxy(s str) str { return s }\n'
+        'fn main() int { let s = "x".clone(); let v = proxy(s); let xs = [s]; return v.len() + xs.len() }\n'
+    )
+    yield 'move-array-lit-str', array_lit_str, conflict(array_lit_str, '[s]', 's'), [], False
+
+    # F-09d: implicit move of owning record C { s Str } across let/assign/ctor/variant/list.
+    rec_let = (
+        'type C { s Str }\nfn proxy(s str) str { return s }\n'
+        'fn main() int { let c = C("x".clone()); let v = proxy(c.s); let t = c; return v.len() + t.s.len() }\n'
+    )
+    yield 'move-rec-let-live', rec_let, conflict(rec_let, 'let t = c', 'let t = c'), [], False
+
+    rec_braced = (
+        'type C { s Str }\ntype B { c C }\nfn proxy(s str) str { return s }\n'
+        'fn main() int { let c = C("x".clone()); let v = proxy(c.s); let b = B { c: c }; return v.len() + b.c.s.len() }\n'
+    )
+    yield 'move-rec-braced-ctor-live', rec_braced, conflict(rec_braced, 'B { c: c }', 'c'), [], False
+
+    rec_some = (
+        'type C { s Str }\nfn proxy(s str) str { return s }\n'
+        'fn main() int { let c = C("x".clone()); let v = proxy(c.s); let o = Some(c); return v.len() }\n'
+    )
+    yield 'move-rec-some-live', rec_some, conflict(rec_some, 'Some(c)', 'c'), [], False
+
+    rec_array = (
+        'type C { s Str }\nfn proxy(s str) str { return s }\n'
+        'fn main() int { let c = C("x".clone()); let v = proxy(c.s); let xs = [c]; return v.len() + xs.len() }\n'
+    )
+    yield 'move-rec-array-lit-live', rec_array, conflict(rec_array, '[c]', 'c'), [], False
+
+    plain_copy_ctrl = (
+        'type P { n int }\nfn proxy(p P) str { return "aa" }\n'
+        'fn main() int { let p = P(40); let v = proxy(p); let q = p; return v.len() + q.n }\n'
+    )
+    yield 'copy-plain-rec-with-view-ok', plain_copy_ctrl, 42, [
+        ('proxy(p)', [(0, 'p', 'p', 'shared')])], False
+
 
 def template_interaction_cases():
     """F-07: template declarations must never bypass pre-rewrite borrow checks."""
