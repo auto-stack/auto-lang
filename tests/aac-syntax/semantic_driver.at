@@ -796,7 +796,7 @@ fn observe_bound(source_trace List<Str>, pg List<int>, src List<List<int>>, ast 
         }
         let trace = hir_mode == "resources"
         var resources = List<Str>.new()
-        let access_status = checked_accesses(pg, ast, links, src, bases, declarations, uses, mappings, facts, before_rewrite, trace, resources, errors, fuel, deadline)
+        let access_status = checked_accesses(pg, ast, links, src, bases, declarations, uses, mappings, facts, types, before_rewrite, trace, resources, errors, fuel, deadline)
         if (access_status != 0) {
             if (before_rewrite) { rejected.push(access_status) }
             return "ERROR " + diagnostic_name(access_status) + " " + resource_location(ast, errors.get(0), bases, origins) + diagnostic_stage(access_status) + "\n"
