@@ -145,15 +145,19 @@ fn host_call(_:usize, entry:i32, args:&[i32]) -> Option<i32> {
 """
 
 
-def compile_vm(sdk, src, folder):
+def compile_vm(sdk, src, folder, aac_path=None):
     abc = folder / "main.abc"
     report = folder / "mir"
+    if aac_path is None:
+        manifest = json.loads((sdk / "sdk-manifest.json").read_bytes())
+        aac_path = sdk / manifest["tools"]["aac"]["rel_path"]
+    sys_target = "Windows" if os.name == "nt" else "Linux"
     clean = {k: v for k, v in os.environ.items() if not k.startswith(("AAC1047_", "AAC1055_"))}
     env = dict(clean, AAC1047_INPUT=src.as_posix(), AAC1047_HIR="mir",
-               AAC1047_OUTPUT=report.as_posix(), AAC1047_SYS_TARGET="Windows",
+               AAC1047_OUTPUT=report.as_posix(), AAC1047_SYS_TARGET=sys_target,
                AAC1047_STEPS="200000000", AAC1047_TYPED="1", AAC1055_ABC=abc.as_posix(),
                A2X_RT_BUDGET="2000000000000")
-    run = subprocess.run([sdk / "bin/aac1053-compile.exe"], cwd=folder, capture_output=True,
+    run = subprocess.run([aac_path], cwd=folder, capture_output=True,
                          timeout=120, env=env, check=True)
     result = report.read_bytes().strip() if report.is_file() else b""
     require(run.stdout.strip() in (b"", b"value:0") and abc.is_file() and
@@ -164,18 +168,32 @@ def compile_vm(sdk, src, folder):
 
 def archive(folder, libs):
     from aace_ui_codegen import _run
-    root = _run(folder, "sysroot", ["rustc", "--print", "sysroot"]).decode().strip()
-    lld = Path(root) / "lib/rustlib/x86_64-pc-windows-msvc/bin/rust-lld.exe"
-    library = folder / "app.lib"
-    _run(folder, "archive", [lld, "-flavor", "link", "/lib", "/nologo", "/machine:x64",
-                             f"/out:{library}", *libs])
+    if os.name == "nt":
+        root = _run(folder, "sysroot", ["rustc", "--print", "sysroot"]).decode().strip()
+        lld = Path(root) / "lib/rustlib/x86_64-pc-windows-msvc/bin/rust-lld.exe"
+        library = folder / "app.lib"
+        _run(folder, "archive", [lld, "-flavor", "link", "/lib", "/nologo", "/machine:x64",
+                                 f"/out:{library}", *libs])
+        return library
+    library = folder / "libapp.a"
+    if library.exists():
+        library.unlink()
+    mri_lines = [f"CREATE {library.as_posix()}"]
+    for lib in libs:
+        mri_lines.append(f"ADDLIB {Path(lib).resolve().as_posix()}")
+    mri_lines.extend(["SAVE", "END", ""])
+    proc = subprocess.run(["ar", "-M"], cwd=folder, input="\n".join(mri_lines).encode("utf-8"),
+                          capture_output=True, timeout=120)
+    require(proc.returncode == 0 and library.is_file() and library.stat().st_size > 0,
+            f"ar -M failed ({proc.returncode}): {proc.stderr.decode('utf-8', 'replace')[:400]}")
     return library
 
 
 def compile_app(p, backend, sdk, out, vm_src=None, jobs=3):
     require(backend in ("aav", "aac", "aa2r"), "invalid AACE backend")
     manifest = json.loads((sdk / "sdk-manifest.json").read_bytes())
-    require(digest(sdk / "bin/aac1053-compile.exe") == manifest["tools"]["aac"]["sha256"],
+    aac_path = sdk / manifest["tools"]["aac"]["rel_path"]
+    require(digest(aac_path) == manifest["tools"]["aac"]["sha256"],
             "compiler differs from SDK manifest")
     out.mkdir(parents=True)
     groups, sources = zip(*partition(p))
@@ -188,7 +206,7 @@ def compile_app(p, backend, sdk, out, vm_src=None, jobs=3):
         src = unit / "main.at"
         src.write_bytes(sources[idx].encode())
         if backend == "aav":
-            rust, obj = "", compile_vm(sdk, src, unit)
+            rust, obj = "", compile_vm(sdk, src, unit, aac_path=aac_path)
         elif backend == "aac":
             from aace_app_aac import emit_aac
             rust, obj = emit_aac(sdk, src, unit / "build", names)
@@ -209,6 +227,15 @@ def compile_app(p, backend, sdk, out, vm_src=None, jobs=3):
     units, objects, records = zip(*results)
     # Programs with a typed collection ABI can supply their own desktop boundary.
     body = getattr(p, "bindings", bindings)(p, groups, backend, sources)
+    if backend == "aac" and os.name != "nt":
+        body += (
+            '\n#[cfg(target_os = "linux")]\n'
+            '#[unsafe(no_mangle)]\n'
+            'pub extern "C" fn mn_typed_trap(code: i32) -> ! {\n'
+            '    eprintln!("AAC typed trap: code={code}");\n'
+            '    std::process::exit(101);\n'
+            '}\n'
+        )
     body += vm_source(vm_src, objects) if backend == "aav" else "".join(units)
     library = archive(out, objects) if backend == "aac" else None
     (out / "runtime.rs").write_bytes(body.encode())

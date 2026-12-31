@@ -1,4 +1,4 @@
-"""Build one checked scalar AutoUI partition as an offline Windows x64 COFF library."""
+"""Build one checked scalar AutoUI partition as an offline native static library (COFF or ELF)."""
 import json
 import os
 from pathlib import Path
@@ -8,15 +8,18 @@ import subprocess
 
 from aace_ui_codegen import _hash, _require, _run, _write
 from m8_b4_safety_amp_verify import _aq01_body_hash, blake3_hash
-from m8_sdk_package import WINDOWS_TARGET, validate_sdk_dir
+from m8_sdk_package import ELF_MACHINE_AARCH64, TARGET_TRIPLE, WINDOWS_TARGET, native_target, validate_sdk_dir
 
 
 def _compile(compiler, src, out, package, mode):
     report = out / f"{mode}.txt"
-    env = dict(SystemRoot=os.environ["SystemRoot"], A2X_RT_BUDGET="2000000000000",
-               AAC1047_STEPS="200000000", AAC1047_SYS_TARGET="Windows", AAC1047_TYPED="1",
+    sys_target = "Windows" if os.name == "nt" else "Linux"
+    env = dict(A2X_RT_BUDGET="2000000000000",
+               AAC1047_STEPS="200000000", AAC1047_SYS_TARGET=sys_target, AAC1047_TYPED="1",
                AAC1047_PROJECT=src.parent.as_posix(), AAC1047_INVENTORY=src.stem,
                AAC1047_PACKAGE=package, AAC1047_HIR=mode, AAC1047_OUTPUT=report.as_posix())
+    if "SystemRoot" in os.environ:
+        env["SystemRoot"] = os.environ["SystemRoot"]
     if mode == "mir":
         env["AAC1055_ABC"] = (out / "app.abc").as_posix()
     p = subprocess.run([compiler], cwd=out, env=env, capture_output=True, timeout=300)
@@ -66,7 +69,7 @@ def _checked_ids(hir, owner, names):
     return ids
 
 
-def _objects(bridge, manifest, out, owner):
+def _objects(bridge, manifest, out, owner, target):
     """Send a scalar ABC to the SDK worker using the same AQ01 protocol as m8-aace-cli."""
     abc = (out / "app.abc").read_bytes()
     _require(len(abc) >= 8 and abc[:4] == b"AVAD", "invalid AAC bytecode")
@@ -80,9 +83,10 @@ def _objects(bridge, manifest, out, owner):
                        ("stdlib", manifest["stdlib_digest"]),
                        ("dependencies", manifest["sdk_digest"])):
         inputs[key] = list(blake3_hash(value.encode()))
+    abi = "msvc-x64/priv-i32-bool-v1" if target == WINDOWS_TARGET else "aapcs64/priv-i32-bool-v1"
     req = dict(id=list(digest[:16]), mode="native_objects", owner=owner, mir_schema=schema,
-               domains=dict(build=WINDOWS_TARGET, host=WINDOWS_TARGET, target=WINDOWS_TARGET,
-                            abi="msvc-x64/priv-i32-bool-v1", execution="native-object"),
+               domains=dict(build=target, host=target, target=target,
+                            abi=abi, execution="native-object"),
                inputs=inputs, options=dict(remaining_ms=120000,
                                             lang_nonce=int.from_bytes(digest[:8], "little") | 1),
                capabilities=[], globals=[], initializers=[])
@@ -108,22 +112,34 @@ def _objects(bridge, manifest, out, owner):
     if result["status"] != "objects":
         raise RuntimeError(f"AAC bridge rejected bytecode: {result}")
     _require(result["runtime"] == "none", "expected freestanding AAC units")
-    offset, units = 0, {}
+    offset, units, helpers = 0, {}, {}
     for unit in [*result["units"], result["wrapper"]]:
         end = offset + unit["len"]
         obj = payload[offset:end]
+        if target == WINDOWS_TARGET:
+            valid_obj = obj.startswith(b"\x64\x86")
+        else:
+            valid_obj = (len(obj) >= 20 and obj.startswith(b"\x7fELF") and obj[4] == 2
+                         and struct.unpack_from("<H", obj, 18)[0] == ELF_MACHINE_AARCH64)
         _require(offset < end <= len(payload) and list(blake3_hash(obj)) == unit["hash"]
-                 and obj.startswith(b"\x64\x86"), "invalid x64 COFF object")
+                 and valid_obj, f"invalid native object for {target}")
         offset = end
         if unit is result["wrapper"]:
             continue
         symbol = unit["symbol"]
+        if target != WINDOWS_TARGET and symbol == "_start":
+            continue
+        if target != WINDOWS_TARGET and symbol in ("mn_typed_trap", "mn_lang_exit_report"):
+            _require(symbol not in helpers and symbol.encode() + b"\0" in obj,
+                     f"unexpected native helper symbol: {symbol}")
+            helpers[symbol] = obj
+            continue
         match = re.fullmatch(r"ac8\.[0-9a-f]{16}\.(d\d+)", symbol)
         _require(match and match[1] not in units and symbol.encode() + b"\0" in obj,
-                 f"unexpected COFF symbol: {symbol}")
+                 f"unexpected native symbol: {symbol}")
         units[match[1]] = symbol, obj
-    _require(offset == len(payload), "trailing COFF payload")
-    return units
+    _require(offset == len(payload), "trailing object payload")
+    return units, helpers
 
 
 def _rust(names, symbols):
@@ -150,7 +166,8 @@ def emit_aac(sdk: Path, src: Path, out: Path, names: dict[str, int]) -> tuple[st
         "invalid AAC exports")
     src, out = src.resolve(strict=True), out.resolve()
     _require(src.name == "main.at", "AAC partition must be a main.at file")
-    verified = validate_sdk_dir(sdk, WINDOWS_TARGET)
+    target = native_target()
+    verified = validate_sdk_dir(sdk, target)
     _require(verified["valid"], f'invalid AAC SDK: {verified["errors"]}')
     sdk = sdk.resolve()
     manifest = json.loads((sdk / "sdk-manifest.json").read_bytes())
@@ -174,8 +191,8 @@ def emit_aac(sdk: Path, src: Path, out: Path, names: dict[str, int]) -> tuple[st
     _require(abc.is_file() and report.strip() == f"MIR aac.base-mir/1 {abc.stat().st_size}",
              f"invalid AAC MIR report: {report[:200]}")
     _require(_hash(src) == digest, "source changed during AAC compilation")
-    objects = _objects(bridge, manifest, out, owner)
-    _require(objects.keys() == set(ids.values()), "COFF and AAC declarations differ")
+    objects, _helpers = _objects(bridge, manifest, out, owner, target)
+    _require(objects.keys() == set(ids.values()), "native objects and AAC declarations differ")
     symbols = {name: objects[did][0] for name, did in ids.items()}
     _write(out / "symbols.json", symbols)
     members = []
@@ -185,13 +202,17 @@ def emit_aac(sdk: Path, src: Path, out: Path, names: dict[str, int]) -> tuple[st
         obj = objdir / f"{did}.o"
         obj.write_bytes(objects[did][1])
         members.append(obj.relative_to(out).as_posix())
-    # LLD response files avoid the Windows command-line limit for large partitions.
+    # Response files avoid command-line limits for large partitions.
     (out / "members.rsp").write_text("\n".join(members) + "\n", encoding="ascii")
-    sysroot = _run(out, "sysroot", ["rustc", "--print", "sysroot"]).decode().strip()
-    lld = Path(sysroot) / "lib/rustlib" / WINDOWS_TARGET / "bin/rust-lld.exe"
-    lib = out / f"{package}.lib"
-    _run(out, "archive", [lld, "-flavor", "link", "/lib", "/nologo", "/machine:x64",
-                          f"/out:{lib.name}", "@members.rsp"])
+    if target == WINDOWS_TARGET:
+        sysroot = _run(out, "sysroot", ["rustc", "--print", "sysroot"]).decode().strip()
+        lld = Path(sysroot) / "lib/rustlib" / WINDOWS_TARGET / "bin/rust-lld.exe"
+        lib = out / f"{package}.lib"
+        _run(out, "archive", [lld, "-flavor", "link", "/lib", "/nologo", "/machine:x64",
+                              f"/out:{lib.name}", "@members.rsp"])
+    else:
+        lib = out / f"lib{package}.a"
+        _run(out, "archive", ["ar", "rcs", lib.name, "@members.rsp"])
     body = _rust(names, symbols)
     (out / "backend.rs").write_bytes(body.encode())
     _write(out / "codegen.json", dict(owner=owner, exports=names, source_sha256=digest,

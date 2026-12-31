@@ -89,13 +89,15 @@ def emit_aa2r(sdk: Path, src: Path, out: Path, names: dict[str, int]) -> str:
     if any(p.exists() for p in (raw, hir, project)):
         raise FileExistsError(f"AA2R output already exists in {out}")
     info = json.loads((sdk / "sdk-manifest.json").read_bytes())
-    aac, aa2r = sdk / "bin/aac1053-compile.exe", sdk / "bin/aa2r.exe"
+    aac = sdk / info["tools"]["aac"]["rel_path"]
+    aa2r = sdk / info["tools"]["aa2r"]["rel_path"]
     tools = {"aac": _digest(aac), "aa2r": _digest(aa2r)}
     if any(info["tools"][key]["sha256"] != digest for key, digest in tools.items()):
         raise ValueError("AAC or AA2R does not match SDK manifest")
     source_hash = _digest(src)
+    sys_target = "Windows" if os.name == "nt" else "Linux"
     _run(out, "aac", [aac], AAC1047_INPUT=src.as_posix(), AAC1047_HIR="1",
-         AAC1047_OUTPUT=raw.as_posix(), AAC1047_SYS_TARGET="Windows",
+         AAC1047_OUTPUT=raw.as_posix(), AAC1047_SYS_TARGET=sys_target,
          AAC1047_STEPS="200000000", AAC1047_TYPED="1")
     if _digest(src) != source_hash:
         raise ValueError("input source changed during AAC compilation")
