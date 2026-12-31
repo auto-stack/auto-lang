@@ -385,3 +385,11 @@ fn main() int { let s = "hello".clone(); let v str = s.to(str); let xs = [s]; re
     yield Case("f06d-generic-braced-ctor-clone-ok", """type Box<T> { s T }
 fn main() int { let s = "hello".clone(); let v str = s.to(str); let b = Box<Str> { s: s.clone() }; return v.len() + b.s.len() + 32 }
 """, 42)
+    yield Case("f10-generic-double-implicit-str-move", """fn foo2(a Str, b Str) int { return a.len() + b.len() }
+fn run<T>(x T) int { let s = "x".clone(); return foo2(s, s) }
+fn main() int { return run<int>(1) }
+""", "verify.mut-conflict")
+    yield Case("f10-generic-implicit-uam-call", """fn foo(x Str) int { return x.len() }
+fn run<T>(x T) int { let s = "x".clone(); let n = foo(s); return n + s.len() }
+fn main() int { return run<int>(1) }
+""", "mir.use-after-move")
