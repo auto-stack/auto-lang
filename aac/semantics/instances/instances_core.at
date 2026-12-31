@@ -37,14 +37,16 @@ use app.digest.blake3_bytes
 use app.digest.blake3_hex_bytes
 use app.digest.utf8_bytes
 use app.specs.instances_bound
-use app.specs.declaration_claims
 use app.semantic_tree.child_with_kind
 use app.semantic_tree.child_with_role
 use app.semantic_tree.end_of
 use app.semantic_tree.first_child
 use app.semantic_tree.kind
 use app.semantic_tree.kind_is
+use app.semantic_tree.find_module_name
 use app.semantic_tree.module_name_at
+use app.semantic_tree.module_package_at
+use app.semantic_tree.role
 use app.semantic_tree.next_sibling
 use app.semantic_tree.parent
 use app.semantic_tree.row_count
@@ -90,9 +92,14 @@ pub fn tp_const() int { return 2 }
 // can spell record-typed parameters.
 pub fn ty_record_base() int { return 64 }
 
-// Registry layout: rec_dir stride 4 — [name_ofs, name_len, args_base,
-// args_count] into rec_arena (name bytes) and rec_args (argument codes).
-fn rec_stride() int { return 4 }
+// Registry layout: rec_dir stride 5 — [name_ofs, name_len, args_base,
+// args_count, template head length (0 for direct names)] into rec_arena (name bytes) and rec_args (argument codes).
+fn rec_stride() int { return 5 }
+
+pub fn record_head_len(rec_dir List<List<int>>, code int) int {
+    if (code < ty_record_base()) { return 0 }
+    return paged_get(rec_dir, record_entry_at(rec_dir, code) + 4)
+}
 
 pub fn record_name(rec_dir List<List<int>>, rec_arena List<List<int>>, code int) Str {
     let at = (code - ty_record_base()) * rec_stride()
@@ -108,14 +115,24 @@ pub fn record_arg(rec_dir List<List<int>>, rec_args List<List<int>>, code int, i
     return paged_get(rec_args, paged_get(rec_dir, at + 2) + index)
 }
 
-// Intern one concrete record/enum instance by its concrete name; the argument
-// codes append to rec_args. Deduplication is by name, so every producer of
-// the same application shares one code.
+// Keep the original template head boundary. A user-defined Box_i32
+// must never provide the nominal claims of the generated Box<int>.
 pub fn intern_record(rec_dir List<List<int>>, rec_args List<List<int>>, rec_arena List<List<int>>, name Str, args List<List<int>>, fuel List<int>, deadline i64) int {
+    return intern_record_shape(rec_dir, rec_args, rec_arena, name, args, 0, fuel, deadline)
+}
+
+fn intern_record_shape(rec_dir List<List<int>>, rec_args List<List<int>>, rec_arena List<List<int>>, name Str, args List<List<int>>, head_len int, fuel List<int>, deadline i64) int {
     var at = 0
     for (at < paged_len(rec_dir)) {
         if (!take_step(fuel, deadline)) { return -100 }
         if (span_text(rec_arena, paged_get(rec_dir, at), paged_get(rec_dir, at) + paged_get(rec_dir, at + 1)) == name) {
+            if (paged_get(rec_dir, at + 4) != head_len || paged_get(rec_dir, at + 3) != paged_len(args)) { return instance_unresolved_type() }
+            var arg = 0
+            for (arg < paged_len(args)) {
+                if (!take_step(fuel, deadline)) { return -100 }
+                if (paged_get(rec_args, paged_get(rec_dir, at + 2) + arg) != paged_get(args, arg)) { return instance_unresolved_type() }
+                arg = arg + 1
+            }
             return ty_record_base() + at / rec_stride()
         }
         at = at + rec_stride()
@@ -125,6 +142,7 @@ pub fn intern_record(rec_dir List<List<int>>, rec_args List<List<int>>, rec_aren
     paged_push(rec_dir, name.len())
     paged_push(rec_dir, paged_len(rec_args))
     paged_push(rec_dir, paged_len(args))
+    paged_push(rec_dir, head_len)
     var i = 0
     for (i < paged_len(args)) {
         paged_push(rec_args, paged_get(args, i))
@@ -702,6 +720,7 @@ fn alias_target_node(pg List<int>, ast List<List<int>>, links List<List<int>>, d
 // and are refused here.
 pub fn application_code(head_text Str, codes List<List<int>>, rec_dir List<List<int>>, rec_args List<List<int>>, rec_arena List<List<int>>, fuel List<int>, deadline i64) int {
     if (head_text == "List" || head_text == "Option" || head_text == "Result" || head_text == "Future" || head_text == "Iter") { return -1 }
+    let head_len = head_text.len()
     var name = head_text
     var i = 0
     for (i < paged_len(codes)) {
@@ -710,7 +729,7 @@ pub fn application_code(head_text Str, codes List<List<int>>, rec_dir List<List<
         name = name + "_" + suffix_of(spelling_c)
         i = i + 1
     }
-    return intern_record(rec_dir, rec_args, rec_arena, name, codes, fuel, deadline)
+    return intern_record_shape(rec_dir, rec_args, rec_arena, name, codes, head_len, fuel, deadline)
 }
 
 // Resolve every type argument of a `name<...>` argument list to codes.
@@ -972,90 +991,175 @@ pub fn args_text(src List<List<int>>, ast List<List<int>>, tpls List<List<int>>,
     return text
 }
 
-fn find_spec_item(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, name Str, fuel List<int>, deadline i64) int {
+// A spec in an unrelated module is never a witness, even when its
+// spelling is unique in the project. The binder already checked import
+// visibility. Keep the validated import's target and exported spelling.
+fn local_spec(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, module int, name Str, fuel List<int>, deadline i64) int {
+    var result = -1
     var row = 0
     for (row < row_count(ast)) {
         if (!take_step(fuel, deadline)) { return -100 }
-        if (kind_is(pg, ast, row, "spec-item")) {
+        if (source_id(ast, row) == module && kind_is(pg, ast, row, "spec-item")) {
             let nm = child_with_role(pg, ast, links, row, "name")
-            if (nm >= 0 && spelling(src, ast, nm) == name) { return row }
+            if (nm >= 0 && spelling(src, ast, nm) == name) {
+                if (result >= 0) { return -2 }
+                result = row
+            }
+        }
+        row = row + 1
+    }
+    return result
+}
+
+fn find_spec_item(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, modules List<List<int>>, reference int, fuel List<int>, deadline i64) int {
+    let name = spelling(src, ast, reference)
+    let module = source_id(ast, reference)
+    let local = local_spec(pg, ast, links, src, module, name.clone(), fuel, deadline)
+    if (local != -1) { return local }
+    var row = 0
+    for (row < row_count(ast)) {
+        if (!take_step(fuel, deadline)) { return -100 }
+        if (source_id(ast, row) == module) {
+            let tag = kind(pg, ast, row)
+            var target = -1
+            var exported = -1
+            if (tag == "use-item-p" || tag == "use-tail-p") {
+                let path = child_with_role(pg, ast, links, row, "path")
+                let head = child_with_role(pg, ast, links, path, "head")
+                var owner = head
+                var item = first_child(links, path)
+                for (item >= 0) {
+                    if (!take_step(fuel, deadline)) { return -100 }
+                    let part = child_with_role(pg, ast, links, item, "seg")
+                    if (part >= 0) {
+                        if (exported >= 0) { owner = exported }
+                        exported = part
+                    }
+                    item = next_sibling(links, item)
+                }
+                var label = exported
+                let alias_node = child_with_kind(pg, ast, links, row, "use-alias")
+                if (alias_node >= 0) { label = child_with_role(pg, ast, links, alias_node, "alias") }
+                if (label >= 0 && spelling(src, ast, label) == name) {
+                    var target_package = module_package_at(modules, module)
+                    if (owner != head) { target_package = spelling(src, ast, head) }
+                    target = find_module_name(modules, target_package + "." + spelling(src, ast, owner))
+                }
+            }
+            if (tag == "age-use-sym-item" || tag == "age-use-module-item") {
+                var item = first_child(links, row)
+                for (item >= 0) {
+                    if (!take_step(fuel, deadline)) { return -100 }
+                    var symbol = -1
+                    let label = role(pg, ast, item)
+                    if (label == "head" || label == "import") { symbol = item }
+                    if (kind_is(pg, ast, item, "age-use-sym-tail")) { symbol = child_with_role(pg, ast, links, item, "sym") }
+                    if (kind_is(pg, ast, item, "age-use-import-tail")) { symbol = child_with_role(pg, ast, links, item, "import") }
+                    if (symbol >= 0 && spelling(src, ast, symbol) == name) { exported = symbol }
+                    item = next_sibling(links, item)
+                }
+                if (exported >= 0) {
+                    var owner = child_with_role(pg, ast, links, row, "module")
+                    var target_package = module_package_at(modules, module)
+                    if (tag == "age-use-module-item") {
+                        target_package = spelling(src, ast, owner)
+                        owner = child_with_role(pg, ast, links, row, "name")
+                    }
+                    target = find_module_name(modules, target_package + "." + spelling(src, ast, owner))
+                }
+            }
+            if (target >= 0 && exported >= 0) {
+                return local_spec(pg, ast, links, src, target, spelling(src, ast, exported), fuel, deadline)
+            }
         }
         row = row + 1
     }
     return -1
 }
 
-fn spec_inherits(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, spec_row int, wanted Str, depth int, fuel List<int>, deadline i64) bool {
-    if (depth > 8 || spec_row < 0) { return false }
-    let nm = child_with_role(pg, ast, links, spec_row, "name")
-    if (nm >= 0 && spelling(src, ast, nm) == wanted) { return true }
-    let supers = child_with_role(pg, ast, links, spec_row, "supers")
-    if (supers < 0) { return false }
-    var child = first_child(links, supers)
+// Record every traversed edge (owner, reference, target). The path stack,
+// unlike a global visited set, distinguishes a diamond from a cycle. Even
+// a direct match must finish checking its ancestors: the target may cycle.
+fn check_claims(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, modules List<List<int>>, owner int, wanted int, path List<int>, evidence List<List<int>>, fuel List<int>, deadline i64) int {
+    var refs = -1
+    let root = path.len() == 0
+    if (root) {
+        let tail = child_with_role(pg, ast, links, owner, "tail")
+        if (tail >= 0) { refs = child_with_role(pg, ast, links, tail, "specs") }
+    } else {
+        refs = child_with_role(pg, ast, links, owner, "supers")
+    }
+    var status = instances_bound()
+    if (!root && owner == wanted) { status = 0 }
+    if (refs < 0) { return status }
+    var child = first_child(links, refs)
     for (child >= 0) {
-        if (!take_step(fuel, deadline)) { return false }
-        var head = -1
-        let ck = kind(pg, ast, child)
-        if (ck == "ident") { head = child }
-        if (ck == "super-spec-tail") { head = child_with_role(pg, ast, links, child, "head") }
-        if (head >= 0) {
-            let sname = spelling(src, ast, head)
-            if (sname == wanted) { return true }
-            let parent_spec = find_spec_item(pg, ast, links, src, sname, fuel, deadline)
-            if (parent_spec >= 0 && spec_inherits(pg, ast, links, src, parent_spec, wanted.clone(), depth + 1, fuel, deadline)) {
-                return true
+        if (!take_step(fuel, deadline)) { return bind_budget() }
+        var reference = -1
+        let tag = kind(pg, ast, child)
+        if (root) {
+            var claim = child
+            if (tag == "as-spec-tail") { claim = child_with_kind(pg, ast, links, child, "spec-ref") }
+            if (claim >= 0 && kind_is(pg, ast, claim, "spec-ref")) {
+                reference = child_with_role(pg, ast, links, claim, "spec")
             }
+        } else {
+            if (tag == "ident") { reference = child }
+            if (tag == "super-spec-tail") { reference = child_with_role(pg, ast, links, child, "head") }
+        }
+        if (reference >= 0) {
+            let target = find_spec_item(pg, ast, links, src, modules, reference, fuel, deadline)
+            if (target == -100) { return bind_budget() }
+            paged_push(evidence, owner)
+            paged_push(evidence, reference)
+            paged_push(evidence, target)
+            if (target < 0) { return instance_unresolved_type() }
+            var i = 0
+            for (i < path.len()) {
+                if (!take_step(fuel, deadline)) { return bind_budget() }
+                if (path.get(i) == target) { return instance_unresolved_type() }
+                i = i + 1
+            }
+            // Preserve the existing maximum of eight super-spec edges.
+            if (path.len() > 8) { return bind_budget() }
+            path.push(target)
+            let found = check_claims(pg, ast, links, src, modules, target, wanted, path, evidence, fuel, deadline)
+            path.remove(path.len() - 1)
+            if (found == 0) { status = 0 }
+            if (found != 0 && found != instances_bound()) { return found }
         }
         child = next_sibling(links, child)
     }
-    return false
+    return status
 }
 
-fn decl_satisfies_spec(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, decl_row int, spec_row int, wanted Str, fuel List<int>, deadline i64) bool {
-    if (declaration_claims(pg, ast, links, src, decl_row, spec_row, fuel, deadline)) { return true }
-    let tail = child_with_role(pg, ast, links, decl_row, "tail")
-    if (tail < 0) { return false }
-    let specs = child_with_role(pg, ast, links, tail, "specs")
-    if (specs < 0) { return false }
-    var child = first_child(links, specs)
-    for (child >= 0) {
-        if (!take_step(fuel, deadline)) { return false }
-        var reference = child
-        if (kind_is(pg, ast, child, "as-spec-tail")) { reference = child_with_kind(pg, ast, links, child, "spec-ref") }
-        if (reference >= 0 && kind_is(pg, ast, reference, "spec-ref")) {
-            let claim = child_with_role(pg, ast, links, reference, "spec")
-            if (claim >= 0) {
-                let claimed_spec = find_spec_item(pg, ast, links, src, spelling(src, ast, claim), fuel, deadline)
-                if (claimed_spec >= 0 && spec_inherits(pg, ast, links, src, claimed_spec, wanted.clone(), 0, fuel, deadline)) {
-                    return true
-                }
-            }
+// Resolve the declaration via the captured head, never by splitting the
+// generated spelling on underscores. Multiple witnesses stay unresolved.
+fn find_decl_for_concrete(pg List<int>, dir List<List<int>>, src List<List<int>>, ast List<List<int>>, links List<List<int>>, name Str, head_len int, fuel List<int>, deadline i64) int {
+    var declared = name.clone()
+    if (head_len > 0) { declared = name.slice(0, head_len).clone() }
+    var at = 0
+    var result = -1
+    for (at + 1 < paged_len(dir)) {
+        if (!take_step(fuel, deadline)) { return -100 }
+        let row = paged_get(dir, at + 1)
+        if (spelling(src, ast, paged_get(dir, at)) == declared && type_decl_is_template(pg, ast, links, row) == (head_len > 0)) {
+            if (result >= 0) { return -1 }
+            result = row
         }
-        child = next_sibling(links, child)
+        at = at + 2
     }
-    return false
+    return result
 }
 
-fn find_decl_for_concrete(dir List<List<int>>, src List<List<int>>, ast List<List<int>>, name Str, fuel List<int>, deadline i64) int {
-    let direct = type_decl_row(dir, src, ast, name.clone(), fuel, deadline)
-    if (direct != -1) { return direct }
-    var underscore = -1
-    var i = 0
-    for (i < name.len()) {
-        if (name.char_at(i).to_codepoint() == 95) {
-            underscore = i
-            break
-        }
-        i = i + 1
-    }
-    if (underscore > 0) {
-        return type_decl_row(dir, src, ast, name.slice(0, underscore).clone(), fuel, deadline)
-    }
-    return -1
-}
-
-pub fn check_type_param_bounds(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, dir List<List<int>>, tp_node int, values List<List<int>>, rec_dir List<List<int>>, rec_arena List<List<int>>, lines List<Str>, fuel List<int>, deadline i64) int {
+// Both template lanes use this same declaration-order traversal. A negative
+// instance selects demand codes; otherwise read the type pass's name spans.
+// Per bound: [slot (1-based), parameter, bound, declaration, spec, status,
+// edge-int count, (owner, reference, target)*]. Keep even the failing slot.
+fn check_bound_slots(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, modules List<List<int>>, dir List<List<int>>, tp_node int, values List<List<int>>, rec_dir List<List<int>>, arena List<List<int>>, inst int, lines List<Str>, evidence List<List<int>>, fuel List<int>, deadline i64) int {
     if (tp_node < 0) { return 0 }
+    var count = paged_len(values)
+    if (inst >= 0) { count = paged_get(values, inst + 1) }
     var pos = 0
     var child = first_child(links, tp_node)
     for (child >= 0) {
@@ -1066,21 +1170,47 @@ pub fn check_type_param_bounds(pg List<int>, ast List<List<int>>, links List<Lis
         }
         if (param >= 0 && kind_is(pg, ast, param, "type-param")) {
             let constraint = child_with_role(pg, ast, links, param, "constraint")
-            if (constraint >= 0 && pos < paged_len(values)) {
+            if (constraint >= 0) {
+                if (pos >= count) { return instance_arity_mismatch() }
                 let bound = child_with_role(pg, ast, links, constraint, "bound")
-                if (bound < 0) { return instances_bound() }
-                let wanted = spelling(src, ast, bound)
-                let spec_row = find_spec_item(pg, ast, links, src, wanted.clone(), fuel, deadline)
-                if (spec_row == -100) { return bind_budget() }
-                if (spec_row < 0) { return instances_bound() }
-                let concrete = concrete_type_spelling(rec_dir, rec_arena, paged_get(values, pos))
-                if (concrete.len() == 0) { return instances_bound() }
-                let decl_row = find_decl_for_concrete(dir, src, ast, concrete.clone(), fuel, deadline)
-                if (decl_row == -100) { return bind_budget() }
-                if (decl_row < 0 || !decl_satisfies_spec(pg, ast, links, src, decl_row, spec_row, wanted.clone(), fuel, deadline)) {
-                    lines.push("ERR type argument `" + concrete + "` does not satisfy `" + wanted + "`")
-                    return instances_bound()
+                if (bound < 0) { return instance_unresolved_type() }
+                var concrete = ""
+                var head_len = 0
+                if (inst < 0) {
+                    head_len = record_head_len(rec_dir, paged_get(values, pos))
+                    concrete = concrete_type_spelling(rec_dir, arena, paged_get(values, pos))
+                } else {
+                    head_len = paged_get(values, inst + 4 + count * 2 + pos)
+                    let ofs = paged_get(values, inst + 4 + pos * 2)
+                    concrete = span_text(arena, ofs, ofs + paged_get(values, inst + 5 + pos * 2))
                 }
+                let spec_row = find_spec_item(pg, ast, links, src, modules, bound, fuel, deadline)
+                if (spec_row == -100) { return bind_budget() }
+                let decl = find_decl_for_concrete(pg, dir, src, ast, links, concrete.clone(), head_len, fuel, deadline)
+                if (decl == -100) { return bind_budget() }
+                let at = paged_len(evidence)
+                paged_push(evidence, pos + 1)
+                paged_push(evidence, param)
+                paged_push(evidence, bound)
+                paged_push(evidence, decl)
+                paged_push(evidence, spec_row)
+                paged_push(evidence, instance_unresolved_type())
+                paged_push(evidence, 0)
+                var status = instance_unresolved_type()
+                if (spec_row >= 0) {
+                    if (decl >= 0) {
+                        status = check_claims(pg, ast, links, src, modules, decl, spec_row, List<int>.new(), evidence, fuel, deadline)
+                    } else {
+                        if (lane_suffix(concrete.clone()).len() > 0) { status = instances_bound() }
+                    }
+                }
+                paged_set(evidence, at + 5, status)
+                paged_set(evidence, at + 6, paged_len(evidence) - at - 7)
+                if (status == instances_bound()) {
+                    let wanted = spelling(src, ast, bound)
+                    lines.push("ERR type argument `" + concrete + "` does not satisfy `" + wanted + "`")
+                }
+                if (status != 0) { return status }
             }
             pos = pos + 1
         }
@@ -1089,40 +1219,50 @@ pub fn check_type_param_bounds(pg List<int>, ast List<List<int>>, links List<Lis
     return 0
 }
 
-pub fn check_type_param_bounds_names(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, dir List<List<int>>, tp_node int, tis List<List<int>>, tarena List<List<int>>, inst int, lines List<Str>, fuel List<int>, deadline i64) int {
-    if (tp_node < 0) { return 0 }
-    let argc = paged_get(tis, inst + 1)
-    var pos = 0
-    var child = first_child(links, tp_node)
-    for (child >= 0) {
+pub fn check_type_param_bounds(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, modules List<List<int>>, dir List<List<int>>, tp_node int, values List<List<int>>, rec_dir List<List<int>>, rec_arena List<List<int>>, lines List<Str>, evidence List<List<int>>, fuel List<int>, deadline i64) int {
+    return check_bound_slots(pg, ast, links, src, modules, dir, tp_node, values, rec_dir, rec_arena, -1, lines, evidence, fuel, deadline)
+}
+
+pub fn check_type_param_bounds_names(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, modules List<List<int>>, dir List<List<int>>, tp_node int, tis List<List<int>>, tarena List<List<int>>, inst int, lines List<Str>, evidence List<List<int>>, fuel List<int>, deadline i64) int {
+    return check_bound_slots(pg, ast, links, src, modules, dir, tp_node, tis, paged_new(), tarena, inst, lines, evidence, fuel, deadline)
+}
+
+// One entry per occurrence, before rewriting. Coordinates index this parse's
+// aggregate source; the driver subtracts the respective module base once.
+// [module, lo, hi, arg_module, arg_lo, arg_hi, slot, status,
+//  parameter, bound, declaration, spec, edge-int count, edges...]
+pub fn append_bound_origins(ast List<List<int>>, module int, lo int, hi int, args List<List<int>>, evidence List<List<int>>, origins List<List<int>>, fuel List<int>, deadline i64) int {
+    var at = 0
+    for (at < paged_len(evidence)) {
         if (!take_step(fuel, deadline)) { return bind_budget() }
-        var param = child
-        if (kind_is(pg, ast, child, "type-param-tail")) {
-            param = child_with_kind(pg, ast, links, child, "type-param")
+        let slot = paged_get(evidence, at)
+        var arg = -1
+        if (slot > 0 && slot <= paged_len(args)) { arg = paged_get(args, slot - 1) }
+        var arg_module = -1
+        var arg_lo = -1
+        var arg_hi = -1
+        if (arg >= 0) {
+            arg_module = source_id(ast, arg)
+            arg_lo = start_of(ast, arg)
+            arg_hi = end_of(ast, arg)
         }
-        if (param >= 0 && kind_is(pg, ast, param, "type-param")) {
-            let constraint = child_with_role(pg, ast, links, param, "constraint")
-            if (constraint >= 0 && pos < argc) {
-                let bound = child_with_role(pg, ast, links, constraint, "bound")
-                if (bound < 0) { return instances_bound() }
-                let wanted = spelling(src, ast, bound)
-                let spec_row = find_spec_item(pg, ast, links, src, wanted.clone(), fuel, deadline)
-                if (spec_row == -100) { return bind_budget() }
-                if (spec_row < 0) { return instances_bound() }
-                let arg_ofs = paged_get(tis, inst + 4 + pos * 2)
-                let arg_len = paged_get(tis, inst + 4 + pos * 2 + 1)
-                let concrete = span_text(tarena, arg_ofs, arg_ofs + arg_len)
-                if (concrete.len() == 0) { return instances_bound() }
-                let decl_row = find_decl_for_concrete(dir, src, ast, concrete.clone(), fuel, deadline)
-                if (decl_row == -100) { return bind_budget() }
-                if (decl_row < 0 || !decl_satisfies_spec(pg, ast, links, src, decl_row, spec_row, wanted.clone(), fuel, deadline)) {
-                    lines.push("ERR type argument `" + concrete + "` does not satisfy `" + wanted + "`")
-                    return instances_bound()
-                }
-            }
-            pos = pos + 1
+        let limit = at + 7 + paged_get(evidence, at + 6)
+        if (limit - at > fuel.get(0)) { return bind_budget() }
+        fuel.set(0, fuel.get(0) - (limit - at))
+        paged_push(origins, module)
+        paged_push(origins, lo)
+        paged_push(origins, hi)
+        paged_push(origins, arg_module)
+        paged_push(origins, arg_lo)
+        paged_push(origins, arg_hi)
+        paged_push(origins, slot)
+        paged_push(origins, paged_get(evidence, at + 5))
+        var i = at + 1
+        for (i < limit) {
+            if (i != at + 5) { paged_push(origins, paged_get(evidence, i)) }
+            i = i + 1
         }
-        child = next_sibling(links, child)
+        at = limit
     }
     return 0
 }

@@ -9,10 +9,12 @@ use app.paged.paged_get
 use app.paged.paged_len
 use app.paged.paged_push
 use app.paged.paged_set
+use app.binding.bind_budget
 use app.binding.call_parameter_slots
 use app.binding.direct_callee
 use app.binding.take_step
 use app.digest.utf8_bytes
+use app.instances_core.append_bound_origins
 use app.instances_core.args_text
 use app.instances_core.collect_templates
 use app.instances_core.check_type_param_bounds
@@ -34,6 +36,7 @@ use app.instances_core.tp_const
 use app.instances_core.tp_type
 use app.instances_core.tpl_count
 use app.instances_core.tpl_stride
+use app.instances_solve.demand_arg_row
 use app.instances_solve.demand_callee
 use app.instances_solve.demand_call
 use app.instances_solve.demand_stride_of
@@ -620,6 +623,20 @@ fn demand_values_into(demands List<List<int>>, at int, out List<List<int>>) int 
 }
 
 pub fn run_instance_pass(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, modules List<List<int>>, package Str, targets List<List<int>>, constant_uses List<List<int>>, edits List<List<int>>, arena List<List<int>>, inst_texts List<List<int>>, inst_meta List<List<int>>, mod_insts List<List<int>>, lines List<Str>, module_total int, fuel List<int>, deadline i64) int {
+    return run_instance_pass_with_origins(pg, ast, links, src, modules, package, targets, constant_uses, edits, arena, inst_texts, inst_meta, mod_insts, lines, module_total, paged_new(), fuel, deadline)
+}
+
+// The driver can retain the original occurrences independently of the
+// deduplicated worksheet. Rows stay associated with this parse only.
+pub fn run_instance_pass_with_origins(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, modules List<List<int>>, package Str, targets List<List<int>>, constant_uses List<List<int>>, edits List<List<int>>, arena List<List<int>>, inst_texts List<List<int>>, inst_meta List<List<int>>, mod_insts List<List<int>>, lines List<Str>, module_total int, origins List<List<int>>, fuel List<int>, deadline i64) int {
+    // Internal search helpers use -100 for exhaustion. At the semantic
+    // boundary that number would otherwise name an unrelated MIR error.
+    let status = expand_demands(pg, ast, links, src, modules, package, targets, constant_uses, edits, arena, inst_texts, inst_meta, mod_insts, lines, module_total, origins, fuel, deadline)
+    if (status == -100) { return bind_budget() }
+    return status
+}
+
+fn expand_demands(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, modules List<List<int>>, package Str, targets List<List<int>>, constant_uses List<List<int>>, edits List<List<int>>, arena List<List<int>>, inst_texts List<List<int>>, inst_meta List<List<int>>, mod_insts List<List<int>>, lines List<Str>, module_total int, origins List<List<int>>, fuel List<int>, deadline i64) int {
     var tpls = paged_new()
     var decl_order = paged_new()
     var decl_names = paged_new()
@@ -644,7 +661,7 @@ pub fn run_instance_pass(pg List<int>, ast List<List<int>>, links List<List<int>
     if (count == 0) {
         // Type templates (`type Box<T> { .. }`) and method templates are
         // monomorphized by the same rewrite, with no free function instance.
-        let tr = run_type_pass(pg, ast, links, src, tpls, tpl_stride(), module_total, decl_order, decl_names, paged_new(), paged_new(), paged_new(), edits, arena, inst_texts, inst_meta, mod_insts, lines, modules, rec_dir, rec_args, rec_arena, fuel, deadline)
+        let tr = run_type_pass(pg, ast, links, src, tpls, tpl_stride(), module_total, decl_order, decl_names, paged_new(), paged_new(), paged_new(), edits, arena, inst_texts, inst_meta, mod_insts, lines, modules, rec_dir, rec_args, rec_arena, origins, fuel, deadline)
         if (tr != 0) { return tr }
         return run_method_pass(pg, ast, links, src, tpls, tpl_stride(), module_total, decl_order, decl_names, edits, arena, inst_texts, inst_meta, mod_insts, lines, rec_dir, rec_args, rec_arena, fuel, deadline)
     }
@@ -670,7 +687,19 @@ pub fn run_instance_pass(pg List<int>, ast List<List<int>>, links List<List<int>
         let dtp = child_with_role(pg, ast, links, dsig, "type_params")
         var dvals = paged_new()
         demand_values_into(demands, d_chk, dvals)
-        let bstatus = check_type_param_bounds(pg, ast, links, src, tdecls, dtp, dvals, rec_dir, rec_arena, lines, fuel, deadline)
+        var evidence = paged_new()
+        let bstatus = check_type_param_bounds(pg, ast, links, src, modules, tdecls, dtp, dvals, rec_dir, rec_arena, lines, evidence, fuel, deadline)
+        if (paged_len(evidence) > 0) {
+            var arg_rows = paged_new()
+            var pos = 0
+            for (pos < paged_len(dvals)) {
+                paged_push(arg_rows, demand_arg_row(demands, d_chk, pos))
+                pos = pos + 1
+            }
+            let site = demand_call(demands, d_chk)
+            let saved = append_bound_origins(ast, source_id(ast, site), start_of(ast, site), end_of(ast, site), arg_rows, evidence, origins, fuel, deadline)
+            if (saved != 0) { return saved }
+        }
         if (bstatus != 0) { return bstatus }
         d_chk = d_chk + demand_stride_of(demands, d_chk)
     }
@@ -821,7 +850,7 @@ pub fn run_instance_pass(pg List<int>, ast List<List<int>>, links List<List<int>
         d = d + demand_stride_of(demands, d)
         di = di + 1
     }
-    let tr2 = run_type_pass(pg, ast, links, src, tpls, tpl_stride(), module_total, decl_order, decl_names, demands, inst_tpl, demand_instance, edits, arena, inst_texts, inst_meta, mod_insts, lines, modules, rec_dir, rec_args, rec_arena, fuel, deadline)
+    let tr2 = run_type_pass(pg, ast, links, src, tpls, tpl_stride(), module_total, decl_order, decl_names, demands, inst_tpl, demand_instance, edits, arena, inst_texts, inst_meta, mod_insts, lines, modules, rec_dir, rec_args, rec_arena, origins, fuel, deadline)
     if (tr2 != 0) { return tr2 }
     return run_method_pass(pg, ast, links, src, tpls, tpl_stride(), module_total, decl_order, decl_names, edits, arena, inst_texts, inst_meta, mod_insts, lines, rec_dir, rec_args, rec_arena, fuel, deadline)
 }

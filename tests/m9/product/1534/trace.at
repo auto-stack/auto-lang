@@ -1,0 +1,29 @@
+// Test-only observer. Neither the published worksheet nor the CLI protocol changes.
+fn trace_bound_sites(status int, origins List<List<int>>, bases List<List<int>>, consumed int) bool {
+    let path = get("AAC1534_TRACE")
+    var text = from_int(status) + "\n"
+    var proofs = ""
+    var at = 0
+    for (at < paged_len(origins)) {
+        let source = paged_get(origins, at)
+        let arg_source = paged_get(origins, at + 3)
+        let base = paged_get(bases, source)
+        var arg_base = 0
+        if (arg_source >= 0) { arg_base = paged_get(bases, arg_source) }
+        text = text + from_int(source) + " " + from_int(paged_get(origins, at + 1) - base) + " " + from_int(paged_get(origins, at + 2) - base)
+        text = text + " " + from_int(arg_source) + " " + from_int(paged_get(origins, at + 4) - arg_base) + " " + from_int(paged_get(origins, at + 5) - arg_base)
+        text = text + " " + from_int(paged_get(origins, at + 6)) + " " + from_int(paged_get(origins, at + 7)) + "\n"
+        let stop = at + 13 + paged_get(origins, at + 12)
+        var evidence = at + 8
+        for (evidence < stop) {
+            if (evidence > at + 8) { proofs = proofs + " " }
+            proofs = proofs + from_int(paged_get(origins, evidence))
+            evidence = evidence + 1
+        }
+        proofs = proofs + "\n"
+        at = stop
+    }
+    if (write_text(path + ".edges", proofs) != 0) { return false }
+    if (write_text(path + ".fuel", from_int(consumed)) != 0) { return false }
+    return write_text(path, text) == 0
+}
