@@ -1011,11 +1011,7 @@ fn local_spec(pg List<int>, ast List<List<int>>, links List<List<int>>, src List
     return result
 }
 
-fn find_spec_item(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, modules List<List<int>>, reference int, fuel List<int>, deadline i64) int {
-    let name = spelling(src, ast, reference)
-    let module = source_id(ast, reference)
-    let local = local_spec(pg, ast, links, src, module, name.clone(), fuel, deadline)
-    if (local != -1) { return local }
+fn find_imported_symbol(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, modules List<List<int>>, module int, name Str, out List<int>, fuel List<int>, deadline i64) int {
     var row = 0
     for (row < row_count(ast)) {
         if (!take_step(fuel, deadline)) { return -100 }
@@ -1069,10 +1065,26 @@ fn find_spec_item(pg List<int>, ast List<List<int>>, links List<List<int>>, src 
                 }
             }
             if (target >= 0 && exported >= 0) {
-                return local_spec(pg, ast, links, src, target, spelling(src, ast, exported), fuel, deadline)
+                out.push(target)
+                out.push(exported)
+                return 1
             }
         }
         row = row + 1
+    }
+    return 0
+}
+
+fn find_spec_item(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, modules List<List<int>>, reference int, fuel List<int>, deadline i64) int {
+    let name = spelling(src, ast, reference)
+    let module = source_id(ast, reference)
+    let local = local_spec(pg, ast, links, src, module, name.clone(), fuel, deadline)
+    if (local != -1) { return local }
+    var resolved = List<int>.new()
+    let imported = find_imported_symbol(pg, ast, links, src, modules, module, name, resolved, fuel, deadline)
+    if (imported == -100) { return -100 }
+    if (imported == 1) {
+        return local_spec(pg, ast, links, src, resolved.get(0), spelling(src, ast, resolved.get(1)), fuel, deadline)
     }
     return -1
 }
@@ -1133,17 +1145,49 @@ fn check_claims(pg List<int>, ast List<List<int>>, links List<List<int>>, src Li
     return status
 }
 
-// Resolve the declaration via the captured head, never by splitting the
-// generated spelling on underscores. Multiple witnesses stay unresolved.
-fn find_decl_for_concrete(pg List<int>, dir List<List<int>>, src List<List<int>>, ast List<List<int>>, links List<List<int>>, name Str, head_len int, fuel List<int>, deadline i64) int {
-    var declared = name.clone()
-    if (head_len > 0) { declared = name.slice(0, head_len).clone() }
+fn find_decl_in_module(pg List<int>, dir List<List<int>>, src List<List<int>>, ast List<List<int>>, links List<List<int>>, module int, declared Str, is_tpl bool, fuel List<int>, deadline i64) int {
     var at = 0
     var result = -1
     for (at + 1 < paged_len(dir)) {
         if (!take_step(fuel, deadline)) { return -100 }
         let row = paged_get(dir, at + 1)
-        if (spelling(src, ast, paged_get(dir, at)) == declared && type_decl_is_template(pg, ast, links, row) == (head_len > 0)) {
+        if (source_id(ast, row) == module && spelling(src, ast, paged_get(dir, at)) == declared && type_decl_is_template(pg, ast, links, row) == is_tpl) {
+            if (result >= 0) { return -2 }
+            result = row
+        }
+        at = at + 2
+    }
+    return result
+}
+
+// Resolve the declaration via the captured head, never by splitting the
+// generated spelling on underscores. Prefer the caller/argument module
+// and its explicit imports before falling back to a unique project-wide match.
+fn find_decl_for_concrete(pg List<int>, dir List<List<int>>, src List<List<int>>, ast List<List<int>>, links List<List<int>>, modules List<List<int>>, use_mod int, name Str, head_len int, fuel List<int>, deadline i64) int {
+    var declared = name.clone()
+    if (head_len > 0) { declared = name.slice(0, head_len).clone() }
+    let is_tpl = head_len > 0
+    if (use_mod >= 0) {
+        let local = find_decl_in_module(pg, dir, src, ast, links, use_mod, declared.clone(), is_tpl, fuel, deadline)
+        if (local == -100) { return -100 }
+        if (local == -2) { return -1 }
+        if (local >= 0) { return local }
+        var resolved = List<int>.new()
+        let imported = find_imported_symbol(pg, ast, links, src, modules, use_mod, declared.clone(), resolved, fuel, deadline)
+        if (imported == -100) { return -100 }
+        if (imported == 1) {
+            let ext_decl = find_decl_in_module(pg, dir, src, ast, links, resolved.get(0), spelling(src, ast, resolved.get(1)), is_tpl, fuel, deadline)
+            if (ext_decl == -100) { return -100 }
+            if (ext_decl == -2) { return -1 }
+            if (ext_decl >= 0) { return ext_decl }
+        }
+    }
+    var at = 0
+    var result = -1
+    for (at + 1 < paged_len(dir)) {
+        if (!take_step(fuel, deadline)) { return -100 }
+        let row = paged_get(dir, at + 1)
+        if (spelling(src, ast, paged_get(dir, at)) == declared && type_decl_is_template(pg, ast, links, row) == is_tpl) {
             if (result >= 0) { return -1 }
             result = row
         }
@@ -1156,7 +1200,7 @@ fn find_decl_for_concrete(pg List<int>, dir List<List<int>>, src List<List<int>>
 // instance selects demand codes; otherwise read the type pass's name spans.
 // Per bound: [slot (1-based), parameter, bound, declaration, spec, status,
 // edge-int count, (owner, reference, target)*]. Keep even the failing slot.
-fn check_bound_slots(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, modules List<List<int>>, dir List<List<int>>, tp_node int, values List<List<int>>, rec_dir List<List<int>>, arena List<List<int>>, inst int, lines List<Str>, evidence List<List<int>>, fuel List<int>, deadline i64) int {
+fn check_bound_slots(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, modules List<List<int>>, dir List<List<int>>, tp_node int, values List<List<int>>, rec_dir List<List<int>>, arena List<List<int>>, inst int, use_mod int, arg_mods List<List<int>>, lines List<Str>, evidence List<List<int>>, fuel List<int>, deadline i64) int {
     if (tp_node < 0) { return 0 }
     var count = paged_len(values)
     if (inst >= 0) { count = paged_get(values, inst + 1) }
@@ -1186,7 +1230,11 @@ fn check_bound_slots(pg List<int>, ast List<List<int>>, links List<List<int>>, s
                 }
                 let spec_row = find_spec_item(pg, ast, links, src, modules, bound, fuel, deadline)
                 if (spec_row == -100) { return bind_budget() }
-                let decl = find_decl_for_concrete(pg, dir, src, ast, links, concrete.clone(), head_len, fuel, deadline)
+                var slot_mod = use_mod
+                if (pos < paged_len(arg_mods) && paged_get(arg_mods, pos) >= 0) {
+                    slot_mod = paged_get(arg_mods, pos)
+                }
+                let decl = find_decl_for_concrete(pg, dir, src, ast, links, modules, slot_mod, concrete.clone(), head_len, fuel, deadline)
                 if (decl == -100) { return bind_budget() }
                 let at = paged_len(evidence)
                 paged_push(evidence, pos + 1)
@@ -1219,12 +1267,12 @@ fn check_bound_slots(pg List<int>, ast List<List<int>>, links List<List<int>>, s
     return 0
 }
 
-pub fn check_type_param_bounds(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, modules List<List<int>>, dir List<List<int>>, tp_node int, values List<List<int>>, rec_dir List<List<int>>, rec_arena List<List<int>>, lines List<Str>, evidence List<List<int>>, fuel List<int>, deadline i64) int {
-    return check_bound_slots(pg, ast, links, src, modules, dir, tp_node, values, rec_dir, rec_arena, -1, lines, evidence, fuel, deadline)
+pub fn check_type_param_bounds(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, modules List<List<int>>, dir List<List<int>>, tp_node int, values List<List<int>>, rec_dir List<List<int>>, rec_arena List<List<int>>, use_mod int, arg_mods List<List<int>>, lines List<Str>, evidence List<List<int>>, fuel List<int>, deadline i64) int {
+    return check_bound_slots(pg, ast, links, src, modules, dir, tp_node, values, rec_dir, rec_arena, -1, use_mod, arg_mods, lines, evidence, fuel, deadline)
 }
 
-pub fn check_type_param_bounds_names(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, modules List<List<int>>, dir List<List<int>>, tp_node int, tis List<List<int>>, tarena List<List<int>>, inst int, lines List<Str>, evidence List<List<int>>, fuel List<int>, deadline i64) int {
-    return check_bound_slots(pg, ast, links, src, modules, dir, tp_node, tis, paged_new(), tarena, inst, lines, evidence, fuel, deadline)
+pub fn check_type_param_bounds_names(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, modules List<List<int>>, dir List<List<int>>, tp_node int, tis List<List<int>>, tarena List<List<int>>, inst int, use_mod int, arg_mods List<List<int>>, lines List<Str>, evidence List<List<int>>, fuel List<int>, deadline i64) int {
+    return check_bound_slots(pg, ast, links, src, modules, dir, tp_node, tis, paged_new(), tarena, inst, use_mod, arg_mods, lines, evidence, fuel, deadline)
 }
 
 // One entry per occurrence, before rewriting. Coordinates index this parse's

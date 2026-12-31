@@ -1669,8 +1669,25 @@ pub fn run_type_pass(pg List<int>, ast List<List<int>>, links List<List<int>>, s
     for (at < paged_len(tis)) {
         if (!take_step(fuel, deadline)) { return bind_budget() }
         let inst_tpl = paged_get(tis, at)
+        var use_mod = template_field(tts, inst_tpl, 7)
+        var arg_mods = paged_new()
+        let first_site = paged_get(tis, at + instance_stride(tis, at) - 2)
+        if (first_site >= 0) {
+            use_mod = source_id(ast, paged_get(sites, first_site + 1))
+            let scount = paged_get(tis, at + 1)
+            let scalls = paged_get(sites, first_site + 3)
+            var sslot = 0
+            for (sslot < scount) {
+                var sarg = paged_get(sites, first_site + 4 + sslot)
+                if (sarg < -1 && scalls >= 0 && paged_get(sites, scalls) > 0) {
+                    sarg = demand_arg_row(demands, paged_get(sites, scalls + 1), -2 - sarg)
+                }
+                if (sarg >= 0) { paged_push(arg_mods, source_id(ast, sarg)) } else { paged_push(arg_mods, -1) }
+                sslot = sslot + 1
+            }
+        }
         var evidence = paged_new()
-        let bstatus = check_type_param_bounds_names(pg, ast, links, src, modules, dir, template_field(tts, inst_tpl, 2), tis, tarena, at, lines, evidence, fuel, deadline)
+        let bstatus = check_type_param_bounds_names(pg, ast, links, src, modules, dir, template_field(tts, inst_tpl, 2), tis, tarena, at, use_mod, arg_mods, lines, evidence, fuel, deadline)
         let located = append_type_origins(ast, demands, tis, at, sites, evidence, origins, fuel, deadline)
         if (located != 0) { return located }
         if (bstatus != 0) { return bstatus }

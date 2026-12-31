@@ -22,28 +22,19 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let source = COMPILE_DRIVER_SOURCE;
     let call = source
         .lines()
-        .find(|s| s.contains("let status = run_instance_pass("))
+        .find(|s| s.contains("let status = run_instance_pass_with_sites("))
         .ok_or("missing instance pass")?;
-    let observed = call
-        .replace("run_instance_pass(", "run_instance_pass_with_origins(")
-        .replace("paged_len(roots), fuel", "paged_len(roots), origins, fuel");
     let observe = format!(
-        r#"    var origins = paged_new()
-    let budget = to_int(get("AAC1534_FUEL"))
+        r#"    let budget = to_int(get("AAC1534_FUEL"))
     is budget {{
         Some(value) -> {{ fuel.set(0, value) }}
         None -> {{}}
     }}
     let available = fuel.get(0)
-{observed}
-    if (!trace_bound_sites(status, origins, bases, available - fuel.get(0))) {{ return "ERROR os.write\n" }}"#
+{call}
+    if (!trace_bound_sites(status, bound_origins, bases, available - fuel.get(0))) {{ return "ERROR os.write\n" }}"#
     );
-    let mut driver = source
-        .replace(
-            "use app.instances_expand.run_instance_pass\n",
-            "use app.instances_expand.run_instance_pass_with_origins\n",
-        )
-        .replace(call, &observe);
+    let mut driver = source.replace(call, &observe);
     driver.push('\n');
     driver.push_str(TRACE);
     modules.push(("main.at".into(), driver));

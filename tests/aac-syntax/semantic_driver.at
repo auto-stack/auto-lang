@@ -130,7 +130,8 @@ use app.instances_core.instance_unsolved_variable
 use app.instances_core.instance_pattern_unknown_arm
 use app.instances_core.instance_not_callable
 use app.instances_expand.rewrite_range_bytes
-use app.instances_expand.run_instance_pass
+use app.instances_expand.rewrite_range_bytes_with_origins
+use app.instances_expand.run_instance_pass_with_sites
 use app.meta.fn_signature_line
 use app.meta.record_shape_line
 use app.meta.required_line
@@ -1081,10 +1082,132 @@ fn type_template_named(pg List<int>, ast List<List<int>>, links List<List<int>>,
     return false
 }
 
+fn remap_span_coords(mod_id int, lo_in int, hi_in int, span_origins List<List<int>>, out List<int>) int {
+    var id = mod_id
+    var lo = lo_in
+    var hi = hi_in
+    var i = paged_len(span_origins)
+    for (i >= 4) {
+        i = i - 4
+        let tag = paged_get(span_origins, i)
+        if (tag == -2) {
+            let amod = paged_get(span_origins, i + 1)
+            let alo = paged_get(span_origins, i + 2)
+            let ahi = paged_get(span_origins, i + 3)
+            i = i - 4
+            if (id == amod && lo >= alo && hi <= ahi) {
+                id = paged_get(span_origins, i + 1)
+                lo = paged_get(span_origins, i + 2)
+                hi = paged_get(span_origins, i + 3)
+                break
+            }
+            continue
+        }
+        if (tag < 0) { continue }
+        if (tag != id) { continue }
+        let at = paged_get(span_origins, i + 1)
+        if (hi <= at) { continue }
+        let after = at + paged_get(span_origins, i + 2)
+        let before = at + paged_get(span_origins, i + 3)
+        if (lo >= after) {
+            lo = lo + (before - after)
+        } else {
+            if (lo > at) { lo = at }
+        }
+        if (hi >= after) { hi = hi + (before - after) } else { hi = before }
+    }
+    out.push(id)
+    out.push(lo)
+    out.push(hi)
+    return 0
+}
+
+fn remap_span_str(mod_id int, lo_in int, hi_in int, span_origins List<List<int>>) Str {
+    var coords = List<int>.new()
+    remap_span_coords(mod_id, lo_in, hi_in, span_origins, coords)
+    return from_int(coords.get(0)) + " " + from_int(coords.get(1)) + ".." + from_int(coords.get(2))
+}
+
+fn remap_row_location(ast List<List<int>>, row int, bases List<List<int>>, span_origins List<List<int>>) Str {
+    let id = source_id(ast, row)
+    let base = paged_get(bases, id)
+    return remap_span_str(id, start_of(ast, row) - base, end_of(ast, row) - base, span_origins)
+}
+
+fn format_instance_error(status int, bound_origins List<List<int>>, bases List<List<int>>, span_origins List<List<int>>, lines List<Str>) Str {
+    var found = -1
+    var at = 0
+    for (at + 12 < paged_len(bound_origins)) {
+        let entry_status = paged_get(bound_origins, at + 7)
+        if (entry_status == status) {
+            found = at
+            break
+        }
+        at = at + 13 + paged_get(bound_origins, at + 12)
+    }
+    if (found >= 0) {
+        let call_mod = paged_get(bound_origins, found)
+        let call_base = paged_get(bases, call_mod)
+        let call_loc = remap_span_str(call_mod, paged_get(bound_origins, found + 1) - call_base, paged_get(bound_origins, found + 2) - call_base, span_origins)
+        let arg_mod = paged_get(bound_origins, found + 3)
+        let slot = paged_get(bound_origins, found + 6)
+        var slot_suffix = " (slot " + from_int(slot) + ")"
+        if (arg_mod >= 0) {
+            let arg_base = paged_get(bases, arg_mod)
+            let arg_loc = remap_span_str(arg_mod, paged_get(bound_origins, found + 4) - arg_base, paged_get(bound_origins, found + 5) - arg_base, span_origins)
+            slot_suffix = " (slot " + from_int(slot) + ", arg " + arg_loc + ")"
+        }
+        if (status == instances_bound() && lines.len() > 0) {
+            let msg = lines.remove(lines.len() - 1)
+            if (msg.len() > 4 && msg.slice(0, 4).clone() == "ERR ") {
+                return "ERROR " + diagnostic_name(status) + " " + call_loc + " resolve " + msg.slice(4, msg.len()).clone() + slot_suffix + "\n"
+            }
+        }
+        if (status == type_unknown()) {
+            return "ERROR " + diagnostic_name(status) + " " + call_loc + " resolve unresolved constraint" + slot_suffix + "\n"
+        }
+        if (status == bind_budget()) {
+            return "ERROR " + diagnostic_name(status) + " " + call_loc + " resolve constraint budget exhausted" + slot_suffix + "\n"
+        }
+        let stage = diagnostic_stage(status)
+        if (stage.len() > 0) { return "ERROR " + diagnostic_name(status) + " " + call_loc + stage + slot_suffix + "\n" }
+        return "ERROR " + diagnostic_name(status) + " " + call_loc + "\n"
+    }
+    if (status == instances_bound() && lines.len() > 0) {
+        let msg = lines.remove(lines.len() - 1)
+        if (msg.len() > 4 && msg.slice(0, 4).clone() == "ERR ") {
+            return "ERROR " + diagnostic_name(status) + " 0 0..0 resolve " + msg.slice(4, msg.len()).clone() + "\n"
+        }
+    }
+    let stage = diagnostic_stage(status)
+    if (stage.len() > 0) { return "ERROR " + diagnostic_name(status) + " 0 0..0" + stage + "\n" }
+    return "ERROR " + diagnostic_name(status) + "\n"
+}
+
+fn has_unresolved_verify_pending(pg List<int>, ast List<List<int>>) bool {
+    let ct_granted = caps_stated() && cap_granted("ac.source.cte.scalar/v1")
+    let has_foreign_path = get("AAC1047_FOREIGN_PATH").len() > 0
+    let k_hash = find_ast_kind(pg, "hash-expr")
+    let k_ctif = find_ast_kind(pg, "ct-if-item")
+    let k_hashif = find_ast_kind(pg, "hash-if-stmt")
+    let k_urs = find_ast_kind(pg, "use-rs-item")
+    let k_uc = find_ast_kind(pg, "use-c-item")
+    let k_upy = find_ast_kind(pg, "use-py-item")
+    let n = row_count(ast)
+    var row = 0
+    for (row < n) {
+        let k = kind_code(ast, row)
+        if (!ct_granted && (k == k_hash || k == k_ctif || k == k_hashif)) { return true }
+        if (!has_foreign_path && (k == k_urs || k == k_uc || k == k_upy)) { return true }
+        row = row + 1
+    }
+    return false
+}
+
 // PLAN-1048: rewrite template declarations and calls to concrete instances,
 // then rebuild the module tables before binding and checking the closure.
 // Explicit instance reports retain their worksheet requirement.
-fn expand_instances(pg List<int>, src List<List<int>>, ast List<List<int>>, bases List<List<int>>, roots List<List<int>>, names List<List<int>>, package Str, package_source bool, new_src List<List<int>>, new_ast List<List<int>>, new_bases List<List<int>>, new_roots List<List<int>>, steps int, firsts List<List<int>>, nullable List<List<int>>) Str {
+fn expand_instances(pg List<int>, src List<List<int>>, ast List<List<int>>, bases List<List<int>>, roots List<List<int>>, names List<List<int>>, package Str, package_source bool, new_src List<List<int>>, new_ast List<List<int>>, new_bases List<List<int>>, new_roots List<List<int>>, steps int, firsts List<List<int>>, nullable List<List<int>>, span_origins List<List<int>>, next_span_origins List<List<int>>) Str {
     var links = paged_new()
     if (!build_child_index(ast, links)) { return "ERROR resource.ast\n" }
     var fuel = List<int>.new()
@@ -1100,32 +1223,26 @@ fn expand_instances(pg List<int>, src List<List<int>>, ast List<List<int>>, base
     var pre_errors = List<int>.new()
     let pre = verify_explicit_applications(pg, ast, links, src, pre_errors, fuel, deadline)
     if (pre != 0) {
-        return "ERROR " + diagnostic_name(pre) + " " + location(ast, pre_errors.get(0), bases) + diagnostic_stage(pre) + "\n"
+        return "ERROR " + diagnostic_name(pre) + " " + remap_row_location(ast, pre_errors.get(0), bases, span_origins) + diagnostic_stage(pre) + "\n"
     }
     var targets = paged_new()
     var constant_uses = paged_new()
     var errors = List<int>.new()
     let bound = bind_instance_inputs(pg, ast, links, src, names, roots, package_source, targets, constant_uses, errors, fuel, deadline)
     if (bound != 0) {
-        return "ERROR " + diagnostic_name(bound) + " " + location(ast, errors.get(0), bases) + "\n"
+        return "ERROR " + diagnostic_name(bound) + " " + remap_row_location(ast, errors.get(0), bases, span_origins) + "\n"
     }
     var edits = paged_new()
     var arena = paged_new()
     var inst_texts = paged_new()
     var inst_meta = paged_new()
     var mod_insts = paged_new()
+    var bound_origins = paged_new()
+    var inst_call_sites = paged_new()
     var lines = List<Str>.new()
-    let status = run_instance_pass(pg, ast, links, src, names, package, targets, constant_uses, edits, arena, inst_texts, inst_meta, mod_insts, lines, paged_len(roots), fuel, deadline)
+    let status = run_instance_pass_with_sites(pg, ast, links, src, names, package, targets, constant_uses, edits, arena, inst_texts, inst_meta, mod_insts, lines, paged_len(roots), bound_origins, inst_call_sites, fuel, deadline)
     if (status != 0) {
-        if (status == instances_bound() && lines.len() > 0) {
-            let msg = lines.remove(lines.len() - 1)
-            if (msg.len() > 4 && msg.slice(0, 4).clone() == "ERR ") {
-                return "ERROR " + diagnostic_name(status) + " 0 0..0 resolve " + msg.slice(4, msg.len()).clone() + "\n"
-            }
-        }
-        let stage = diagnostic_stage(status)
-        if (stage.len() > 0) { return "ERROR " + diagnostic_name(status) + " 0 0..0" + stage + "\n" }
-        return "ERROR " + diagnostic_name(status) + "\n"
+        return format_instance_error(status, bound_origins, bases, span_origins, lines)
     }
     if (lines.len() == 0) {
         return "none"
@@ -1140,6 +1257,7 @@ fn expand_instances(pg List<int>, src List<List<int>>, ast List<List<int>>, base
     } else {
         if (get("AAC1048_INSTANCES").len() > 0) { return "ERROR instance.unsupported\n" }
     }
+    copy_paged_rows(next_span_origins, span_origins)
     var module = 0
     for (module < paged_len(roots)) {
         let lo = paged_get(bases, module)
@@ -1161,7 +1279,7 @@ fn expand_instances(pg List<int>, src List<List<int>>, ast List<List<int>>, base
             continue
         }
         var bytes = paged_new()
-        if (!rewrite_range_bytes(src, lo, hi, edits, arena, bytes)) { return "ERROR resource.semantic\n" }
+        if (!rewrite_range_bytes_with_origins(src, lo, hi, edits, arena, module, bytes, next_span_origins)) { return "ERROR resource.semantic\n" }
         if (paged_len(mod_insts) > 0) {
             var cursor = 0
             var mi = 0
@@ -1175,8 +1293,24 @@ fn expand_instances(pg List<int>, src List<List<int>>, ast List<List<int>>, base
                 let inst = paged_get(mod_insts, cursor + 1 + ii)
                 let ofs = paged_get(inst_meta, inst * 2)
                 let len = paged_get(inst_meta, inst * 2 + 1)
+                let append_lo = paged_len(bytes)
                 paged_push(bytes, 10)
                 if (len > 0) { append_paged_slice(bytes, inst_texts, ofs, ofs + len) }
+                let append_hi = paged_len(bytes)
+                if (inst * 3 + 2 < paged_len(inst_call_sites)) {
+                    let cmod = paged_get(inst_call_sites, inst * 3)
+                    let cbase = paged_get(bases, cmod)
+                    var orig = List<int>.new()
+                    remap_span_coords(cmod, paged_get(inst_call_sites, inst * 3 + 1) - cbase, paged_get(inst_call_sites, inst * 3 + 2) - cbase, span_origins, orig)
+                    paged_push(next_span_origins, -3)
+                    paged_push(next_span_origins, orig.get(0))
+                    paged_push(next_span_origins, orig.get(1))
+                    paged_push(next_span_origins, orig.get(2))
+                    paged_push(next_span_origins, -2)
+                    paged_push(next_span_origins, module)
+                    paged_push(next_span_origins, append_lo)
+                    paged_push(next_span_origins, append_hi)
+                }
                 ii = ii + 1
             }
         }
@@ -1633,6 +1767,14 @@ fn project(steps int) Str {
             }
             if (!has_templates) { resource_checked = true }
         }
+        // PLAN-1534: verify (check / emit-rust) runs the same template
+        // expansion and bound-checking pipeline as mir on supported templates
+        // (while get("AAC1047_HIR") stays "verify" so observe_bound runs
+        // control=14 and never emits ABC). Preserve pending handoff when
+        // unresolved CT or foreign imports are present.
+        if (mode == "verify" && has_templates && !has_unresolved_verify_pending(pg, ast)) {
+            mode = "mir"
+        }
     }
     if (paged_len(roots) > 0 && mode == "mir" && !no_desugar && get("AAC1048_INSTANCES").len() == 0) {
         let pre = pre_desugar_sources(pg, src, ast, bases, roots, pre_src, pre_ast, pre_bases, pre_roots, steps, firsts, nullable, origins)
@@ -1934,7 +2076,8 @@ fn project_tail(source_trace List<Str>, pg List<int>, src List<List<int>>, ast L
         var new_ast = paged_new()
         var new_bases = paged_new()
         var new_roots = paged_new()
-        let expanded = expand_instances(pg, src, ast, bases, roots, names, package.clone(), directory.len() > 0, new_src, new_ast, new_bases, new_roots, steps, firsts, nullable)
+        var next_span_origins = paged_new()
+        let expanded = expand_instances(pg, src, ast, bases, roots, names, package.clone(), directory.len() > 0, new_src, new_ast, new_bases, new_roots, steps, firsts, nullable, origins, next_span_origins)
         if (expanded == "none") {
             if (mode == "mir" && instances_on.len() == 0) {
                 return desugar_and_observe(source_trace, pg, src, ast, bases, roots, names, directory.len() > 0, steps, ct_deadline, firsts, nullable, origins, resource_checked)
@@ -1943,10 +2086,11 @@ fn project_tail(source_trace List<Str>, pg List<int>, src List<List<int>>, ast L
         }
         if (expanded.len() > 0) { return expanded }
         // Instance and compile-time expansion build a new source set.
-        // Its rows cannot index edits made before expansion.
+        // Its rows cannot index edits made before expansion for writeback,
+        // while recursive expansion rounds retain `next_span_origins`.
         var expanded_origins = paged_new()
         if (mode == "mir" && instances_on.len() == 0 && round < 5 && contains_instance_template(pg, new_ast)) {
-            return project_tail(source_trace, pg, new_src, new_ast, new_bases, new_roots, names, package.clone(), directory.clone(), mode.clone(), steps, ct_deadline, firsts, nullable, round + 1, paged_new(), false)
+            return project_tail(source_trace, pg, new_src, new_ast, new_bases, new_roots, names, package.clone(), directory.clone(), mode.clone(), steps, ct_deadline, firsts, nullable, round + 1, next_span_origins, false)
         }
         if (mode == "mir" && instances_on.len() == 0 && caps_stated() && cap_granted("ac.source.cte.scalar/v1") && contains_hash_expr(pg, new_ast)) {
             var ct2_src = paged_new()
