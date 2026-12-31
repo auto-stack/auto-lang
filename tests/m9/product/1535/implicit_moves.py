@@ -46,10 +46,11 @@ def implicit_move_cases():
     )
     yield 'f10a-generic-foo2-s-s', foo2_gen, diag_any('verify.mut-conflict'), [], True
 
-    yield 'f10a-pair-ctor-s-s', (
+    pair_ctor = (
         'type Pair { a Str; b Str }\n'
         'fn main() int { let s = "x".clone(); let p = Pair(s, s); return p.a.len() + p.b.len() }\n'
-    ), diag_any('mir.use-after-move'), [], False
+    )
+    yield 'f10a-pair-ctor-s-s', pair_ctor, conflict(pair_ctor, 'Pair(s, s)', 's'), [], False
 
     yield 'f10a-pair-braced-s-s', (
         'type Pair { a Str; b Str }\n'
@@ -306,6 +307,59 @@ def implicit_move_cases():
         'fn bump(mut p P) P { p.n = p.n + 1; return p }\n'
         'fn main() int { var p = P(41); let q = bump(p.mut); return p.n }\n'
     ), diag_any('mir.type'), [], False
+
+    # F-12a: same-call sibling str view + Str move in closure calls (and positive controls).
+    for key, text, has_tpl in [
+        ('f12a-view-then-move',
+         'fn main() int { let f = fn(a str, b Str) int { return a.len() + b.len() }; let s = "hi".clone(); return f(s.to(str), s) }\n', False),
+        ('f12a-move-then-view',
+         'fn main() int { let f = fn(a Str, b str) int { return a.len() + b.len() }; let s = "hi".clone(); return f(s, s.to(str)) }\n', False),
+        ('f12a-bare-coerced-view-move',
+         'fn main() int { let f = fn(a str, b Str) int { return a.len() + b.len() }; let s = "hi".clone(); return f(s, s) }\n', False),
+        ('f12a-proxy-view-move',
+         'fn proxy(x str) str { return x }\nfn main() int { let f = fn(a str, b Str) int { return a.len() + b.len() }; let s = "hi".clone(); return f(proxy(s.to(str)), s) }\n', False),
+        ('f12a-iife-view-move',
+         'fn main() int { let s = "hi".clone(); return (fn(a str, b Str) int { return a.len() + b.len() })(s.to(str), s) }\n', False),
+        ('f12a-generic-view-move',
+         'fn run<T>(x T) int { let f = fn(a str, b Str) int { return a.len() + b.len() }; let s = "hi".clone(); return f(s.to(str), s) }\nfn main() int { return run<int>(1) }\n', True),
+        # F-12b: field, nested-field, and list-indexed closure callees with live view or sibling conflict.
+        ('f12b-field-live-view',
+         'type H { f fn(Str) int }\nfn main() int { let h = H(fn(x Str) int { return x.len() }); let s = "hi".clone(); let v str = s.to(str); let n = h.f(s); return n + v.len() }\n', False),
+        ('f12b-nested-field-live-view',
+         'type H { f fn(Str) int }\ntype W { h H }\nfn main() int { let w = W(H(fn(x Str) int { return x.len() })); let s = "hi".clone(); let v str = s.to(str); let n = w.h.f(s); return n + v.len() }\n', False),
+        ('f12b-list-idx-live-view',
+         'fn main() int { let fs = [fn(x Str) int { return x.len() }]; let s = "hi".clone(); let v str = s.to(str); let n = fs[0](s); return n + v.len() }\n', False),
+        ('f12b-field-sibling-view',
+         'type H { f fn(str, Str) int }\nfn main() int { let h = H(fn(a str, b Str) int { return a.len() + b.len() }); let s = "hi".clone(); return h.f(s.to(str), s) }\n', False),
+    ]:
+        yield key, text, diag_any('verify.mut-conflict'), [], has_tpl
+
+    yield 'f12a-ctrl-distinct-roots', (
+        'fn main() int { let f = fn(a str, b Str) int { return a.len() + b.len() }; let s1 = "hi".clone(); let s2 = "abc".clone(); return f(s1.to(str), s2) }\n'
+    ), ('aav', 5), [], False
+    yield 'f12b-ctrl-field-view-param', (
+        'type H { f fn(str) int }\nfn main() int { let h = H(fn(x str) int { return x.len() }); let s = "hi".clone(); let v str = s.to(str); let n = h.f(s.to(str)); return n + v.len() }\n'
+    ), ('aav', 4), [], False
+
+    # F-12c: owned-payload variant_project_instruction double-move (and scalar/reinit controls).
+    for key, text in [
+        ('f12c-opt-str-twice',
+         'fn main() int { let o ?Str = Some("hi".clone()); var a = 0; is o { Some(s) -> { a = s.len() }; None -> {} }; is o { Some(s2) -> return a + s2.len(); None -> return a } }\n'),
+        ('f12c-enum-str-twice',
+         'enum E { A Str; B }\nfn main() int { let e = E.A("hi".clone()); var a = 0; is e { E.A(s) -> { a = s.len() }; E.B -> {} }; is e { E.A(s2) -> return a + s2.len(); E.B -> return a } }\n'),
+        ('f12c-opt-str-loop',
+         'fn main() int { let o ?Str = Some("hi".clone()); var a = 0; var i = 0; for i < 2 { is o { Some(s) -> { a = a + s.len() }; None -> {} }; i = i + 1 }; return a }\n'),
+        ('f12c-res-ok-str-twice',
+         'fn main() int { let r Result<Str, int> = Ok("hi".clone()); var a = 0; is r { Ok(s) -> { a = s.len() }; Err(e) -> {} }; is r { Ok(s2) -> return a + s2.len(); Err(e) -> return a } }\n'),
+    ]:
+        yield key, text, diag_any('mir.use-after-move'), [], False
+
+    yield 'f12c-ctrl-enum-int-twice', (
+        'enum E { A int; B }\nfn main() int { let e = E.A(21); var a = 0; is e { E.A(x) -> { a = x }; E.B -> {} }; is e { E.A(y) -> return a + y; E.B -> return a } }\n'
+    ), 42, [], False
+    yield 'f12c-ctrl-opt-str-reinit', (
+        'fn main() int { var o ?Str = Some("hi".clone()); var a = 0; is o { Some(s) -> { a = s.len() }; None -> {} }; o = Some("ok".clone()); is o { Some(s2) -> return a + s2.len(); None -> return a } }\n'
+    ), 4, [], False
 
 
 def check_rejected(args, manifest, key, text, expected, has_tpl):
