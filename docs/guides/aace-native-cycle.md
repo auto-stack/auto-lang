@@ -1,6 +1,6 @@
 # PLAN-1520 在 Spark 重建实验编译器和 SDK
 
-本文覆盖 [1520](../plans/1520-aace-native-baseline.md) 的 V-01、V-02 制备和诊断。正式计时和验收尚未完成。保留产品默认 RACE，隔离所有实验件。不得把此目录交给普通认证、Windows 签收或 SDK 发布流程。
+本文覆盖 [1520](../plans/1520-aace-native-baseline.md) 的 V-01～V-04 制备、诊断、独立三代核对与正式 A/A 重建流程。保留产品默认 RACE，隔离所有实验件。不得把此目录交给普通认证、Windows 签收或 SDK 发布流程。
 
 ## 1. 工具和输入
 
@@ -236,4 +236,44 @@ python3 -B scripts/aace_native_cycle.py --suite baseline --root "$P" \
     --control "$B" --control-sha256 "$B_SHA" > "$R/functional.json"
 ```
 
-退出 0 表示记录相互一致。逐项查看 `projects`、`recovery`、`baseline_900.failures` 和 `preparation_3600`。本轮文本工程仍是 gap，900 秒后代仍为 timed_out，独立制备固定点不具备计时资格。正式 A/A 与发布验收另行执行。
+退出 0 表示记录相互一致。逐项查看 `projects`、`recovery`、`baseline_900.failures` 和 `preparation_3600`。本轮文本工程仍是 gap，900 秒后代仍为 timed_out，独立制备固定点不具备计时资格。正式 A/A 见第 10 节，发布验收另行执行。
+
+## 10. 在 Spark 复跑正式 A/A
+
+使用本案冻结计量提交（r3 计量提交 `0b9cc3f8da`）。先按第 1 节备齐 dev 工具并完成第 2～3 节的功能对照。第 8 节的独立制备和第 9 节的功能报告没有计时资格。锁定同组依赖及所有输入之后，保持专树干净。后案需要在各自专树重新生成对照、逐项审查控制收据及预期输出，独立冻结新摘要。不能复制本案测量根或把新摘要自动当作可信输入。
+
+本轮以 `control-checks/bound/control.json` 的 11 个实路结果约束工程，以 `verified/{compiler,boot}-1.json` 的源、ABC、ELF 和大小约束冷建。原始耗时不读入统计。对照摘要固定在 `scripts/aace_aa.py`。控制收据含绝对路径、PID 和时间，因此新一轮对照会有不同摘要。以下命令供已建立该对照的本案使用。工具准备和每次计量都要用未使用的新根。默认采用 `strict` 独占模式；在 20 核 Spark 上按 r3 裁定忽略无关外部干扰时，显式传入 `--pinned-cores`（`freeze`、`run`、`verify` 三段须一致，禁止跨模式混验）。
+
+```bash
+T="$P/t04/tools"
+mkdir -p "$P/t04"
+mkdir "$T"
+aa=(taskset -c 15-18 python3 -B scripts/aace_aa.py)
+pre=(taskset -c 15-18 python3 -B scripts/aace_native_cycle.py)
+"${pre[@]}" --suite prepare --root "$T/base" --seed "$SEED"
+"${pre[@]}" --suite generation --root "$T/base" --kind compiler --number 1 | tee "$T/compiler-1.stdout"
+taskset -c 15-18 python3 -B scripts/aace_cycle_sdk.py --generation "$T/base/compiler-1" --root "$T/package"
+for x in scripts/test_aace_aa*.py; do python3 -B "$x"; done
+# 默认 strict 独占；共享 20 核 Spark 绑核模式在 freeze/run/verify 均加 --pinned-cores
+R="$P/t04/aa02"
+"${aa[@]}" freeze --pinned-cores --root "$R" | tee "$R.pin"
+PIN=$(cat "$R.pin")
+"${aa[@]}" run --pinned-cores --root "$R" --pin "$PIN" | tee "$R.main.log"
+```
+
+调度器持有 `$P/cycle.lock`，通过 `taskset -c 15-18` 固定 4 颗同构 Cortex-X925 `performance` 核，不中断外部任务。每对开跑前至少观察 2 秒，运行中每 500 ms 采样全机进程及固定组租约，记录间隙与读取竞争。`strict` 模式下识别到外部构建、测试、租约，采样间隙超过 2 秒，或约 2 秒观察窗中外部单进程 ≥0.8 核、合计 ≥2 核，均作整对排除。`pinned-cores` 模式下仍强制采样间隙 ≤2 秒并把所有外部作业、租约与 CPU 峰值如实记入 `external_observations`，不隐瞒外部负载，同时不因无关后台进程排除配对。完全落入两次采样之间的短命进程可能漏采。RSS 由 wait4 包装器在启动期每 1 ms、随后每 10 ms 采集进程树，共享页可重复统计；内核高水位是单进程最大值。CPU 和块 I/O 覆盖冷建命令及各次 CLI。外层断言、工程写入和记录开销体现在墙钟，不将嵌套时段相加。
+
+查看 `window-waits.jsonl` 与每个尝试的 `event.json`。受干扰记录和配对顺序继续参与摘要链。不要删除慢行或复用单臂。运行中断、工具或身份改变要保留首败，核实原因再另起完整计量根。退出 0 本身不能证明完成。
+
+```bash
+# LOG 指向出现 complete 的那次独立命令日志；verify 须与 freeze/run 使用同一模式开关
+SEAL=$(awk '$2=="complete" {print $3}' "$LOG")
+test "${#SEAL}" = 64
+"${aa[@]}" verify --pinned-cores --root "$R" --pin "$PIN" --seal "$SEAL" > "$R.verified.json"
+```
+
+D 每臂 10 轮，AB、BA 交错。每轮新建工程与缓存。clean、body、undo、signature、arity、missing、restore、reopen 在同一双模块工程依次进行，hosted 和 arithmetic 用单模块路径。每例从写入或重开前计至独立断言，两项拒绝单列。每次核新工作目录和每份产物，不宣称缓存命中。文本能力缺口（[D-1520-01](../plans/KNOWN-DEBT-AND-RISKS.md)）不进入分母。M 无合法候选。
+
+Boot 单独冷建一对验证宽退出。B 每臂 6 轮，每次从 1515 种子以原 900 s 通道实编 Compiler，完成 42 断言后装配独立 SDK，运行四批。各批与 D 同输入同权重，项目缓存独立。`cold_plus_1` 和 `cold_plus_4` 分别从本次重建前到第一批、第四批最后断言，第一批是四批的实际前缀。`warm_1` 至 `warm_4` 仅含同件上各批工程首个编辑前至末个断言。只观测首代冷建，原后代超时仍单列。工程阶段用第 3、6 节的诊断区间归因，不将跟踪和调试时间计入正式样本。
+
+P90 取排序第 N−floor(N/10) 项。相对差为 (B−A)/A，噪声下限取相对差绝对值及两臂各自 MAD/中位的最大值。先核每项完整分母，再对照 [专项门槛](../design/strategy/v06-ace-performance-roadmap.md#gates)。两臂同版本，不认领优化收益。本案 r3 `aa02` 实测噪声下限：D/body P90 为 1.102%，B/cold P50 为 0.172%，B/cold_plus_1 P50 为 0.189%，B/cold_plus_4 P50 为 0.194%，B/warm_1～4 P50 为 0.220%～0.380%。
