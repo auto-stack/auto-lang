@@ -227,7 +227,7 @@ def main():
         suites = dict(variants=cases)
     elif args.combined:
         cases = list(combined())
-        require(len(cases) == len({c.name for c in cases}) == 25, "combined matrix changed")
+        require(len(cases) == len({c.name for c in cases}) == 31, "combined matrix changed")
         suites = dict(combined=cases)
     else:
         suites = dict(clean=list(edits()), modes=list(modes()), boundaries=list(boundaries()),

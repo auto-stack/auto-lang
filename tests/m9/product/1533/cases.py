@@ -333,3 +333,36 @@ fn main() int { var p = P(21); let q = P(21); p.bump(p); return p.n }
     yield Case("tpl-concrete-unused-alias", concrete_tpl, "verify.mut-conflict")
     yield Case("tpl-concrete-used-alias", concrete_tpl.replace("p.bump(p);", "let k = get<P>(q); p.bump(p);"), "verify.mut-conflict")
     yield Case("tpl-concrete-other-control", concrete_tpl.replace("p.bump(p);", "p.bump(q);"), 42)
+
+    # F-05a: generic for (cond) and for (true) loop-carried live str view conflicts.
+    yield Case("f05a-generic-for-cond-dangling", """type C { s Str }
+fn proxy<T>(c T) str { return c.s.to(str) }
+fn touch<T>(mut c T) { c.s = "changed".clone() }
+fn main() int { var c = C("hello".clone()); let v = proxy<C>(c); var acc = 0; var i = 0; for (i < 2) { acc = acc + v.len(); touch<C>(c.mut); i = i + 1 }; return acc }
+""", "verify.mut-conflict")
+    yield Case("f05a-generic-instance-for-cond-dangling", """type C { s Str }
+fn proxy<T>(c T) str { return c.s.to(str) }
+fn touch<T>(mut c T) { c.s = "changed".clone() }
+fn run<T>(mut c T) int { let v = proxy<T>(c); var acc = 0; var i = 0; for (i < 2) { acc = acc + v.len(); touch<T>(c.mut); i = i + 1 }; return acc }
+fn main() int { var c = C("hello".clone()); return run<C>(c.mut) }
+""", "verify.mut-conflict")
+    yield Case("f05a-generic-for-true-dangling", """type C { s Str }
+fn proxy<T>(c T) str { return c.s.to(str) }
+fn touch<T>(mut c T) { c.s = "changed".clone() }
+fn main() int { var c = C("hello".clone()); let v = proxy<C>(c); var i = 0; for (true) { let k = v.len(); touch<C>(c.mut); i = i + 1; if i >= 2 { break } }; return i }
+""", "verify.mut-conflict")
+    yield Case("f05a-generic-for-cond-after-mut-ok", """type C { s Str }
+fn proxy<T>(c T) str { return c.s.to(str) }
+fn touch<T>(mut c T) { c.s = "changed".clone() }
+fn main() int { var c = C("hello".clone()); var acc = 0; var i = 0; for (i < 2) { touch<C>(c.mut); let v = proxy<C>(c); acc = acc + v.len(); i = i + 1 }; return acc + 28 }
+""", 42)
+
+    # F-05b: lexical-block lifetime for same-block dead str view in generic calls.
+    yield Case("f05b-generic-same-block-dead-view", """type C { s Str }
+fn touch<T>(mut c T) { c.s = "changed".clone() }
+fn main() int { var c = C("hello".clone()); let v str = c.s.to(str); let k = v.len(); touch<C>(c.mut); return k + c.s.len() + 30 }
+""", "verify.mut-conflict")
+    yield Case("f05b-generic-inner-block-view-ok", """type C { s Str }
+fn touch<T>(mut c T) { c.s = "changed".clone() }
+fn main() int { var c = C("hello".clone()); var k = 0; if true { let v str = c.s.to(str); k = v.len() }; touch<C>(c.mut); return k + c.s.len() + 30 }
+""", 42)
