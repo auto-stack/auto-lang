@@ -736,7 +736,7 @@ fn check_indexed_shape(functions List<List<int>>, slots List<List<int>>, blocks 
     return 0
 }
 
-fn propagate(destination int, pending List<List<int>>, block_ids List<List<int>>, seen List<List<int>>, matrix List<List<int>>, current List<List<int>>, moved_matrix List<List<int>>, current_moved List<List<int>>) int {
+fn propagate(destination int, pending List<List<int>>, block_ids List<List<int>>, seen List<List<int>>, matrix List<List<int>>, current List<List<int>>, moved_matrix List<List<int>>, current_moved List<List<int>>, payload_moved_matrix List<List<int>>, current_payload_moved List<List<int>>) int {
     let local = paged_get(block_ids, destination)
     let base = local * paged_len(current)
     let initial = paged_get(seen, local) == 0
@@ -755,6 +755,13 @@ fn propagate(destination int, pending List<List<int>>, block_ids List<List<int>>
         if (!initial) { mv = prev_moved | mv }
         if (mv != prev_moved) {
             paged_set(moved_matrix, base + word, mv)
+            changed = true
+        }
+        let prev_pm = paged_get(payload_moved_matrix, base + word)
+        var pm = paged_get(current_payload_moved, word)
+        if (!initial) { pm = prev_pm | pm }
+        if (pm != prev_pm) {
+            paged_set(payload_moved_matrix, base + word, pm)
             changed = true
         }
         word = word + 1
@@ -933,6 +940,7 @@ fn verify_initialization(owner int, locals int, functions List<List<int>>, slots
     let words = (locals + 31) / 32
     var matrix = paged_new()
     var moved_matrix = paged_new()
+    var payload_moved_matrix = paged_new()
     var seen = paged_new()
     var pending = paged_new()
     var block_instructions = List<int>.new()
@@ -951,6 +959,7 @@ fn verify_initialization(owner int, locals int, functions List<List<int>>, slots
     for (at < count * words) {
         paged_push(matrix, 0)
         paged_push(moved_matrix, 0)
+        paged_push(payload_moved_matrix, 0)
         at = at + 1
     }
     at = 0
@@ -979,11 +988,13 @@ fn verify_initialization(owner int, locals int, functions List<List<int>>, slots
         if (!account(fuel, deadline, instructions + locals * 3)) { return bind_budget() }
         var values = paged_new()
         var moved = paged_new()
+        var payload_moved = paged_new()
         let start = paged_get(block_ids, block) * words
         at = 0
         for (at < words) {
             paged_push(values, paged_get(matrix, start + at))
             paged_push(moved, paged_get(moved_matrix, start + at))
+            paged_push(payload_moved, paged_get(payload_moved_matrix, start + at))
             at = at + 1
         }
         var k = 0
@@ -994,33 +1005,44 @@ fn verify_initialization(owner int, locals int, functions List<List<int>>, slots
                 let mv_st = apply_instruction_moves(instruction, op, slots, recs, views, instrs, operands, slot_ids, slot_moves, param_range, values, moved, fuel, deadline)
                 if (mv_st != 0) { return mv_st }
             }
+            if (op == variant_project_instruction()) {
+                let vp_dst = paged_get(instrs, instruction + 2)
+                let vp_owned = slot_moves_cached(slots, recs, vp_dst, slot_ids, slot_moves, fuel, deadline)
+                if (vp_owned < 0) { return vp_owned }
+                if (vp_owned > 0) {
+                    write_initialized(payload_moved, 0, paged_get(slot_ids, paged_get(instrs, instruction + 3)), true)
+                }
+            }
             let dst_local = paged_get(slot_ids, paged_get(instrs, instruction + 2))
             write_initialized(values, 0, dst_local, true)
             write_initialized(moved, 0, dst_local, false)
+            write_initialized(payload_moved, 0, dst_local, false)
             k = k + 1
         }
         if (term == invoke_terminator()) {
-            propagate(paged_get(blocks, row + 3), pending, block_ids, seen, matrix, values, moved_matrix, moved)
+            propagate(paged_get(blocks, row + 3), pending, block_ids, seen, matrix, values, moved_matrix, moved, payload_moved_matrix, payload_moved)
             let msg_local = paged_get(slot_ids, paged_get(blocks, row + 2))
             write_initialized(values, 0, msg_local, true)
             write_initialized(moved, 0, msg_local, false)
+            write_initialized(payload_moved, 0, msg_local, false)
             if (instructions > 0) {
                 let last_at = paged_get(views, block_instructions.get(0) + instructions - 1)
                 let last_dst = paged_get(slot_ids, paged_get(instrs, last_at + 2))
                 write_initialized(values, 0, last_dst, false)
             }
-            propagate(paged_get(blocks, row + 4), pending, block_ids, seen, matrix, values, moved_matrix, moved)
+            propagate(paged_get(blocks, row + 4), pending, block_ids, seen, matrix, values, moved_matrix, moved, payload_moved_matrix, payload_moved)
         } else {
             if (term == raise_terminator()) {
                 let dst_local = paged_get(slot_ids, paged_get(blocks, row + 4))
                 write_initialized(values, 0, dst_local, true)
                 write_initialized(moved, 0, dst_local, false)
-                propagate(paged_get(blocks, row + 3), pending, block_ids, seen, matrix, values, moved_matrix, moved)
+                write_initialized(payload_moved, 0, dst_local, false)
+                propagate(paged_get(blocks, row + 3), pending, block_ids, seen, matrix, values, moved_matrix, moved, payload_moved_matrix, payload_moved)
             } else {
                 if (term != return_terminator() && term != lang_fail_terminator()) {
-                    propagate(paged_get(blocks, row + 3), pending, block_ids, seen, matrix, values, moved_matrix, moved)
+                    propagate(paged_get(blocks, row + 3), pending, block_ids, seen, matrix, values, moved_matrix, moved, payload_moved_matrix, payload_moved)
                     if (term == branch_terminator()) {
-                        propagate(paged_get(blocks, row + 4), pending, block_ids, seen, matrix, values, moved_matrix, moved)
+                        propagate(paged_get(blocks, row + 4), pending, block_ids, seen, matrix, values, moved_matrix, moved, payload_moved_matrix, payload_moved)
                     }
                 }
             }
@@ -1035,10 +1057,12 @@ fn verify_initialization(owner int, locals int, functions List<List<int>>, slots
             if (!account(fuel, deadline, locals + instructions)) { return bind_budget() }
             var values = paged_new()
             var moved = paged_new()
+            var payload_moved = paged_new()
             at = 0
             for (at < words) {
                 paged_push(values, paged_get(matrix, local * words + at))
                 paged_push(moved, paged_get(moved_matrix, local * words + at))
+                paged_push(payload_moved, paged_get(payload_moved_matrix, local * words + at))
                 at = at + 1
             }
             var k = 0
@@ -1051,6 +1075,16 @@ fn verify_initialization(owner int, locals int, functions List<List<int>>, slots
                 if (op == variant_guard_instruction() || op == variant_project_instruction() || op == numeric_conversion_instruction() || op == text_display_instruction()) {
                     let err = read_slot_error(paged_get(instrs, at + 3), slot_ids, values, moved)
                     if (err != 0) { return err }
+                }
+                if (op == variant_project_instruction()) {
+                    let vp_dst = paged_get(instrs, at + 2)
+                    let vp_owned = slot_moves_cached(slots, recs, vp_dst, slot_ids, slot_moves, fuel, deadline)
+                    if (vp_owned < 0) { return vp_owned }
+                    if (vp_owned > 0) {
+                        let vp_root = paged_get(instrs, at + 3)
+                        if (read_initialized(vp_root, slot_ids, payload_moved)) { return use_after_move_mir_slot() }
+                        write_initialized(payload_moved, 0, paged_get(slot_ids, vp_root), true)
+                    }
                 }
                 if (op == move_instruction()) {
                     let mv_slot = paged_get(instrs, at + 3)
@@ -1161,6 +1195,7 @@ fn verify_initialization(owner int, locals int, functions List<List<int>>, slots
                 let dst_local = paged_get(slot_ids, paged_get(instrs, at + 2))
                 write_initialized(values, 0, dst_local, true)
                 write_initialized(moved, 0, dst_local, false)
+                write_initialized(payload_moved, 0, dst_local, false)
                 k = k + 1
             }
             let term = paged_get(blocks, block * block_stride() + 1)

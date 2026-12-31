@@ -984,15 +984,59 @@ fn closure_callee_param_chain(pg List<int>, ast List<List<int>>, links List<List
     if (paged_len(types) == 0) { return 0 }
     let pf = call_postfix(pg, ast, links, call)
     if (pf < 0) { return 0 }
-    let atom = first_child(links, pf)
-    if (atom < 0) { return 0 }
-    var fn_ty = paged_get(facts, atom)
-    if (fn_ty <= 0) {
-        let decl = unwrap_ident_use(pg, ast, links, uses, atom)
-        if (decl >= 0) { fn_ty = paged_get(facts, decl) }
+    var fn_ty = paged_get(facts, pf)
+    if (fn_ty <= 0 || type_kind(types, fn_ty) != function_kind()) {
+        let atom = first_child(links, pf)
+        if (atom >= 0) {
+            fn_ty = paged_get(facts, atom)
+            if (fn_ty <= 0) {
+                let decl = unwrap_ident_use(pg, ast, links, uses, atom)
+                if (decl >= 0) { fn_ty = paged_get(facts, decl) }
+            }
+        }
     }
     if (fn_ty <= 0 || type_kind(types, fn_ty) != function_kind()) { return 0 }
     return type_second(types, fn_ty)
+}
+
+fn check_sibling_arg_conflicts(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, declarations List<List<int>>, uses List<List<int>>, mappings List<List<int>>, facts List<List<int>>, arg_vals List<List<int>>, arg_move_roots List<List<int>>, arg_is_view List<List<int>>, errors List<int>, fuel List<int>, deadline i64) int {
+    let n = paged_len(arg_vals)
+    if (n < 2) { return 0 }
+    var i = 0
+    for (i < n) {
+        if (!take_step(fuel, deadline)) { return bind_budget() }
+        let mroot = paged_get(arg_move_roots, i)
+        if (mroot >= 0) {
+            let mval = paged_get(arg_vals, i)
+            var j = 0
+            for (j < n) {
+                if (j != i) {
+                    if (!take_step(fuel, deadline)) { return bind_budget() }
+                    let sval = paged_get(arg_vals, j)
+                    var blame = mval
+                    if (sval >= 0 && start_of(ast, sval) > start_of(ast, blame)) { blame = sval }
+                    if (paged_get(arg_move_roots, j) == mroot) {
+                        return reject_access(errors, blame, mut_conflict_verify())
+                    }
+                    if (sval >= 0 && paged_get(arg_is_view, j) > 0) {
+                        var live = paged_new()
+                        let st = collect_live_roots(pg, ast, links, src, declarations, uses, mappings, facts, sval, true, live, fuel, deadline)
+                        if (st != 0) { return reject_access(errors, sval, st) }
+                        let sexpr = access_expression(pg, ast, links, sval, fuel, deadline)
+                        if (sexpr < 0) { return reject_access(errors, sval, sexpr) }
+                        let sroot = unwrap_ident_use(pg, ast, links, uses, sexpr)
+                        if (sroot >= 0) { push_unique_id(live, sroot) }
+                        if (has_id(live, mroot)) {
+                            return reject_access(errors, blame, mut_conflict_verify())
+                        }
+                    }
+                }
+                j = j + 1
+            }
+        }
+        i = i + 1
+    }
+    return 0
 }
 
 fn call_consumes_owned_args(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, facts List<List<int>>, call int) bool {
@@ -1151,30 +1195,57 @@ fn check_statement_conflicts(pg List<int>, ast List<List<int>>, links List<List<
             if (consumes || closure_params > 0) {
                 let args_node = call_args(pg, ast, links, row)
                 if (args_node >= 0) {
+                    var arg_vals = paged_new()
+                    var arg_move_roots = paged_new()
+                    var arg_is_view = paged_new()
+                    var has_move = false
                     var child_row = first_child(links, args_node)
                     for (child_row >= 0) {
                         if (!take_step(fuel, deadline)) { return reject_access(errors, child_row, bind_budget()) }
                         let arg_row = call_argument(pg, ast, links, child_row)
                         if (arg_row >= 0) {
                             var param_moves = consumes
+                            var param_is_view = false
                             if (closure_params > 0) {
                                 let pty = type_first(types, closure_params)
                                 closure_params = type_second(types, closure_params)
+                                if (pty == text_view_type()) { param_is_view = true }
                                 let pm = type_moves_on_value(pg, ast, links, declarations, facts, types, pty, fuel, deadline)
                                 if (pm < 0) { return reject_access(errors, arg_row, pm) }
                                 param_moves = pm > 0
                             }
-                            if (param_moves) {
-                                var val_node = child_with_role(pg, ast, links, arg_row, "value")
-                                if (val_node < 0) { val_node = first_child(links, arg_row) }
-                                if (val_node >= 0 && kind_is(pg, ast, val_node, "named-arg")) { val_node = child_with_role(pg, ast, links, val_node, "value") }
-                                if (val_node >= 0) {
+                            var val_node = child_with_role(pg, ast, links, arg_row, "value")
+                            if (val_node < 0) { val_node = first_child(links, arg_row) }
+                            if (val_node >= 0 && kind_is(pg, ast, val_node, "named-arg")) { val_node = child_with_role(pg, ast, links, val_node, "value") }
+                            var mroot = -1
+                            var is_view = 0
+                            if (param_is_view) { is_view = 1 }
+                            if (val_node >= 0) {
+                                if (is_view == 0 && paged_get(facts, val_node) == text_view_type()) { is_view = 1 }
+                                let expr = access_expression(pg, ast, links, val_node, fuel, deadline)
+                                if (expr < 0) { return reject_access(errors, val_node, expr) }
+                                if (is_view == 0 && paged_get(facts, expr) == text_view_type()) { is_view = 1 }
+                                let uroot = unwrap_ident_use(pg, ast, links, uses, expr)
+                                if (is_view == 0 && uroot >= 0 && paged_get(facts, uroot) == text_view_type()) { is_view = 1 }
+                                if (param_moves) {
                                     let st = check_owned_operand_move(pg, ast, links, src, declarations, uses, mappings, facts, types, row, val_node, val_node, true, errors, fuel, deadline)
                                     if (st != 0) { return st }
+                                    if (uroot >= 0) {
+                                        let mv = type_moves_on_value(pg, ast, links, declarations, facts, types, paged_get(facts, uroot), fuel, deadline)
+                                        if (mv < 0) { return reject_access(errors, val_node, mv) }
+                                        if (mv > 0) { mroot = uroot; has_move = true }
+                                    }
                                 }
                             }
+                            paged_push(arg_vals, val_node)
+                            paged_push(arg_move_roots, mroot)
+                            paged_push(arg_is_view, is_view)
                         }
                         child_row = next_sibling(links, child_row)
+                    }
+                    if (has_move) {
+                        let sib = check_sibling_arg_conflicts(pg, ast, links, src, declarations, uses, mappings, facts, arg_vals, arg_move_roots, arg_is_view, errors, fuel, deadline)
+                        if (sib != 0) { return sib }
                     }
                 }
             }
