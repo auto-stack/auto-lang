@@ -1325,6 +1325,14 @@ pub fn postfix_step(pg List<int>, ast List<List<int>>, links List<List<int>>, ro
 }
 
 pub fn resolved_function(pg List<int>, ast List<List<int>>, links List<List<int>>, declarations List<List<int>>, uses List<List<int>>, call int) int {
+    if (kind_is(pg, ast, call, "take-atom")) {
+        let rt = child_with_kind(pg, ast, links, call, "r-take")
+        if (rt >= 0) {
+            let target = paged_get(uses, rt)
+            if (target >= 0 && decl_category(declarations, target) == function_decl()) { return target }
+        }
+        return -1
+    }
     let callee = direct_callee(pg, ast, links, call)
     if (callee >= 0) {
         let target = paged_get(uses, callee)
@@ -1491,6 +1499,21 @@ pub fn bind_source(pg List<int>, ast List<List<int>>, links List<List<int>>, src
                 if (decl >= 0 && decl_category(declarations, decl) == function_decl()) {
                     let mapped = map_call(pg, ast, links, src, row, decl, declarations, mappings, note, errors, fuel, deadline)
                     if (mapped != 0) { return mapped }
+                }
+            }
+        }
+        if (kind_is(pg, ast, row, "take-atom")) {
+            let rt = child_with_kind(pg, ast, links, row, "r-take")
+            let val = child_with_role(pg, ast, links, row, "value")
+            if (rt >= 0 && val >= 0) {
+                let decl = paged_get(uses, rt)
+                if (decl >= 0 && decl_category(declarations, decl) == function_decl()) {
+                    let params = call_parameter_slots(pg, ast, links, decl)
+                    if (paged_len(params) == 1) {
+                        paged_push(mappings, row)
+                        paged_push(mappings, val)
+                        paged_push(mappings, 0)
+                    }
                 }
             }
         }

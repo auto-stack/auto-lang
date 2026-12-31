@@ -781,6 +781,152 @@ fn write_initialized(values List<List<int>>, base int, local int, initialized bo
     return paged_set(values, word, updated)
 }
 
+fn lane_is_owned(recs List<List<int>>, lane int, fuel List<int>, deadline i64) int {
+    if (lane == owned_text_type()) { return 1 }
+    if (scalar(lane) || lane == text_view_type() || lane == char_type() || lane == unit_type()) { return 0 }
+    if (closure_shape_at(recs, lane) >= 0 || is_list(recs, lane)) { return 1 }
+    var work = paged_new()
+    var seen = paged_new()
+    paged_push(work, lane)
+    var wi = 0
+    for (wi < paged_len(work)) {
+        if (!account(fuel, deadline, 1)) { return bind_budget() }
+        let cur = paged_get(work, wi)
+        wi = wi + 1
+        if (cur == owned_text_type() || closure_shape_at(recs, cur) >= 0 || is_list(recs, cur)) { return 1 }
+        if (scalar(cur) || cur == text_view_type() || cur == char_type() || cur == unit_type()) { continue }
+        var si = 0
+        var dup = false
+        for (si < paged_len(seen)) {
+            if (paged_get(seen, si) == cur) { dup = true; break }
+            si = si + 1
+        }
+        if (dup) { continue }
+        paged_push(seen, cur)
+        if (is_option(recs, cur)) {
+            paged_push(work, option_payload(recs, cur))
+            continue
+        }
+        if (is_result(recs, cur)) {
+            paged_push(work, result_payload(recs, cur))
+            paged_push(work, result_error(recs, cur))
+            continue
+        }
+        if (is_enum(recs, cur)) {
+            let arms = enum_arm_count(recs, cur)
+            var ai = 0
+            for (ai < arms) {
+                let p = enum_arm_payload(recs, cur, ai)
+                if (p > 0) { paged_push(work, p) }
+                ai = ai + 1
+            }
+            continue
+        }
+        let owned = record_owns_resources(recs, cur, fuel, deadline)
+        if (owned != 0) { return owned }
+    }
+    return 0
+}
+
+fn slot_moves_as_owned(slots List<List<int>>, recs List<List<int>>, slot int, fuel List<int>, deadline i64) int {
+    if (slot < 0) { return 0 }
+    let at = slot * slot_stride()
+    let lane = paged_get(slots, at + 1)
+    if (lane == owned_text_type()) { return 1 }
+    let skind = paged_get(slots, at + 2)
+    if (skind == parameter_slot() && !is_list(recs, lane) && !is_option(recs, lane) && !is_result(recs, lane) && !is_enum(recs, lane) && closure_shape_at(recs, lane) < 0) { return 0 }
+    return lane_is_owned(recs, lane, fuel, deadline)
+}
+
+fn mark_slot_moved(slot int, slot_ids List<List<int>>, values List<List<int>>, moved List<List<int>>) int {
+    let mv_local = paged_get(slot_ids, slot)
+    write_initialized(values, 0, mv_local, false)
+    write_initialized(moved, 0, mv_local, true)
+    return 0
+}
+
+fn call_param_moves_arg(slots List<List<int>>, views List<List<int>>, target int, position int, range List<int>) bool {
+    if (position >= range.get(1)) { return false }
+    let param_at = paged_get(views, range.get(0) + position)
+    let param_lane = paged_get(slots, param_at + 1)
+    if (param_lane == owned_text_type()) { return true }
+    return paged_get(slots, param_at + 2) == owned_parameter_slot()
+}
+
+fn apply_instruction_moves(instruction int, slots List<List<int>>, recs List<List<int>>, views List<List<int>>, instrs List<List<int>>, operands List<List<int>>, slot_ids List<List<int>>, values List<List<int>>, moved List<List<int>>, fuel List<int>, deadline i64) int {
+    let op = paged_get(instrs, instruction + 1)
+    if (op == move_instruction()) {
+        return mark_slot_moved(paged_get(instrs, instruction + 3), slot_ids, values, moved)
+    }
+    if (op == variant_pack_instruction()) {
+        let payload = paged_get(instrs, instruction + 4)
+        if (payload >= 0) {
+            let owned = slot_moves_as_owned(slots, recs, payload, fuel, deadline)
+            if (owned < 0) { return owned }
+            if (owned > 0) { mark_slot_moved(payload, slot_ids, values, moved) }
+        }
+        return 0
+    }
+    if (op == field_set_instruction() || op == list_push_instruction()) {
+        let val = paged_get(instrs, instruction + 4)
+        let owned = slot_moves_as_owned(slots, recs, val, fuel, deadline)
+        if (owned < 0) { return owned }
+        if (owned > 0) { mark_slot_moved(val, slot_ids, values, moved) }
+        return 0
+    }
+    if (op == list_set_instruction() || op == list_insert_instruction()) {
+        let val = paged_get(instrs, instruction + 5)
+        let owned = slot_moves_as_owned(slots, recs, val, fuel, deadline)
+        if (owned < 0) { return owned }
+        if (owned > 0) { mark_slot_moved(val, slot_ids, values, moved) }
+        return 0
+    }
+    if (op == aggregate_instruction()) {
+        let begin = paged_get(instrs, instruction + 4)
+        let count_args = paged_get(instrs, instruction + 5)
+        var i = 0
+        for (i < count_args) {
+            let arg = paged_get(operands, begin + i)
+            let owned = slot_moves_as_owned(slots, recs, arg, fuel, deadline)
+            if (owned < 0) { return owned }
+            if (owned > 0) { mark_slot_moved(arg, slot_ids, values, moved) }
+            i = i + 1
+        }
+        return 0
+    }
+    if (op == call_instruction()) {
+        let target = paged_get(instrs, instruction + 3)
+        let begin = paged_get(instrs, instruction + 4)
+        let count_args = paged_get(instrs, instruction + 5)
+        var range = List<int>.new()
+        range.push(0)
+        range.push(0)
+        index_range(views, slots_by_owner(), target, range)
+        var i = 0
+        for (i < count_args) {
+            if (call_param_moves_arg(slots, views, target, i, range)) {
+                mark_slot_moved(paged_get(operands, begin + i), slot_ids, values, moved)
+            }
+            i = i + 1
+        }
+        return 0
+    }
+    if (op == call_closure_instruction()) {
+        let begin = paged_get(instrs, instruction + 4)
+        let count_args = paged_get(instrs, instruction + 5)
+        var i = 0
+        for (i < count_args) {
+            let arg = paged_get(operands, begin + i)
+            if (paged_get(slots, arg * slot_stride() + 1) == owned_text_type()) {
+                mark_slot_moved(arg, slot_ids, values, moved)
+            }
+            i = i + 1
+        }
+        return 0
+    }
+    return 0
+}
+
 // Compute must-initialize states to a fixed point before checking reads.
 // A first predecessor establishes the incoming state; every further edge
 // intersects it. This prevents a temporary written only in one lazy/if
@@ -788,7 +934,7 @@ fn write_initialized(values List<List<int>>, base int, local int, initialized bo
 // `moved_matrix` tracks may-moved slots (OR across edges, cleared on re-init)
 // so reading a moved slot produces `mir.use-after-move` instead of
 // `mir.uninitialized`.
-fn verify_initialization(owner int, locals int, functions List<List<int>>, blocks List<List<int>>, instrs List<List<int>>, operands List<List<int>>, views List<List<int>>, slot_ids List<List<int>>, block_ids List<List<int>>, fuel List<int>, deadline i64, blame List<int>) int {
+fn verify_initialization(owner int, locals int, functions List<List<int>>, slots List<List<int>>, recs List<List<int>>, blocks List<List<int>>, instrs List<List<int>>, operands List<List<int>>, views List<List<int>>, slot_ids List<List<int>>, block_ids List<List<int>>, fuel List<int>, deadline i64, blame List<int>) int {
     var owned_blocks = List<int>.new()
     owned_blocks.push(0)
     owned_blocks.push(0)
@@ -848,11 +994,8 @@ fn verify_initialization(owner int, locals int, functions List<List<int>>, block
         var k = 0
         for (k < instructions) {
             let instruction = paged_get(views, block_instructions.get(0) + k)
-            if (paged_get(instrs, instruction + 1) == move_instruction()) {
-                let mv_local = paged_get(slot_ids, paged_get(instrs, instruction + 3))
-                write_initialized(values, 0, mv_local, false)
-                write_initialized(moved, 0, mv_local, true)
-            }
+            let mv_st = apply_instruction_moves(instruction, slots, recs, views, instrs, operands, slot_ids, values, moved, fuel, deadline)
+            if (mv_st != 0) { return mv_st }
             let dst_local = paged_get(slot_ids, paged_get(instrs, instruction + 2))
             write_initialized(values, 0, dst_local, true)
             write_initialized(moved, 0, dst_local, false)
@@ -915,9 +1058,6 @@ fn verify_initialization(owner int, locals int, functions List<List<int>>, block
                     let mv_slot = paged_get(instrs, at + 3)
                     let err = read_slot_error(mv_slot, slot_ids, values, moved)
                     if (err != 0) { return err }
-                    let mv_local = paged_get(slot_ids, mv_slot)
-                    write_initialized(values, 0, mv_local, false)
-                    write_initialized(moved, 0, mv_local, true)
                 }
                 // VARIANT_PACK reads its payload slot when the arm carries one.
                 if (op == variant_pack_instruction() && paged_get(instrs, at + 4) >= 0) {
@@ -983,12 +1123,33 @@ fn verify_initialization(owner int, locals int, functions List<List<int>>, block
                     let begin = paged_get(instrs, at + 4)
                     let count_args = paged_get(instrs, at + 5)
                     if (!account(fuel, deadline, count_args)) { return bind_budget() }
+                    var param_range = List<int>.new()
+                    param_range.push(0)
+                    param_range.push(0)
+                    let target = paged_get(instrs, at + 3)
+                    if (op == call_instruction()) { index_range(views, slots_by_owner(), target, param_range) }
                     var i = 0
                     for (i < count_args) {
-                        let err = read_slot_error(paged_get(operands, begin + i), slot_ids, values, moved)
+                        let arg_slot = paged_get(operands, begin + i)
+                        let err = read_slot_error(arg_slot, slot_ids, values, moved)
                         if (err != 0) { return err }
+                        if (op == call_instruction() && call_param_moves_arg(slots, views, target, i, param_range)) {
+                            mark_slot_moved(arg_slot, slot_ids, values, moved)
+                        }
+                        if (op == aggregate_instruction()) {
+                            let owned = slot_moves_as_owned(slots, recs, arg_slot, fuel, deadline)
+                            if (owned < 0) { return owned }
+                            if (owned > 0) { mark_slot_moved(arg_slot, slot_ids, values, moved) }
+                        }
+                        if (op == call_closure_instruction() && paged_get(slots, arg_slot * slot_stride() + 1) == owned_text_type()) {
+                            mark_slot_moved(arg_slot, slot_ids, values, moved)
+                        }
                         i = i + 1
                     }
+                }
+                if (op != call_instruction() && op != aggregate_instruction() && op != call_closure_instruction()) {
+                    let mv_st = apply_instruction_moves(at, slots, recs, views, instrs, operands, slot_ids, values, moved, fuel, deadline)
+                    if (mv_st != 0) { return mv_st }
                 }
                 let dst_local = paged_get(slot_ids, paged_get(instrs, at + 2))
                 write_initialized(values, 0, dst_local, true)
@@ -1043,7 +1204,7 @@ pub fn verify_body_slots(functions List<List<int>>, slots List<List<int>>, block
     owner = 0
     for (owner < count) {
         if (blame.len() > 0) { blame.set(0, paged_get(functions, owner * function_stride())) }
-        let initialized = verify_initialization(owner, paged_get(locals, owner), functions, blocks, instrs, operands, views, slot_ids, block_ids, fuel, deadline, blame)
+        let initialized = verify_initialization(owner, paged_get(locals, owner), functions, slots, recs, blocks, instrs, operands, views, slot_ids, block_ids, fuel, deadline, blame)
         if (initialized != 0) { return initialized }
         owner = owner + 1
     }

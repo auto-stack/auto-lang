@@ -382,7 +382,7 @@ fn unwrap_call_expr(pg List<int>, ast List<List<int>>, links List<List<int>>, ex
     var guard = 0
     for (at >= 0 && guard < 8) {
         let k = kind(pg, ast, at)
-        if (k == "call") { return at }
+        if (k == "call" || k == "take-atom") { return at }
         let inner = first_child(links, at)
         if (inner >= 0 && next_sibling(links, inner) < 0) {
             at = inner
@@ -731,7 +731,7 @@ fn check_outer_views(pg List<int>, ast List<List<int>>, links List<List<int>>, s
     for (at >= 0) {
         if (!take_step(fuel, deadline)) { return bind_budget() }
         if (kind_is(pg, ast, at, "stmt") || kind_is(pg, ast, at, "block")) { break }
-        if (kind_is(pg, ast, at, "call")) {
+        if (kind_is(pg, ast, at, "call") || kind_is(pg, ast, at, "take-atom")) {
             let target = resolved_function(pg, ast, links, declarations, uses, at)
             let atom = receiver_atom(pg, ast, links, declarations, uses, at, target, fuel, deadline)
             if (atom < -1) { return atom }
@@ -863,12 +863,13 @@ fn bound_group(pg List<int>, ast List<List<int>>, links List<List<int>>, src Lis
     if (has_mut_or_move && paged_len(facts) > 0) {
         var ri = 0
         for (ri < paged_len(requests)) {
-            if (paged_get(requests, ri + 1) == shared_access() && !has_id(moved_reqs, ri)) {
+            if (paged_get(requests, ri + 1) == shared_access()) {
+                let ri_moved = has_id(moved_reqs, ri)
                 let s_at = paged_get(requests, ri)
                 let s_root = paged_get(states, s_at)
                 let s_occ = paged_get(requests, ri + 2)
                 var aliased = paged_new()
-                if (paged_get(facts, s_root) == text_view_type()) {
+                if (!ri_moved && paged_get(facts, s_root) == text_view_type()) {
                     let ast_st = collect_live_roots(pg, ast, links, src, declarations, uses, mappings, facts, s_occ, true, aliased, fuel, deadline)
                     if (ast_st != 0) { return reject_access(errors, s_occ, ast_st) }
                 }
@@ -879,7 +880,8 @@ fn bound_group(pg List<int>, ast List<List<int>>, links List<List<int>>, src Lis
                         let e_root = paged_get(states, paged_get(requests, rj))
                         let rj_moved = has_id(moved_reqs, rj)
                         if (e_mode == exclusive_access() || e_mode == transfer_access() || rj_moved) {
-                            if ((rj_moved && s_root == e_root) || has_id(aliased, e_root)) {
+                            let same_move_conflict = (ri_moved || rj_moved) && s_root == e_root
+                            if (same_move_conflict || has_id(aliased, e_root)) {
                                 var blame = s_occ
                                 let e_occ = paged_get(requests, rj + 2)
                                 if (start_of(ast, e_occ) > start_of(ast, blame)) { blame = e_occ }
@@ -1147,7 +1149,7 @@ pub fn checked_accesses(pg List<int>, ast List<List<int>>, links List<List<int>>
             if (!take_step(fuel, deadline)) { return reject_access(errors, call, bind_budget()) }
             cursor = cursor + call_mapping_stride()
         }
-        if (kind_is(pg, ast, call, "call")) {
+        if (kind_is(pg, ast, call, "call") || kind_is(pg, ast, call, "take-atom")) {
             if (trace) {
                 paged_set(starts, call, begin)
                 paged_set(ends, call, cursor)
@@ -1196,7 +1198,7 @@ pub fn checked_accesses(pg List<int>, ast List<List<int>>, links List<List<int>>
                 trace_obligation(pg, ast, bases, declarations, facts, done, lines)
             }
             let begin = paged_get(starts, done)
-            if (begin >= 0 || kind_is(pg, ast, done, "call")) {
+            if (begin >= 0 || kind_is(pg, ast, done, "call") || kind_is(pg, ast, done, "take-atom")) {
                 let target = resolved_function(pg, ast, links, declarations, uses, done)
                 if (target >= 0) {
                     let status = bound_group(pg, ast, links, src, bases, declarations, uses, mappings, facts, done, begin, paged_get(ends, done), target, generations, true, lines, errors, fuel, deadline)
