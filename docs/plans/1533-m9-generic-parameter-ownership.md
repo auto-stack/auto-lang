@@ -231,6 +231,14 @@ cargo test --offline --locked -p ace-aac-gen1-conformance --features spark-integ
 - M7 闭包 6/6（153.69s）；Spark 集成 `spark_gen1` 5/5（9.88s）。三代自举 `$P/v14/m7-c1`（大核 `15-19`，3090.79s，收据 SHA-256 `e18c0873d41ae18841e68d0c56e0a4f089dec291c22d0bd6ff557b578a6e7949`）：三代 CL 各 821 行（752 实跑，646 PASS / 102 named_gap / 4 既有 1084 FAIL / 69 未配对），Gen2=Gen3 编译器 SHA-256 `f5556a9bcb6380b7a210eb111a007c883c696168afd8145563259db6c63d7189`、Boot SHA-256 `2ecc4b2ca5a5944a31b8bffa36a4fc947f3db4585902e6ca95cf8ce5c02ff77b`（与 1535 跨树字节一致）。
 - 固定组 `$P/final12-run`：**110/110 通过**（`ace-aac-syntax` 13 / 2.77s、`ace-aac-gen1` 84 / 17.39s、条件排除 13、`ace-aac-bridge` 13 / 1.26s，驱动 21.46s）。AC-01～03 转第六轮独立复审。
 
+**2026-12-31 · stage: review · 第六轮独审 `needs_fix`。** [第六轮独审](../reviews/plan-1533.md#round6) 核 `6953a64168`：原 F-05a/b 及 CLI 信号判败已闭合，3 组套件（130/130）与固定组（110/110）全通过；对抗探针在 `ccb4a5cc57` 发现三项遗漏（F-06a：`is_direct_return_expr` 误豁免 `return x.move`；F-06b：花括号构造器 `ctor-expr` 落在不可达的 `call` 分支；F-06c：列表字面量 `array-lit` 未扫）。进入追加授权第 3 轮修复。
+
+**2026-12-31 · stage: work · T-02～05 冻结（v15）。** `plan-1533-dev@ef5196a7fe4d5fb64e0849699a650b2fd25b0b52`（已变基至 `master@30d29bbbbf`，与 `plan-1535-dev` 逐提交一致）。共享修复 `63f3ae19bb` 将 `types` 表传入 `checked_accesses`，引入通用的 `type_moves_on_value`（对齐 `lower_base.at:transfer_op` 与 `av-core/src/ownership.rs` 覆盖 `Str`/含资源记录/枚举/`Option`/`Result`/`List`/闭包），移除 `is_direct_return_expr` 豁免，补齐 `ctor-expr`、具名位置构造器 `named-arg`、`array-lit`/`auto-array-lit`、集合修改接收者及 `bound_group` 同调用 `moved_reqs` 检查；1533 专测 `ff0b9ce357` 将 `replay.py --combined` 扩展至 36 项（新增 F-06a/b/c 回归与正控）。
+- 编译器指纹 `77f075d0623845ecd0ecb7a5c1523f3c96debf2bed6ad5005f9e463bd2099484`（`trace14` 与 `pair13/debug` 一致）；CLI 单测 4/4、依赖隔离与默认 RACE（`1/0`, `sdk_probed=false`）全通过。
+- Debug SDK（`pair13/sdk`, `37e8ba07e332…`）与 Gen2 SDK（`gen2-13/sdk`, `7a59bd9fb142…`）三组全通过：`replay`（55 项）6.23s / 5.85s、`--variants`（44 项）7.26s / 7.11s、`--combined`（36 项）3.29s / 2.82s（均 ≤ 10s）。
+- M7 闭包 6/6（155.23s）；Spark 集成 `spark_gen1` 5/5（9.71s）。三代自举 `$P/v15/m7-c1`（大核 `15-19`，2639.94s，收据 SHA-256 `27bf0a994ee043e1c9b2ec8ec080f06e4b1c83fd80d114bc269d3a9d2f729111`）：三代 CL 各 821 行（752 实跑，646 PASS / 102 named_gap / 4 既有 1084 FAIL / 69 未配对），Gen2=Gen3 编译器 SHA-256 `08ce4b044cb55d21df1e1241f90528e3d80b2a16dece7e3bc0f16bcbc268ea48`、Boot SHA-256 `f77c9e918286335d7a5c2b4f8f382323a45a3961711ae0ed265ae3d3ed01a63b`（与 1535 跨树字节一致）。
+- 固定组 `$P/final13-run`：**114/114 通过**（`ace-aac-syntax` 13 / 2.65s、`ace-aac-gen1` 88 / 15.67s、条件排除 13、`ace-aac-bridge` 13 / 1.11s，驱动 19.47s）。AC-01～03 转第七轮独立复审。
+
 ## 10. 待澄清事项
 
 T-01 由本案与 1535 负责人用具体声明、既有所有权合同和实际调用指令核定裸实参传 `move` 形参的消费及再用规则。原生返回 42 或 AAV 中止均不能证明合法。若现有语义不能裁决，列出最小差异交语言负责人裁定，再实施依赖该决定的路径。
