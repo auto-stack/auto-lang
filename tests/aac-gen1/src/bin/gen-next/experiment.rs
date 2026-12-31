@@ -363,12 +363,13 @@ impl Chain {
         file: &Path,
         target: TargetFormat,
         no_cache: bool,
+        allow_exp_cache: bool,
         entry: Entry,
         preparation: bool,
     ) -> Result<Self, Failure> {
         if !cfg!(all(target_os = "linux", target_arch = "aarch64"))
             || target != TargetFormat::ElfAarch64
-            || !no_cache
+            || (!no_cache && !allow_exp_cache)
             || file != parent.join(RECEIPT)
         {
             return Err(err(

@@ -57,10 +57,8 @@ fn run(args: &[std::ffi::OsString]) -> Result<(), Failure> {
             )
         }
         [mode, config, expected, witness] if mode == "--worker-experiment" => {
-            let admitted = ace_aac_bridge::ExperimentConfig::read(
-                Path::new(config),
-                config_hash(expected)?,
-            )?;
+            let admitted =
+                ace_aac_bridge::ExperimentConfig::read(Path::new(config), config_hash(expected)?)?;
             ace_aac_bridge::serve_with_experiment(
                 std::io::stdin().lock(),
                 std::io::stdout().lock(),

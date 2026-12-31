@@ -48,7 +48,11 @@ fn main() {
     let base = PathBuf::from(env::var_os("AUTO_PLAN_ARTIFACTS").unwrap());
     let out = PathBuf::from(env::args_os().nth(1).expect("new output directory"));
     let parent = out.parent().unwrap().canonicalize().unwrap();
-    assert!(base.file_name().unwrap() == "plan-1520" && parent.starts_with(&base));
+    let base_name = base.file_name().and_then(|s| s.to_str());
+    assert!(
+        matches!(base_name, Some("plan-1520" | "plan-1521")) && parent.starts_with(&base),
+        "AUTO_PLAN_ARTIFACTS must be plan-1520 or plan-1521"
+    );
     assert_eq!(parent.join("aa2r"), out);
     let lib = PathBuf::from(env::var_os("ACE_AAC_COLLECTIONS_LIB").unwrap());
     assert!(lib.is_file() && lib.canonicalize().unwrap() == lib && lib.starts_with(&base));

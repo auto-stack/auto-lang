@@ -1014,10 +1014,7 @@ fn collections_fixture_two_units() -> MirModule {
                     cap: 0,
                 },
                 MirInstr::Const { dst: 1, value: c40 },
-                MirInstr::ListPush {
-                    root: 0,
-                    value: 1,
-                },
+                MirInstr::ListPush { root: 0, value: 1 },
                 MirInstr::ListLen { dst: 2, src: 0 },
                 MirInstr::Bin {
                     dst: 3,
@@ -1102,7 +1099,15 @@ fn spark_experiment_codegen_hosted_and_ordinary_collections_v01() {
         (Mode::NativeHostedCollections, "speed"),
         (Mode::NativeCollections, "none"),
     ] {
-        let mut base_req = request(mode, &mir, if mode == Mode::NativeHostedCollections { 81 } else { 82 });
+        let mut base_req = request(
+            mode,
+            &mir,
+            if mode == Mode::NativeHostedCollections {
+                81
+            } else {
+                82
+            },
+        );
         base_req.options.remaining_ms = 5000;
         let (default_resp, default_bytes) = cli.run(&base_req, &abc).unwrap();
         assert!(matches!(default_resp.outcome, Outcome::Objects { .. }));
@@ -1122,15 +1127,25 @@ fn spark_experiment_codegen_hosted_and_ordinary_collections_v01() {
             runtime_blake3: "none".into(),
             fault_inject: None,
         };
-        let tag = if mode == Mode::NativeHostedCollections { "hosted" } else { "ordinary" };
+        let tag = if mode == Mode::NativeHostedCollections {
+            "hosted"
+        } else {
+            "ordinary"
+        };
         let cfg_p = tmp.path().join(format!("{tag}-same.cfg.json"));
         let wit_p = tmp.path().join(format!("{tag}-same.wit.json"));
         let cfg_h = same_cfg.write_noclobber(&cfg_p).unwrap();
         let (exp_resp, exp_bytes, wit) = cli
             .run_experiment(&base_req, &abc, &cfg_p, cfg_h, &wit_p)
             .unwrap();
-        assert_eq!(exp_resp, default_resp, "{tag}: same-value response mismatch");
-        assert_eq!(exp_bytes, default_bytes, "{tag}: same-value object bytes mismatch");
+        assert_eq!(
+            exp_resp, default_resp,
+            "{tag}: same-value response mismatch"
+        );
+        assert_eq!(
+            exp_bytes, default_bytes,
+            "{tag}: same-value object bytes mismatch"
+        );
         assert_eq!(wit.collection_units.len(), 2);
         assert_eq!(wit.readback.as_ref().unwrap().isa_reads, 2);
         assert!(
@@ -1146,7 +1161,11 @@ fn spark_experiment_codegen_hosted_and_ordinary_collections_v01() {
         assert_eq!(isa.flags["enable_verifier"], "true");
 
         // 2. Single-factor variations: opt_level flip & regalloc_algorithm flip.
-        let other_opt = if default_opt == "speed" { "none" } else { "speed" };
+        let other_opt = if default_opt == "speed" {
+            "none"
+        } else {
+            "speed"
+        };
         for (label, opt, algo) in [
             ("opt-flip", other_opt, "backtracking"),
             ("regalloc-flip", default_opt, "single_pass"),
@@ -1169,7 +1188,11 @@ fn spark_experiment_codegen_hosted_and_ordinary_collections_v01() {
         // 3. Deliberate 1st-unit opt_level and regalloc mismatches caught at exact index=0.
         for (label, kind, expected_needle) in [
             ("fault-opt", FaultKind::OptLevel, "index=0 opt_level:"),
-            ("fault-regalloc", FaultKind::RegallocAlgorithm, "index=0 regalloc_algorithm:"),
+            (
+                "fault-regalloc",
+                FaultKind::RegallocAlgorithm,
+                "index=0 regalloc_algorithm:",
+            ),
         ] {
             let mut cfg = same_cfg.clone();
             cfg.fault_inject = Some(FaultInject {
@@ -1253,8 +1276,12 @@ fn spark_experiment_negative_controls_v02() {
     let ca_h = cfg_a.write_noclobber(&ca_p).unwrap();
     let cb_h = cfg_b.write_noclobber(&cb_p).unwrap();
 
-    let (resp_a, pay_a, _wa) = cli.run_experiment(&req_a, &abc, &ca_p, ca_h, &wa_p).unwrap();
-    let (resp_b, pay_b, _wb) = cli.run_experiment(&req_b, &abc, &cb_p, cb_h, &wb_p).unwrap();
+    let (resp_a, pay_a, _wa) = cli
+        .run_experiment(&req_a, &abc, &ca_p, ca_h, &wa_p)
+        .unwrap();
+    let (resp_b, pay_b, _wb) = cli
+        .run_experiment(&req_b, &abc, &cb_p, cb_h, &wb_p)
+        .unwrap();
 
     // 1. Swapped internally-valid replies must fail verification before link.
     let err_swap = verify_experiment_response(
@@ -1307,9 +1334,8 @@ fn spark_experiment_negative_controls_v02() {
     };
     let mut bad_id = resp_a.clone();
     bad_id.id[0] ^= 0xff;
-    let err_id =
-        accept_response_bytes(&req_a, resp_a.request_hash, &encode_ar01(&bad_id, &pay_a))
-            .unwrap_err();
+    let err_id = accept_response_bytes(&req_a, resp_a.request_hash, &encode_ar01(&bad_id, &pay_a))
+        .unwrap_err();
     assert_eq!(err_id.code, "bridge.response-identity");
 
     // 3. Alter AR01 request_hash alone (with valid recomputed AR01 checksum) -> rejected.
@@ -1358,14 +1384,22 @@ fn spark_experiment_negative_controls_v02() {
     // 6. Disallowed opt_level / regalloc / mir_rules_version rejected before spawning.
     let mut bad_opt = cfg_a.clone();
     bad_opt.opt_level = "speed_and_size".into();
-    assert_eq!(bad_opt.validate().unwrap_err().code, "bridge.experiment-config");
+    assert_eq!(
+        bad_opt.validate().unwrap_err().code,
+        "bridge.experiment-config"
+    );
     let mut bad_mir = cfg_a.clone();
     bad_mir.mir_rules_version = "r1".into();
-    assert_eq!(bad_mir.validate().unwrap_err().code, "bridge.experiment-config");
+    assert_eq!(
+        bad_mir.validate().unwrap_err().code,
+        "bridge.experiment-config"
+    );
 
     // 7. Switching A -> B -> A yields byte-identical A objects.
     let wa2_p = tmp.path().join("a2.wit.json");
-    let (resp_a2, pay_a2, _) = cli.run_experiment(&req_a, &abc, &ca_p, ca_h, &wa2_p).unwrap();
+    let (resp_a2, pay_a2, _) = cli
+        .run_experiment(&req_a, &abc, &ca_p, ca_h, &wa2_p)
+        .unwrap();
     assert_eq!(resp_a2, resp_a);
     assert_eq!(pay_a2, pay_a);
 

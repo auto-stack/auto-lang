@@ -261,7 +261,9 @@ fn main() {
             std::process::exit(2);
         }
         if no_cache && exp_cache_dir.is_some() {
-            eprintln!("gen-next.experiment: --no-cache cannot be combined with --experimental-cache-dir");
+            eprintln!(
+                "gen-next.experiment: --no-cache cannot be combined with --experimental-cache-dir"
+            );
             std::process::exit(2);
         }
         if let Some(ref p) = exp_witness_out {
@@ -603,9 +605,22 @@ fn run_for_target(
         TargetFormat::ElfAarch64 => "Linux",
     };
 
+    let allow_exp_cache = codegen_exp
+        .as_ref()
+        .and_then(|c| c.exp_cache_dir.as_ref())
+        .is_some();
     let experiment = receipt
         .map(|(file, preparation)| {
-            experiment::Chain::admit(parent, child, file, target, no_cache, entry, preparation)
+            experiment::Chain::admit(
+                parent,
+                child,
+                file,
+                target,
+                no_cache,
+                allow_exp_cache,
+                entry,
+                preparation,
+            )
         })
         .transpose()?;
     let (bridge_exe, bridge_digest, compile, tools) = match &experiment {
@@ -678,7 +693,7 @@ fn run_for_target(
             .filter(|v| !v.is_empty())
             .map(PathBuf::from)
     };
-    let seed_dir = if no_cache {
+    let seed_dir = if no_cache || codegen_exp.is_some() {
         None
     } else {
         std::env::var_os("ACE_GEN_NEXT_SEED_DIR")
@@ -1021,8 +1036,7 @@ fn run_for_target(
                     format!("experimental bridge rejected: {:?}", response.outcome),
                 ));
             };
-            let wit_bytes =
-                std::fs::read(&wit_path).map_err(|e| ("gen-next.io", e.to_string()))?;
+            let wit_bytes = std::fs::read(&wit_path).map_err(|e| ("gen-next.io", e.to_string()))?;
             let wit_b3 = blake3::hash(&wit_bytes).to_hex().to_string();
             if let Some(ref dest) = exp_opts.witness_out {
                 if dest.exists() {
@@ -2652,7 +2666,9 @@ impl Stage2ExpRecord {
     }
 
     fn from_json(v: &serde_json::Value) -> Result<Self, String> {
-        let obj = v.as_object().ok_or_else(|| "meta not an object".to_string())?;
+        let obj = v
+            .as_object()
+            .ok_or_else(|| "meta not an object".to_string())?;
         if obj.len() != 20 {
             return Err("unexpected meta field count".into());
         }
@@ -2673,7 +2689,9 @@ impl Stage2ExpRecord {
             .ok_or_else(|| "missing units array".to_string())?;
         let mut units = Vec::with_capacity(units_arr.len());
         for item in units_arr {
-            let triple = item.as_array().ok_or_else(|| "bad unit entry".to_string())?;
+            let triple = item
+                .as_array()
+                .ok_or_else(|| "bad unit entry".to_string())?;
             if triple.len() != 3 {
                 return Err("bad unit triple len".into());
             }
@@ -2739,8 +2757,7 @@ fn store_stage2_exp_cache(
 ) -> std::io::Result<()> {
     let dir = cache_root.join("stage2-exp");
     let ledger_dir = cache_root.join("production-ledger");
-    let meta_bytes =
-        serde_json::to_vec_pretty(&record.to_json()).map_err(std::io::Error::other)?;
+    let meta_bytes = serde_json::to_vec_pretty(&record.to_json()).map_err(std::io::Error::other)?;
     let ledger = serde_json::json!({
         "schema": "gen-next.stage2-exp-ledger/1",
         "key": record.key,

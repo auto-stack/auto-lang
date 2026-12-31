@@ -168,7 +168,10 @@ impl ExperimentConfig {
         if !matches!(self.opt_level.as_str(), "none" | "speed") {
             return Err(Failure::admission(
                 "bridge.experiment-config",
-                format!("opt_level `{}` is not in allowlist {{none, speed}}", self.opt_level),
+                format!(
+                    "opt_level `{}` is not in allowlist {{none, speed}}",
+                    self.opt_level
+                ),
             ));
         }
         if !matches!(
@@ -246,7 +249,10 @@ impl ExperimentConfig {
             ));
         }
         let meta = std::fs::symlink_metadata(path).map_err(|e| {
-            Failure::admission("bridge.experiment-config", format!("{}: {e}", path.display()))
+            Failure::admission(
+                "bridge.experiment-config",
+                format!("{}: {e}", path.display()),
+            )
         })?;
         if meta.file_type().is_symlink() || !meta.is_file() {
             return Err(Failure::admission(
@@ -254,8 +260,9 @@ impl ExperimentConfig {
                 "experiment config must be a regular non-symlink file",
             ));
         }
-        let raw = std::fs::read(path)
-            .map_err(|e| Failure::tool("bridge.experiment-io", format!("{}: {e}", path.display())))?;
+        let raw = std::fs::read(path).map_err(|e| {
+            Failure::tool("bridge.experiment-io", format!("{}: {e}", path.display()))
+        })?;
         let actual_hash = *blake3::hash(&raw).as_bytes();
         if actual_hash != expected_hash {
             return Err(Failure::admission(
@@ -315,7 +322,10 @@ pub fn read_witness(path: &Path) -> Result<ExperimentWitness, Failure> {
         ));
     }
     let meta = std::fs::symlink_metadata(path).map_err(|e| {
-        Failure::admission("bridge.experiment-witness", format!("{}: {e}", path.display()))
+        Failure::admission(
+            "bridge.experiment-witness",
+            format!("{}: {e}", path.display()),
+        )
     })?;
     if meta.file_type().is_symlink() || !meta.is_file() {
         return Err(Failure::admission(
@@ -366,7 +376,9 @@ pub fn verify_experiment_response(
                 .unwrap_or("experiment witness recorded failure"),
         ));
     }
-    let expected_cfg_hex = blake3::Hash::from(expected_config_hash).to_hex().to_string();
+    let expected_cfg_hex = blake3::Hash::from(expected_config_hash)
+        .to_hex()
+        .to_string();
     let expected_abc_hex = blake3::hash(abc).to_hex().to_string();
     if witness.config_blake3 != expected_cfg_hex
         || witness.purpose != expected_config.purpose

@@ -40,8 +40,8 @@ pub fn serve_with_experiment(
     experiment: &AdmittedExperiment,
     witness_path: &Path,
 ) -> Result<(), Failure> {
-    let exe = std::env::current_exe()
-        .map_err(|e| Failure::tool("bridge.executable", e.to_string()))?;
+    let exe =
+        std::env::current_exe().map_err(|e| Failure::tool("bridge.executable", e.to_string()))?;
     let exe_digest = blake3_file_hex(&exe)?;
     if exe_digest != experiment.config.bridge_blake3 {
         return Err(Failure::admission(
@@ -59,72 +59,75 @@ pub fn serve_with_experiment(
     let cfg_blake3 = blake3::Hash::from(experiment.config_hash)
         .to_hex()
         .to_string();
-    let (outcome, payload, witness) =
-        match crate::execution::run_with_experiment(frame.metadata, &frame.bytes, started, experiment)
-        {
-            Ok((outcome, payload, report)) => {
-                let isa = experiment.native.identity().clone();
-                let isa_digest = isa.digest();
-                let witness = ExperimentWitness {
-                    schema: EXPERIMENT_WITNESS_SCHEMA.into(),
-                    status: "ok".into(),
-                    failure_code: None,
-                    failure_message: None,
-                    config_blake3: cfg_blake3,
-                    purpose: experiment.config.purpose.clone(),
-                    request_id: req.id,
-                    request_hash: frame.hash,
-                    abc_blake3,
-                    mode: req.mode,
-                    domains: req.domains,
-                    mir_schema: req.mir_schema,
-                    capabilities: req.capabilities,
-                    inputs: req.inputs,
-                    mir_rules_version: experiment.config.mir_rules_version.clone(),
-                    bridge_blake3: experiment.config.bridge_blake3.clone(),
-                    tool_digest: experiment.config.tool_digest.clone(),
-                    runtime_blake3: experiment.config.runtime_blake3.clone(),
-                    isa_identity: Some(isa),
-                    isa_identity_blake3: Some(isa_digest),
-                    readback: Some(report.readback),
-                    collection_units: report.collection_units,
-                    non_applicable_objects: report.non_applicable_objects,
-                    wrapper: Some(report.wrapper),
-                    runtime: Some(report.runtime),
-                };
-                (outcome, payload, witness)
-            }
-            Err(error) => {
-                let witness = ExperimentWitness {
-                    schema: EXPERIMENT_WITNESS_SCHEMA.into(),
-                    status: "failure".into(),
-                    failure_code: Some(error.code.clone()),
-                    failure_message: Some(error.message.clone()),
-                    config_blake3: cfg_blake3,
-                    purpose: experiment.config.purpose.clone(),
-                    request_id: req.id,
-                    request_hash: frame.hash,
-                    abc_blake3,
-                    mode: req.mode,
-                    domains: req.domains,
-                    mir_schema: req.mir_schema,
-                    capabilities: req.capabilities,
-                    inputs: req.inputs,
-                    mir_rules_version: experiment.config.mir_rules_version.clone(),
-                    bridge_blake3: experiment.config.bridge_blake3.clone(),
-                    tool_digest: experiment.config.tool_digest.clone(),
-                    runtime_blake3: experiment.config.runtime_blake3.clone(),
-                    isa_identity: None,
-                    isa_identity_blake3: None,
-                    readback: None,
-                    collection_units: Vec::new(),
-                    non_applicable_objects: Vec::new(),
-                    wrapper: None,
-                    runtime: None,
-                };
-                (Outcome::Failure { error }, Vec::new(), witness)
-            }
-        };
+    let (outcome, payload, witness) = match crate::execution::run_with_experiment(
+        frame.metadata,
+        &frame.bytes,
+        started,
+        experiment,
+    ) {
+        Ok((outcome, payload, report)) => {
+            let isa = experiment.native.identity().clone();
+            let isa_digest = isa.digest();
+            let witness = ExperimentWitness {
+                schema: EXPERIMENT_WITNESS_SCHEMA.into(),
+                status: "ok".into(),
+                failure_code: None,
+                failure_message: None,
+                config_blake3: cfg_blake3,
+                purpose: experiment.config.purpose.clone(),
+                request_id: req.id,
+                request_hash: frame.hash,
+                abc_blake3,
+                mode: req.mode,
+                domains: req.domains,
+                mir_schema: req.mir_schema,
+                capabilities: req.capabilities,
+                inputs: req.inputs,
+                mir_rules_version: experiment.config.mir_rules_version.clone(),
+                bridge_blake3: experiment.config.bridge_blake3.clone(),
+                tool_digest: experiment.config.tool_digest.clone(),
+                runtime_blake3: experiment.config.runtime_blake3.clone(),
+                isa_identity: Some(isa),
+                isa_identity_blake3: Some(isa_digest),
+                readback: Some(report.readback),
+                collection_units: report.collection_units,
+                non_applicable_objects: report.non_applicable_objects,
+                wrapper: Some(report.wrapper),
+                runtime: Some(report.runtime),
+            };
+            (outcome, payload, witness)
+        }
+        Err(error) => {
+            let witness = ExperimentWitness {
+                schema: EXPERIMENT_WITNESS_SCHEMA.into(),
+                status: "failure".into(),
+                failure_code: Some(error.code.clone()),
+                failure_message: Some(error.message.clone()),
+                config_blake3: cfg_blake3,
+                purpose: experiment.config.purpose.clone(),
+                request_id: req.id,
+                request_hash: frame.hash,
+                abc_blake3,
+                mode: req.mode,
+                domains: req.domains,
+                mir_schema: req.mir_schema,
+                capabilities: req.capabilities,
+                inputs: req.inputs,
+                mir_rules_version: experiment.config.mir_rules_version.clone(),
+                bridge_blake3: experiment.config.bridge_blake3.clone(),
+                tool_digest: experiment.config.tool_digest.clone(),
+                runtime_blake3: experiment.config.runtime_blake3.clone(),
+                isa_identity: None,
+                isa_identity_blake3: None,
+                readback: None,
+                collection_units: Vec::new(),
+                non_applicable_objects: Vec::new(),
+                wrapper: None,
+                runtime: None,
+            };
+            (Outcome::Failure { error }, Vec::new(), witness)
+        }
+    };
     write_witness_noclobber(witness_path, &witness)?;
     let mut response = Response {
         id: req.id,

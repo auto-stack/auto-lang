@@ -652,7 +652,15 @@ pub fn emit_unit_elf_language_with_sched_for_target_audited(
 ) -> Result<emit::UnitObject, MnError> {
     let layouts = admit_layouts_lane(m, false, true)?;
     let isa = audit.make_isa(target)?;
-    emit_admitted(m, &layouts, isa, target, lang_err, sched_callees, Some(audit))
+    emit_admitted(
+        m,
+        &layouts,
+        isa,
+        target,
+        lang_err,
+        sched_callees,
+        Some(audit),
+    )
 }
 
 /// PLAN-1497: Linux ELF hosted-compiler unit emitter for an explicit target
@@ -686,7 +694,15 @@ pub fn emit_hosted_unit_elf_for_target_audited(
 ) -> Result<emit::UnitObject, MnError> {
     let layouts = admit_layouts_lane(m, true, true)?;
     let isa = audit.make_isa(target)?;
-    emit_admitted(m, &layouts, isa, target, lang_err, sched_callees, Some(audit))
+    emit_admitted(
+        m,
+        &layouts,
+        isa,
+        target,
+        lang_err,
+        sched_callees,
+        Some(audit),
+    )
 }
 
 pub(crate) fn emit_checked(checked: &CheckedCollectionUnit) -> Result<emit::UnitObject, MnError> {

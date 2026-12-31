@@ -754,7 +754,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", required=True, type=Path)
     parser.add_argument("--suite", required=True,
-                        choices=["prepare", "control", "recovery", "replay", "generation", "inspect", "baseline"])
+                        choices=["prepare", "control", "recovery", "replay", "generation", "inspect", "baseline", "configs"])
     parser.add_argument("--kind", choices=["compiler", "boot"], default="compiler")
     parser.add_argument("--number", type=int, default=1)
     parser.add_argument("--parent-sha256", help="previous publication digest, required after the seed")
@@ -769,6 +769,13 @@ def main():
     parser.add_argument("--control-sha256")
     args = parser.parse_args()
     scope = Path(os.environ["AUTO_PLAN_ARTIFACTS"])
+    if args.suite == "configs":
+        require(scope.is_absolute() and scope.resolve(strict=True) == scope
+                and scope.name == "plan-1521", "set AUTO_PLAN_ARTIFACTS to the plan-1521 directory")
+        from aace_bridge_configs import local as bridge_local, run_configs_suite
+        root = bridge_local(args.root, scope)
+        print(json.dumps(run_configs_suite(root), indent=2))
+        return
     require(scope.is_absolute() and scope.resolve(strict=True) == scope
             and scope.name == "plan-1520", "set AUTO_PLAN_ARTIFACTS to the plan-1520 directory")
     if args.suite == "baseline":

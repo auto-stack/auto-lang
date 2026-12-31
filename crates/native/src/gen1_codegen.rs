@@ -336,7 +336,10 @@ mod tests {
         identity.check_isa(original.as_ref()).unwrap();
         let hosted_default = emit::make_isa_for_target_speed(TARGET).unwrap();
         let hosted_cfg = Config::new("speed", "backtracking").unwrap();
-        hosted_cfg.identity().check_isa(hosted_default.as_ref()).unwrap();
+        hosted_cfg
+            .identity()
+            .check_isa(hosted_default.as_ref())
+            .unwrap();
         for (opt, algorithm) in [("speed", "backtracking"), ("none", "single_pass")] {
             let other = Config::new(opt, algorithm).unwrap();
             assert_ne!(identity.digest(), other.identity().digest());

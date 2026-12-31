@@ -1,6 +1,4 @@
-use crate::experiment::{
-    AdmittedExperiment, NonApplicableObjectWitness, ObjectWitness,
-};
+use crate::experiment::{AdmittedExperiment, NonApplicableObjectWitness, ObjectWitness};
 use crate::foreign::Provider;
 use crate::protocol::{hash_bytes, CtFacts, Object, SourceSpan};
 use crate::ForeignPermit;
@@ -754,7 +752,8 @@ fn spark_collections_objects(
     let mut payload = Vec::new();
     let mut objects = Vec::with_capacity(units.len() + 4);
     let mut audit = experiment.map(ace_native::gen1_codegen::Audit::new);
-    let mut collection_units = Vec::with_capacity(if experiment.is_some() { units.len() } else { 0 });
+    let mut collection_units =
+        Vec::with_capacity(if experiment.is_some() { units.len() } else { 0 });
     let mut non_applicable_objects = Vec::new();
     for unit in &units {
         let object = if let Some(audit) = audit.as_mut() {
