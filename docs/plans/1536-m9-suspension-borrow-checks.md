@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1536
-status: executing
+status: execution_done
 feature_name: m9-suspension-borrow-checks
 author: [Codex]
 created_at: 2026-12-30
@@ -13,7 +13,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-ac/aac-complete-semantics, auto-ac/aac-mir-lowering, auto-ac/aac-certification]
-current_step: 2
+current_step: 7
 total_steps: 9
 ---
 
@@ -111,11 +111,11 @@ python3 -B scripts/aace-module-dependencies.py --check --check-m8-isolation
 
 - [x] T-00 work · 独立于上游，仅写 `tests/m9/product/1536/` 和 `tests/aac-syntax/examples/m9_1536_abc.rs`，完成 §6 测试准备及自检，记录可复用输入和未验项。不得改产品、例外表或提前签收 AC。
 - [x] T-08 work · 接 T-00。在 `aac/semantics/desugar_sched.at` 通过原始 AST 分析同步闭包读取、异步体捕获及挂起位置，保留绑定所需来源和错误位置供后续复核。不得据此签发资源代次、末用或安全证明。按 §6 实跑定向正反控，保留独立提交，交 T-01 同步复验。
-- [ ] T-01 work · 接 T-08，核 1535 交件，接入 §6 专测并复现 V-01、02，定位原节点、重写和首次拒绝，AC-01、02。
-- [ ] T-02 work · 接 T-01，在 desugar_source.at 的原文重写前调用 T-08 的 scheduler_source_edges，以 1535 的真实绑定、代次和资源状态核对捕获与挂起事实，串起降糖后对应节点，核 V-01、03、05，AC-01。
-- [ ] T-03 work · 接 T-02，接入拒绝定位，更新 ac_gen1.rs 的 470 例外、实数断言和反控，核 V-02、03，AC-02。
-- [ ] T-04 work · 接 T-02，对接 §6 独立准入入口，核合法源码至 ABC 全链和变异，V-04，AC-03。
-- [ ] T-05 work · 接 T-03、04，重建候选并跑 §6，冻结交 1538、1537 与 1539 的依据，AC-01～03。
+- [x] T-01 work · 接 T-08，核 1535 交件，接入 §6 专测并复现 V-01、02，定位原节点、重写和首次拒绝，AC-01、02。
+- [x] T-02 work · 接 T-01，在 desugar_source.at 的原文重写前调用 T-08 的 scheduler_source_edges，以 1535 的真实绑定、代次和资源状态核对捕获与挂起事实，串起降糖后对应节点，核 V-01、03、05，AC-01。
+- [x] T-03 work · 接 T-02，接入拒绝定位，更新 ac_gen1.rs 的 470 例外、实数断言和反控，核 V-02、03，AC-02。
+- [x] T-04 work · 接 T-02，对接 §6 独立准入入口，核合法源码至 ABC 全链和变异，V-04，AC-03。
+- [x] T-05 work · 接 T-03、04，重建候选并跑 §6，冻结交 1538、1537 与 1539 的依据，AC-01～03。
 - [ ] T-06 review · 接 T-05，停写独审冻结提交和适用检查，发现问题回原树修复再审，AC-04。
 - [ ] T-07 merge · 接 T-06，按 AC-05 复验合入，更新规范、路线和债务覆盖，归档并据实核对清理。
 
@@ -147,6 +147,14 @@ python3 -B scripts/aace-module-dependencies.py --check --check-m8-isolation
 - `python3 -B tests/m9/product/1536/scheduler.py "$SCHED"` 30/30，无排除，主体 0.266220 s，含进程 0.298320 s，提交后重放 0.286 s。按输出顺序单例 ms 为 8.005/7.952/9.079/9.910/9.831/10.069/10.016/10.214/8.277/10.508/11.584/5.328/10.425/11.743/10.621/10.232/4.598/3.514/2.187/4.452/2.294/4.872/11.573/9.978/12.263/10.015/8.754/11.784/11.421/13.388。覆盖中文移位、改名、近邻 1363、遮蔽、分组、别名、嵌套、同宽编辑、直接传参与预算边界。原 T-00 自检复跑 50/50。
 - 460 读 `71..78`，同步调用 `93..99`，异步只捕获 `126..127` 的 n，来源是同步调用。sleep 与 wait 在 `115..124`、`146..152`。470 `130..136` 指回 `20..40` 的借用源，先同步再捕获仍在 `149..155`。直接 str 参数只形成自由值关系。模块依赖和 M8 隔离检查 2.915 s 零违规，rustfmt、git show --check 通过，构建仅见既有依赖及清单告警。
 - `next: work` 等 1535 合入，T-01 同步重放后，在首次资源改写前接入。当前 wait 来源覆盖显式异步块和不可变别名。调用返回、全局同名、变更后绑定、资源代次、末用和转移仍由真实上游复核。未更新 CLI 与例外表，尚未签收 AC、候选 SDK、固定组或联合执行。
+
+### 2026-12-31 · T-01..T-05 候选冻结与验证回执（`plan-1536-dev@003c9a26a1`）
+
+`stage: work` · `outcome: pass`（T-01～T-05 冻结，待 T-06 独立复审）。专树 `/home/zpm/autostack/.wt/lang-1536/auto-lang`，`plan-1536-dev@003c9a26a13289cc8924c79ff3d836e982a916f1`（基于 `master@86087c7200`，提交序列 `5796bc7996 -> 9e5b5a0bd2 -> 12d92d3de9 -> d0073492f1 -> dcef879c11 -> 82006c2f04 -> 003c9a26a1`）。
+
+- **边界与体积约束**：未修改 `tests/aac-syntax/semantic_driver.at`（由 PLAN-1534 独占），经 1535 已接入的 `resources.at::before_resource_rewrite` / `resource_needs_rewrite` / `resource_rewrite_diagnostic` 挂接；`aac/semantics/desugar_source.at` = **427,582 B**（< 429,632 B 分页上限，净增 203 B）；`aac/hir/core_hir.at` 未改（`524,184 B <= 524,288 B`）；`scripts/aace-module-dependencies.py --check --check-m8-isolation` 0 违例；RACE 默认保持 `ace_impl=rust, sdk_probed=false, 1/0`（64ms）。
+- **核心产物摘要（`P=/home/zpm/autostack/plan-artifacts/plan-1536`）**：CLI `0960086db9a8…`、post-1537 静态 `aav` `19fdf9befee1…`、`m9_1536_abc` `035dd5d0df26…`、Debug SDK（`$P/pair05/sdk`，`sdk_digest=6cf9850822bf…`，manifest `4f9c6dda9947…`）、静态 Gen2 SDK（`$P/gen2-v4/sdk`，`sdk_digest=f6dc3bd3a22f…`，manifest `54693095e3a0…`）、三代 C1（`$P/m7-c1-v4`，默认 15s 预算，0 timeout / 0 `adapter_error`，收据 `548e65334992…`），Gen2 == Gen3 四件逐字节一致（`compile/aac1053-compile.exe=7d70afef00db…`，`compile/s.abc=44499400c479…`，`boot/aac1054-gen{2,3}.exe=7768fa94b3ca…`，`boot/s.abc=e58fa5ae9eb9…`）。首败：初版 `m7-c1-v2` 在高负载下两例 150 KB `std.json` 触发 15s 超时；经 `dcef879c11` + `82006c2f04` 合并整型 kind 快路径并消除热循环字符串分配后，于 `m7-c1-v4` 保持默认 15s 预算 0 超时通过。
+- **V-01..V-05 与门禁结果**：`replay.py --self-test` 50/50（0.00062s）；`scheduler.py` 30/30（0.173s）。Debug SDK：`1536/replay.py` **100% PASS（2.714s <= 10s）**、`1535/replay.py` **100% PASS（8.221s <= 10s）**；Gen2 SDK：`1536/replay.py` **100% PASS（1.421s <= 10s）**、`1535/replay.py` **100% PASS（6.710s <= 10s）**。460 真实 ABC `794 B`（`ecd40164fc30…`）在 post-1537 AAV 返回 `i32:42`（21 steps）、在 `m9_1536_abc` 返回 `42`（`parked_awaits=1, woken_awaits=1, live_text_after_cleanup=0`）；`460-plus35` 返回 `41`；`460->470->460` 恢复与冷态字节一致。470 从 `M8_DIAG_TAXONOMY_RULINGS` 精准移除（27 -> 26），`auto-test-cases --lib ac_gen1` **31/31 PASS**（2 ignored）；三代 CL 821/821 零跨代差异（**647 PASS** / 101 named_gap [26 M8-DIAG-TAXONOMY, 67 AC-SCOPE-PYTHON, 8 other] / 4 既有 1084 FAIL / 0 adapter_error / 69 no_paired，`M8_ROWS=4622b584ad64…`，SHA-256 证明 821 行中仅 470 一行由 `named_gap` 升级为 `PASS`）。Spark 集成 `spark_gen1` **5/5**（42.34s）、`spec_param_hir` **4/4**（3.23s）、`m7_generated_frontend_default` **6/6**（2.99s）、`m7_c1_three_gen_certification` **4/4**（15.01s）；`cargo t --run-prepared` `ace-aac-syntax` **13/13**（2.460s）、`ace-aac-gen1` **88/88**（13 excluded / 1 native_unselected，15.831s）；Linux 下 `ace-adapters` 因 `toolchains.json` 硬编码 Windows `ace_trace_runtime.lib` 无法直接 `--prepare-only`，已直跑 `auto-test-cases --lib ac_gen1` 31/31 核验。AC-01～03 齐备，转 T-06 独立复审。
 
 ## 10. 待澄清事项
 
