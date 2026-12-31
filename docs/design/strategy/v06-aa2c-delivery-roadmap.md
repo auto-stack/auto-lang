@@ -13,6 +13,8 @@
 | Phase 3 | `AA2C-03` | Record / Text / 静态与实例方法 / UTF-8 `Str` / `view`/`mut`/`move`/`clone` 与出口 LIFO 清理 | `a2c-hir-record-text-925`（5 例 + 10 扩展/20 次故障注入零泄漏） | `AA2C-02` | ✅ [PLAN-1543](../../plans/archive/1543-aace-aa2c-record-text.md) |
 | Phase 4 | `AA2C-04` | Collections（`List<T>`）+ Tagged Union `Variant` / `Option` / `Result` + `is` 模式匹配 + `for-in` | `a2c-hir-collections-926`（20 源 + 7 扩展/55 次故障注入零泄漏 + 位运算） | `AA2C-03` | ✅ [PLAN-1544](../../plans/archive/1544-aace-aa2c-collections-variant.md) |
 | Phase 5 | `AA2C-05` | Idiomatic / Embedded C 优化 Pass + AutoUI 逻辑层收归 + ESP-IDF 官方 LVGL/外设示例四维对拍 | ESP-IDF `spi_lcd_touch` 官方 C 源码 + AutoOS `kernel_v2` RV32/QEMU（四维 100% 对拍） | `AA2C-04` | ✅ [PLAN-1545](../../plans/archive/1545-aace-aa2c-idiomatic-espidf-parity.md) |
+| Phase 6 | `AA2C-06` | 全宽 checked 数值与强转矩阵（`i8`/`u8`/`i32`/`u32`/`i64`/`u64`/`f32`/`f64`）+ 非捕获闭包 + `Stmt::Fail` + 预算与协作取消（`A2X_RT_BUDGET`/`A2X_RT_CANCEL`） | `aa2c_parity_gap_1546`（15 例数值/强转 + `fail` 零泄漏 + 闭包 + 预算/取消零泄漏） | `AA2C-05` | ✅ [PLAN-1546](../../plans/archive/1546-aace-aa2c-lang-budget-parity.md) |
+| Phase 7 | `AA2C-07` | 公共 C ABI 导出封装（`aa2c emit-c-abi`）+ 高级资源/异步 FFI（`RecVal`/`OwnedStr`/`OwnedBytes`/`List` 切片/`async`）+ `ace-a2x-c` 可选后端切换桥接 | `aa2c_full_parity_1547` + `ace-a2x-c` 全量 **40/40** 绿灯（**与 RA2C 100% 功能平齐**） | `AA2C-06` | ✅ [PLAN-1547](../../plans/archive/1547-aace-aa2c-abi-ffi-bridge-parity.md) |
 
 ## 各阶段退出条件
 
