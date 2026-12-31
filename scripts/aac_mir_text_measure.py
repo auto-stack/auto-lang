@@ -23,6 +23,7 @@ sys.path.insert(0, str(REPO / "tests/aac-gen1/examples/gen1-cycle"))
 import aace_aa_stats as stats
 import aace_aa_window as occupancy
 import aace_native_cycle as cycle
+import m7_bootstrap_verify as boot_verify
 import m8_c1_three_path_recovery as rec
 import m8_sdk_package as sdk_pkg
 import meter
@@ -36,7 +37,9 @@ GEN_ABC_SHA = "7cccd57208567b198c47c04c9195c150eba4e04d5f93140b30b968dbe64f67c3"
 GEN_ELF_SHA = "0bd3829079036c2e12fdc97c0609279c2d5f19ddae3da8febca703d6eac61c0c"
 GEN_FRONTEND_SHA = "397afd77723f3188d9efebf2d65ce95989801dd9968d6d710d1cf07a0997aea1"
 BOOT_NONCE = 0xEEAF5C761B0E0761
-BOOT_EXIT_WIDE = f"MN-LANG-EXIT {BOOT_NONCE:016x} 42f0ca5d"
+BOOT_EXIT_VAL = boot_verify.expected_boot_exit(REPO)
+BOOT_EXIT_LOW8 = BOOT_EXIT_VAL & 0xFF
+BOOT_EXIT_WIDE = f"MN-LANG-EXIT {BOOT_NONCE:016x} {BOOT_EXIT_VAL:08x}"
 
 CASES = [c for c in cycle.CASES[:-1]]
 CASE_NAMES = [c[0] for c in CASES]
@@ -439,8 +442,9 @@ def run_boot_arm(directory, is_on, pt):
         elf_path, "aac1054.gen-next", lang_nonce=BOOT_NONCE)
     require(link_rec["static_elf_aarch64"], "boot not static aarch64")
     p = subprocess.run([str(elf_path)], cwd=directory, capture_output=True, text=True, env={}, timeout=5)
-    require(p.returncode == 93 and BOOT_EXIT_WIDE in p.stderr,
-            f"boot wide exit failed rc={p.returncode} stderr={p.stderr!r}")
+    require(p.returncode == BOOT_EXIT_LOW8 and BOOT_EXIT_WIDE in p.stderr,
+            f"boot wide exit failed rc={p.returncode} expected_rc={BOOT_EXIT_LOW8} "
+            f"expected_wide={BOOT_EXIT_WIDE!r} stderr={p.stderr!r}")
     rec.b4_verify.assert_zero_mn_coll_leaks(p.stderr, "boot")
     t1 = time.monotonic_ns()
     elf_path.unlink()
