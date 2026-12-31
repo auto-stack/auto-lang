@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1534
-status: executing
+status: execution_done
 feature_name: m9-bound-callsite-diagnostics
 author: [Codex]
 created_at: 2026-12-30
@@ -13,7 +13,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-ac/aac-instantiation-and-cte, auto-ac/aac-service-boundary]
-current_step: 2
+current_step: 7
 total_steps: 9
 ---
 
@@ -111,11 +111,11 @@ cargo test --offline --locked -p ace-aac-gen1-conformance --features spark-integ
 
 - [x] T-00 work · 独立于上游，仅写 `tests/m9/product/1534/`，完成 §6 测试准备及自检，记录可复用输入和未验项。不得改产品、例外表或提前签收 AC。
 - [x] T-08 work · 接 T-00。在 `aac/semantics/instances/` 的 solve、core、types 及 expand 的需求检查处实现每次调用及槽位的来源、记录应用位置和共用名义约束求解。保留明确冲突、缺证、环与预算耗尽的区别。保留现有工作表兼容路径，不改 1533 的 concrete_fn_text。按 §6 实跑定向正反控，保留独立提交，交 T-01 同步复验。
-- [ ] T-01 work · 接 T-08 和 1533、1535。核前置提交、1527 输入、驱动及 CLI，按 §6 重放 V-01/02 改前结果，确定 §10 映射，AC-01。
-- [ ] T-02 work · 接 T-01。在 `tests/m9/product/1534/` 补齐 `replay.py` 的产品接入与必要夹具，独立核 V-01～05 原文切片、工具与变异，AC-01/02。
-- [ ] T-03 work · 接 T-02。在 T-08 的逐处来源上接入 1533 的实例展开和 1535 的源版本、重解析映射，复核去重前后每个需求和类型使用点，核 V-02/03，AC-01。
-- [ ] T-04 work · 接 T-03。对照 T-08 的两条共用约束路径，在含上游的候选中复核声明身份、继承依据及状态传递，保留原有首错分类，核 V-01/03/04，AC-01。
-- [ ] T-05 work · 接 T-04。接入 `tests/aac-syntax/semantic_driver.at` 的 `project_tail/expand_instances`，必要时调整 `crates/auto-lang-ace-host/examples/m8-aace-cli.rs` 投影。实跑 §6 与共同门禁，冻结 V-01～05 和交件，AC-01/02。
+- [x] T-01 work · 接 T-08 和 1533、1535。核前置提交、1527 输入、驱动及 CLI，按 §6 重放 V-01/02 改前结果，确定 §10 映射，AC-01。
+- [x] T-02 work · 接 T-01。在 `tests/m9/product/1534/` 补齐 `replay.py` 的产品接入与必要夹具，独立核 V-01～05 原文切片、工具与变异，AC-01/02。
+- [x] T-03 work · 接 T-02。在 T-08 的逐处来源上接入 1533 的实例展开和 1535 的源版本、重解析映射，复核去重前后每个需求和类型使用点，核 V-02/03，AC-01。
+- [x] T-04 work · 接 T-03。对照 T-08 的两条共用约束路径，在含上游的候选中复核声明身份、继承依据及状态传递，保留原有首错分类，核 V-01/03/04，AC-01。
+- [x] T-05 work · 接 T-04。接入 `tests/aac-syntax/semantic_driver.at` 的 `project_tail/expand_instances`，必要时调整 `crates/auto-lang-ace-host/examples/m8-aace-cli.rs` 投影。实跑 §6 与共同门禁，冻结 V-01～05 和交件，AC-01/02。
 - [ ] T-06 review · 接 T-05。停写，在原树独立核 AC-03，定稿规范影响与交接版本。
 - [ ] T-07 merge · 接 T-06。按共同门禁完成 AC-04，交 1538，归档并经守卫清理专树及材料，核终态。
 
@@ -147,6 +147,16 @@ cargo test --offline --locked -p ace-aac-gen1-conformance --features spark-integ
 - **未插桩对照。** 在干净提交执行 `target/debug/probe-native-compile --spark-compile "$P/t08/direct-02"` 用时 150.097 s，收据核对 60 个输入、88 个装配模块、source_dirty=false。给本案生成的 ELF 补用户执行位，SHA-256 `8f570dd915e63074f8e733f10dbc99818e36400c1d66c0827f8c1758d2b52683`。按 §6 的 12 份原文各建独立工程。只用该 ELF 编译（包 app、inventory main、Linux、typed、mir，2 亿步，显式 report 与 s.abc），成功轮运行 `target/debug/abc-av-run "$ABC" app.main`。旧轮首次无执行位，补位后串行 28.072 s，定稿改 7 路并行。定稿初跑的探针误把标准资源统计视为错误，改为逐项核对分配释放相等、存活及无效计数为零，重放退出 0。
 - 12/12，无排除，准备 0.038261 s，主体 5.101621 s，含进程 5.157 s。交替、恢复、legal-x、legal-z、继承嵌套、双约束嵌套、组合共 7 份 ABC 独立 Rust AV 对照均为 42，用时 4.208/4.477/2.791/2.852/4.700/3.516/2.100 s。首槽、次槽、相似未声明、mixed、swapped 五例均命中原类型与约束，报 resolve/source.instances-bound 且无 ABC，用时 1.006/0.891/0.836/1.555/1.544 s。核同输入前轮报告和 ABC 相同。原驱动仍打印 `0 0..0`，实际原文范围只在本轮的来源表得到验证。此处 AV 对照不计纯 Auto AAV、原生程序或 CLI 通过。
 - `next: work` 等 1533、1535 合入再做 T-01。同文件 `instances_expand.at` 与上游已提交改动所处行段不同，仍需核对最终共同候选。接入原始源版本与重写映射、verify 与 mir 同检、CLI 四入口和失败保旧，复验 SDK、固定组及交接。未签收 AC。
+
+### 2026-12-31 · T-01～T-05 产品接入与冻结验证
+
+`stage: work` · `outcome: pass`（T-01～T-05 冻结，待 T-06 独立复审）。专树 `/home/zpm/autostack/.wt/lang-1534/auto-lang`，`plan-1534-dev@6b3aa0a78b810895199dc0caab672cc6d74d29b1`（已变基至 `master@86087c7200`，含 1533、1535 及 `grammars/auto-source.at@e9b142d0` 锁定前端同步）；同组只读 `auto-parser@58dfaa8437`、`auto-down@ec81459e1b`，`Cargo.lock` `a284f3ac0e33…`，材料根 `P=/home/zpm/autostack/plan-artifacts/plan-1534`，重负载均绑大核 `taskset -c 5-9`、`CARGO_BUILD_JOBS=5` 与 rustup `ld.lld`。
+
+- **实现与接口核定（T-01/03/04/05，`7f43707f6e`）**：`instances_core.at` 共享 `find_imported_symbol` 并按调用/实参模块作用域查具体声明；`instances_expand.at` 增 `rewrite_range_bytes_with_origins` 与 `run_instance_pass_with_sites` 保留多轮展开切片与追加实例跳点；`instances_types.at` 传入 `use_mod` 与逐槽 `arg_mods`；`tests/aac-syntax/semantic_driver.at` 实现 `remap_span_coords` / `remap_row_location`（逆向还原 1535 `origins` 及多轮展开切片）与 `format_instance_error`（输出 `ERROR source.instances-bound <mod> <lo>..<hi> resolve ... (slot <slot>, arg <arg_mod> <arg_lo>..<arg_hi>)`），并让 `verify`（`check`/`emit-rust`）与 `mir`（`run`/`build`）共享展开及约束检查，保留 `AAC1047_NO_DESUGAR=1`、显式 `AAC1048_INSTANCES=1` 工作表与未决 CT/foreign `aac.pending-work/1` 交接。`m8-aace-cli.rs` 零改动；`aac/hir/core_hir.at` 未改（`524,184 B <= 524,288 B`）。
+- **专测与静态守卫（T-02，`6b3aa0a78b`）**：`replay.py --self-test` 51/51（`0.0063s`）；`bounds.py` 41/41（`$P/work01/driver` `9400fba57f32…`，`2.533s`，`missing-edge W=845/844`）；`aace-module-dependencies.py --check --check-m8-isolation` 0 违例，`rustfmt --check`、`py_compile`、`diff --check` 全通过；`m8-aace-cli` 单测 4/4、`auto-host-runtime::aace_cli` 7/7；默认 RACE（`sdk-root` 指向不存在路径）`ace_impl=rust`、`sdk_probed=false`、`1/0`、`clean`（`0.063s`）。
+- **双 SDK 产品重放（V-01～V-05）**：CLI `0960086db9a8…`，新制静态 AAV `729aeaffe12f…`，复用 1510 签收 `aa2r` / `auto-parser-auto.elf` 与 `runtime-dev`。Debug SDK（`$P/pair01/sdk`，manifest `285adc84902e…`，`sdk_digest=d35ee8884058…`）与静态 Gen2 SDK（`$P/gen2-01/sdk`，manifest `860275cc11e8…`，`sdk_digest=26ebdbd6161e…`）均经 `--validate-sdk`（`valid=true, errors=[]`），`replay.py` 各 **27/27 PASS**：Debug `7.234s`（准备 `0.165s`，最慢 `v03-record-claimed` `1.190s`）、Gen2 `6.476s`（准备 `0.179s`，最慢 `v01-alternating` `0.864s`），均 `<= 10s` 且两包全量结果 0 差异。合法含记录用例在 `emit-rust` 如实记 `aace.hir/unsupported-type`（不计 AA2R 成功）；所有负例四入口退出 1、首诊一致、`aace_invocations=1`、零子进程与产物泄漏、预置成功输出原样保留。首败记录：初跑 `prepare-gen1 --mode debug` 误用 `runtime-dev` 致重放超时 >10s，改用 `runtime-release` 集合库后稳定在 6.5–7.2s；首跑 `ace-aac-syntax` 缺 `$P/plan022-gen-bin/auto-parser-auto-native` 失败，显式制备后通过。
+- **三代自举与集成**：`prepare_m7_c1_three_gen --out "$P/v01/m7-c1" --fresh` 全程 `2969.43s`（收据 `0975294ff08a…`，`compile_fingerprint=a019a4b5ceaf…`，`boot_fingerprint=0e5a3aefe68c…`）。Gen2/Gen3 编译器 ELF（`0727733e07d3…`）、Boot ELF（`de767270bc4e…`）、Compiler ABC（`856b46c3f3c3…`）、Boot ABC（`72a8b1074cc7…`）四件 `cmp` 逐字节一致；重定位探针 12/12、`expected_boot_exit=1128033384`；三代 CL 821/821 行（752 实跑、0 复用、0 跨代行差：646 PASS / 102 named_gap / 4 既有 1084 FAIL / 69 无配对）；AMP 57+26、1338 8/7/6（Spark `142/8/133/1/1`）全通过。M7 闭包 6/6（`$P/m7-closures-01`，`133.19s`，manifest `3b2aa056e8ac…`）；Spark 集成 `spark_gen1` 5/5（`29.31s`）+ `spec_param_hir` 4/4（`1.72s`）。
+- **固定组与 Linux 宿主诚实口径**：`cargo t` 制备（`$P/final01-prep`，`7.528s`）并执行 `$P/final02-run`（`ace-aac-syntax ace-aac-gen1 ace-aac-bridge`）：**114/114 PASS**（列 127、实跑通过 114、条件排除 13 为 `ace-aac-gen1` 原忽略 Windows PE/显式 Spark/gen-next 探针，不计通过；总墙钟 `20.802s`：`ace-aac-syntax` 13/13 `2.706s`、`ace-aac-gen1` 88/88 `16.689s`、`ace-aac-bridge` 13/13 `1.367s`）。`cargo t ace-facade` 在 Spark Linux 制备阶段退出 2（`scripts/test-governance/toolchains.json:172` 硬编码 Windows `ace_collections_runtime.lib`）；直跑 `cargo nextest --no-fail-fast -p auto-lang-ace-host -p auto-ace-session --lib --tests` 得 **136/142 PASS、6 既有环境失败、5 跳过**（`14.877s`，6 失败全为 Linux 无 `python`/`node` 及 4 项 `p982_sys_text_entry` Win32 专轨，不计通过）。AC-01/02 齐备，停止在 T-05 冻结态，交 T-06 独立复审。
 
 ## 10. 待澄清事项
 
