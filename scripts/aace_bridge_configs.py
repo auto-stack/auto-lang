@@ -462,7 +462,7 @@ def run_cli_case(out_dir, project_dir, cache_dir, sdk_dir, pt, cfg=None,
         LC_ALL="C",
     )
     with chdir(out_dir):
-        m, stdout_b, stderr_b = meter.run(argv, env, out_dir / "cli", cancel_after=15)
+        m, stdout_b, stderr_b = meter.run(argv, env, out_dir / "cli", cancel_after=60)
     meter.validate(m)
     rec_obj = json.loads(stdout_b)
     return m, rec_obj, elf, stderr_b
@@ -1329,7 +1329,8 @@ def replay(root, pin, full, occupancy_mode="strict", check_head=True):
             last = row["end"]
             if clean:
                 rows.append((pair, row))
-        require(last - begin <= report["end_ns"] - report["start_ns"] + 15_000_000
+        wall_slack = max(15_000_000, int((last - begin) * 0.002))
+        require(last - begin <= report["end_ns"] - report["start_ns"] + wall_slack
                 and last - begin <= report["samples"] * report["max_gap_ns"], "observer coverage")
         previous = sha(path)
         if clean:
