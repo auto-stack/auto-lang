@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1534
-status: execution_done
+status: archived
 feature_name: m9-bound-callsite-diagnostics
 author: [Codex]
 created_at: 2026-12-30
@@ -9,11 +9,11 @@ plan_revision: 3
 priority: P1
 milestone: v0.6-M9
 depends_on: [PLAN-1533, PLAN-1535]
-supersedes_spec_components: []
+supersedes_spec_components: [docs/specs/auto-ac/aac-instantiation-and-cte.md]
 new_spec_components: []
 touched_goals: []
 affects: [auto-ac/aac-instantiation-and-cte, auto-ac/aac-service-boundary]
-current_step: 7
+current_step: 9
 total_steps: 9
 ---
 
@@ -116,8 +116,8 @@ cargo test --offline --locked -p ace-aac-gen1-conformance --features spark-integ
 - [x] T-03 work · 接 T-02。在 T-08 的逐处来源上接入 1533 的实例展开和 1535 的源版本、重解析映射，复核去重前后每个需求和类型使用点，核 V-02/03，AC-01。
 - [x] T-04 work · 接 T-03。对照 T-08 的两条共用约束路径，在含上游的候选中复核声明身份、继承依据及状态传递，保留原有首错分类，核 V-01/03/04，AC-01。
 - [x] T-05 work · 接 T-04。接入 `tests/aac-syntax/semantic_driver.at` 的 `project_tail/expand_instances`，必要时调整 `crates/auto-lang-ace-host/examples/m8-aace-cli.rs` 投影。实跑 §6 与共同门禁，冻结 V-01～05 和交件，AC-01/02。
-- [ ] T-06 review · 接 T-05。停写，在原树独立核 AC-03，定稿规范影响与交接版本。
-- [ ] T-07 merge · 接 T-06。按共同门禁完成 AC-04，交 1538，归档并经守卫清理专树及材料，核终态。
+- [x] T-06 review · 接 T-05。停写，在原树独立核 AC-03，定稿规范影响与交接版本。
+- [x] T-07 merge · 接 T-06。按共同门禁完成 AC-04，交 1538，归档并经守卫清理专树及材料，核终态。
 
 ## 9. 复审记录
 
@@ -167,6 +167,10 @@ cargo test --offline --locked -p ace-aac-gen1-conformance --features spark-integ
 - **F-01 / F-02 修复**：`aac/semantics/instances/instances_types.at` 以 `check_type_instance_bounds` 取代单点 `first_site` 检查，按 `(site, c)` 遍历去重记录模板的全部出现点与贡献需求，逐点按该点 `use_mod` 与逐槽 `arg_mods` 执行 `check_type_param_bounds_names` 并写入 `append_bound_origins`，保留全部来源并捕获首个失败证据；`tests/aac-syntax/semantic_driver.at` 将 `verify` 模板模式提升移至展开前 `run_resource_stage` 之前，统一四入口阶段次序（`resolve` 展开约束 → 展开后 `verify` 资源检查），保持 `mode=="resources"` 与未决 pending 交接不变。`bounds.py` 新增 `f2c/f2d/f2f/f2g`（先在旧观察器复现 `f2c/f2f` 误放行 `observed 0`），`replay.py` 新增 `f2c/f2d/f2f/f2g/f1a`。
 - **专测与双 SDK 复验**：`replay.py --self-test` 51/51（`0.00367s`）；`bounds.py`（`$P/work02/driver` `c07925ad3858…`）**45/45 PASS**（`2.202s`，`missing-edge W=845/844`）；依赖隔离 0 违例、`core_hir.at` 未改（`524,184 B`）、默认 RACE clean（`67ms`）。Debug SDK（`$P/pair03/sdk`，manifest `98a55576d094…`，`sdk_digest=0b2c2f94f0b7…`）与静态 Gen2 SDK（`$P/gen2-02/sdk`，manifest `31d678651038…`，`sdk_digest=31bb18569c6a…`）均经 `--validate-sdk`（`valid=true`），`replay.py` 各 **32/32 PASS**：Debug `7.136s`（最慢 `v03-record-claimed` `1.375s`）、Gen2 `5.682s`（最慢 `v03-record-claimed` `0.915s`），均 `<= 10s` 且 32 项 `result.json` 0 差异。上游回归 `tests/m9/product/1535/combined.py` 于 Gen2 SDK **71/71 PASS**（`exit=0`，`9.197s <= 10s`，8 项 `tpl-*` 模板交互全通过）。
 - **三代自举、Spark 集成与固定组**：`$P/v02/m7-c1` 全程 `2726.74s`（收据 `8a3f9564dabe…`，`compile_fingerprint=1c90c6a6b3c8…`，`boot_fingerprint=350c1bfb8313…`），Gen2/Gen3 编译器 ELF（`135c792ca7b7…`）、Boot ELF（`7817fb059d6a…`）、Compiler ABC（`4e1f47ad4c22…`）、Boot ABC（`4cf835b87bcb…`）四件 `cmp` 逐字节一致；12/12 重定位探针、三代 CL 821/821（752 实跑、0 复用、0 跨代行差：646 PASS / 102 named_gap / 4 既有 1084 FAIL / 69 无配对）、AMP 57+26、1338 8/7/6（Spark `142/8/133/1/1`）全通过。首败：`pair02` 沿用旧 `target/release/gen1-worker` 致 `spark_gen1` 报 `source fingerprint differs`；重建发布工具并冷备 `$P/pair03/{debug,release}` 后 `spark_gen1` **5/5**（`8.35s`）、`spec_param_hir` **4/4**（`1.44s`）全通过。M7 闭包 6/6（`$P/m7-closures-02`，`131.44s`，manifest `618fbd46d3a5…`）；固定组 `$P/final03-prep`（`19.423s`）→ `$P/final03-run`（`gate_passed=true`，驱动 `19.908s` / 整命令 `20.377s`）：**114/114 PASS**（列 127、执行通过 114、条件排除 13 为 `ace-aac-gen1` 原忽略项，不计通过：`ace-aac-syntax` 13/13 `2.515s`、`ace-aac-gen1` 88/88 `16.067s`、`ace-aac-bridge` 13/13 `1.285s`）。停止在 v02 冻结态，转第二轮独立复审。
+
+**2026-12-31 · stage: review · 第二轮独审 `pass`。** [第二轮独审](../../reviews/plan-1534.md#round2)（`plan-1534-dev@44cfe2ce5e` → 等价 `8265cfb869`）核 `cde98031fa`：F-01 与 F-02 闭合，AC-01～03、SD-01 与 `D-1527-01` 关闭依据全部批准；`bounds.py` 45/45（`2.07s`）、Debug/Gen2 双 SDK `replay.py` 32/32（`6.57s` / `5.46s`，0 差）、`1535/combined.py` 71/71（`9.07s`）及 F-01/F-02 全量四入口对抗探针均通过，零阻断。
+
+**2026-12-31 · stage: merge · `landed` / `canonical_verified` / `archived`。** 经 7/7 `range-diff` 全等变基快进合入 `master@8265cfb8692f7eb4ec79505581f9c8eb2888a0e2`（`diff --check` 与 `aace-module-dependencies.py --check --check-m8-isolation` 0 违例）。SD-01 已落地 [aac-instantiation-and-cte.md](../../specs/auto-ac/aac-instantiation-and-cte.md)，交付报告 [plan-1534.md](../../reports/plan-1534.md)，`D-1527-01` 已关闭；路线图已更新并归档至 `docs/plans/archive/`。守卫清理收据见下。
 
 ## 10. 待澄清事项
 

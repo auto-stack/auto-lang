@@ -89,3 +89,9 @@ Spec 归 PLAN-1048 (SD-01) 交付。描述已落地的 Auto 侧实例化/身份�
 - **只读视图与真实消费边界**：未声明 `move` 的普通记录形参在重解析、绑定与 MIR/ABC 中保持只读 `RecordView`，同一主调槽连续传入只读泛型实例或交替实例（如 1364）不消耗原槽；需要按值返回、写入字段、装入容器/变体载荷或作为拥有接收者时，普通可复制记录在受检 HIR 按绑定物化副本，资源记录仅允许经显式移动或合法所有权转移进入拥有位置，裸实参对拥有/资源位的非法复用在执行前拒绝（`verify/mir.ownership-required`、`verify/mir.use-after-move`）。
 - **展开后资源与写回一致**：实例展开完成后，语义驱动在重解析结果上强制执行受检资源与多参写回阶段（见 `aac-complete-semantics.md` PLAN-1535 增量），确保真实实例调用、无关模板共存与展开后源码的借用冲突检查、`mut` 形参写回及原绑定定位一致，且不改动既有实例键、工作表格式或默认 RACE 路径。
 
+## 7. PLAN-1534 更新（泛型名义约束的逐槽判定与原调用/实参定位，SD-01，2026-12-31）
+
+- **逐出现点来源保留与多轮逆映射**：`aac/semantics/instances/{instances_core,instances_solve,instances_types,instances_expand}.at` 按出现点保留每处函数调用与类型模板应用的模块、原始调用/应用范围、贡献实参范围、声明槽位与约束依据；记录/枚举模板去重后由 `check_type_instance_bounds` 遍历全部 `(site, c)` 出现点并按各自 `use_mod` 与逐槽 `arg_mods` 检查名义约束（含跨模块同名类型隔离），`rewrite_range_bytes_with_origins` 与 `run_instance_pass_with_sites` 保留多轮展开切片与追加实例跳点，供 `semantic_driver.at::remap_span_coords` / `remap_row_location` 还原原始 UTF-8 半开字节区间。
+- **共享名义约束求解与状态区分**：函数与类型两条模板路径共用名义声明与继承求解，按本模块及显式导入作用域解析声明，严格区分成立、明确冲突（`resolve/source.instances-bound`）、未知（`type.unresolved`）、继承环未决与燃料耗尽（`resource.semantic`），缺证、环或耗尽均不发布成功工作表或产物。
+- **四入口一致拒绝与首诊格式**：`semantic_driver.at` 对支持的模板在 `verify`（`check`/`emit-rust`）与 `mir`（`run`/`build`）统一阶段次序（先展开与约束校验，再做展开后资源检查），首诊输出 `ERROR source.instances-bound <mod> <lo>..<hi> resolve type argument \`<concrete>\` does not satisfy \`<bound>\` (slot <slot>, arg <arg_mod> <arg_lo>..<arg_hi>)`，保持既有 `m8-aace-cli` 包络字段、`AAC1047_NO_DESUGAR=1`、显式 `AAC1048_INSTANCES=1` 工作表、未决 CT/foreign `aac.pending-work/1` 交接与 RACE 默认轨道不变；拒绝时零新产物、零后端子进程启动且不覆盖既有成功输出。
+

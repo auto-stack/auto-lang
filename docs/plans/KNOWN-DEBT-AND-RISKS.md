@@ -8636,11 +8636,10 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 - **隔离复现**　[1520 §9](1520-aace-native-baseline.md) 追到两个位置。相同 ABC 在 CLI 的 run 下得 42。build 在 `invoke_sdk_bridge` 中构造空能力列表。仅在独立重放请求中声明该样本的纯文本能力后，Bridge 返回 5 个对象并指定 text。按该版 CLI 的链接参数只给 collections 分支附库，缺少 `ac_rt_text_scalars`。同序另加 SDK 的 `libac_text_runtime.a`，静态 ELF 得 42。以上仅为定位证据，原 CLI 仍失败。
 - **跟进与关闭**　由 CLI 与 Bridge 负责人复核接管版的能力约定和文本库选择。保留准入拒绝负控，验证合法文本工程按合同路由，独立执行得 42 后才纳入可计时集合。保留拒绝记录，不放宽权限。此项不改变 1526 当前验证清单。
 
-## D-1527-01 · 泛型名义约束错误缺少调用位置（OPEN，2026-12-29，Spark 预研）
+## D-1527-01 · 泛型名义约束错误缺少调用位置（RESOLVED，2026-12-31，PLAN-1534）
 
-- [1527](1527-m9-spark-constraint-prototype.md) 与 [1528](1528-m9-spark-instance-edits.md) 同源。只删除 Beta 对 First 的声明，保留方法，SDK 1510 能按 `resolve/source.instances-bound` 拒绝，实际位置为 `0 0..0`。原型可以区分第二处调用与两个合法调用。两条嵌套样例也存在 1510 与 1509 的工具版本差异，待新基面实测。
-- 2026-12-30 · E 源重组包和 A 原包重放一致，混合例仍给零跨度，两条嵌套例仍与 1509 Gen1 有差异。
-- **跟进与关闭**　M9 语义与诊断负责人按 §9 的原例、混合例、换序和恢复例复验，核准确的实参和调用跨度、拒绝无新产物、恢复后无旧错。分别记录当前编译器对嵌套例的实际支持，不能用模型补填位置。
+- 原记：[1527](1527-m9-spark-constraint-prototype.md) 与 [1528](1528-m9-spark-instance-edits.md) 观测到 SDK 1510 拒绝名义约束时位置为 `0 0..0`，混合例无法区分冲突调用与合法调用。
+- **关闭记录（2026-12-31）**　由 [PLAN-1534](archive/1534-m9-bound-callsite-diagnostics.md)（[报告](../reports/plan-1534.md) · [第二轮独审](../reviews/plan-1534.md#round2)，合入 `master@8265cfb869`）解决：函数与类型模板两条路径共享逐出现点来源保留、跨模块声明解析与多轮展开逆映射，四个 CLI 入口（`check`/`run`/`build`/`emit-rust`）一致输出 `resolve/source.instances-bound` 原始模块、调用范围、声明槽与实参范围，拒绝无新产物且不覆盖既有成功输出；`bounds.py` 45/45、双 SDK `replay.py` 32/32（0 差）、三代固定点与固定组 114/114 全通过。
 
 ## D-1528-01 · 泛型重复使用同一记录时 AAV 与原生执行分歧（RESOLVED，2026-12-31，PLAN-1533）
 
