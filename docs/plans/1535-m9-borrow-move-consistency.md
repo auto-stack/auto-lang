@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1535
-status: execution_done
+status: executing
 feature_name: m9-borrow-move-consistency
 author: [Codex]
 created_at: 2026-12-30
@@ -13,7 +13,7 @@ supersedes_spec_components: [docs/specs/auto-ac/aac-complete-semantics.md, docs/
 new_spec_components: []
 touched_goals: []
 affects: [auto-ac/aac-complete-semantics, auto-ac/aac-mir-lowering]
-current_step: 5
+current_step: 1
 total_steps: 7
 ---
 
@@ -282,6 +282,8 @@ r1 获确认后从含 1532 的最新 `master` 建 `~/autostack/.wt/lang-1535/aut
 - B4 full（`$P/b4-13`）通过且校验有效（`all_passed=true`, `valid=true`，报告 SHA-256 `f2c92b22902da16c64ade145624149cfaf03cabe473663c6517ebfa26307423e`，错放行/存活分配/外部调用/RACE/project.rs 均 0）。
 - M4 生成回放 2+6 组、M7 闭包 6/6（130.70s）、Spark 集成 `spark_gen1` 5/5（8.46s）+ `spec_param_hir` 4/4（1.49s）均通过。三代自举 `$P/v15/m7-c1`（大核 `5-9`，2659.62s，收据 SHA-256 `bdc826123ec6bafbbd893b6b7d05167677232ec140bf7f99e15e5b3a632f25a5`）：三代 CL 各 821 行（752 实跑，646 PASS / 102 named_gap / 4 既有 1084 FAIL / 69 未配对），12 探针、AMP 57+26、1338 8+7+6 均通过；Gen2=Gen3 编译器 SHA-256 `08ce4b044cb55d21df1e1241f90528e3d80b2a16dece7e3bc0f16bcbc268ea48`、Boot SHA-256 `f77c9e918286335d7a5c2b4f8f382323a45a3961711ae0ed265ae3d3ed01a63b`（与 1533 跨树字节一致）。
 - 固定组 `$P/final13-run`：**281/281 通过**（`ace-aac-frontend` 167 / 36.55s、`ace-aac-gen1` 88 / 15.66s、`ace-aac-syntax` 13 / 2.53s、`ace-aac-bridge` 13 / 1.12s，条件排除 16，驱动 55.92s）。AC-01～04 转第七轮独立复审。
+
+**2026-12-31 · stage: review · 第七轮独审 `needs_fix`。** [第七轮独审](../reviews/plan-1535.md#round7) 文档提交 `plan-1535-dev@800c02361e7ed023b24820b6cb05c8783e5c0747` 核 `ef5196a7fe4d5fb64e0849699a650b2fd25b0b52`（基面 `30d29bbbbf`）：原 F-01～F-09 已全部闭合，8 组专测（≤ 5.55s）、B4 full、三代自举与固定组 281/281 全通过；176 项双 SDK 对抗探针新发现三项独立遗漏（**F-10a**：同调用双隐式 `Str` 移动 `foo2(s, s)` 漏检；**F-10b**：`verify_base.at::verify_initialization` 仅对 `OP_MOVE` 置已移动，未覆盖 `CALL`/`RECORD_NEW`/`VARIANT_PACK`/`FIELD_SET`/`LIST_PUSH`/`LIST_SET`/`LIST_INSERT` 后的非 `OP_MOVE` 移后使用；**F-10c**：单参 `take(expr)` 解析为 `take-atom` 绕过 `binding.at::map_call` 与 `bound_group`）。SD-01/SD-02 暂缓签核。追加授权的三轮修复额度已用完，专树与证据原样保留，等待用户确认是否继续修复或调整策略。
 
 ## 10. 待澄清事项
 

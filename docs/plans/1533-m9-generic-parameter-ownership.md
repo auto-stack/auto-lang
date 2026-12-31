@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1533
-status: execution_done
+status: reviewed
 feature_name: m9-generic-parameter-ownership
 author: [Codex]
 created_at: 2026-12-30
@@ -13,7 +13,7 @@ supersedes_spec_components: [docs/specs/auto-ac/aac-instantiation-and-cte.md]
 new_spec_components: []
 touched_goals: []
 affects: [auto-ac/aac-instantiation-and-cte, auto-ac/aac-complete-semantics]
-current_step: 5
+current_step: 6
 total_steps: 7
 ---
 
@@ -238,6 +238,8 @@ cargo test --offline --locked -p ace-aac-gen1-conformance --features spark-integ
 - Debug SDK（`pair13/sdk`, `37e8ba07e332…`）与 Gen2 SDK（`gen2-13/sdk`, `7a59bd9fb142…`）三组全通过：`replay`（55 项）6.23s / 5.85s、`--variants`（44 项）7.26s / 7.11s、`--combined`（36 项）3.29s / 2.82s（均 ≤ 10s）。
 - M7 闭包 6/6（155.23s）；Spark 集成 `spark_gen1` 5/5（9.71s）。三代自举 `$P/v15/m7-c1`（大核 `15-19`，2639.94s，收据 SHA-256 `27bf0a994ee043e1c9b2ec8ec080f06e4b1c83fd80d114bc269d3a9d2f729111`）：三代 CL 各 821 行（752 实跑，646 PASS / 102 named_gap / 4 既有 1084 FAIL / 69 未配对），Gen2=Gen3 编译器 SHA-256 `08ce4b044cb55d21df1e1241f90528e3d80b2a16dece7e3bc0f16bcbc268ea48`、Boot SHA-256 `f77c9e918286335d7a5c2b4f8f382323a45a3961711ae0ed265ae3d3ed01a63b`（与 1535 跨树字节一致）。
 - 固定组 `$P/final13-run`：**114/114 通过**（`ace-aac-syntax` 13 / 2.65s、`ace-aac-gen1` 88 / 15.67s、条件排除 13、`ace-aac-bridge` 13 / 1.11s，驱动 19.47s）。AC-01～03 转第七轮独立复审。
+
+**2026-12-31 · stage: review · 第七轮独审 `pass`。** [第七轮独审](../reviews/plan-1533.md#round7) 文档提交 `plan-1533-dev@e430d18ae21258c0a9e5078d1de440bd8d4e7e5b` 核 `ef5196a7fe4d5fb64e0849699a650b2fd25b0b52`（基面 `30d29bbbbf`）：AC-01～03 与 SD-01 全部签核，三组专测（55+44+36，均与 `g2-13-*` 字节一致且 ≤ 7.26s）、固定组 114/114、三代 Gen2=Gen3 零字节差及双 SDK 全量对抗探针均通过，无阻断发现。因与 1535 共用联合候选提交栈，等待 1535 修复 F-10a/b/c 并同版复核后联合合入。
 
 ## 10. 待澄清事项
 
