@@ -41,7 +41,7 @@ Spark Linux ARM64，Auto AAC、离线 AACE SDK、Python 3 专测及 Rust `ace-av
 
 ## 4. 需求分析与背景调查
 
-依据[规范总览](../specs/overview.md)、[Design 86 §2.1](../design/86-v06-typed-instances-and-task-lifetimes.md#m9-product)及[产品批次](../design/strategy/v06-m9-m13-delivery-roadmap.md#m9-product)。产品基线为 `v0.6-M8.5@8fa5460e5f`。实施接 [1535](1535-m9-borrow-move-consistency.md) 已验收的资源检查、原文定位及降糖入口。与 1534 的实例诊断并行，第二波 `semantic_driver.at` 由 1534 独写。
+依据[规范总览](../specs/overview.md)、[Design 86 §2.1](../design/86-v06-typed-instances-and-task-lifetimes.md#m9-product)及[产品批次](../design/strategy/v06-m9-m13-delivery-roadmap.md#m9-product)。产品基线为 `v0.6-M8.5@8fa5460e5f`。实施接 [1535](archive/1535-m9-borrow-move-consistency.md) 已验收的资源检查、原文定位及降糖入口。与 1534 的实例诊断并行，第二波 `semantic_driver.at` 由 1534 独写。
 
 **已有实现与可复用项**
 

@@ -8642,26 +8642,27 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 - 2026-12-30 · E 源重组包和 A 原包重放一致，混合例仍给零跨度，两条嵌套例仍与 1509 Gen1 有差异。
 - **跟进与关闭**　M9 语义与诊断负责人按 §9 的原例、混合例、换序和恢复例复验，核准确的实参和调用跨度、拒绝无新产物、恢复后无旧错。分别记录当前编译器对嵌套例的实际支持，不能用模型补填位置。
 
-## D-1528-01 · 泛型重复使用同一记录时 AAV 与原生执行分歧（OPEN，2026-12-29，Spark 预研）
+## D-1528-01 · 泛型重复使用同一记录时 AAV 与原生执行分歧（RESOLVED，2026-12-31，PLAN-1533）
 
 - [1528 §9](1528-m9-spark-instance-edits.md) 有最小源码。[1530](1530-m9-spark-fact-handoff.md) 在重建的 1510 SDK 复核了交替实例，同一份 ABC 的原生执行得 42，AAV 第 19 步触发 `av.trap.unsupported`。单类型最小泛型例第 12 步触发异常，改成具体参数后得 42。未定位到具体实现，不能据此断定由单一后端引起。
 - 2026-12-30 · E 源重组包复现。单类型最小例的两次调用都传槽 0，泛型形参编码为 Record，具体参数编码为 RecordView。按 [AAV 传参规则](../../aav/core/exec.at#L1467)，首调分别消耗和保留原槽。预算 11/12/15 的两组原始字节与观察见 [1528 §9](1528-m9-spark-instance-edits.md)。先查实例化后的非 `move` 形参如何落到 ABC，再对照显式移动、AAV 与原生行为。仍需查明分歧在何处引入。
-- **跟进与关闭**　M9 实例化与 AAV 负责人在接管版对照 ABC、实例工作表与执行，复验原例、最小例、体和签名编辑、恢复及旧结果反控。确认合法程序的运行值和资源清理一致。
+- **关闭记录（2026-12-31）**　由 [PLAN-1533](archive/1533-m9-generic-parameter-ownership.md)（[报告](../reports/plan-1533.md) · [第十轮独审](../reviews/plan-1533.md#round10)，合入 `master@4a92bb82f2`）解决：`instances_expand.at::concrete_fn_text` 改为逐槽保留原声明模式（只读形参维持 `RecordView`，显式 `move`/`mut` 恰出现一次），配合共享层展开后受检资源检查与 `m8-aace-cli` 能力转发，Debug/Gen2 双 SDK 143/143 专测（含 1528 最小例、1364 交替调用、编辑恢复、变体与组合回归）、三代固定点及 114/114 固定组全通过。
 
-## D-1529-01 · 借用样本的检查、执行与跨挂起诊断不一致（OPEN，2026-12-29，Spark 预研）
+## D-1529-01 · 借用样本的检查、执行与跨挂起诊断不一致（OPEN，2026-12-29，Spark 预研；同步部分已于 2026-12-31 由 PLAN-1535 解决）
 
 - [1529 §9](1529-m9-spark-borrow-boundaries.md) 记录了 1510 SDK 的真实分支。1086 合法再借用在检查时报 `hir.mutability`，运行得 42。1370 先消费再等待的样本进入 AAV 即报 `abc.decode.opcode`，捕获反例报 `source.closure-capture-unsupported`，未证明目标阶段已正确处理借用。
 - 2026-12-30 · E 源重组包复现。五份 ABC 与旧观测一致，18 次 CLI 未发现回落。路径长度影响内存计数，相同长度时已重核，不能据汇总零存活推断逐资源释放。
-- **跟进与关闭**　M9 借用与后端负责人按原始合同复验合法运行、两次独占的位置、跨挂起反例、拒绝无执行与清理。涉及帧生命周期的事实交 M11 接续。模型级拒绝回滚已单独修复，不替代产品验收。
+- 2026-12-31 · **同步借用与移动部分已关闭**：[PLAN-1535](archive/1535-m9-borrow-move-consistency.md)（[报告](../reports/plan-1535.md) · [第十轮独审](../reviews/plan-1535.md#round10)，合入 `master@4a92bb82f2`）统一 `check`/`run`/`build` 按绑定与代次的同步借用、移动、隐式接收者、闭包与变体检查（1086 合法 42、冲突原位 `verify.mut-conflict`、1338 四项合同、双 SDK 10 组、B4 全量、三代固定点与 281/281 固定组全通过）；纯 Auto AAV 对 460 的执行已由 [PLAN-1537](archive/1537-m9-aav-borrowed-task-execution.md) 合入。
+- **剩余跟进与关闭**　跨挂起借用检查（460 产出受检 ABC、470 原位拒绝 `verify.closure-borrow-escape`）由 PLAN-1536 交付，同候选 460/470 端到端联合验收由 PLAN-1539 关闭；涉及帧生命周期的事实交 M11 接续。
 
 ## D-1535-01 · 1089 生成器前缀在 AAV 中止，SDK 原生桥拒绝（OPEN，2026-12-30）
 
-- [yield-close.case.ad 的 borrow-mut-prefix](../../crates/auto-lang/test/cases/language/14_generators/yield-close.case.ad#L950) 在 [1535](1535-m9-borrow-move-consistency.md) 发现。Spark 签收 SDK 1510 与 1535 的 it08 独立编译均为 4217 B，ABC SHA-256 `813b5d1f29407e8b14b6b78a0e05e35e27de38e50188245c07ff89aa89a62eca`。同一 ABC 用语料执行器 `abc-av-run` 得 42。两个 SDK 由同一候选 CLI 执行，AAV 都在第 86 步 `av.trap.unsupported`，零存活，静态构建都在桥准入报 `bridge.capability`，未进入链接。此处单列 AAV 与原生差异，不计为产品通过。
+- [yield-close.case.ad 的 borrow-mut-prefix](../../crates/auto-lang/test/cases/language/14_generators/yield-close.case.ad#L950) 在 [1535](archive/1535-m9-borrow-move-consistency.md) 发现。Spark 签收 SDK 1510 与 1535 的 it08 独立编译均为 4217 B，ABC SHA-256 `813b5d1f29407e8b14b6b78a0e05e35e27de38e50188245c07ff89aa89a62eca`。同一 ABC 用语料执行器 `abc-av-run` 得 42。两个 SDK 由同一候选 CLI 执行，AAV 都在第 86 步 `av.trap.unsupported`，零存活，静态构建都在桥准入报 `bridge.capability`，未进入链接。此处单列 AAV 与原生差异，不计为产品通过。
 - 由 AAV、AAC 原生桥与 CLI 负责人分别核执行指令、声明表和类型闭包推导。关闭需同源 ABC 在 AAV、受检原生、语料执行器三端均得 42，零资源泄漏，保留实际能力不匹配、跨 yield 和借用逃逸拒绝。1535 的同步检查及生成器交接修复不改变本项验收条件。
 
 ## D-1535-02 · 借用嵌套资源记录时只读标量的原生投影（OPEN，2026-12-30）
 
-- [1535](1535-m9-borrow-move-consistency.md) 扩查时在 Spark 用 1510 签收 SDK 与 it10 从新缓存分别 check、run、build --verify-run。下列四行原文加空行，check 均 clean，均生成 725 B ABC，SHA-256 `39fb8ac4474f9b889219d5d6ccf43d7c11fd77943844bfe50279f7036b5c9d2d`。AAV 均得 42，零存活。原生桥均在 `77..82` 报 `mir.ownership-required`，将读取路径的中间字段当作按值提取资源。未签原生通过。
+- [1535](archive/1535-m9-borrow-move-consistency.md) 扩查时在 Spark 用 1510 签收 SDK 与 it10 从新缓存分别 check、run、build --verify-run。下列四行原文加空行，check 均 clean，均生成 725 B ABC，SHA-256 `39fb8ac4474f9b889219d5d6ccf43d7c11fd77943844bfe50279f7036b5c9d2d`。AAV 均得 42，零存活。原生桥均在 `77..82` 报 `mir.ownership-required`，将读取路径的中间字段当作按值提取资源。未签原生通过。
 
 ```auto
 type A { n int; s Str }
@@ -8674,13 +8675,13 @@ fn main() int { let a = A { n: 21, s: "text".clone() }; let x = wrap(Boxed(a.mov
 
 ## D-1535-03 · SSE 解析器两例的产品检查、解释与原生执行缺口（OPEN，2026-12-31）
 
-- [1535](1535-m9-borrow-move-consistency.md) 复核 [嵌套 mut 方法](../../crates/auto-lang/test/cases/language/12_ownership/borrows-moves.case.ad#L3139) 和 [直接 drain](../../crates/auto-lang/test/cases/language/12_ownership/borrows-moves.case.ad#L3255)。同一候选 CLI、不同缓存，分别指定 1510 签收 SDK 和本案 v10 Gen2 SDK。check 均报 `source.array-lit-empty`，位置为 283..285、160..162。run 均生成 ABC，AAV 均 `av.trap.unsupported`，build 均在原生桥准入报 `bridge.capability`。两次三入口探测整命令 2.357/2.436 秒，脚本退出 0 仅表示取到上述收据。新旧产物因写回实现而变化，两个版本的失败现象相同。
+- [1535](archive/1535-m9-borrow-move-consistency.md) 复核 [嵌套 mut 方法](../../crates/auto-lang/test/cases/language/12_ownership/borrows-moves.case.ad#L3139) 和 [直接 drain](../../crates/auto-lang/test/cases/language/12_ownership/borrows-moves.case.ad#L3255)。同一候选 CLI、不同缓存，分别指定 1510 签收 SDK 和本案 v10 Gen2 SDK。check 均报 `source.array-lit-empty`，位置为 283..285、160..162。run 均生成 ABC，AAV 均 `av.trap.unsupported`，build 均在原生桥准入报 `bridge.capability`。两次三入口探测整命令 2.357/2.436 秒，脚本退出 0 仅表示取到上述收据。新旧产物因写回实现而变化，两个版本的失败现象相同。
 - 1510 两份 ABC 依次为 7077/6541 B（SHA-256 `1edc6493b47517fb6ba5bf08698d1163841cbb82e868325c10c6334727e1c94d`、`854557c59e8533f04f68430a4a09feb8be7c99b0a289675f9a6a9a78a92a38ba`），Gen2 为 7830/7106 B（`92fa447688e0d86515772477ee478bc84fef50d4254c4ce9e551cb715ae70f27`、`2d4e334ea98074fb92d539612043f577273de085e60d9be9e551147e47981c6b`）。
 - 由 AAC 检查、AAV、CLI 和原生桥负责人核空数组推断、受支持指令及闭包能力推导。关闭需两程序原文 check clean、两端按原语料输出一条事件及对应成功行、无泄漏，保留借用逃逸拒绝及原语料执行器对照。v8 的错误所有权拒绝由 1535 本案修复，不列入本项既有差异。
 
 ## D-1533-01 · 普通局部记录放入另一记录后重读原槽时两端行为不同（OPEN，2026-12-31）
 
-[1533](1533-m9-generic-parameter-ownership.md) 的变体对照中，取下所有模板、函数形参和变体仍可单独复现。1510 原包与本案 it17 产生同一 ABC，SHA-256 `8137a3573bfd528ffef4eecd32c35916f7173192e53a289e7c21509b51489fbd`。AAV 第 6 步 TRAP，原生 42。改为读两次 `p.a.n` 或显式构造 `P(A(v.n))` 时两端均为 42。
+[1533](archive/1533-m9-generic-parameter-ownership.md) 的变体对照中，取下所有模板、函数形参和变体仍可单独复现。1510 原包与本案 it17 产生同一 ABC，SHA-256 `8137a3573bfd528ffef4eecd32c35916f7173192e53a289e7c21509b51489fbd`。AAV 第 6 步 TRAP，原生 42。改为读两次 `p.a.n` 或显式构造 `P(A(v.n))` 时两端均为 42。
 
 ```auto
 type A { n int }
@@ -8692,7 +8693,7 @@ fn main() int { let v = A { n: 21 }; let p = P(v); return v.n + p.a.n }
 
 ## D-1535-04 · 异常保护下的可变调用写回在两个 SDK 后端未执行（OPEN，2026-12-31）
 
-[1535](1535-m9-borrow-move-consistency.md) 二审补测。不同于 1338 原清理例，这里需同时支持带返回值的写回与异常清理。[具体源码](../../tests/m9/product/1535/regression.py) 的 `try-left`、`try-right` 仅交换读与写两个实参。1510 原包检查 `hir.mutability`，运行和构建 `hir.unsupported`。二审候选虽通过检查，AAV 均于第 29 步 TRAP，原生均拒绝 `bridge.capability`。it21 调试版同一 ABC 的 Rust AV 已从 42/42 改正为 40/42，AAV 分别第 31、29 步 TRAP，原生桥仍拒绝。不得用 Rust AV 的值为 SDK 签收。
+[1535](archive/1535-m9-borrow-move-consistency.md) 二审补测。不同于 1338 原清理例，这里需同时支持带返回值的写回与异常清理。[具体源码](../../tests/m9/product/1535/regression.py) 的 `try-left`、`try-right` 仅交换读与写两个实参。1510 原包检查 `hir.mutability`，运行和构建 `hir.unsupported`。二审候选虽通过检查，AAV 均于第 29 步 TRAP，原生均拒绝 `bridge.capability`。it21 调试版同一 ABC 的 Rust AV 已从 42/42 改正为 40/42，AAV 分别第 31、29 步 TRAP，原生桥仍拒绝。不得用 Rust AV 的值为 SDK 签收。
 
 由 AAV 与 SDK 桥负责人复验两种顺序、异常退出、移回与清理。关闭需同源两端 40/42、拒绝无产物，检查异常路径没有重放或重复释放。
 
@@ -8705,24 +8706,14 @@ fn sum(a int,b int) int { return a + b }
 fn main() int { var c = C(0); let x = Some(5); let y = x ?? tick(c.mut); return y + c.n }
 ```
 
-1510 原包与 [1535](1535-m9-borrow-move-consistency.md) 二审版的资源查询都报 `type.unresolved 157..173`。it21 的 check clean，AAV 与原生从 7 修正为 5，资源查询仍拒绝。由 AAC 原文类型与查询负责人核 `Some` 推断和回传。在当前及嵌套形式分别核左右分支、检查成功的原始绑定与代次、改写后失败不签发成功事实后关闭。
+1510 原包与 [1535](archive/1535-m9-borrow-move-consistency.md) 二审版的资源查询都报 `type.unresolved 157..173`。it21 的 check clean，AAV 与原生从 7 修正为 5，资源查询仍拒绝。由 AAC 原文类型与查询负责人核 `Some` 推断和回传。在当前及嵌套形式分别核左右分支、检查成功的原始绑定与代次、改写后失败不签发成功事实后关闭。
 
-## D-1535-06 · 隐式接收者与投影的借用来源丢失（OPEN，2026-12-31，阻断 1535）
+## D-1535-06 · 隐式接收者与投影的借用来源丢失（RESOLVED，2026-12-31，PLAN-1535）
 
-[1535](1535-m9-borrow-move-consistency.md) 第四轮复审的联合候选 `19380ac9c3`。对 `tests/m9/product/1535/receivers.py` 的 nested-alias、field-alias，仅把基底改为 `(p).sum(p.tick())`、`sum((c).s, tick(c.mut))`，原应冲突的同一绑定变成只记录独占，生成 ABC，两端均返回 42。对整项加括号的 `(c.s)` 仍会拒绝。无括号的 `p.item.sum(tick(p.mut))` 同样漏掉外层共享。另把返回 `str` 的借入函数 `proxy` 用于 `sum(proxy(c.s), tick(c.mut))`，AAV 返回 41，原生桥拒绝 `mir.mut-conflict`。返回拥有副本 `Str` 的同源对照两端均为 41。套两次借入调用或先存入局部也能复现。静态文本返回和已完成的 `.len()` 读取在原生桥仍会报冲突，须另核借用结束位置。
+- 原记：[1535](archive/1535-m9-borrow-move-consistency.md) 第四轮复审的联合候选 `19380ac9c3` 发现括号基底 `(p).sum(p.tick())`、字段链接收者 `p.item.sum(tick(p.mut))` 与借入 `str` 返回视图冲突漏检。
+- **关闭记录（2026-12-31）**　由 [PLAN-1535](archive/1535-m9-borrow-move-consistency.md)（[报告](../reports/plan-1535.md) · [第十轮独审](../reviews/plan-1535.md#round10)，合入 `master@4a92bb82f2`）解决：已补全括号基底与字段链接收者借用来源、词法块级 `str` 视图生存期、同调用兄弟视图/双移、隐式移动与闭包/变体所有权检查，并固化于 `tests/m9/product/1535/{combined,implicit_moves}.py`；第十轮双 SDK 复验与 97 项对抗探针全通过。
 
-由 AAC 资源检查负责人在本案处理。关闭须按类型与声明追踪仍存续的视图来源，原位拒绝同根冲突，保留不同根、标量读、普通记录按值返回与显式克隆，并核对原文资源事实、两端执行及拒绝后恢复。
+## D-1533-02 · 泛型展开后的同步借用检查与多参数写回不一致（RESOLVED，2026-12-31，PLAN-1533 / PLAN-1535）
 
-## D-1533-02 · 泛型展开后的同步借用检查与多参数写回不一致（OPEN，2026-12-31，阻断 1533、1535）
-
-[1533](1533-m9-generic-parameter-ownership.md) 与 [1535](1535-m9-borrow-move-consistency.md) 第四轮复审在调试、Gen2 包分别复现。下例 AAV 返回 21，原生桥报 `mn.backend.lowering`，两路同一份 681 B ABC，SHA-256 `43f295d9d3dd326d8677aae0a182661fb5ac692b66d97db5881ae21c860ba37d`。将展开结果逐字作为新工程输入时两端均为 42。
-
-```auto
-type P { n int }
-fn bump<T>(mut a T,b T) { a.n = a.n + b.n }
-fn main() int { var p=P(21); let q=P(21); bump<P>(p.mut,q); return p.n }
-```
-
-另给 1535 的 alias-plain、alias-named、nested-alias、field-alias 末尾增加未调用的 `fn proxy<T>(x T) T { return x }`，四项都从准确拒绝变为放行，两端均返回 42。换成普通函数时恢复原拒绝。真实实例体内 `p.bump(p)` 也误放行。
-
-由 AAC 实例展开与资源检查负责人共同处理。关闭须核展开后、接收者改写前的绑定和整组写回，验证真实实例、无关模板及展开后原文三种输入，覆盖换槽、具名顺序、合法不同根与同根拒绝。以原文诊断、不发布失败产物和两端结果为准。
+- 原记：[1533](archive/1533-m9-generic-parameter-ownership.md) 与 [1535](archive/1535-m9-borrow-move-consistency.md) 第四轮复审发现模板展开后缺失 `mut` 写回与实例内同根借用冲突检查。
+- **关闭记录（2026-12-31）**　由 [PLAN-1533](archive/1533-m9-generic-parameter-ownership.md) 与 [PLAN-1535](archive/1535-m9-borrow-move-consistency.md)（合入 `master@4a92bb82f2`，第十轮双案独立复审均 `pass`）联合解决：`semantic_driver.at` 在实例展开重解析后强制运行受检资源与写回阶段，并覆盖无关模板共存、真实实例调用、展开后原文、`take-atom` 与改写后参数写入守卫，固化于 `tests/m9/product/1533/replay.py --combined`（44 项）与 `tests/m9/product/1535/combined.py`。

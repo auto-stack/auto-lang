@@ -73,3 +73,9 @@ unchecked 对象。机器 ABI/layout 映射（Cranelift/COFF/PE）属 Rust 后�
   （`foreign_call_instruction = 0x36` on `AVOD`）、`core_hir.at`（`checked_core_atom_with_foreign`）、
   `lower_base.at`、`verify_base.at` 与 `base_abc.at`（`encode_base_abc_with_foreign`）实现受检
   C/Rust 外部调用降低，保持零新增线格式 tag。
+
+## 6. PLAN-1535 更新（MIR 独立槽位校验、原操作定位与隐式移动跟踪，SD-02，2026-12-31）
+
+- **原操作定位与合流初始化**：`aac/mir/verify_base.at` 的 `verify_initialization` 与 `verify_base_with_blame` 在 CFG 控制流合流点仅当所有可达前驱均已初始化且未移动时才允许读取；槽位重置建立新代（仅在赋值右侧求值完成后生效），异常控制流（`try/catch/finally`）保留原槽位借用结束与清理义务，拒绝诊断通过模块局部编辑逆映射回源码原操作位置。
+- **隐式移动、闭包捕获与变体载荷双移防护**：`verify_initialization` 经 `apply_instruction_moves` 统一跟踪显式 `OP_MOVE` 及 `CALL`、`CALL_CLOSURE`、`CREATE_CLOSURE`（拥有捕获）、`RECORD_NEW`、`VARIANT_PACK`、`FIELD_SET`、`LIST_PUSH`、`LIST_SET`、`LIST_INSERT` 触发的隐式所有权转移（`lane_is_owned` 覆盖 `Str`、资源记录、闭包、列表与全部变体类型），并以 `payload_moved` 位图拒绝拥有载荷 `variant_project_instruction()` 的二次移出（对齐 `av-core/src/ownership.rs`）。
+- **改写后参数写入守卫与独立信任边界**：`verify_base.at::check_instruction` 拒绝改写后仍残留的向 `parameter_slot()` 执行 `FIELD_SET` 的指令（阻断未改写 `mut` 形参静默丢写回）。Auto 侧受检验证与消费端 Rust `ace_av_core::verify_abc` 均保持独立准入，不改动 ABC 线格式或默认 RACE 轨道。

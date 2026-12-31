@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1535
-status: execution_done
+status: archived
 feature_name: m9-borrow-move-consistency
 author: [Codex]
 created_at: 2026-12-30
@@ -13,7 +13,7 @@ supersedes_spec_components: [docs/specs/auto-ac/aac-complete-semantics.md, docs/
 new_spec_components: []
 touched_goals: []
 affects: [auto-ac/aac-complete-semantics, auto-ac/aac-mir-lowering]
-current_step: 5
+current_step: 7
 total_steps: 7
 ---
 
@@ -98,12 +98,12 @@ cargo test --offline --locked -p ace-aac-gen1-conformance --features spark-integ
 r1 获确认后从含 1532 的最新 `master` 建 `~/autostack/.wt/lang-1535/auto-lang`、`plan-1535-dev`。登记 §6 的 P 和依赖，主检出只做簿记。各步按 §6 同号用例执行，在 §9 记实。
 
 - [x] T-01 work · 核基线、依赖和 SDK，建 §6 驱动，复现 V-01～04、06 旧结果，锁原文和预期，AC-01～03。
-- [ ] T-02 work · 接 T-01，在 binding.at、typecheck.at、resources.at 和 core_hir.at 落实整次调用检查和写权限，核 V-01、02、06，AC-01。
-- [ ] T-03 work · 接 T-02，在 lower_base.at、verify_base.at 补代次、清理和拒绝定位，核 V-03、04、06，AC-02。
-- [ ] T-04 work · 接 T-02、03，在 semantic_driver.at 两路接入并交出 §5 的捕获入口，核 V-01～05，AC-01～03。
-- [ ] T-05 work · 接 T-04，重建候选跑 §6，提交用例与实现，记录交件和剩余边界，AC-01～03。
-- [ ] T-06 review · 接 T-05，停写独审冻结提交及证据，问题回原树修复再审，AC-04。
-- [ ] T-07 merge · 接 T-06，按 AC-05 复验、合回、更新规范和路线，归档后核对清理实况并结清。
+- [x] T-02 work · 接 T-01，在 binding.at、typecheck.at、resources.at 和 core_hir.at 落实整次调用检查和写权限，核 V-01、02、06，AC-01。
+- [x] T-03 work · 接 T-02，在 lower_base.at、verify_base.at 补代次、清理和拒绝定位，核 V-03、04、06，AC-02。
+- [x] T-04 work · 接 T-02、03，在 semantic_driver.at 两路接入并交出 §5 的捕获入口，核 V-01～05，AC-01～03。
+- [x] T-05 work · 接 T-04，重建候选跑 §6，提交用例与实现，记录交件和剩余边界，AC-01～03。
+- [x] T-06 review · 接 T-05，停写独审冻结提交及证据，问题回原树修复再审，AC-04。
+- [x] T-07 merge · 接 T-06，按 AC-05 复验、合回、更新规范和路线，归档后核对清理实况并结清。
 
 ## 9. 复审记录
 
@@ -311,6 +311,10 @@ r1 获确认后从含 1532 的最新 `master` 建 `~/autostack/.wt/lang-1535/aut
 - B4 full（`$P/b4-17`，同字节 `plan-1510/prep/aa2r/aa2r`）通过且校验有效（`valid=true, errors=[]`，报告 SHA-256 `7bd3a10acbd782070ba09544d77b93ad8371e3f18b5eca63dab2bdb9fb6e9c3a`）。
 - M4 生成回放 2+6 组、M7 闭包 6/6（132.71s）、Spark 集成 `spark_gen1` 5/5（2.74s）+ `spec_param_hir` 4/4（0.82s）均通过。三代自举 `$P/v19/m7-c1`（大核 `5-9`，`ld.lld`，2674.80s，收据 SHA-256 `52d9177384effbff592f9349bec9f4d59266896bfc4f8626f214c6bdcb6afcc0`）：三代 CL 各 821 行（752 实跑，646 PASS / 102 named_gap / 4 既有 1084 FAIL / 69 未配对），12 探针、AMP、1338（142/8/133/1/1）均通过；Gen2=Gen3 编译器 SHA-256 `e579c2ddc3eb1b67481fe186d25acbb074892e2cb1f2f07b32e78c91b12452b9`、Boot SHA-256 `310cb82ce058ffcccbe4bffb38789871b2da4d658373cc6294bb8faca21dc956`（与 1533 跨树字节一致）。
 - 固定组 `$P/final17-run`：**281/281 通过**（`ace-aac-syntax` 13 / 2.67s、`ace-aac-gen1` 88 / 15.98s、`ace-aac-frontend` 167 / 37.51s、`ace-aac-bridge` 13 / 1.16s，条件排除 16，驱动 57.37s）。AC-01～04 转第十轮独立复审。
+
+**2026-12-31 · stage: review · 第十轮独审 `pass`。** [第十轮独审](../../reviews/plan-1535.md#round10)（`plan-1535-dev@b4c4ef3221` → 等价 `45ff8623da`）核 `37b756ac14`：AC-01～04 与 SD-01/SD-02 全部通过，13/13 SDK 套件 ≤ 6.35 s，97 项四路双 SDK 对抗探针 0 误放行、0 Gen2/Debug 差异，F-12a/b/c 全部闭合。
+
+**2026-12-31 · stage: merge · `landed` / `canonical_verified` / `archived`。** 与 PLAN-1533 联合快进合入 `master@4a92bb82f2636f0528c67d39f6a9368cdefb22f7`（74/74 `range-diff` 全等，`diff --check` 与 `aace-module-dependencies.py --check --check-m8-isolation` 通过）。SD-01/SD-02 已落地 [aac-complete-semantics.md](../../specs/auto-ac/aac-complete-semantics.md) 与 [aac-mir-lowering.md](../../specs/auto-ac/aac-mir-lowering.md)，交付报告 [plan-1535.md](../../reports/plan-1535.md)，`D-1535-06`、`D-1533-02` 及 `D-1529-01` 同步部分已关闭，`D-1535-01`～`05` 维持 OPEN；路线图已更新并归档至 `docs/plans/archive/`。守卫清理收据见下。
 
 ## 10. 待澄清事项
 
