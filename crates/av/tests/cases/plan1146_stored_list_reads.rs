@@ -7,11 +7,9 @@
 //! 2. `.last_tags = arr` 把**局部列表**存进模型字段，随后
 //!    `json.stringify({ tags: arr })` 再读它——同样被 move。
 //!
-//! 第 1 条现在由解析器处理：从只读槽（状态快照、widget 输入参数）读出的列表在赋值
-//! 位置拷贝，与 `let` 绑定、调用实参同规则。第 2 条**不改解析器**——「局部列表存入
-//! 模型字段是一次转移」是受检面的既有规则（PLAN-107：重叠的两次转移必须报
-//! use-after-move）；VM 作者源由宿主 prep 改写成先拷贝再存（AutoUI
-//! `copy_reused_list_stores`），本文件只用例固定这条 AGE 层面的边界。
+//! 受检 AGE 为列表读写提供两种快照：赋值时从只读槽（状态、widget 输入参数）
+//! 读取列表，以及把局部列表直接发布到模型字段。两种情况下来源均可继续读取。
+//! 普通局部变量间赋值仍会转移所有权，下面的负控直接校验对应的 MIR。
 //!
 //! 判别入口是运行时宿主做的那一步：从根控件初始化函数降低可达闭包，再对 MIR 跑
 //! `verify_mir`（`WidgetProgram::prepare` 只在根控件带特定能力时才把子控件 handler
@@ -140,20 +138,26 @@ fn p1146_the_same_child_without_the_store_passes_mir_verification() {
     verify_reachable_mir(&compiled).expect("no store, no move");
 }
 
-/// 对照二（既有规则不变）：**局部**列表存进模型字段是一次转移，之后再读它仍然报
-/// use-after-move（PLAN-107 的重叠转移规则）。VM 作者源里的这种写法由宿主 prep
-/// 改写成先拷贝再存，不在这里放宽。
+/// 对照二：向模型字段发布快照后仍可读取局部列表，先转给另一个局部变量则不行。
 #[test]
-fn p1146_a_local_list_stored_into_a_model_field_is_still_transferred() {
+fn p1146_a_local_list_stored_into_a_model_field_is_snapshotted() {
     let child = CHILD.replace(
         "            .total = .total + arr.len() + .tags.len()",
         "            .kept = arr
             .total = .total + arr.len() + .tags.len()",
     );
     assert!(child.contains(".kept = arr"), "fixture did not change");
-    let compiled = compile(&child);
-    let error = verify_reachable_mir(&compiled)
-        .expect_err("a local list stored into a model field is transferred");
+    verify_reachable_mir(&compile(&child))
+        .expect("publishing a model snapshot leaves arr readable");
+
+    let moved = child.replace(
+        ".kept = arr",
+        "var other List<str> = []
+            other = arr
+            .kept = other",
+    );
+    let error = verify_reachable_mir(&compile(&moved))
+        .expect_err("assigning arr to another local still transfers ownership");
     assert!(error.contains("mir.use-after-move"), "{error}");
 }
 

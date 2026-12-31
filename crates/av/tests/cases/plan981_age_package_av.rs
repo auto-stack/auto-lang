@@ -1729,8 +1729,21 @@ fn p107_legacy_chart_memo_preserves_view_and_disjoint_list_transfers() {
         observe(&plot.replace("choice int = 1", "choice int = 0")).unwrap(),
         [WidgetViewItem::Text("2/0".into())],
     );
-    let overlap = plot.replace("if key == 1", "if key == 0");
-    let error = observe(&overlap).expect_err("overlapping transfers still require distinct ownership");
+    // Actually execute both branches. Each model write snapshots the list at
+    // that point, including when the source changes between publications.
+    let overlap = plot
+        .replace("choice int = 1", "choice int = 0")
+        .replace("if key == 1", "if key == 0");
+    assert_eq!(observe(&overlap).unwrap(), [WidgetViewItem::Text("2/2".into())]);
+    let mutated = overlap.replace(".left = points", ".left = points\n                    points.push(34)");
+    assert_eq!(observe(&mutated).unwrap(), [WidgetViewItem::Text("2/3".into())]);
+
+    // Routing the same values through two ordinary locals must still reject
+    // the second transfer. Keep the observable writes to both model fields.
+    let moved = overlap
+        .replace(".left = points", "var first List<int> = []\n                    first = points\n                    .left = first")
+        .replace(".right = points", "var second List<int> = []\n                    second = points\n                    .right = second");
+    let error = observe(&moved).expect_err("overlapping local transfers still require distinct ownership");
     assert!(error.contains("mir.use-after-move"), "{error}");
 
     let bad_hint = plot.replace("memo (deps:", "memo (unknown:");
