@@ -35,7 +35,8 @@ OLD_BASE_SHA = "70500bb85ed70acd8197182104f78ef597668428e059ace56886939c280bf8d1
 GEN_ABC_SHA = "7cccd57208567b198c47c04c9195c150eba4e04d5f93140b30b968dbe64f67c3"
 GEN_ELF_SHA = "0bd3829079036c2e12fdc97c0609279c2d5f19ddae3da8febca703d6eac61c0c"
 GEN_FRONTEND_SHA = "397afd77723f3188d9efebf2d65ce95989801dd9968d6d710d1cf07a0997aea1"
-BOOT_EXIT_WIDE = "MN-LANG-EXIT eeaf5c761b0e0761 42f0ca5d"
+BOOT_NONCE = 0xEEAF5C761B0E0761
+BOOT_EXIT_WIDE = f"MN-LANG-EXIT {BOOT_NONCE:016x} 42f0ca5d"
 
 CASES = [c for c in cycle.CASES[:-1]]
 CASE_NAMES = [c[0] for c in CASES]
@@ -347,6 +348,14 @@ def run_m_arm(directory, compiler_elf, pt):
     )
 
 
+def expected_rejection_location(main_src, util_src, expected):
+    exp_stage, exp_code, exp_mod, exp_tok = expected
+    data = (main_src, util_src)[exp_mod].encode()
+    start = data.index(exp_tok.encode())
+    span = f"{start}..{start + len(exp_tok.encode())}"
+    return exp_stage, exp_code, f"module={exp_mod} span={span}"
+
+
 def run_d_batch(root, sdk_dir, pt):
     root.mkdir()
     for lane in ("edit", "solo"):
@@ -385,13 +394,13 @@ def run_d_batch(root, sdk_dir, pt):
                 and rec_obj["race_invocations"] == rec_obj["project_rs_invocations"] == 0,
                 f"CLI identity failed on {name}")
         if isinstance(expected, tuple):
-            exp_stage, exp_code, exp_loc = expected
+            exp_stage, exp_code, exp_loc = expected_rejection_location(main_src, util_src, expected)
             diags = rec_obj.get("diagnostics") or []
             require(m["rc"] == 1 and rec_obj["ok"] is False and rec_obj["verdict"] == "diagnostics"
                     and rec_obj["aace_invocations"] == 1 and not elf.exists()
                     and bool(diags) and diags[0]["stage"] == exp_stage
                     and diags[0]["code"] == exp_code
-                    and diags[0]["location"] == f"module={exp_loc.split()[0]} span={exp_loc.split()[1]}",
+                    and diags[0]["location"] == exp_loc,
                     f"rejection failed on {name}: rc={m['rc']} diags={diags!r}")
             row = dict(case=name, rc=m["rc"], ok=False, elf_sha256=None, elf_bytes=0,
                        abc_sha256=None, value=None, metrics=m)
@@ -427,10 +436,11 @@ def run_boot_arm(directory, is_on, pt):
     elf_path = directory / "boot.elf"
     link_rec = rec.bridge_and_link_static_elf64(
         abc_bytes, pt["bridge"], pt["lld"], pt["index_runtime"], directory / "objects",
-        elf_path, "aac1054.gen-next")
+        elf_path, "aac1054.gen-next", lang_nonce=BOOT_NONCE)
     require(link_rec["static_elf_aarch64"], "boot not static aarch64")
     p = subprocess.run([str(elf_path)], cwd=directory, capture_output=True, text=True, env={}, timeout=5)
-    require(p.returncode == 93 and BOOT_EXIT_WIDE in p.stdout + p.stderr, "boot wide exit failed")
+    require(p.returncode == 93 and BOOT_EXIT_WIDE in p.stderr,
+            f"boot wide exit failed rc={p.returncode} stderr={p.stderr!r}")
     rec.b4_verify.assert_zero_mn_coll_leaks(p.stderr, "boot")
     t1 = time.monotonic_ns()
     elf_path.unlink()
@@ -467,7 +477,7 @@ def run_b_arm(directory, is_on, pt, frozen):
     rec.compile_auto_project(elf_path, smoke, ["main"], smoke / "s.abc", smoke / "rep.txt", 200000000)
     av_p = subprocess.run([str(pt["av"]), str(smoke / "s.abc"), "app.main"],
                           cwd=smoke, capture_output=True, text=True, check=True, timeout=2)
-    require("42" in av_p.stdout, "compiler smoke failed")
+    require(json.loads(av_p.stdout)["value"] == "42", f"compiler smoke failed: {av_p.stdout!r}")
     t_sdk0 = time.monotonic_ns()
     sdk_dir = directory / "sdk"
     sdk_res = sdk_pkg.build_sdk(sdk_dir, elf_path, pt["bridge"], pt["aav"], pt["aa2r"],

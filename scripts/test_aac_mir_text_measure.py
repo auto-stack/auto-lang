@@ -34,6 +34,12 @@ class MeasureTests(unittest.TestCase):
         self.assertEqual(m.order(2), "BA")
         self.assertEqual(len(m.CASE_NAMES), 10)
         self.assertNotIn("text", m.CASE_NAMES)
+        rejected = [c for c in m.CASES if isinstance(c[3], tuple)]
+        self.assertEqual(len(rejected), 2)
+        for _name, main_src, util_src, expected in rejected:
+            stage, code, loc = m.expected_rejection_location(main_src, util_src, expected)
+            self.assertTrue(stage and code and loc.startswith("module="))
+        self.assertEqual(m.BOOT_EXIT_WIDE, "MN-LANG-EXIT eeaf5c761b0e0761 42f0ca5d")
 
     def test_validate_pair_rejects_cross_mode_and_tamper(self):
         ev = dict(
