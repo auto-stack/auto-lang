@@ -408,6 +408,10 @@ SDK 成功行 AAC 的相同口径上界 1035675 µs。arity 与 missing 止于 A
 
 `stage: work` · r2 · T-04 / AC-03 · 正式计量 skipped。03:16:45 +08:00 在未修改的原树 `f993ad1461` 执行 `taskset -c 15-18 python3 -B "$P/t04/check_long_window.py"`。首样本发现 auto-ui-tool（PID 3823001），0.024624271 s 退出 75，未打断该进程。预检文件 `P/t04/m9-review4-availability-20261231-031645.json` SHA-256 `9f860b4177e13d396d18a4f107d2e12eaa4e50139e4cd61a942e1a9d48c3727d`。continuation.json 仍为 `33808721653c28e7ab28d111f390c47abae597a766adc6e4a75989fa49edf7e1`，未启动正式配对、未新增排除，续跑点 Boot01-004。
 
+### 2026-12-31 · /goal 续跑预检与持续阻塞确认
+
+`stage: work` · r2 · T-04 / V-04 / AC-03 · `outcome: blocked`。08:06:17 +08:00 核实原专树 `plan-1520-dev@f993ad1461` 干净、同组依赖与 `aa01/freeze.json` 身份差异为零，`continuation.json` SHA-256 仍为 `33808721653c28e7ab28d111f390c47abae597a766adc6e4a75989fa49edf7e1`。在专树按原锁执行 `taskset -c 15-18 python3 -B "$P/t04/check_long_window.py"`，0.010750710 s 退出 75，首样本见外部并发作业 `qemu-system-aar`（PID 838564）、`cargo`（PID 842163）、`rustc`（PID 845707），预检文件 `P/t04/goal-availability-20261231-080617.json` SHA-256 `70c0df196ef5bb9c91eab176661f391a1ab7d91c45b07202443dbc9dd591e11f`。同期只读观测确认三类外部占用并存：（1）`ToDesk_Session`（PID 757213）持续约 4.52～4.78 核；（2）其他构建/测试作业活跃；（3）另一账户 `soutek` 的 `systemd --user`（PID 2057）下 `ragflow_server.py` 与 `task_executor.py` 仍在约 2 分钟周期内反复重启（08:03:01/03 → 08:05:18/28 更换 PID 839381/840709，启动期冲核超过单进程 0.8 核门槛，与 12-30 01:35 以来连续观测一致）。按既有冻结门槛，9 分钟 Boot 对与 12 分钟 B 对在持续约 2 分钟冲核环境下无法通过，且不得终止无关进程或擅自放宽冻结门槛。未启动正式配对、未新增排除，续跑点保持 `Boot01-004`（D 10/10、Boot 0/1、B 0/6）。另经只读 `git merge-tree` 确认 `plan-1520-dev` 与当前 `master` 仅在 `tests/aac-gen1/src/bin/gen-next.rs` 存在合入冲突（1526 已合入主线），待 T-04 完成后在 T-06 按规范变基并复验；为保全已冻结 `aa01` 身份，暂不动专树。
+
 ## 10. 待澄清事项
 
 **V-02 后代制备条件已确认。** 若独立制备仍失败，保留准确失败点，继续不依赖该结果的工作，不自动扩大上限。
