@@ -175,6 +175,21 @@ def controls(src):
     yield ("r2-f06-method-scalar",
            b'type Maker {\n    x int\n    fn count() int { return 6 }\n}\nfn main() int {\n    let m = Maker { x: 1 }\n    let n = m.count()\n    let f = ~{ sleep(25); n + 36 }\n    return f.wait\n}\n',
            (SLEEP, VALUE, WAIT), None)
+    # Round-3 review regressions (F-07 multi-hop var/let alias joins + overwrite control):
+    for name, src_code in [
+        ("r3-f07-a5-let-alias",
+         b'fn main() int {\n    let s Str = "abcdef"\n    let pure = () => { return 9 }\n    let size = () => { return s.len() }\n    var g = pure\n    let cond = true\n    if (cond) { g = size } else { g = pure }\n    let h = g\n    let f = ~{ sleep(25); h() }\n    return f.wait\n}\n'),
+        ("r3-f07-a6-init-let",
+         b'fn main() int {\n    let s Str = "abcdef"\n    let pure = () => { return 9 }\n    let size = () => { return s.len() }\n    var g = size\n    let cond = false\n    if (cond) { g = pure }\n    let h = g\n    let f = ~{ sleep(25); h() }\n    return f.wait\n}\n'),
+        ("r3-f07-a8-var-assign",
+         b'fn main() int {\n    let s Str = "abcdef"\n    let pure = () => { return 9 }\n    let size = () => { return s.len() }\n    var g = pure\n    let cond = true\n    if (cond) { g = size } else { g = pure }\n    var h = pure\n    h = g\n    let f = ~{ sleep(25); h() }\n    return f.wait\n}\n'),
+        ("r3-f07-2hop-var-let",
+         b'fn main() int {\n    let s Str = "abcdef"\n    let pure = () => { return 9 }\n    let size = () => { return s.len() }\n    var g = pure\n    let c1 = true\n    let c2 = true\n    if (c1) { g = size } else { g = pure }\n    var h = pure\n    if (c2) { h = g }\n    let k = h\n    let f = ~{ sleep(25); k() }\n    return f.wait\n}\n'),
+    ]:
+        yield name, src_code, (READ, SLEEP, BORROW, WAIT), None
+    yield ("r3-f07-a4-overwrite-let",
+           b'fn main() int {\n    let s Str = "abcdef"\n    let pure = () => { return 9 }\n    let size = () => { return s.len() }\n    var g = size\n    g = pure\n    let h = g\n    let f = ~{ sleep(25); h() }\n    return f.wait\n}\n',
+           (READ, SLEEP, VALUE, WAIT), None)
 
 
 def main():

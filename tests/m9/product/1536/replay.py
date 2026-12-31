@@ -641,6 +641,34 @@ def round1_regression_specs():
         ("r2-f06-int-add",
          b'fn main() int {\n    let a = 3\n    let b = 3\n    let n = a + b\n    let f = ~{ sleep(25); n + 36 }\n    return f.wait\n}\n',
          "run", "i32:42"),
+        # Round-3 review regressions (F-07 multi-hop var/let joins, F-08 alias+template deferral):
+        ("r3-f07-a5-let-alias",
+         b'fn main() int {\n    let s Str = "abcdef"\n    let pure = () => { return 9 }\n    let size = () => { return s.len() }\n    var g = pure\n    let cond = true\n    if (cond) { g = size } else { g = pure }\n    let h = g\n    let f = ~{ sleep(25); h() }\n    return f.wait\n}\n',
+         "reject", b"h()"),
+        ("r3-f07-a6-init-let",
+         b'fn main() int {\n    let s Str = "abcdef"\n    let pure = () => { return 9 }\n    let size = () => { return s.len() }\n    var g = size\n    let cond = false\n    if (cond) { g = pure }\n    let h = g\n    let f = ~{ sleep(25); h() }\n    return f.wait\n}\n',
+         "reject", b"h()"),
+        ("r3-f07-a8-var-assign",
+         b'fn main() int {\n    let s Str = "abcdef"\n    let pure = () => { return 9 }\n    let size = () => { return s.len() }\n    var g = pure\n    let cond = true\n    if (cond) { g = size } else { g = pure }\n    var h = pure\n    h = g\n    let f = ~{ sleep(25); h() }\n    return f.wait\n}\n',
+         "reject", b"h()"),
+        ("r3-f07-2hop-var-let",
+         b'fn main() int {\n    let s Str = "abcdef"\n    let pure = () => { return 9 }\n    let size = () => { return s.len() }\n    var g = pure\n    let c1 = true\n    let c2 = true\n    if (c1) { g = size } else { g = pure }\n    var h = pure\n    if (c2) { h = g }\n    let k = h\n    let f = ~{ sleep(25); k() }\n    return f.wait\n}\n',
+         "reject", b"k()"),
+        ("r3-f07-a4-overwrite-let",
+         b'fn main() int {\n    let s Str = "abcdef"\n    let pure = () => { return 9 }\n    let size = () => { return s.len() }\n    var g = size\n    g = pure\n    let h = g\n    let f = ~{ sleep(25); h() }\n    return f.wait\n}\n',
+         "no-verify-error", ("CAPTURE", "SUSPENSION-STATUS resolved")),
+        ("r3-f08-b8-alias-generic",
+         b'fn id<T>(x T) T { return x }\nfn main() int {\n    let s Str = "abcdef"\n    let size = () => { return s.len() }\n    let g = size\n    let f = ~{ sleep(25); g() }\n    return f.wait\n}\n',
+         "reject-generic", b"g()"),
+        ("r3-f08-b8b-alias-bound-err",
+         b'spec Meter {\n    fn measure() int\n}\ntype Plain {\n    x int\n}\nfn get_m<T has Meter>(v T) int { return v.measure() }\nfn main() int {\n    let p = Plain { x: 1 }\n    let m = get_m(p)\n    let s Str = "abcdef"\n    let size = () => { return s.len() }\n    let g = size\n    let f = ~{ sleep(25); g() + m }\n    return f.wait\n}\n',
+         "bound-err", b"get_m(p)"),
+        ("r3-f08-b10-if-else-generic",
+         b'fn id<T>(x T) T { return x }\nfn main() int {\n    let s Str = "abcdef"\n    let pure = () => { return 9 }\n    let size = () => { return s.len() }\n    var g = pure\n    let cond = true\n    if (cond) { g = size } else { g = pure }\n    let f = ~{ sleep(25); g() }\n    return f.wait\n}\n',
+         "reject-generic", b"g()"),
+        ("r3-f08-b7-1363-generic",
+         b'fn id<T>(x T) T { return x }\nfn apply(f fn()int) int { return f() }\nfn main() int {\n    let s Str = "abcdef"\n    let size = () => { return s.len() }\n    return apply(size)\n}\n',
+         "reject-1363", b"size"),
     ]
 
 
@@ -728,6 +756,14 @@ def run_round1_case(args, name, src, kind, expected, manifest):
             diag = rec["diagnostics"][0]
             require(diag["stage"] == "resolve" and diag["code"] == "source.instances-bound"
                     and diag["location"] == want_cli_loc, (name, cmd, want_cli_loc, diag))
+    elif kind == "reject-1363":
+        for cmd in ("run", "build"):
+            rc, _pid, rec, _rep, stderr, _abcs, arts = run_cli(
+                args.cli, args.sdk, case_dir / cmd, proj, cmd, manifest)
+            require(rc == 1 and rec["ok"] is False and not arts and not stderr, (name, cmd, rec, arts))
+            diag = rec["diagnostics"][0]
+            require(diag["stage"] == "resolve" and diag["code"] == "source.closure-capture-unsupported",
+                    (name, cmd, diag))
     else:
         lo = src.rindex(expected)
         hi = lo + len(expected)
