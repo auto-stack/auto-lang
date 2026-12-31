@@ -180,6 +180,133 @@ def implicit_move_cases():
     yield 'f10c-ctrl-take-str-clean', take_str_ok, 2, [
         ('take(s)', [(0, 's', 's', 'shared')])], False
 
+    # F-11a: Variant (Enum / Option / Result) implicit moves across aggregate/field/list/variant/branch.
+    for key, text in [
+        ('f11a-enum-pos-ctor',
+         'enum E { A int; B }\ntype Box { e E }\nfn main() int { let e = E.A(21); let b = Box(e); is e { E.A(x) -> return x; E.B -> return 0 } }\n'),
+        ('f11a-enum-braced-ctor',
+         'enum E { A int; B }\ntype Box { e E }\nfn main() int { let e = E.A(21); let b = Box { e: e }; is e { E.A(x) -> return x; E.B -> return 0 } }\n'),
+        ('f11a-opt-int-ctor',
+         'type Box { o ?int }\nfn main() int { let o ?int = Some(21); let b = Box(o); is o { Some(x) -> return x; None -> return 0 } }\n'),
+        ('f11a-enum-field-set',
+         'enum E { A int; B }\ntype Box { e E }\nfn main() int { let e = E.A(21); var b = Box(E.B); b.e = e; is e { E.A(x) -> return x; E.B -> return 0 } }\n'),
+        ('f11a-enum-list-push',
+         'enum E { A int; B }\nfn main() int { let e = E.A(21); var xs = List<E>.new(); xs.push(e); is e { E.A(x) -> return x; E.B -> return 0 } }\n'),
+        ('f11a-enum-array-lit',
+         'enum E { A int; B }\nfn main() int { let e = E.A(21); let xs = [e]; is e { E.A(x) -> return x; E.B -> return 0 } }\n'),
+        ('f11a-enum-variant-pack',
+         'enum E { A int; B }\nfn main() int { let e = E.A(21); let o = Some(e); is e { E.A(x) -> return x; E.B -> return 0 } }\n'),
+        ('f11a-enum-if-branch',
+         'enum E { A int; B }\ntype Box { e E }\nfn main() int { let e = E.A(21); if true { let b = Box(e) }; is e { E.A(x) -> return x; E.B -> return 0 } }\n'),
+    ]:
+        yield key, text, diag_any('mir.use-after-move'), [], False
+
+    yield 'f11a-ctrl-enum-reinit', (
+        'enum E { A int; B }\ntype Box { e E }\n'
+        'fn main() int { var e = E.A(1); let b = Box(e); e = E.A(42); is e { E.A(x) -> return x; E.B -> return 0 } }\n'
+    ), 42, [], False
+
+    # F-11b: Closure value moves, CallClosure owned args, live-view conflicts, and move-captures.
+    for key, text, code in [
+        ('f11b-apply-closure-then-call',
+         'fn apply(f fn(int) int, x int) int { return f(x) }\nfn main() int { let f = fn(x int) int { return x + 1 }; let a = apply(f, 20); return a + f(20) }\n',
+         'mir.use-after-move'),
+        ('f11b-apply2-closure-same',
+         'fn apply2(f fn(int) int, g fn(int) int) int { return f(1) + g(2) }\nfn main() int { let f = fn(x int) int { return x + 1 }; return apply2(f, f) }\n',
+         'mir.use-after-move'),
+        ('f11b-closure-call-moves-opt-str',
+         'fn main() int { let f = fn(x ?Str) int { is x { Some(s) -> return s.len(); None -> return 0 } }; let o ?Str = Some("hi".clone()); let a = f(o); is o { Some(s) -> return a + s.len(); None -> return a } }\n',
+         'mir.use-after-move'),
+        ('f11b-closure-call-moves-enum',
+         'enum E { A int; B }\nfn main() int { let f = fn(x E) int { is x { E.A(n) -> return n; E.B -> return 0 } }; let e = E.A(21); let a = f(e); is e { E.A(n) -> return a + n; E.B -> return a } }\n',
+         'mir.use-after-move'),
+        ('f11b-closure-call-moves-list',
+         'fn main() int { let f = fn(xs List<int>) int { return xs.len() }; let xs = [1, 2]; let a = f(xs); return a + xs.len() }\n',
+         'mir.use-after-move'),
+        ('f11b-closure-call-moves-closure',
+         'fn main() int { let g = fn(x int) int { return x + 1 }; let f = fn(h fn(int) int) int { return h(20) }; let a = f(g); return a + g(20) }\n',
+         'mir.use-after-move'),
+        ('f11b-closure-local-live-view',
+         'fn main() int { let f = fn(x Str) int { return x.len() }; let s = "hi".clone(); let v str = s.to(str); let n = f(s); return n + v.len() }\n',
+         'verify.mut-conflict'),
+        ('f11b-closure-param-live-view',
+         'fn run(f fn(Str) int) int { let s = "hi".clone(); let v str = s.to(str); let n = f(s); return n + v.len() }\nfn main() int { return run(fn(x Str) int { return x.len() }) }\n',
+         'verify.mut-conflict'),
+        ('f11b-cap-uam-after-closure',
+         'fn main() int { let s = "hi".clone(); let f = fn() int { return s.len() }; return f() + s.len() }\n',
+         'mir.use-after-move'),
+        ('f11b-cap-branch-uam',
+         'fn main() int { let s = "hi".clone(); if true { let f = fn() int { return s.len() } }; return s.len() }\n',
+         'mir.use-after-move'),
+        ('f11b-cap-live-view',
+         'fn main() int { let s = "hi".clone(); let v str = s.to(str); let f = fn() int { return s.len() }; return f() + v.len() }\n',
+         'verify.mut-conflict'),
+        ('f11b-cap-enum-uam',
+         'enum E { A int; B }\nfn main() int { let e = E.A(21); let f = fn() int { is e { E.A(x) -> return x; E.B -> return 0 } }; is e { E.A(y) -> return f() + y; E.B -> return 0 } }\n',
+         'mir.use-after-move'),
+        ('f11b-cap-in-call-live-view',
+         'fn run_with(v str, f fn() int) int { return v.len() + f() }\nfn main() int { let s = "hi".clone(); let v str = s.to(str); return run_with(v, fn() int { return s.len() }) }\n',
+         'verify.mut-conflict'),
+    ]:
+        yield key, text, diag_any(code), [], False
+
+    # Closure positive controls (AAV-only because AA2R does not lower closures natively).
+    yield 'f11b-ctrl-apply-once', (
+        'fn apply(f fn(int) int, x int) int { return f(x) }\n'
+        'fn main() int { let f = fn(x int) int { return x + 21 }; return apply(f, 21) }\n'
+    ), ('aav', 42), [], False
+    yield 'f11b-ctrl-closure-view-param', (
+        'fn main() int { let f = fn(x str) int { return x.len() }; let s = "hi".clone(); let v str = s.to(str); let n = f(s.to(str)); return n + v.len() }\n'
+    ), ('aav', 4), [], False
+    yield 'f11b-ctrl-cap-twice-body', (
+        'fn main() int { let s = "hi".clone(); let f = fn() int { return s.len() + s.len() }; return f() }\n'
+    ), ('aav', 4), [], False
+    yield 'f11b-ctrl-cap-view', (
+        'fn main() int { let s = "hi".clone(); let v str = s.to(str); let f = fn() int { return v.len() }; return f() + s.len() }\n'
+    ), ('aav', 4), [], False
+
+    # F-11c: take(p.mut) writeback (void, non-void, paren, resource, and resources-mode trace).
+    take_mut_void = (
+        'type P { n int }\nfn take(mut p P) { p.n = 42 }\n'
+        'fn main() int { var p = P(0); take(p.mut); return p.n }\n'
+    )
+    yield 'f11c-take-mut-void', take_mut_void, 42, [
+        ('take(p.mut)', [(0, 'p.mut', 'p', 'exclusive')])], False
+
+    take_mut_nonvoid = (
+        'type P { n int }\nfn take(mut p P) int { p.n = 42; return p.n }\n'
+        'fn main() int { var p = P(0); let r = take(p.mut); return r + p.n - 42 }\n'
+    )
+    yield 'f11c-take-mut-nonvoid', take_mut_nonvoid, 42, [
+        ('take(p.mut)', [(0, 'p.mut', 'p', 'exclusive')])], False
+
+    take_mut_paren = (
+        'type P { n int }\nfn take(mut p P) { p.n = 42 }\n'
+        'fn main() int { var p = P(0); take((p.mut)); return p.n }\n'
+    )
+    yield 'f11c-take-mut-paren', take_mut_paren, 42, [
+        ('take((p.mut))', [(0, '(p.mut)', 'p', 'exclusive')])], False
+
+    take_mut_res = (
+        'type C { s Str }\nfn take(mut c C) int { c.s = "abcdef".clone(); return c.s.len() }\n'
+        'fn main() int { var c = C("x".clone()); let a = take(c.mut); return a + c.s.len() + 30 }\n'
+    )
+    yield 'f11c-take-mut-resource', take_mut_res, 42, [
+        ('take(c.mut)', [(0, 'c.mut', 'c', 'exclusive')])], False
+
+    # F-11d_07 / F-07b: unrewritten mut record parameter writes must be rejected cleanly.
+    yield 'f11d-mut-loop-nonvoid-rejected', (
+        'type P { n int }\n'
+        'fn bump(mut p P) int { var i = 0; for i < 2 { p.n = p.n + 1; i = i + 1 }; return p.n }\n'
+        'fn main() int { var p = P(40); let r = bump(p.mut); return p.n }\n'
+    ), diag_any('mir.type'), [], False
+
+    yield 'f11d-mut-ret-rec-rejected', (
+        'type P { n int }\n'
+        'fn bump(mut p P) P { p.n = p.n + 1; return p }\n'
+        'fn main() int { var p = P(41); let q = bump(p.mut); return p.n }\n'
+    ), diag_any('mir.type'), [], False
+
 
 def check_rejected(args, manifest, key, text, expected, has_tpl):
     base = args.out / key
@@ -191,11 +318,12 @@ def check_rejected(args, manifest, key, text, expected, has_tpl):
     for cmd in cmds:
         rc, rep, _, abc = replay.run_cli(args, base, proj, cmd, manifest)
         diag, = rep['diagnostics']
-        require(rc == 1 and diag['stage'] == 'verify' and diag['code'] == want_code, (key, cmd, rep))
+        want_stages = ('semantic',) if want_code == 'mir.type' else ('verify',)
+        require(rc == 1 and diag['stage'] in want_stages and diag['code'] == want_code, (key, cmd, rep))
         if want_lo is not None:
             require(diag['location'] == f'module=0 span={want_lo}..{want_hi}', (key, cmd, diag))
         require(not abc, (key, cmd, abc))
-    if not has_tpl:
+    if not has_tpl and want_code != 'mir.type':
         trace = replay.raw_probe(args, proj, base / 'trace', 'resources')
         require(trace.startswith(f'ERROR {want_code} ') and 'CHECKED-RESOURCES' not in trace and 'aac.semantic-facts/' not in trace,
                 (key, trace))
@@ -211,6 +339,11 @@ def exercise(args, manifest, cases, key):
         require(receipt['abc_sha256'] == replay.sha(abc.read_bytes()), key)
         return
     if not isinstance(expected, int):
+        if len(expected) == 2 and expected[0] == 'aav':
+            replay.candidate(args, (key, text, expected[1]), manifest)
+            trace = (base / 'trace/report.txt').read_text()
+            require('CHECKED-RESOURCES 14\n' in trace, (key, trace))
+            return
         check_rejected(args, manifest, key, text, expected, has_tpl)
         return
     replay.candidate(args, (key, text, expected), manifest)
