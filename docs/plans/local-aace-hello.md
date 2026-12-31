@@ -5,9 +5,9 @@ feature_name: aace-hello
 author: [Codex]
 created_at: 2026-12-30
 updated_at: 2026-12-31
-plan_revision: 9
-current_step: 38
-total_steps: 38
+plan_revision: 10
+current_step: 42
+total_steps: 42
 depends_on: []
 supersedes_spec_components: []
 new_spec_components: []
@@ -121,6 +121,10 @@ AC-07 解析不再超时，原文件未变。AC-08 四种语法完整用于 Calc
 - [x] T-36 018 Book Reader
 - [x] T-37 019 Video App
 - [x] T-38 回归、对照和交接
+- [x] T-39 Spark Linux ARM64 平台适配（去 Windows 专有假设，保留 Windows 支持；ELF64 `EM_AARCH64` / `aapcs64` / `ar -M` / Linux `mn_typed_trap` / X11 `WM_DELETE_WINDOW`）
+- [x] T-40 Spark Linux ARM64 复验 001 Hello、002 Counter、AutoCalc 与 016–019（含 018/019 18 场关窗压测与根因核查）
+- [x] T-41 Spark Linux ARM64 逐项推进 020 Music Player、021 Blog Viewer、022 Kanban、023 RealWorld、024 Charts 三路验证
+- [x] T-42 Spark Linux ARM64 三路性能对比（12 应用宏观矩阵 + AutoCalc 微基准与宿主边界归因）
 
 ## 9. 复审记录
 stage: new · LOCAL-LANG-AACE-HELLO r1 · outcome: pass · next: work。用户已授权本地验证。
@@ -260,6 +264,17 @@ stage: work · revision: 9 · outcome: pass · next: review。复审范围含前
 Windows r9 在 4 个原始示例上检查了三路共 12 个程序，含 12 次单进程自检、12 场窗口操作和 9 次重开。016、018、019 主场景截图一致，017 差异限于时钟数字。018 AAV 和 019 AAC 各有一次退出超时，后续复测通过，原因未定。详细场景及限制见 [r9](#windows-r9)。
 
 两仓工作分支分别 rebase 到各自远端主线后推送。Windows 上重新执行 19 项语言和 67 项 UI 测试。旧桌面分支另有 55 项 Python 测试通过。原始 EXE、媒体样片、运行日志及截图留在验证机。以上不计入 Linux 验收，也未改变正式发布默认值。
+
+### 2026-12-31 · Spark Linux ARM64 试点（r10：平台适配 + 020–024 + 三路性能）
+
+在 Spark Linux ARM64（`aarch64-unknown-linux-gnu`，独立工作树 `/home/zpm/autostack/.wt/aace-spark/{auto-lang,auto-ui}`，分支 `aace-spark-lang` / `aace-spark-ui`，仅本地验证未推送）复用冻结离线 SDK `plan-1526/sdk-v1`（`sdk_digest=d44380cd6153ec87...`）构建了本机 ARM64 `ui-frontend` 与 `aav-ui`，并消除了编译/链接/窗口驱动中的 Windows 专有假设（保留 Windows x64 支持）：
+
+- **第一阶段（平台适配与复验）**：`build_aav_ui.py`、`aace_app_codegen.py`、`aace_app_aac.py`、`aace_app_aa2r.py` 适配 `aarch64-unknown-linux-gnu`、`aapcs64/priv-i32-bool-v1`、ELF64 `EM_AARCH64` 目标校验、`ar -M` 归档 `libapp.a` 与 Linux 宿主 `mn_typed_trap`。在 Xorg `DISPLAY=:1` + `VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.json`（规避无头 NVIDIA Vulkan `PresentMode::Fifo` 的 1000ms/帧 VBlank 阻塞）下复验 `001`、`002`、`AutoCalc`（10 场×3 路）、`016`–`019` 全部三路通过且零 PNG 差异；`018`/`019` 连续 3 轮×3 路共 18 场（36 次启动与 `WM_DELETE_WINDOW` 关窗）18/18 通过、0 超时。
+- **第二阶段（020–024 原包推进，零修改示例与 Cranelift）**：在通用 Store/组件包层补齐浮点与 `var x float = int` 强转、`??`、`for i in a..b`、通用事务 `try/catch`、`math.{floor,cos,sin,atan2}`、`str.{split,find,slice,replace,parse_float}`、深嵌套格式化/二元表达式临时变量溢出、多 Store 解析（`AuthStore`+`ArticleStore`）、多组件库按需解析、受控 `video`/`TrackedVideo` + `auto-media-core` 本地扫描、`svgdoc:` 矢量投影与 `View::MouseArea`。`020`–`024` 全部通过 AAV、AAC Release、AA2R Release 真窗交互与三路比对（`021`/`022`/`023`/`024` 零 PNG 差异；`020` 仅暂停瞬时浮点时间文本不同，VTree 与 17 步业务状态全一致）。
+- **第三阶段（三路性能与下沉分析，产物见 `/home/zpm/autostack/plan-artifacts/aace-spark/bench/`）**：
+  - 连续计算（AutoCalc 6 组中位 µs）：AAC 相对 AAV 快 **90×–210×**（`root`: `234.4 ms` → `1.12 ms`），AA2R 快 **111×–389×**（`root`: `0.87 ms`），AAC 已落入 AA2R 的 `1.2×–1.3×` 区间。
+  - 事件/视图/同步：`Transfer` 三路仅 `1.0–2.6 µs`；`mode` 视图生成 AAV `7.02 ms` vs AAC `48.3 µs`（145×）vs AA2R `79.4 µs`；`into_iced` 共享约 `22–83 µs`。
+  - 宿主调用归因（`root` 单次 `133,857` 次宿主调用）：`status` 守卫（`ahost(51)`）占 **44.5%**（59,568 次），字符串操作占 **37.1%**（49,633 次），受检整数占 **14.7%**（19,686 次），跨单元跳转占 **3.6%**（4,824 次）。优先下沉顺序：① 内联 `status`/步数守卫，② AACE 原生 UTF-8 字符串与切片，③ 原生受检整数算术，④ 跨单元直接符号调用，⑤ Store 标量/结构体去 JSON 装箱。
 
 ## 10. 待澄清事项
 正式取号、跨平台及纳入默认入口后置。Hello 的 AV 结果不用于认定 Calc、通用 UI 或 Release 性能已通过。

@@ -218,7 +218,9 @@ cargo test --offline --locked -p ace-aac-gen1-conformance --features spark-integ
 | 3. 复验窗口与退出 | UI 侧替换测试器中的 EXE 和 Win32 窗口假设。用 002 Counter 对照三路点击、状态、重绘，再复验 018、019 的关闭与重开 | 记录独立进程、保存结果和资源释放，保留超时日志。Windows 两次偶发退出超时仍待定位 |
 | 4. 从 020 扩面 | 每个原包依次跑 AAV、AAC、AA2R。先覆盖媒体扫描、队列、控制与生命周期，再推进博客、看板、RealWorld 和图表 | 分开登记语言语义、UI 生成、宿主缺口及示例自身问题。继续维护旧样例和受检运算边界，Cranelift 优化由另一工作线负责 |
 
-**对照来源。** 主线也保留了[早期桌面实验](../../plans/local-desktop-ac-roots.md)，原 `codex/spark-desktop-handoff` 基线为 auto-lang [`0f088be555`](https://github.com/auto-stack/auto-lang/commit/0f088be555575f490f6b1fe53c5fa0141286b330)、auto-ui [`09568c64b4`](https://github.com/auto-stack/auto-ui/commit/09568c64b4d7faaee36f224462aa157e5716f900)。应用和发布规范分别查看 auto-edit、auto-jade 和 auto-pacs 的 `main`。旧实现需要逐项核对移植，不能把它们的运行结果计入 AACE。此次 rebase 后已做脚本和清单检查，未重建全部应用，也未在 Spark 完成桌面复验。
+**对照来源。** 主线也保留了[早期桌面实验](../../plans/local-desktop-ac-roots.md)，原 `codex/spark-desktop-handoff` 基线为 auto-lang [`0f088be555`](https://github.com/auto-stack/auto-lang/commit/0f088be555575f490f6b1fe53c5fa0141286b330)、auto-ui [`09568c64b4`](https://github.com/auto-stack/auto-ui/commit/09568c64b4d7faaee36f224462aa157e5716f900)。应用和发布规范分别查看 auto-edit、auto-jade 和 auto-pacs 的 `main`。旧实现需要逐项核对移植，不能把它们的运行结果计入 AACE。
+
+**2026-12-31 Spark Linux ARM64 本地进展（未推送）：** 已在独立工作树 `.wt/aace-spark`（`aace-spark-lang` / `aace-spark-ui`）完成上述 1–4 步：消除构建/归档/窗口脚本中的 Windows 专有假设（保留 Windows 兼容），在 Spark ARM64 复验 `001`、`002`、`AutoCalc`、`016`–`019`（含 `018`/`019` 18 场零超时压测），并逐项打通未改源码的 `020-music-player`、`021-blog-viewer`、`022-kanban`、`023-realworld`、`024-charts` 三路（AAV/AAC/AA2R）真窗验证，完成 12 应用宏观矩阵与 AutoCalc 微基准及宿主下沉归因（详见 [local-aace-hello.md](../../plans/local-aace-hello.md) r10）。仍待推进：正式 `m8-aace-cli` 接入、AGE 原生支持 `$event.target.value`/`$0`/多行字面量、远程异步事件流订阅，以及上述五类高频宿主能力下沉。
 
 <a id="platforms"></a>
 
