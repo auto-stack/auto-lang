@@ -148,6 +148,82 @@ fn main() int {
             for arg in (b"Num(40)", b"Num(2)")
         ]
 
+    # F-01 regressions: cross-module deduplicated type template instances must
+    # check bounds at every occurrence using that occurrence's argument module.
+    f2_defs = (
+        b"pub spec First { fn first() int }\n"
+        b"pub type Tag<T has First> { v int }\n"
+    )
+    f2_main_dedup = (
+        b"use app.defs.First\n"
+        b"use app.defs.Tag\n"
+        b"use app.helper.helper\n"
+        b"type Item as First { n int; fn first() int { return .n } }\n"
+        b"fn main() int {\n"
+        b"    let o Tag<Item> = Tag<Item> { v: 40 }\n"
+        b"    return o.v + helper()\n"
+        b"}\n"
+    )
+    f2_main_ctrl = (
+        b"use app.helper.helper\n"
+        b"fn main() int { return helper() }\n"
+    )
+    f2_helper = (
+        b"use app.defs.Tag\n"
+        b"type Item { n int }\n"
+        b"pub fn helper() int {\n"
+        b"    let o Tag<Item> = Tag<Item> { v: 2 }\n"
+        b"    return o.v\n"
+        b"}\n"
+    )
+    m_lo1 = f2_main_dedup.index(b"Tag<Item>")
+    m_lo2 = f2_main_dedup.rindex(b"Tag<Item>")
+    h_lo1 = f2_helper.index(b"Tag<Item>")
+    h_lo2 = f2_helper.rindex(b"Tag<Item>")
+    f2d_rows = [
+        (2, h_lo1, h_lo1 + 9, 2, h_lo1 + 4, h_lo1 + 8, 1, CONFLICT),
+        (2, h_lo2, h_lo2 + 9, 2, h_lo2 + 4, h_lo2 + 8, 1, CONFLICT),
+    ]
+    f2c_rows = [
+        (0, m_lo1, m_lo1 + 9, 0, m_lo1 + 4, m_lo1 + 8, 1, 0),
+        (0, m_lo2, m_lo2 + 9, 0, m_lo2 + 4, m_lo2 + 8, 1, 0),
+        *f2d_rows,
+    ]
+    yield "f2c-cross-mod-record-dedup", {"main": f2_main_dedup, "defs": f2_defs, "helper": f2_helper}, f2c_rows
+    yield "f2d-cross-mod-record-control", {"main": f2_main_ctrl, "defs": f2_defs, "helper": f2_helper}, f2d_rows
+
+    f2f_defs = f2_defs + b"pub fn wrap<T>() int { let o Tag<T> = Tag<T> { v: 21 }; return o.v }\n"
+    f2f_main_dedup = (
+        b"use app.defs.First\n"
+        b"use app.defs.wrap\n"
+        b"use app.helper.helper\n"
+        b"type Item as First { n int; fn first() int { return .n } }\n"
+        b"fn main() int { return wrap<Item>() + helper() }\n"
+    )
+    f2f_helper = (
+        b"use app.defs.wrap\n"
+        b"type Item { n int }\n"
+        b"pub fn helper() int { return wrap<Item>() }\n"
+    )
+    d_lo1 = f2f_defs.index(b"Tag<T>")
+    d_lo2 = f2f_defs.rindex(b"Tag<T>")
+    mw_arg = span(f2f_main_dedup, b"wrap<Item>()")
+    mw_a = (mw_arg[0] + 5, mw_arg[0] + 9)
+    hw_arg = span(f2f_helper, b"wrap<Item>()")
+    hw_a = (hw_arg[0] + 5, hw_arg[0] + 9)
+    f2g_rows = [
+        (1, d_lo1, d_lo1 + 6, 2, *hw_a, 1, CONFLICT),
+        (1, d_lo2, d_lo2 + 6, 2, *hw_a, 1, CONFLICT),
+    ]
+    f2f_rows = [
+        (1, d_lo1, d_lo1 + 6, 0, *mw_a, 1, 0),
+        (1, d_lo1, d_lo1 + 6, 2, *hw_a, 1, CONFLICT),
+        (1, d_lo2, d_lo2 + 6, 0, *mw_a, 1, 0),
+        (1, d_lo2, d_lo2 + 6, 2, *hw_a, 1, CONFLICT),
+    ]
+    yield "f2f-cross-mod-wrap-dedup", {"main": f2f_main_dedup, "defs": f2f_defs, "helper": f2f_helper}, f2f_rows
+    yield "f2g-cross-mod-wrap-control", {"main": f2_main_ctrl, "defs": f2f_defs, "helper": f2f_helper}, f2g_rows
+
 
 def inheritance():
     # 1527 @ 3b8c7c3649: Num -> Derived -> Base -> Derived is unresolved,
@@ -259,7 +335,7 @@ def run(driver, folder, source, expected, budget=None):
         raise AssertionError(f"missing constraint trace: {detail!r}")
     status, *lines = trace.read_text().splitlines()
     actual = [tuple(map(int, line.split(" "))) for line in lines]
-    want = expected[-1][-1] if expected else BUDGET
+    want = next((r[-1] for r in expected if r[-1] != 0), 0) if expected else BUDGET
     require(int(status) == want and actual == expected, f"expected {want} {expected}, observed {status} {actual}")
     verify_evidence(folder, expected)
     used = int((folder / "trace.fuel").read_text())

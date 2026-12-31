@@ -789,6 +789,72 @@ def product_replay(args):
     )
     v03_mr_call = span_of(v03_multi_round, b"outer(Plain(1))")
 
+    # F-01 regressions: cross-module deduplicated record template & wrapped generic fn
+    f2_defs = (
+        b"pub spec First { fn first() int }\n"
+        b"pub type Tag<T has First> { v int }\n"
+    )
+    f2_main_dedup = (
+        b"use app.defs.First\n"
+        b"use app.defs.Tag\n"
+        b"use app.helper.helper\n"
+        b"type Item as First { n int; fn first() int { return .n } }\n"
+        b"fn main() int {\n"
+        b"    let o Tag<Item> = Tag<Item> { v: 40 }\n"
+        b"    return o.v + helper()\n"
+        b"}\n"
+    )
+    f2_main_ctrl = (
+        b"use app.helper.helper\n"
+        b"fn main() int { return helper() }\n"
+    )
+    f2_helper = (
+        b"use app.defs.Tag\n"
+        b"type Item { n int }\n"
+        b"pub fn helper() int {\n"
+        b"    let o Tag<Item> = Tag<Item> { v: 2 }\n"
+        b"    return o.v\n"
+        b"}\n"
+    )
+    f2_h_lo = f2_helper.index(b"Tag<Item>")
+    f2_h_call = (f2_h_lo, f2_h_lo + 9)
+    f2_h_arg = (f2_h_lo + 4, f2_h_lo + 8)
+
+    f2f_defs = f2_defs + b"pub fn wrap<T>() int { let o Tag<T> = Tag<T> { v: 21 }; return o.v }\n"
+    f2f_main_dedup = (
+        b"use app.defs.First\n"
+        b"use app.defs.wrap\n"
+        b"use app.helper.helper\n"
+        b"type Item as First { n int; fn first() int { return .n } }\n"
+        b"fn main() int { return wrap<Item>() + helper() }\n"
+    )
+    f2f_helper = (
+        b"use app.defs.wrap\n"
+        b"type Item { n int }\n"
+        b"pub fn helper() int { return wrap<Item>() }\n"
+    )
+    f2f_d_lo = f2f_defs.index(b"Tag<T>")
+    f2f_d_call = (f2f_d_lo, f2f_d_lo + 6)
+    f2f_hw = span_of(f2f_helper, b"wrap<Item>()")
+    f2f_hw_arg = (f2f_hw[0] + 5, f2f_hw[0] + 9)
+
+    # F-02 regression: verify (check/emit-rust) and mir (run/build) must share
+    # stage ordering (resolve/expand -> post-expand verify) on templated projects.
+    f1a_src = (
+        b"spec First { fn first() int }\n"
+        b"type Plain { n int }\n"
+        b"fn inc2(mut a int, mut b int) int { a = a + 1; b = b + 1; return a + b }\n"
+        b"fn use_first<T has First>(x T) int { return x.first() }\n"
+        b"fn main() int {\n"
+        b"    var v = 1\n"
+        b"    let r1 = inc2(v.mut, v.mut)\n"
+        b"    let r2 = use_first(Plain(2))\n"
+        b"    return r1 + r2\n"
+        b"}\n"
+    )
+    f1a_call = span_of(f1a_src, b"use_first(Plain(2))")
+    f1a_arg = span_of(f1a_src, b"Plain(2)")
+
     # V-04 solver & non-bound controls
     def graph_src(base, derived):
         return (
@@ -844,6 +910,11 @@ def product_replay(args):
         lambda: verify_positive_case(ctx, "v03-record-claimed", {"main": v03_rec_claimed}, 42),
         lambda: verify_bound_rejection_case(ctx, "v03-record-missing", {"main": v03_rec_missing}, Conflict(v03_rec_call, v03_rec_arg, 1, "Box_i32", "Base"), call_text=b"Outer<Box<int>>", arg_text=b"Box<int>"),
         lambda: verify_bound_rejection_case(ctx, "v03-multi-round-bad", {"main": v03_multi_round}, Conflict(v03_mr_call, v03_mr_call, 1, "Plain", "First"), call_text=b"outer(Plain(1))", arg_text=b"outer(Plain(1))", check_worksheet=False),
+        lambda: verify_bound_rejection_case(ctx, "v03-f2c-cross-mod-record-dedup", {"main": f2_main_dedup, "defs": f2_defs, "helper": f2_helper}, Conflict(f2_h_call, f2_h_arg, 1, "Item", "First", 2, 2), call_text=b"Tag<Item>", arg_text=b"Item"),
+        lambda: verify_bound_rejection_case(ctx, "v03-f2d-cross-mod-record-control", {"main": f2_main_ctrl, "defs": f2_defs, "helper": f2_helper}, Conflict(f2_h_call, f2_h_arg, 1, "Item", "First", 2, 2), call_text=b"Tag<Item>", arg_text=b"Item"),
+        lambda: verify_bound_rejection_case(ctx, "v03-f2f-cross-mod-wrap-dedup", {"main": f2f_main_dedup, "defs": f2f_defs, "helper": f2f_helper}, Conflict(f2f_d_call, f2f_hw_arg, 1, "Item", "First", 1, 2), call_text=b"Tag<T>", arg_text=b"Item"),
+        lambda: verify_bound_rejection_case(ctx, "v03-f2g-cross-mod-wrap-control", {"main": f2_main_ctrl, "defs": f2f_defs, "helper": f2f_helper}, Conflict(f2f_d_call, f2f_hw_arg, 1, "Item", "First", 1, 2), call_text=b"Tag<T>", arg_text=b"Item"),
+        lambda: verify_bound_rejection_case(ctx, "v05-f1a-verify-mir-stage-order", {"main": f1a_src}, Conflict(f1a_call, f1a_arg, 1, "Plain", "First"), call_text=b"use_first(Plain(2))", arg_text=b"Plain(2)"),
         # V-04 (9)
         lambda: verify_bound_rejection_case(ctx, "v04-missing-edge", {"main": v04_missing_edge}, Conflict(span_of(v04_missing_edge, b"get(Num())"), span_of(v04_missing_edge, b"Num()"), 1, "Num", "Base"), call_text=b"get(Num())", arg_text=b"Num()"),
         lambda: verify_generic_rejection_case(ctx, "v04-cycle-at-bound", {"main": v04_cycle_at_bound}, "type.unresolved", "resolve", call_span=span_of(v04_cycle_at_bound, b"get(Num())"), arg_span=span_of(v04_cycle_at_bound, b"Num()"), slot=1),
@@ -903,7 +974,7 @@ if __name__ == "__main__":
     parser.add_argument("--out", type=Path)
     parser.add_argument("--linker", type=Path, default=DEFAULT_LINKER)
     parser.add_argument("--suite", choices=("all", "core", "extended"), default="all")
-    parser.add_argument("--workers", type=int, default=3)
+    parser.add_argument("--workers", type=int, default=4)
     cli_args = parser.parse_args()
     if cli_args.self_test:
         require(cli_args.cli is None and cli_args.sdk is None, "--self-test takes no --cli/--sdk")

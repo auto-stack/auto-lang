@@ -1748,6 +1748,16 @@ fn project(steps int) Str {
     var resource_checked = false
     if (paged_len(roots) > 0 && (mode == "mir" || mode == "verify" || mode == "resources") && !no_desugar && get("AAC1048_INSTANCES").len() == 0) {
         let has_templates = contains_instance_template(pg, ast)
+        // PLAN-1534: verify (check / emit-rust) runs the same template
+        // expansion and bound-checking pipeline as mir on supported templates
+        // (while get("AAC1047_HIR") stays "verify" so observe_bound runs
+        // control=14 and never emits ABC). Promote before the pre-expansion
+        // resource stage so verify and mir execute identical stage ordering
+        // (resolve/expand -> post-expand verify). Preserve mode == "resources"
+        // and pending handoff when unresolved CT or foreign imports are present.
+        if (mode == "verify" && has_templates && !has_unresolved_verify_pending(pg, ast)) {
+            mode = "mir"
+        }
         if (!(mode == "mir" && has_templates)) {
             var r_flags = List<int>.new()
             r_flags.push(0)
@@ -1766,14 +1776,6 @@ fn project(steps int) Str {
                 roots = wr_roots
             }
             if (!has_templates) { resource_checked = true }
-        }
-        // PLAN-1534: verify (check / emit-rust) runs the same template
-        // expansion and bound-checking pipeline as mir on supported templates
-        // (while get("AAC1047_HIR") stays "verify" so observe_bound runs
-        // control=14 and never emits ABC). Preserve pending handoff when
-        // unresolved CT or foreign imports are present.
-        if (mode == "verify" && has_templates && !has_unresolved_verify_pending(pg, ast)) {
-            mode = "mir"
         }
     }
     if (paged_len(roots) > 0 && mode == "mir" && !no_desugar && get("AAC1048_INSTANCES").len() == 0) {

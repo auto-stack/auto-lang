@@ -517,10 +517,16 @@ fn register_instance(tts List<List<int>>, tis List<List<int>>, tarena List<List<
     return inst
 }
 
-fn append_type_origins(ast List<List<int>>, demands List<List<int>>, tis List<List<int>>, inst int, sites List<List<int>>, evidence List<List<int>>, origins List<List<int>>, fuel List<int>, deadline i64) int {
-    if (paged_len(evidence) == 0) { return 0 }
+fn check_type_instance_bounds(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, modules List<List<int>>, dir List<List<int>>, tts List<List<int>>, demands List<List<int>>, tis List<List<int>>, tarena List<List<int>>, inst int, sites List<List<int>>, lines List<Str>, origins List<List<int>>, fuel List<int>, deadline i64) int {
+    let inst_tpl = paged_get(tis, inst)
+    let tpl_tp = template_field(tts, inst_tpl, 2)
     let count = paged_get(tis, inst + 1)
     var site = paged_get(tis, inst + instance_stride(tis, inst) - 2)
+    if (site < 0) {
+        var evidence = paged_new()
+        return check_type_param_bounds_names(pg, ast, links, src, modules, dir, tpl_tp, tis, tarena, inst, template_field(tts, inst_tpl, 7), paged_new(), lines, evidence, fuel, deadline)
+    }
+    var first_err = 0
     for (site >= 0) {
         let row = paged_get(sites, site + 1)
         let hi = paged_get(sites, site + 2)
@@ -531,6 +537,7 @@ fn append_type_origins(ast List<List<int>>, demands List<List<int>>, tis List<Li
         for (c < total) {
             if (!take_step(fuel, deadline)) { return bind_budget() }
             var args = paged_new()
+            var arg_mods = paged_new()
             var slot = 0
             for (slot < count) {
                 if (!take_step(fuel, deadline)) { return bind_budget() }
@@ -541,15 +548,31 @@ fn append_type_origins(ast List<List<int>>, demands List<List<int>>, tis List<Li
                     if (calls >= 0) { arg = demand_arg_row(demands, paged_get(sites, calls + 1 + c), position) }
                 }
                 paged_push(args, arg)
+                if (arg >= 0) { paged_push(arg_mods, source_id(ast, arg)) } else { paged_push(arg_mods, -1) }
                 slot = slot + 1
             }
-            let status = append_bound_origins(ast, source_id(ast, row), start_of(ast, row), hi, args, evidence, origins, fuel, deadline)
-            if (status != 0) { return status }
+            let use_mod = source_id(ast, row)
+            var evidence = paged_new()
+            var site_lines = List<Str>.new()
+            let bstatus = check_type_param_bounds_names(pg, ast, links, src, modules, dir, tpl_tp, tis, tarena, inst, use_mod, arg_mods, site_lines, evidence, fuel, deadline)
+            if (bstatus == bind_budget()) { return bind_budget() }
+            if (paged_len(evidence) > 0) {
+                let status = append_bound_origins(ast, use_mod, start_of(ast, row), hi, args, evidence, origins, fuel, deadline)
+                if (status != 0) { return status }
+            }
+            if (bstatus != 0 && first_err == 0) {
+                first_err = bstatus
+                var li = 0
+                for (li < site_lines.len()) {
+                    lines.push(site_lines.get(li).clone())
+                    li = li + 1
+                }
+            }
             c = c + 1
         }
         site = paged_get(sites, site)
     }
-    return 0
+    return first_err
 }
 
 // Concrete spelling of one type-argument node, appended to `parts`.
@@ -1668,28 +1691,7 @@ pub fn run_type_pass(pg List<int>, ast List<List<int>>, links List<List<int>>, s
     var at = 0
     for (at < paged_len(tis)) {
         if (!take_step(fuel, deadline)) { return bind_budget() }
-        let inst_tpl = paged_get(tis, at)
-        var use_mod = template_field(tts, inst_tpl, 7)
-        var arg_mods = paged_new()
-        let first_site = paged_get(tis, at + instance_stride(tis, at) - 2)
-        if (first_site >= 0) {
-            use_mod = source_id(ast, paged_get(sites, first_site + 1))
-            let scount = paged_get(tis, at + 1)
-            let scalls = paged_get(sites, first_site + 3)
-            var sslot = 0
-            for (sslot < scount) {
-                var sarg = paged_get(sites, first_site + 4 + sslot)
-                if (sarg < -1 && scalls >= 0 && paged_get(sites, scalls) > 0) {
-                    sarg = demand_arg_row(demands, paged_get(sites, scalls + 1), -2 - sarg)
-                }
-                if (sarg >= 0) { paged_push(arg_mods, source_id(ast, sarg)) } else { paged_push(arg_mods, -1) }
-                sslot = sslot + 1
-            }
-        }
-        var evidence = paged_new()
-        let bstatus = check_type_param_bounds_names(pg, ast, links, src, modules, dir, template_field(tts, inst_tpl, 2), tis, tarena, at, use_mod, arg_mods, lines, evidence, fuel, deadline)
-        let located = append_type_origins(ast, demands, tis, at, sites, evidence, origins, fuel, deadline)
-        if (located != 0) { return located }
+        let bstatus = check_type_instance_bounds(pg, ast, links, src, modules, dir, tts, demands, tis, tarena, at, sites, lines, origins, fuel, deadline)
         if (bstatus != 0) { return bstatus }
         let text = decl_text(pg, ast, links, src, tts, params, tis, tarena, at, fuel, deadline)
         if (text.len() == 0) { return instance_unsupported() }
