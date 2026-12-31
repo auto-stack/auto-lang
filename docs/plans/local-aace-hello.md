@@ -292,5 +292,9 @@ Windows r9 在 4 个原始示例上检查了三路共 12 个程序，含 12 次�
     - 下一最大宿主热点已清晰收敛为字符串切片与拼接（`string_slice` 33,594 次 + `string_length` 8,344 次 + `string_concat` 4,805 次，合计占剩余调用的 74.8%）。
 - **桌面示例 025–029 三路实窗推进**：配合 `auto-ui` 侧完成 `025-sys-monitor`、`026-database`、`027-file-manager`、`028-launcher`、`029-photo-gallery` 五个复杂多包原源码应用的三路（AAV/AAC/AA2R）真窗实测与持久化验证，详见 UI 仓 `docs/plans/local-aace-hello.md`。
 
+### 2026-12-31 · Spark Linux ARM64 试点（r12：030–041 余下交互原例全部收官）
+
+配合 `auto-ui`（`aace-spark-ui@37553000`，仅本地提交未推送，零修改示例与 Cranelift 后端）完成 `examples/ui/` 下剩余全部 5 个交互桌面应用（`038-minesweeper`、`031-paint`、`030-video-player`、`031-image-viewer`、`041-auto-edit`）的 AAV/AAC/AA2R 三路真窗实测与一致性验证（含 `031-paint` 与 `041-auto-edit` 重开持久化，以及 `030` 真实 `libmpv.so.2` 离线视频播放与 `041` 完整 `DockLayout` + `TreeView` + `View::CodeEditor` + `actions`/`toolbar`）。至此 `examples/ui/` 全套交互示例（`001–041`，除依赖外部慢速 HTTP 服务 `127.0.0.1:7072/slow` 的 65s 探针 `032-handler-async-probe` 外）已全部在 Spark Linux ARM64 通过三路真窗实测。
+
 ## 10. 待澄清事项
 正式取号、跨平台及纳入默认入口后置。Hello 的 AV 结果不用于认定 Calc、通用 UI 或 Release 性能已通过。
