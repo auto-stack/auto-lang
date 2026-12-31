@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1535
-status: executing
+status: execution_done
 feature_name: m9-borrow-move-consistency
 author: [Codex]
 created_at: 2026-12-30
@@ -13,7 +13,7 @@ supersedes_spec_components: [docs/specs/auto-ac/aac-complete-semantics.md, docs/
 new_spec_components: []
 touched_goals: []
 affects: [auto-ac/aac-complete-semantics, auto-ac/aac-mir-lowering]
-current_step: 1
+current_step: 5
 total_steps: 7
 ---
 
@@ -256,7 +256,14 @@ r1 获确认后从含 1532 的最新 `master` 建 `~/autostack/.wt/lang-1535/aut
 
 ### r8 · 退回联合修复
 
-保留 T-01 和各轮实测。重开 T-02～05，T-06 须按同版重新独立复审。下一轮须对照普通源码、仅增加模板、真实实例及展开后原文，覆盖接收者、借入返回、异根与写回顺序。验收阈值不变。当前未合入、未发布规范、未交下游。前三次自动修复已用完，继续修复等待用户裁定。专树与本案材料保持在途。
+保留 T-01 和各轮实测。重开 T-02～05，T-06 须按同版重新独立复审。下一轮须对照普通源码、仅增加模板、真实实例及展开后原文，覆盖接收者、借入返回、异根与写回顺序。验收阈值不变。当前未合入、未发布规范、未交下游。用户已再授权最多三轮修复，本轮为追加授权第 1 轮。
+
+**2026-12-31 · stage: work · T-02～05 冻结（v13）。** `plan-1535-dev@9fbfecc857fa4276bc5da6048875988b411f33ed`（基面 `c20a1270b6`，与 `plan-1533-dev` 逐提交一致），专树 `/home/zpm/autostack/.wt/lang-1535/auto-lang`，只读依赖 `auto-parser@58dfaa8437`、`auto-down@ec81459e1b`。共享修复 `da39e5f74d` 修复括号基底与字段链接收者冲突（`resources.at`）、活动 `str` 视图返回与临时借用释放（`resources.at`, `typecheck.at`, `core_hir.at`, `core_ops.at`, `lower_base.at`）以及模板展开前后的资源移交（`semantic_driver.at`）；1535 专测 `3214a458cf` 新增 `tests/m9/product/1535/combined.py`（33 项 + 4 组同缓存编辑恢复，原生 13 项）并更新 `receivers.py`。
+- 编译器指纹 `476ffb174d046a4d447920864953311e4ddb4a0dd0b484c9fa4cbaab349fb1ba`。CLI 单测 4/4、依赖隔离检查通过、默认 RACE（`ace_impl=rust`, `sdk_probed=false`, `1/0`）通过。`core_hir.at` 523,970 B ≤ 524,288 B 上限。
+- Debug SDK（`pair11/sdk`, digest `ed8a2b264db6…`）与 Gen2 SDK（`gen2-11/sdk`, digest `46e80a08eb7e…`）8 组全通过：`replay` 8.09s / 6.62s、`--native` 3.42s / 2.60s；`regression` 6.73s / 5.10s、`--native` 3.77s / 3.00s；`receivers` 4.54s / 3.49s、`--native` 1.73s / 1.21s；`combined` 4.88s / 3.96s、`--native` 1.53s / 1.02s（均 ≤ 10s）。
+- B4 full（`$P/b4-11`）通过且校验有效（`all_passed=true`, `valid=true`，报告 SHA-256 `34d21dec0c829211c4885db81e6262aa64f5b8176f497832fcc84b103bc25a0c`，错放行/存活分配/外部调用/RACE/project.rs 均 0）。
+- M4 生成回放 2+6 组、M7 闭包 6/6（123.21s）、Spark 集成 `spark_gen1` 5/5（7.98s）+ `spec_param_hir` 4/4（1.45s）均通过。三代自举 `$P/v13/m7-c1`（2636.68s）收据 SHA-256 `8b1b17f16c74d7c0a1a83390654fd551f73ea52b9b91df6799a32f576069dfda`，三代 CL 各 821 行（752 实跑，646 PASS / 102 named_gap / 4 既有 1084 FAIL / 69 未配对），12 探针、AMP 57+26、1338 8+7+6 均通过；Gen2=Gen3 编译器 SHA-256 `887778c21ebf016d30f979110691088601c5c14cffafb40147ed5aa001547ae9`、Boot SHA-256 `06d0ab2bd71633e57473837821173c2644b3cb43e6abe5cfd9c07eec19f93c43`（与 1533 跨树字节一致）。
+- 固定组 `$P/final11-run`：**277/277 通过**（`ace-aac-frontend` 167 / 109.07s、`ace-aac-gen1` 84 / 16.96s、`ace-aac-syntax` 13 / 2.81s、`ace-aac-bridge` 13 / 1.18s，条件排除 16，驱动 130.07s）。AC-01～04 转第五轮独立复审。
 
 ## 10. 待澄清事项
 

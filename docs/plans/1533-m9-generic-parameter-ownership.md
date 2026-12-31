@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1533
-status: executing
+status: execution_done
 feature_name: m9-generic-parameter-ownership
 author: [Codex]
 created_at: 2026-12-30
@@ -13,7 +13,7 @@ supersedes_spec_components: [docs/specs/auto-ac/aac-instantiation-and-cte.md]
 new_spec_components: []
 touched_goals: []
 affects: [auto-ac/aac-instantiation-and-cte, auto-ac/aac-complete-semantics]
-current_step: 1
+current_step: 5
 total_steps: 7
 ---
 
@@ -215,7 +215,13 @@ cargo test --offline --locked -p ace-aac-gen1-conformance --features spark-integ
 
 ### r7 · 退回联合修复
 
-保留 T-01 和各轮实测。重开 T-02～05，T-06 须按同版重新独立复审。下一轮须对照普通源码、仅增加模板、真实实例及展开后原文，覆盖接收者、借入返回、异根与写回顺序。验收阈值不变。当前未合入、未发布规范、未交下游。前三次自动修复已用完，继续修复等待用户裁定。专树与本案材料保持在途。
+保留 T-01 和各轮实测。重开 T-02～05，T-06 须按同版重新独立复审。下一轮须对照普通源码、仅增加模板、真实实例及展开后原文，覆盖接收者、借入返回、异根与写回顺序。验收阈值不变。当前未合入、未发布规范、未交下游。用户已再授权最多三轮修复，本轮为追加授权第 1 轮。
+
+**2026-12-31 · stage: work · T-02～05 冻结（v13）。** `plan-1533-dev@9fbfecc857fa4276bc5da6048875988b411f33ed`（基面 `c20a1270b6`，与 `plan-1535-dev` 逐提交一致），专树 `/home/zpm/autostack/.wt/lang-1533/auto-lang`，只读依赖 `auto-parser@58dfaa8437`、`auto-down@ec81459e1b`。共享修复 `da39e5f74d` 修复模板展开后写回（`semantic_driver.at` 在 `expand_instances` 后强制运行 `run_resource_stage(post_expand=true)` 并跳过未展开模板函数的预改写）、括号/字段链接收者冲突及活动视图返回跟踪；1533 专测 `9fbfecc857` 新增 `replay.py --combined`（25 项，覆盖 F-03 泛型多参写回 42 与 F-04 实例内同根/括号/字段链拒绝）。
+- 编译器指纹 `476ffb174d046a4d447920864953311e4ddb4a0dd0b484c9fa4cbaab349fb1ba`（`trace12/trace/probe` 与 `pair11/debug` 一致）。CLI 单测 4/4、依赖隔离检查通过、默认 RACE（`ace_impl=rust`, `sdk_probed=false`, `1/0`）通过。
+- Debug SDK（`pair11/sdk`, digest `155eb349480f…`）与 Gen2 SDK（`gen2-11/sdk`, digest `3672f8f3ba8a…`）三组全通过：`replay`（55 项）7.90s / 9.04s、`--variants`（44 项）8.66s / 8.62s、`--combined`（25 项）3.05s / 3.02s（均 ≤ 10s）。
+- M7 闭包 6/6（139.57s）；Spark 集成 `spark_gen1` 5/5（8.59s）。三代自举 `$P/v13/m7-c1`（大核 `5-9,15-19`，803.53s，前两次 7 核/含小核重放触发 3/5 例 `json-csv` 15s 超时，不计通过）：收据 SHA-256 `dee0b5230e3a863a068b7ab8564f897040ccfd81b3f2fb2eca66bf8fab74e55a`，三代 CL 各 821 行（752 实跑，646 PASS / 102 named_gap / 4 既有 1084 FAIL / 69 未配对），Gen2=Gen3 编译器 SHA-256 `887778c21ebf016d30f979110691088601c5c14cffafb40147ed5aa001547ae9`、Boot SHA-256 `06d0ab2bd71633e57473837821173c2644b3cb43e6abe5cfd9c07eec19f93c43`（与 1535 跨树字节一致）。
+- 固定组 `$P/final11-run`：**110/110 通过**（`ace-aac-syntax` 13 / 2.94s、`ace-aac-gen1` 84 / 17.44s、条件排除 13、`ace-aac-bridge` 13 / 1.28s，驱动 21.70s）。AC-01～03 转第五轮独立复审。
 
 ## 10. 待澄清事项
 
