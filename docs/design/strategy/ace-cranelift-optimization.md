@@ -2,7 +2,7 @@
 
 2026-12-28 · [Design 85 §3](../85-aace-native-optimization.md#bridge) · [专项分案与验收](v06-ace-performance-roadmap.md#order) · [原生性能路线](auto-native-backend-evolution.md#ace-native-performance) · [Auto 中端](ace-middle-end-optimization.md)
 
-**后续优化转向 AACE 实际调用的 Bridge，见 [§6](#aace-bridge)。** 新案与改案待确认。§1～5 保留 2026-12-26 的 Gen1 实验依据。[1481 基线](../../reports/plan-1481.md)和 [1482 配置身份](../../guides/gen1-build-modes.md#spark-identity)已交。[1483](../../plans/archive/1483-ace-cranelift-config-trials.md) 已按 r1 [完成选型](../../reports/plan-1483.md)，保留 none + backtracking。[1490](../../plans/archive/1490-ace-mir-hotspots.md) 已按 r1 [完成复核](../../reports/plan-1490.md)，未选中端变换。两案只证明各自测过的路径。
+**后续优化转向 AACE 实际调用的 Bridge，见 [§6](#aace-bridge)。** [1520 基线](../../reports/plan-1520.md)与 [1521 Bridge 配置对照](../../reports/plan-1521.md)均已完成并归档（D/B 维持默认 `speed + backtracking`，隔离实验入口与 ISA 见证已沉淀）。§1～5 保留 2026-12-26 的 Gen1 实验依据。[1481 基线](../../reports/plan-1481.md)和 [1482 配置身份](../../guides/gen1-build-modes.md#spark-identity)已交。[1483](../../plans/archive/1483-ace-cranelift-config-trials.md) 已按 r1 [完成选型](../../reports/plan-1483.md)，保留 none + backtracking。[1490](../../plans/archive/1490-ace-mir-hotspots.md) 已按 r1 [完成复核](../../reports/plan-1490.md)，未选中端变换。两案只证明各自测过的路径。
 
 **首先回答一个问题。** 修改 AACE 之后，用哪种 Cranelift 配置能最早看到正确结果？同一份 Gen1 如果要运行整批回归，最省时间的配置可能不同。因此同时记录一次修改的等待时间、跑完整批的总时间和构建峰值内存。
 
@@ -62,21 +62,25 @@
 
 <a id="aace-bridge"></a>
 
-## 6. AACE 原生后端的配置与对象发射（拟）
+## 6. AACE 原生后端的配置与对象发射（2026-12-31 已落地 1520/1521）
 
-**先确定谁调用了哪个发射器。** 在 Spark Linux ARM64 上，[1520](../../plans/1520-aace-native-baseline.md) 拟分别测量 SDK 多模块工程与编译器自举。两者均由 Auto AAC 产生 ABC，Rust Bridge 复验后输出对象，宿主链接并验证。使用同版同负载重建 A/A，记录实际调用、耗时、进程树峰值及链接输入。Gen1 直接 AC 的 `none + backtracking` 与其历史时长不能作为以下路径的默认值和分母。
+**先确定谁调用了哪个发射器。** 在 Spark Linux ARM64 上，[1520](../../plans/archive/1520-aace-native-baseline.md) 与 [1521](../../plans/archive/1521-aace-bridge-codegen.md) 已分别完成 SDK 多模块工程（D）与编译器自举（B）的实测。两者均由 Auto AAC 产生 ABC，Rust Bridge 复验后输出对象，宿主链接并验证。Cranelift `0.126.2` / regalloc2 `0.13.5` 下，托管集合有效默认实测为 **`speed + backtracking`**（`is_pic=false`、`enable_verifier=true`、`has_lse=false`），普通集合有效默认实测为 **`none + backtracking`**。Gen1 直接 AC 的 `none + backtracking` 与其历史时长不能作为以下路径的默认值和分母。
 
-| 当前路径（`master@2753f8ddfe`） | 实际发射与边界 |
+| 当前路径（已落地至 `master`） | 实际发射与边界 |
 |---|---|
-| [M8 CLI](../../../crates/auto-lang-ace-host/examples/m8-aace-cli.rs) 显式 `--ace-impl=auto build` | `route_abc_header` 把 profile 4、6 送托管集合，1、2、3、7 送普通原生对象。用真实集合工程见证命中。标量工程作对照。`run` 经 AAV，单独核回归 |
-| [gen-next](../../../tests/aac-gen1/src/bin/gen-next.rs) 编译 Compiler 与 Boot | Spark 将 NativeCollections 转为 NativeHostedCollections。关闭 seed、stage1 和 stage2 后确认 Bridge 实际执行，逐代报告父子编译器、ABC、对象、ELF 和运行断言 |
-| [Bridge](../../../crates/aac-bridge/src/execution.rs) 的 `spark_collections_objects` | 全体准入后按序发射。[集合发射器](../../../crates/native/src/collections_lower.rs) 的托管函数使用 `make_isa_for_target_speed`，普通集合用 `make_isa_for_target`，即 `speed` 和 `none`。二者均未显式指定分配器，须读回实际值。普通集合若仅服务测试覆盖则单列 |
+| [M8 CLI](../../../crates/auto-lang-ace-host/examples/m8-aace-cli.rs) 显式 `--ace-impl=auto build` | `route_abc_header` 把 profile 4、6 送托管集合（默认 `speed + backtracking`），1、2、3、7 送普通原生对象。标量工程作非适用对照（`applicable: false`）。`check`/`run`/`emit-rust` 拒绝实验参数且零污染 |
+| [gen-next](../../../tests/aac-gen1/src/bin/gen-next.rs) 编译 Compiler 与 Boot | Spark 将 NativeCollections 转为 NativeHostedCollections。冷建固定 `--no-cache` 关闭 seed、stage1 和 stage2；`--experimental-cache-dir` 另走独立 `production-ledger/<key>.json` 账本核验 |
+| [Bridge](../../../crates/aac-bridge/src/execution.rs) 的 `spark_collections_objects` | 全体准入后按序发射。[集合发射器](../../../crates/native/src/collections_lower.rs) 在 `ObjectModule` 构造处逐单元回读 `om.isa()`；托管函数默认 `speed + backtracking`，普通集合默认 `none + backtracking`（经 Bridge conformance 实测覆盖） |
 
-### 6.1 配置如何到达对象
+### 6.1 配置如何到达对象与 1521 实测选型结论
 
-[1521](../../plans/1521-aace-bridge-codegen.md) 拟由受信实验宿主显式选择隔离的 worker，绑定本次用途、SDK、父代工具、输入、目标、ABI、权限、预算、规则版本与原生配置。保持 AQ01/AR01 公开格式。用户源码、请求内容和继承环境均不能指定实验选项或输出根。先用显式同值与原路对照，再分别固定分配器切换优化级、固定优化级切换分配器。保持输入 ABC 一致，关闭中端候选。
+[1521](../../plans/archive/1521-aace-bridge-codegen.md) 已交付隔离 `--worker-experiment <cfg> <blake3> <witness>` 入口、逐单元 `ObjectModule::isa()` 读回与双宿主链接前 `AR01`（`id`/`request_hash`）+ 独立见证核验（规范见 [AAC 服务边界 §PLAN-1521](../../specs/auto-ac/aac-service-boundary.md#plan-1521-bridge-codegen-experiment)），公开 AQ01/AR01 与普通路径零改动。
 
-在实际 ObjectModule 处逐函数读取 ISA。两种宿主都须核回复 ID、请求摘要、独立配置记录、单元顺序及载荷摘要，再追到 LLD 和实际运行。故意改首函数选项、交换合法回复或错配工具时，在链接前拒绝。标量、外部调用、包装、shim 和运行库各按原配置单列。错误候选不隐式回落，回到原配置须另轮实证。
+**Spark 48/48 配对实测结论（[PLAN-1521 报告](../../reports/plan-1521.md)）**：
+- **D（日常）与 B（自举批量）均维持默认 `speed + backtracking`**；两项非默认单因素均完整否决：
+  - `opt_level=none`（固定 `backtracking`）：纯 Bridge 发射确实下降 **`-11.21%`**（`8.079 → 7.174 s`，`.text +4.12%`），但因 `compile`（`~254 s`）占冷建 89.8%，Bridge 仅占 2.85%，端到端 `cold_plus_1 -0.14%`、`cold_plus_4 -0.09%`、`D/body` P90 `-0.47%`，均未过门槛。
+  - `regalloc=single_pass`（固定 `speed`）：在 `opt_level=speed` 下因 spill/reload 造成 `compiler-1` `.text +41.39%`（`12.30 → 17.39 MB`）、`object_bytes +22.94%`，致使纯 Bridge 反退化 **`+16.72%`**、链接 **`+18.33%`**、暖批 **`+2.27%～+2.60%`**、`cold_plus_4 +1.16%`，全链路负收益。
+- **对后续 1485～1489 的指导**：单改 Cranelift 编译选项已探明天花板（至多影响 `<3%` 端到端时间），后续后端收益需靠跨单元复用（1485）、函数对象缓存（1486）、单线程驻留优化（1488）与有界并行（1489），同时 AACE 编译器前端自编译（占冷建 ~90%）仍是最大端到端热点。
 
 ### 6.2 按同一发射循环的生命周期验证
 
