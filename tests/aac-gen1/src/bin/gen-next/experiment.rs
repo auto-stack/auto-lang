@@ -381,7 +381,10 @@ impl Chain {
             .ok_or_else(|| err("no experiment root"))?
             .to_owned();
         let scope = variable("AUTO_PLAN_ARTIFACTS")?;
-        if !scope.ends_with("plan-1520") || !root.starts_with(&scope) || root == scope {
+        if !(scope.ends_with("plan-1520") || scope.ends_with("plan-1521"))
+            || !root.starts_with(&scope)
+            || root == scope
+        {
             return Err(err("outside experiment scope"));
         }
         let depth = (0..=32)
@@ -435,6 +438,41 @@ impl Chain {
             self.depth + 1,
         )?;
         checked.check(&fields, inventory)?;
+        let bytes = serde_json::to_vec_pretty(&fields).map_err(err)?;
+        super::write_atomic(&child.join(RECEIPT), &bytes).map_err(err)?;
+        Ok(sha256_hex(&bytes))
+    }
+
+    /// PLAN-1521: publish an experimental-codegen child generation whose
+    /// `experiment.json` records the verified Bridge ISA identity and witness
+    /// digest without changing ordinary 1520 generation schemas.
+    pub(super) fn publish_with_codegen(
+        &self,
+        child: &Path,
+        image: &Path,
+        link: &Path,
+        inventory: &str,
+        checked: Checked<'_>,
+        codegen_record: Value,
+    ) -> Result<String, Failure> {
+        self.verify()?;
+        let name = if self.entry == Entry::Compiler {
+            "compiler.elf"
+        } else {
+            "boot.elf"
+        };
+        fs::write(child.join("inventory.txt"), inventory).map_err(err)?;
+        fs::rename(link, child.join("experiment-link.txt")).map_err(err)?;
+        fs::rename(image, child.join(name)).map_err(err)?;
+        let mut fields = generation(
+            child,
+            &self.parent_digest,
+            self.entry,
+            self.preparation,
+            self.depth + 1,
+        )?;
+        checked.check(&fields, inventory)?;
+        fields["codegen_experiment"] = codegen_record;
         let bytes = serde_json::to_vec_pretty(&fields).map_err(err)?;
         super::write_atomic(&child.join(RECEIPT), &bytes).map_err(err)?;
         Ok(sha256_hex(&bytes))

@@ -960,3 +960,417 @@ fn spark_foreign_native_objects_and_ct_refusal() {
     );
     assert_eq!(recovered_bytes, bytes);
 }
+
+#[cfg(all(target_os = "linux", target_arch = "aarch64"))]
+fn collections_fixture_two_units() -> MirModule {
+    let owner = OwnerScope {
+        schema: ace_av_core::contract::MIR_COLLECTIONS_SCHEMA.into(),
+        module: "plan1521.coll".into(),
+    };
+    let mut mir = MirModule::new_collections(owner.clone());
+    let i32_ty = mir.intern_type(MirType::I32);
+    let list_ty = mir.intern_type(MirType::List(ListTypeRef { elem: i32_ty }));
+    let fn_sig = mir.intern_type(MirType::Fn(FnSig {
+        params: vec![],
+        result: i32_ty,
+    }));
+    let c40 = mir.consts.len() as u32;
+    mir.consts.push(MirConst::I32(40));
+    let c2 = mir.consts.len() as u32;
+    mir.consts.push(MirConst::I32(2));
+
+    // Unit 0: helper() -> int (uses List<int> push + len + value)
+    mir.funcs.push(MirFunction {
+        owner: owner.clone(),
+        name: "helper".into(),
+        sig: fn_sig,
+        slots: vec![
+            MirSlot {
+                kind: SlotKind::Temp,
+                ty: list_ty,
+                name: None,
+            },
+            MirSlot {
+                kind: SlotKind::Temp,
+                ty: i32_ty,
+                name: None,
+            },
+            MirSlot {
+                kind: SlotKind::Temp,
+                ty: i32_ty,
+                name: None,
+            },
+            MirSlot {
+                kind: SlotKind::Temp,
+                ty: i32_ty,
+                name: None,
+            },
+        ],
+        blocks: vec![MirBlock {
+            instrs: vec![
+                MirInstr::ListNew {
+                    dst: 0,
+                    list_ty,
+                    cap: 0,
+                },
+                MirInstr::Const { dst: 1, value: c40 },
+                MirInstr::ListPush {
+                    root: 0,
+                    value: 1,
+                },
+                MirInstr::ListLen { dst: 2, src: 0 },
+                MirInstr::Bin {
+                    dst: 3,
+                    op: BinOp::AddI32,
+                    lhs: 1,
+                    rhs: 2,
+                },
+                MirInstr::Drop { slot: 0 },
+            ],
+            term: Terminator::Return { value: 3 },
+        }],
+        entry: 0,
+        source_snapshot: 0,
+        spans: vec![],
+        env: None,
+    });
+    // Unit 1: main() -> int (calls helper() and adds 1)
+    mir.funcs.push(MirFunction {
+        owner,
+        name: "main".into(),
+        sig: fn_sig,
+        slots: vec![
+            MirSlot {
+                kind: SlotKind::Temp,
+                ty: i32_ty,
+                name: None,
+            },
+            MirSlot {
+                kind: SlotKind::Temp,
+                ty: i32_ty,
+                name: None,
+            },
+            MirSlot {
+                kind: SlotKind::Temp,
+                ty: i32_ty,
+                name: None,
+            },
+        ],
+        blocks: vec![MirBlock {
+            instrs: vec![
+                MirInstr::Call {
+                    dst: 0,
+                    callee: CalleeRef::Func(0),
+                    args: vec![],
+                },
+                MirInstr::Const { dst: 1, value: c2 },
+                MirInstr::Bin {
+                    dst: 2,
+                    op: BinOp::AddI32,
+                    lhs: 0,
+                    rhs: 1,
+                },
+            ],
+            term: Terminator::Return { value: 2 },
+        }],
+        entry: 0,
+        source_snapshot: 0,
+        spans: vec![],
+        env: None,
+    });
+    mir.entry = 1;
+    mir
+}
+
+#[cfg(all(target_os = "linux", target_arch = "aarch64"))]
+#[test]
+fn spark_experiment_codegen_hosted_and_ordinary_collections_v01() {
+    use ace_aac_bridge::experiment::{
+        COLLECTIONS_ABI, EXPERIMENT_CONFIG_SCHEMA, MIR_RULES_OFF, SPARK_TARGET,
+    };
+    use ace_aac_bridge::{blake3_file_hex, ExperimentConfig, FaultInject, FaultKind};
+
+    let started = Instant::now();
+    let bridge_path = Path::new(env!("CARGO_BIN_EXE_ace-aac-bridge"));
+    let bridge_b3 = blake3_file_hex(bridge_path).unwrap();
+    let cli = Client::new(bridge_path).unwrap();
+    let mir = collections_fixture_two_units();
+    let abc = ace_av_core::encode_abc(&mir).unwrap().to_flat();
+    let tmp = tempfile::tempdir().unwrap();
+
+    for (mode, default_opt) in [
+        (Mode::NativeHostedCollections, "speed"),
+        (Mode::NativeCollections, "none"),
+    ] {
+        let mut base_req = request(mode, &mir, if mode == Mode::NativeHostedCollections { 81 } else { 82 });
+        base_req.options.remaining_ms = 5000;
+        let (default_resp, default_bytes) = cli.run(&base_req, &abc).unwrap();
+        assert!(matches!(default_resp.outcome, Outcome::Objects { .. }));
+
+        // 1. Explicit same-value config must match unmodified default worker byte-for-byte.
+        let same_cfg = ExperimentConfig {
+            schema: EXPERIMENT_CONFIG_SCHEMA.into(),
+            purpose: "bridge-conformance-v01".into(),
+            target: SPARK_TARGET.into(),
+            abi: COLLECTIONS_ABI.into(),
+            mode,
+            opt_level: default_opt.into(),
+            regalloc_algorithm: "backtracking".into(),
+            mir_rules_version: MIR_RULES_OFF.into(),
+            bridge_blake3: bridge_b3.clone(),
+            tool_digest: "conformance-tool-v1".into(),
+            runtime_blake3: "none".into(),
+            fault_inject: None,
+        };
+        let tag = if mode == Mode::NativeHostedCollections { "hosted" } else { "ordinary" };
+        let cfg_p = tmp.path().join(format!("{tag}-same.cfg.json"));
+        let wit_p = tmp.path().join(format!("{tag}-same.wit.json"));
+        let cfg_h = same_cfg.write_noclobber(&cfg_p).unwrap();
+        let (exp_resp, exp_bytes, wit) = cli
+            .run_experiment(&base_req, &abc, &cfg_p, cfg_h, &wit_p)
+            .unwrap();
+        assert_eq!(exp_resp, default_resp, "{tag}: same-value response mismatch");
+        assert_eq!(exp_bytes, default_bytes, "{tag}: same-value object bytes mismatch");
+        assert_eq!(wit.collection_units.len(), 2);
+        assert_eq!(wit.readback.as_ref().unwrap().isa_reads, 2);
+        assert!(
+            wit.non_applicable_objects
+                .iter()
+                .any(|o| o.role == "linux_support"),
+            "non-applicable linux_support must be listed separately"
+        );
+        let isa = wit.isa_identity.as_ref().unwrap();
+        assert_eq!(isa.opt_level, default_opt);
+        assert_eq!(isa.regalloc_algorithm, "backtracking");
+        assert_eq!(isa.flags["is_pic"], "false");
+        assert_eq!(isa.flags["enable_verifier"], "true");
+
+        // 2. Single-factor variations: opt_level flip & regalloc_algorithm flip.
+        let other_opt = if default_opt == "speed" { "none" } else { "speed" };
+        for (label, opt, algo) in [
+            ("opt-flip", other_opt, "backtracking"),
+            ("regalloc-flip", default_opt, "single_pass"),
+        ] {
+            let mut cfg = same_cfg.clone();
+            cfg.opt_level = opt.into();
+            cfg.regalloc_algorithm = algo.into();
+            let cp = tmp.path().join(format!("{tag}-{label}.cfg.json"));
+            let wp = tmp.path().join(format!("{tag}-{label}.wit.json"));
+            let ch = cfg.write_noclobber(&cp).unwrap();
+            let (resp, bytes, w) = cli.run_experiment(&base_req, &abc, &cp, ch, &wp).unwrap();
+            assert!(matches!(resp.outcome, Outcome::Objects { .. }));
+            assert!(!bytes.is_empty());
+            let wi = w.isa_identity.as_ref().unwrap();
+            assert_eq!(wi.opt_level, opt);
+            assert_eq!(wi.regalloc_algorithm, algo);
+            assert_eq!(w.readback.as_ref().unwrap().isa_reads, 2);
+        }
+
+        // 3. Deliberate 1st-unit opt_level and regalloc mismatches caught at exact index=0.
+        for (label, kind, expected_needle) in [
+            ("fault-opt", FaultKind::OptLevel, "index=0 opt_level:"),
+            ("fault-regalloc", FaultKind::RegallocAlgorithm, "index=0 regalloc_algorithm:"),
+        ] {
+            let mut cfg = same_cfg.clone();
+            cfg.fault_inject = Some(FaultInject {
+                unit_index: 0,
+                kind,
+            });
+            let cp = tmp.path().join(format!("{tag}-{label}.cfg.json"));
+            let wp = tmp.path().join(format!("{tag}-{label}.wit.json"));
+            let ch = cfg.write_noclobber(&cp).unwrap();
+            let (resp, bytes, w) = cli.run_experiment(&base_req, &abc, &cp, ch, &wp).unwrap();
+            assert!(bytes.is_empty(), "{tag}/{label} must publish zero objects");
+            let Outcome::Failure { error } = resp.outcome else {
+                panic!("{tag}/{label} unexpectedly succeeded");
+            };
+            assert_eq!(error.code, "mn.admit.isa");
+            assert!(
+                error.message.contains(expected_needle),
+                "{tag}/{label}: got `{}`",
+                error.message
+            );
+            assert_eq!(w.status, "failure");
+            assert!(w.collection_units.is_empty());
+        }
+
+        // 4. Normal unmodified entrypoint remains untouched after faults.
+        let (after_resp, after_bytes) = cli.run(&base_req, &abc).unwrap();
+        assert_eq!(after_resp, default_resp);
+        assert_eq!(after_bytes, default_bytes);
+    }
+    eprintln!(
+        "spark_experiment_codegen_hosted_and_ordinary_collections_v01 {:?}",
+        started.elapsed()
+    );
+}
+
+#[cfg(all(target_os = "linux", target_arch = "aarch64"))]
+#[test]
+fn spark_experiment_negative_controls_v02() {
+    use ace_aac_bridge::experiment::{
+        COLLECTIONS_ABI, EXPERIMENT_CONFIG_SCHEMA, MIR_RULES_OFF, SPARK_TARGET,
+    };
+    use ace_aac_bridge::{
+        accept_response_bytes, blake3_file_hex, verify_experiment_response, ExperimentConfig,
+        Response,
+    };
+
+    let started = Instant::now();
+    let bridge_path = Path::new(env!("CARGO_BIN_EXE_ace-aac-bridge"));
+    let bridge_b3 = blake3_file_hex(bridge_path).unwrap();
+    let cli = Client::new(bridge_path).unwrap();
+    let mir = collections_fixture_two_units();
+    let abc = ace_av_core::encode_abc(&mir).unwrap().to_flat();
+    let tmp = tempfile::tempdir().unwrap();
+
+    let mut req_a = request(Mode::NativeHostedCollections, &mir, 91);
+    req_a.options.remaining_ms = 5000;
+    let mut req_b = req_a.clone();
+    req_b.id = [92; 16];
+
+    let cfg_a = ExperimentConfig {
+        schema: EXPERIMENT_CONFIG_SCHEMA.into(),
+        purpose: "bridge-conformance-v02".into(),
+        target: SPARK_TARGET.into(),
+        abi: COLLECTIONS_ABI.into(),
+        mode: Mode::NativeHostedCollections,
+        opt_level: "speed".into(),
+        regalloc_algorithm: "backtracking".into(),
+        mir_rules_version: MIR_RULES_OFF.into(),
+        bridge_blake3: bridge_b3.clone(),
+        tool_digest: "sdk-a".into(),
+        runtime_blake3: "rt-a".into(),
+        fault_inject: None,
+    };
+    let mut cfg_b = cfg_a.clone();
+    cfg_b.opt_level = "none".into();
+
+    let ca_p = tmp.path().join("a.cfg.json");
+    let wa_p = tmp.path().join("a.wit.json");
+    let cb_p = tmp.path().join("b.cfg.json");
+    let wb_p = tmp.path().join("b.wit.json");
+    let ca_h = cfg_a.write_noclobber(&ca_p).unwrap();
+    let cb_h = cfg_b.write_noclobber(&cb_p).unwrap();
+
+    let (resp_a, pay_a, _wa) = cli.run_experiment(&req_a, &abc, &ca_p, ca_h, &wa_p).unwrap();
+    let (resp_b, pay_b, _wb) = cli.run_experiment(&req_b, &abc, &cb_p, cb_h, &wb_p).unwrap();
+
+    // 1. Swapped internally-valid replies must fail verification before link.
+    let err_swap = verify_experiment_response(
+        &req_a,
+        resp_a.request_hash,
+        &abc,
+        &resp_b,
+        &pay_b,
+        &cfg_a,
+        ca_h,
+        &wa_p,
+    )
+    .unwrap_err();
+    assert_eq!(err_swap.code, "bridge.response-identity");
+
+    // Even if we force resp_b to carry req_a's id + request_hash, witness catches swapped object bytes!
+    let mut forged = resp_b.clone();
+    forged.id = req_a.id;
+    forged.request_hash = resp_a.request_hash;
+    let err_forged = verify_experiment_response(
+        &req_a,
+        resp_a.request_hash,
+        &abc,
+        &forged,
+        &pay_b,
+        &cfg_a,
+        ca_h,
+        &wa_p,
+    )
+    .unwrap_err();
+    assert_eq!(err_forged.code, "bridge.experiment-witness-units");
+
+    // 2. Alter AR01 id alone (with valid recomputed AR01 frame checksum) -> rejected.
+    let encode_ar01 = |r: &Response, p: &[u8]| -> Vec<u8> {
+        let meta = serde_json::to_vec(r).unwrap();
+        let mut h = blake3::Hasher::new();
+        h.update(&(meta.len() as u32).to_le_bytes());
+        h.update(&(p.len() as u32).to_le_bytes());
+        h.update(&meta);
+        h.update(p);
+        let digest = *h.finalize().as_bytes();
+        let mut out = Vec::with_capacity(44 + meta.len() + p.len());
+        out.extend_from_slice(b"AR01");
+        out.extend_from_slice(&(meta.len() as u32).to_le_bytes());
+        out.extend_from_slice(&(p.len() as u32).to_le_bytes());
+        out.extend_from_slice(&digest);
+        out.extend_from_slice(&meta);
+        out.extend_from_slice(p);
+        out
+    };
+    let mut bad_id = resp_a.clone();
+    bad_id.id[0] ^= 0xff;
+    let err_id =
+        accept_response_bytes(&req_a, resp_a.request_hash, &encode_ar01(&bad_id, &pay_a))
+            .unwrap_err();
+    assert_eq!(err_id.code, "bridge.response-identity");
+
+    // 3. Alter AR01 request_hash alone (with valid recomputed AR01 checksum) -> rejected.
+    let mut bad_hash = resp_a.clone();
+    bad_hash.request_hash[0] ^= 0xff;
+    let err_hash =
+        accept_response_bytes(&req_a, resp_a.request_hash, &encode_ar01(&bad_hash, &pay_a))
+            .unwrap_err();
+    assert_eq!(err_hash.code, "bridge.response-identity");
+
+    // 4. Altered tool_digest / SDK / runtime / opt_level declaration rejected.
+    let mut wrong_sdk = cfg_a.clone();
+    wrong_sdk.tool_digest = "sdk-other".into();
+    assert_eq!(
+        verify_experiment_response(
+            &req_a,
+            resp_a.request_hash,
+            &abc,
+            &resp_a,
+            &pay_a,
+            &wrong_sdk,
+            ca_h,
+            &wa_p
+        )
+        .unwrap_err()
+        .code,
+        "bridge.experiment-witness-identity"
+    );
+
+    // 5. Scalar / CT request sent to `--worker-experiment` is rejected fail-closed.
+    let scalar_mir = fixture(false);
+    let scalar_abc = ace_av_core::encode_abc(&scalar_mir).unwrap().to_flat();
+    let mut scalar_req = request(Mode::NativeObjects, &scalar_mir, 93);
+    scalar_req.options.lang_nonce = 93;
+    let ws_p = tmp.path().join("scalar.wit.json");
+    let (s_resp, s_pay, s_wit) = cli
+        .run_experiment(&scalar_req, &scalar_abc, &ca_p, ca_h, &ws_p)
+        .unwrap();
+    assert!(s_pay.is_empty());
+    assert!(matches!(
+        s_resp.outcome,
+        Outcome::Failure { ref error } if error.code == "bridge.experiment-mode"
+    ));
+    assert_eq!(s_wit.status, "failure");
+
+    // 6. Disallowed opt_level / regalloc / mir_rules_version rejected before spawning.
+    let mut bad_opt = cfg_a.clone();
+    bad_opt.opt_level = "speed_and_size".into();
+    assert_eq!(bad_opt.validate().unwrap_err().code, "bridge.experiment-config");
+    let mut bad_mir = cfg_a.clone();
+    bad_mir.mir_rules_version = "r1".into();
+    assert_eq!(bad_mir.validate().unwrap_err().code, "bridge.experiment-config");
+
+    // 7. Switching A -> B -> A yields byte-identical A objects.
+    let wa2_p = tmp.path().join("a2.wit.json");
+    let (resp_a2, pay_a2, _) = cli.run_experiment(&req_a, &abc, &ca_p, ca_h, &wa2_p).unwrap();
+    assert_eq!(resp_a2, resp_a);
+    assert_eq!(pay_a2, pay_a);
+
+    eprintln!(
+        "spark_experiment_negative_controls_v02 {:?}",
+        started.elapsed()
+    );
+}

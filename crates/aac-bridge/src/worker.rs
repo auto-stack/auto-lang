@@ -1,3 +1,7 @@
+use crate::experiment::{
+    blake3_file_hex, verify_experiment_response, write_witness_noclobber, AdmittedExperiment,
+    ExperimentConfig, ExperimentWitness, EXPERIMENT_WITNESS_SCHEMA,
+};
 use crate::protocol::{read_frame, write_frame, Frame, REQUEST_MAGIC, RESPONSE_MAGIC};
 use crate::{Failure, ForeignPermit, Outcome, Request, Response, REQUEST_CAP, RESPONSE_CAP};
 use auto_tool_execution::{
@@ -24,6 +28,124 @@ pub fn serve_with_foreign(
     permit: &ForeignPermit,
 ) -> Result<(), Failure> {
     serve_inner(input, output, Some(permit))
+}
+
+/// PLAN-1521: isolated experimental codegen worker entrypoint.
+/// Never reads inherited env vars; binds executable digest, AQ01 request,
+/// per-unit ObjectModule ISA readback, and writes an independent witness
+/// without clobbering any existing file.
+pub fn serve_with_experiment(
+    input: impl Read,
+    mut output: impl Write,
+    experiment: &AdmittedExperiment,
+    witness_path: &Path,
+) -> Result<(), Failure> {
+    let exe = std::env::current_exe()
+        .map_err(|e| Failure::tool("bridge.executable", e.to_string()))?;
+    let exe_digest = blake3_file_hex(&exe)?;
+    if exe_digest != experiment.config.bridge_blake3 {
+        return Err(Failure::admission(
+            "bridge.experiment-tool-mismatch",
+            format!(
+                "bridge executable digest `{exe_digest}` differs from expected `{}`",
+                experiment.config.bridge_blake3
+            ),
+        ));
+    }
+    let started = Instant::now();
+    let frame = read_frame::<Request>(input, REQUEST_MAGIC, REQUEST_CAP)?;
+    let req = frame.metadata.clone();
+    let abc_blake3 = blake3::hash(&frame.bytes).to_hex().to_string();
+    let cfg_blake3 = blake3::Hash::from(experiment.config_hash)
+        .to_hex()
+        .to_string();
+    let (outcome, payload, witness) =
+        match crate::execution::run_with_experiment(frame.metadata, &frame.bytes, started, experiment)
+        {
+            Ok((outcome, payload, report)) => {
+                let isa = experiment.native.identity().clone();
+                let isa_digest = isa.digest();
+                let witness = ExperimentWitness {
+                    schema: EXPERIMENT_WITNESS_SCHEMA.into(),
+                    status: "ok".into(),
+                    failure_code: None,
+                    failure_message: None,
+                    config_blake3: cfg_blake3,
+                    purpose: experiment.config.purpose.clone(),
+                    request_id: req.id,
+                    request_hash: frame.hash,
+                    abc_blake3,
+                    mode: req.mode,
+                    domains: req.domains,
+                    mir_schema: req.mir_schema,
+                    capabilities: req.capabilities,
+                    inputs: req.inputs,
+                    mir_rules_version: experiment.config.mir_rules_version.clone(),
+                    bridge_blake3: experiment.config.bridge_blake3.clone(),
+                    tool_digest: experiment.config.tool_digest.clone(),
+                    runtime_blake3: experiment.config.runtime_blake3.clone(),
+                    isa_identity: Some(isa),
+                    isa_identity_blake3: Some(isa_digest),
+                    readback: Some(report.readback),
+                    collection_units: report.collection_units,
+                    non_applicable_objects: report.non_applicable_objects,
+                    wrapper: Some(report.wrapper),
+                    runtime: Some(report.runtime),
+                };
+                (outcome, payload, witness)
+            }
+            Err(error) => {
+                let witness = ExperimentWitness {
+                    schema: EXPERIMENT_WITNESS_SCHEMA.into(),
+                    status: "failure".into(),
+                    failure_code: Some(error.code.clone()),
+                    failure_message: Some(error.message.clone()),
+                    config_blake3: cfg_blake3,
+                    purpose: experiment.config.purpose.clone(),
+                    request_id: req.id,
+                    request_hash: frame.hash,
+                    abc_blake3,
+                    mode: req.mode,
+                    domains: req.domains,
+                    mir_schema: req.mir_schema,
+                    capabilities: req.capabilities,
+                    inputs: req.inputs,
+                    mir_rules_version: experiment.config.mir_rules_version.clone(),
+                    bridge_blake3: experiment.config.bridge_blake3.clone(),
+                    tool_digest: experiment.config.tool_digest.clone(),
+                    runtime_blake3: experiment.config.runtime_blake3.clone(),
+                    isa_identity: None,
+                    isa_identity_blake3: None,
+                    readback: None,
+                    collection_units: Vec::new(),
+                    non_applicable_objects: Vec::new(),
+                    wrapper: None,
+                    runtime: None,
+                };
+                (Outcome::Failure { error }, Vec::new(), witness)
+            }
+        };
+    write_witness_noclobber(witness_path, &witness)?;
+    let mut response = Response {
+        id: req.id,
+        request_hash: frame.hash,
+        outcome,
+    };
+    match write_frame(
+        &mut output,
+        RESPONSE_MAGIC,
+        RESPONSE_CAP,
+        &response,
+        &payload,
+    ) {
+        Ok(_) => {}
+        Err(error) if error.kind == crate::FailureKind::Resource => {
+            response.outcome = Outcome::Failure { error };
+            write_frame(&mut output, RESPONSE_MAGIC, RESPONSE_CAP, &response, &[])?;
+        }
+        Err(error) => return Err(error),
+    }
+    Ok(())
 }
 
 fn serve_inner(
@@ -113,6 +235,107 @@ impl Client {
         cancel: &AtomicBool,
     ) -> Result<(Response, Vec<u8>), Failure> {
         self.run_inner(request, abc, Some(cancel))
+    }
+
+    /// PLAN-1521: Execute one request in an isolated `--worker-experiment`
+    /// subprocess, verifying AR01 framing, request ID/hash, payload digests,
+    /// and the independent execution witness before returning any objects.
+    pub fn run_experiment(
+        &self,
+        request: &Request,
+        abc: &[u8],
+        config_path: &Path,
+        config_hash: [u8; 32],
+        witness_path: &Path,
+    ) -> Result<(Response, Vec<u8>, ExperimentWitness), Failure> {
+        let admitted = ExperimentConfig::read(config_path, config_hash)?;
+        let actual_bridge = blake3_file_hex(&self.bridge)?;
+        if actual_bridge != admitted.config.bridge_blake3 {
+            return Err(Failure::admission(
+                "bridge.experiment-tool-mismatch",
+                "configured bridge binary digest does not match experiment config",
+            ));
+        }
+        let started = Instant::now();
+        let mut encoded = Vec::new();
+        let hash = write_frame(&mut encoded, REQUEST_MAGIC, REQUEST_CAP, request, abc)?;
+        let max = request
+            .mode
+            .build_budget(abc.len())
+            .min(Duration::from_millis(u64::from(
+                request.options.remaining_ms,
+            )));
+        let remaining = max.saturating_sub(started.elapsed());
+        if remaining.is_zero() {
+            return Err(Failure::resource(
+                "bridge.deadline",
+                "the request has no remaining wall budget",
+            ));
+        }
+        let argv: Vec<std::ffi::OsString> = vec![
+            self.bridge.clone().into_os_string(),
+            "--worker-experiment".into(),
+            config_path.as_os_str().to_os_string(),
+            blake3::Hash::from(config_hash).to_hex().to_string().into(),
+            witness_path.as_os_str().to_os_string(),
+        ];
+        let mut spec = ExecutionSpec::new(argv);
+        spec.env_remove = vec![
+            crate::FOREIGN_CONFIG_ENV.into(),
+            crate::FOREIGN_CONFIG_HASH_ENV.into(),
+        ];
+        spec.stdin = StdioPolicy::Piped;
+        spec.stdin_data = Some(encoded);
+        spec.tree_scope = TreeScope::ProcessTree;
+        let policy = BoundedPolicy {
+            exec_deadline: remaining,
+            cleanup_deadline: CLEANUP_BUDGET,
+            stdout_cap: Some(RESPONSE_CAP),
+            stderr_cap: Some(STDERR_CAP),
+        };
+        let proc_res = run_bounded(&spec, &policy).map_err(transport_failure)?;
+        if proc_res.kind != ExitKind::Success {
+            return Err(Failure::tool(
+                "bridge.worker-exit",
+                format!(
+                    "experimental bridge worker exited {:?}: {}",
+                    proc_res.kind,
+                    String::from_utf8_lossy(proc_res.stderr.as_deref().unwrap_or_default())
+                ),
+            ));
+        }
+        let stdout = proc_res.stdout.ok_or_else(|| {
+            Failure::tool(
+                "bridge.worker-stdout",
+                "experimental worker did not produce a response stream",
+            )
+        })?;
+        let (response, payload) = accept_response(request, hash, &stdout)?;
+        if let Outcome::Failure { ref error } = response.outcome {
+            let witness = crate::experiment::read_witness(witness_path)?;
+            if witness.status != "failure"
+                || witness.request_id != request.id
+                || witness.request_hash != hash
+                || witness.failure_code.as_deref() != Some(error.code.as_str())
+            {
+                return Err(Failure::admission(
+                    "bridge.experiment-witness-failure",
+                    "failure witness does not match AR01 failure outcome",
+                ));
+            }
+            return Ok((response, payload, witness));
+        }
+        let witness = verify_experiment_response(
+            request,
+            hash,
+            abc,
+            &response,
+            &payload,
+            &admitted.config,
+            config_hash,
+            witness_path,
+        )?;
+        Ok((response, payload, witness))
     }
 
     fn run_inner(
@@ -267,6 +490,14 @@ impl Client {
         })?;
         accept_response(request, hash, &stdout)
     }
+}
+
+pub fn accept_response_bytes(
+    request: &Request,
+    hash: [u8; 32],
+    stdout: &[u8],
+) -> Result<(Response, Vec<u8>), Failure> {
+    accept_response(request, hash, stdout)
 }
 
 fn accept_response(

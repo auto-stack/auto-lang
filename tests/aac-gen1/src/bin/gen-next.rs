@@ -100,6 +100,15 @@ impl RecoverySeed {
     }
 }
 
+#[derive(Clone, Debug)]
+struct CodegenExperimentOpts {
+    opt_level: String,
+    regalloc_algorithm: String,
+    witness_out: Option<PathBuf>,
+    fault_inject: Option<ace_aac_bridge::FaultInject>,
+    exp_cache_dir: Option<PathBuf>,
+}
+
 fn main() {
     let raw_args: Vec<std::ffi::OsString> = std::env::args_os().skip(1).collect();
     if raw_args.first().map(|a| a == "--blake3").unwrap_or(false) {
@@ -128,6 +137,11 @@ fn main() {
     let mut receipt = None;
     let mut preparation = false;
     let mut explicit_target = false;
+    let mut exp_opt: Option<String> = None;
+    let mut exp_regalloc: Option<String> = None;
+    let mut exp_witness_out: Option<PathBuf> = None;
+    let mut exp_fault: Option<String> = None;
+    let mut exp_cache_dir: Option<PathBuf> = None;
     let mut idx = 0usize;
     while idx < raw_args.len() {
         let arg = &raw_args[idx];
@@ -162,6 +176,43 @@ fn main() {
                 raw_args.get(idx + 1).unwrap_or_else(|| usage()),
             ));
             idx += 2;
+        } else if arg == "--experimental-codegen-opt" && exp_opt.is_none() {
+            exp_opt = Some(
+                raw_args
+                    .get(idx + 1)
+                    .and_then(|v| v.to_str())
+                    .unwrap_or_else(|| usage())
+                    .to_owned(),
+            );
+            idx += 2;
+        } else if arg == "--experimental-codegen-regalloc" && exp_regalloc.is_none() {
+            exp_regalloc = Some(
+                raw_args
+                    .get(idx + 1)
+                    .and_then(|v| v.to_str())
+                    .unwrap_or_else(|| usage())
+                    .to_owned(),
+            );
+            idx += 2;
+        } else if arg == "--experimental-witness-out" && exp_witness_out.is_none() {
+            exp_witness_out = Some(PathBuf::from(
+                raw_args.get(idx + 1).unwrap_or_else(|| usage()),
+            ));
+            idx += 2;
+        } else if arg == "--experimental-fault-inject" && exp_fault.is_none() {
+            exp_fault = Some(
+                raw_args
+                    .get(idx + 1)
+                    .and_then(|v| v.to_str())
+                    .unwrap_or_else(|| usage())
+                    .to_owned(),
+            );
+            idx += 2;
+        } else if arg == "--experimental-cache-dir" && exp_cache_dir.is_none() {
+            exp_cache_dir = Some(PathBuf::from(
+                raw_args.get(idx + 1).unwrap_or_else(|| usage()),
+            ));
+            idx += 2;
         } else if arg == "--target" {
             let Some(val) = raw_args.get(idx + 1).and_then(|v| v.to_str()) else {
                 usage();
@@ -189,6 +240,75 @@ fn main() {
         ),
         _ => usage(),
     };
+    let any_exp_codegen = exp_opt.is_some()
+        || exp_regalloc.is_some()
+        || exp_witness_out.is_some()
+        || exp_fault.is_some()
+        || exp_cache_dir.is_some();
+    let codegen_exp = if any_exp_codegen {
+        if build_generator || recovery.is_some() || target != TargetFormat::ElfAarch64 {
+            eprintln!("gen-next.experiment: codegen experiment requires Spark linux-arm64 without recovery or build-generator");
+            std::process::exit(2);
+        }
+        let (Some(opt_level), Some(regalloc_algorithm)) = (exp_opt, exp_regalloc) else {
+            eprintln!("gen-next.experiment: requires both --experimental-codegen-opt and --experimental-codegen-regalloc");
+            std::process::exit(2);
+        };
+        if !matches!(opt_level.as_str(), "none" | "speed")
+            || !matches!(regalloc_algorithm.as_str(), "backtracking" | "single_pass")
+        {
+            eprintln!("gen-next.experiment: opt_level/regalloc_algorithm not in allowlist");
+            std::process::exit(2);
+        }
+        if no_cache && exp_cache_dir.is_some() {
+            eprintln!("gen-next.experiment: --no-cache cannot be combined with --experimental-cache-dir");
+            std::process::exit(2);
+        }
+        if let Some(ref p) = exp_witness_out {
+            if !p.is_absolute() {
+                eprintln!("gen-next.experiment: --experimental-witness-out must be absolute");
+                std::process::exit(2);
+            }
+        }
+        if let Some(ref p) = exp_cache_dir {
+            if !p.is_absolute() {
+                eprintln!("gen-next.experiment: --experimental-cache-dir must be absolute");
+                std::process::exit(2);
+            }
+        }
+        let fault_inject = match exp_fault {
+            None => None,
+            Some(spec) => {
+                let Some((k, i)) = spec.split_once(':') else {
+                    eprintln!("gen-next.experiment: bad --experimental-fault-inject");
+                    std::process::exit(2);
+                };
+                let kind = match k {
+                    "opt_level" => ace_aac_bridge::FaultKind::OptLevel,
+                    "regalloc_algorithm" => ace_aac_bridge::FaultKind::RegallocAlgorithm,
+                    _ => {
+                        eprintln!("gen-next.experiment: unknown fault kind `{k}`");
+                        std::process::exit(2);
+                    }
+                };
+                let Ok(unit_index) = i.parse::<usize>() else {
+                    eprintln!("gen-next.experiment: bad fault unit index `{i}`");
+                    std::process::exit(2);
+                };
+                Some(ace_aac_bridge::FaultInject { unit_index, kind })
+            }
+        };
+        Some(CodegenExperimentOpts {
+            opt_level,
+            regalloc_algorithm,
+            witness_out: exp_witness_out,
+            fault_inject,
+            exp_cache_dir,
+        })
+    } else {
+        None
+    };
+
     if (recovery.is_some() && receipt.is_some()) || (preparation && receipt.is_none()) {
         usage();
     }
@@ -259,6 +379,7 @@ fn main() {
         no_cache,
         recovery.as_ref(),
         receipt.as_deref().map(|file| (file, preparation)),
+        codegen_exp.as_ref(),
     ) {
         Ok(summary) => {
             println!("{summary}");
@@ -291,6 +412,7 @@ fn run(
         entry,
         TargetFormat::host_default(),
         false,
+        None,
         None,
         None,
     )
@@ -455,6 +577,7 @@ fn run_for_target(
     no_cache: bool,
     recovery: Option<&RecoverySeed>,
     receipt: Option<(&Path, bool)>,
+    codegen_exp: Option<&CodegenExperimentOpts>,
 ) -> Result<String, (&'static str, String)> {
     if recovery.is_some() && receipt.is_some() {
         return Err((
@@ -682,18 +805,39 @@ fn run_for_target(
         (TargetFormat::ElfAarch64, Entry::Boot) => ace_aac_gen1_conformance::boot_wide_exit_nonce(),
         _ => 0,
     };
-    let inputs = ace_aac_bridge::InputIdentity {
-        source: *project_inputs.source.as_bytes(),
-        grammar: *project_inputs.grammar.as_bytes(),
-        passes: digest_parts(
+    let exp_isa_identity_digest = match codegen_exp {
+        Some(opts) => Some(
+            ace_native::gen1_codegen::Config::new(&opts.opt_level, &opts.regalloc_algorithm)
+                .map_err(|e| ("gen-next.experiment", e))?
+                .identity()
+                .digest(),
+        ),
+        None => None,
+    };
+    let passes_hash = match exp_isa_identity_digest.as_deref() {
+        Some(isa_digest) => digest_parts(
+            "aac-gen-next passes exp v1",
+            [
+                compile_digest.as_bytes().as_slice(),
+                passes_tag,
+                expected_schema.as_bytes(),
+                isa_digest.as_bytes(),
+                b"mir_rules=off",
+            ],
+        ),
+        None => digest_parts(
             "aac-gen-next passes v1",
             [
                 compile_digest.as_bytes().as_slice(),
                 passes_tag,
                 expected_schema.as_bytes(),
             ],
-        )
-        .into(),
+        ),
+    };
+    let inputs = ace_aac_bridge::InputIdentity {
+        source: *project_inputs.source.as_bytes(),
+        grammar: *project_inputs.grammar.as_bytes(),
+        passes: passes_hash.into(),
         stdlib: *project_inputs.stdlib.as_bytes(),
         dependencies: digest_parts(
             "aac-gen-next dependencies v1",
@@ -761,7 +905,205 @@ fn run_for_target(
     )
     .to_hex()
     .to_string();
-    let (unit_specs, wrapper_symbol, runtime, bytes) = if let Some(ref cache_root) = cache_dir {
+    let mut codegen_record: Option<serde_json::Value> = None;
+    let (unit_specs, wrapper_symbol, runtime, bytes) = if let Some(exp_opts) = codegen_exp {
+        let isa_digest = exp_isa_identity_digest.as_deref().expect("isa digest");
+        let rt_libs = ace_aac_gen1_conformance::native_runtime_libraries(
+            ace_aac_bridge::NativeRuntime::Collections,
+        )
+        .map_err(|detail| ("gen-next.link", detail))?;
+        if let Some(chain) = &experiment {
+            chain.check_runtime(&rt_libs)?;
+        }
+        let rt_b3 = match rt_libs.first() {
+            Some(lib) => {
+                let raw = std::fs::read(lib).map_err(|e| ("gen-next.link", e.to_string()))?;
+                blake3::hash(&raw).to_hex().to_string()
+            }
+            None => "none".to_owned(),
+        };
+        let abc_b3 = blake3::hash(&abc).to_hex().to_string();
+        let purpose = format!("gen-next-{entry_tag}");
+        let exp_stage2_key = digest_parts(
+            "gen-next.stage2.bridge.exp.v1",
+            [
+                request_digest.as_bytes().as_slice(),
+                bridge_digest.as_bytes().as_slice(),
+                rt_b3.as_bytes(),
+                isa_digest.as_bytes(),
+                purpose.as_bytes(),
+            ],
+        )
+        .to_hex()
+        .to_string();
+        let expect_cache = Stage2ExpExpectation {
+            key: exp_stage2_key.clone(),
+            purpose: purpose.clone(),
+            abc_blake3: abc_b3.clone(),
+            request_digest: request_digest.to_hex().to_string(),
+            bridge_digest: bridge_digest.to_hex().to_string(),
+            runtime_identity: rt_b3.clone(),
+            isa_identity_blake3: isa_digest.to_string(),
+            opt_level: exp_opts.opt_level.clone(),
+            regalloc_algorithm: exp_opts.regalloc_algorithm.clone(),
+        };
+        let mut cache_hit = false;
+        let cached_opt = if !no_cache {
+            exp_opts
+                .exp_cache_dir
+                .as_deref()
+                .and_then(|root| match load_stage2_exp_cache(root, &expect_cache) {
+                    Ok(v) => Some(v),
+                    Err(reason) => {
+                        eprintln!(
+                            "[gen-next] stage2-exp cache-refused key={exp_stage2_key} reason={reason}"
+                        );
+                        None
+                    }
+                })
+        } else {
+            None
+        };
+        if let Some(hit) = cached_opt {
+            cache_hit = true;
+            eprintln!(
+                "[gen-next] stage2-exp cache-hit key={exp_stage2_key} units={} bytes={}",
+                hit.units.len(),
+                hit.bytes.len()
+            );
+            codegen_record = Some(serde_json::json!({
+                "opt_level": exp_opts.opt_level,
+                "regalloc_algorithm": exp_opts.regalloc_algorithm,
+                "mir_rules_version": "off",
+                "isa_identity_blake3": isa_digest,
+                "readback_units_blake3": hit.readback_units_blake3,
+                "collection_units": hit.collection_units,
+                "non_applicable_objects": hit.non_applicable_objects,
+                "stage2_cache_hit": cache_hit,
+                "stage2_cache_key": exp_stage2_key,
+                "witness_blake3": hit.witness_blake3,
+            }));
+            (hit.units, hit.wrapper_symbol, hit.runtime, hit.bytes)
+        } else {
+            let cfg = ace_aac_bridge::ExperimentConfig {
+                schema: ace_aac_bridge::experiment::EXPERIMENT_CONFIG_SCHEMA.into(),
+                purpose: purpose.clone(),
+                target: ace_aac_bridge::experiment::SPARK_TARGET.into(),
+                abi: ace_aac_bridge::experiment::COLLECTIONS_ABI.into(),
+                mode,
+                opt_level: exp_opts.opt_level.clone(),
+                regalloc_algorithm: exp_opts.regalloc_algorithm.clone(),
+                mir_rules_version: ace_aac_bridge::experiment::MIR_RULES_OFF.into(),
+                bridge_blake3: bridge_digest.to_hex().to_string(),
+                tool_digest: compile_digest.to_hex().to_string(),
+                runtime_blake3: rt_b3.clone(),
+                fault_inject: exp_opts.fault_inject.clone(),
+            };
+            let cfg_path = child.join("exp-codegen-config.json");
+            let wit_path = child.join("exp-codegen-witness.json");
+            let cfg_hash = cfg
+                .write_noclobber(&cfg_path)
+                .map_err(|e| ("gen-next.experiment", e.to_string()))?;
+            let bridge = ace_aac_bridge::Client::new(&bridge_exe)
+                .map_err(|e| ("gen-next.bridge", e.to_string()))?;
+            let (response, bytes, witness) = bridge
+                .run_experiment(&request, &abc, &cfg_path, cfg_hash, &wit_path)
+                .map_err(|e| ("gen-next.bridge", e.to_string()))?;
+            let ace_aac_bridge::Outcome::Objects {
+                units,
+                wrapper,
+                runtime,
+                ..
+            } = response.outcome
+            else {
+                return Err((
+                    "gen-next.bridge",
+                    format!("experimental bridge rejected: {:?}", response.outcome),
+                ));
+            };
+            let wit_bytes =
+                std::fs::read(&wit_path).map_err(|e| ("gen-next.io", e.to_string()))?;
+            let wit_b3 = blake3::hash(&wit_bytes).to_hex().to_string();
+            if let Some(ref dest) = exp_opts.witness_out {
+                if dest.exists() {
+                    return Err((
+                        "gen-next.experiment",
+                        format!("witness output already exists: {}", dest.display()),
+                    ));
+                }
+                if let Some(parent_dir) = dest.parent() {
+                    std::fs::create_dir_all(parent_dir)
+                        .map_err(|e| ("gen-next.io", e.to_string()))?;
+                }
+                std::fs::write(dest, &wit_bytes).map_err(|e| ("gen-next.io", e.to_string()))?;
+            }
+            let unit_triples: Vec<(String, u32, String)> = units
+                .iter()
+                .map(|u| {
+                    (
+                        u.symbol.clone(),
+                        u.len,
+                        blake3::Hash::from(u.hash).to_hex().to_string(),
+                    )
+                })
+                .collect();
+            let unit_specs: Vec<(String, u32)> =
+                units.into_iter().map(|u| (u.symbol, u.len)).collect();
+            let rb_units_b3 = witness
+                .readback
+                .as_ref()
+                .map(|r| r.units_blake3.clone())
+                .unwrap_or_default();
+            if !no_cache {
+                if let Some(ref exp_cache_root) = exp_opts.exp_cache_dir {
+                    let stored = Stage2ExpRecord {
+                        schema: STAGE2_EXP_SCHEMA.into(),
+                        key: exp_stage2_key.clone(),
+                        purpose: purpose.clone(),
+                        abc_blake3: abc_b3.clone(),
+                        request_digest: request_digest.to_hex().to_string(),
+                        bridge_digest: bridge_digest.to_hex().to_string(),
+                        runtime_identity: rt_b3.clone(),
+                        isa_identity_blake3: isa_digest.to_string(),
+                        opt_level: exp_opts.opt_level.clone(),
+                        regalloc_algorithm: exp_opts.regalloc_algorithm.clone(),
+                        readback_units_blake3: rb_units_b3.clone(),
+                        collection_units: witness.collection_units.len(),
+                        non_applicable_objects: witness.non_applicable_objects.len(),
+                        witness_blake3: wit_b3.clone(),
+                        units: unit_triples,
+                        wrapper_symbol: wrapper.symbol.clone(),
+                        wrapper_len: wrapper.len,
+                        wrapper_blake3: blake3::Hash::from(wrapper.hash).to_hex().to_string(),
+                        runtime,
+                        bytes_blake3: blake3::hash(&bytes).to_hex().to_string(),
+                    };
+                    if let Err(e) = store_stage2_exp_cache(exp_cache_root, &stored, &bytes) {
+                        eprintln!("[gen-next] stage2-exp cache-store skipped: {e}");
+                    } else {
+                        eprintln!(
+                            "[gen-next] stage2-exp cache-store key={exp_stage2_key} units={} bytes={}",
+                            unit_specs.len(),
+                            bytes.len()
+                        );
+                    }
+                }
+            }
+            codegen_record = Some(serde_json::json!({
+                "opt_level": exp_opts.opt_level,
+                "regalloc_algorithm": exp_opts.regalloc_algorithm,
+                "mir_rules_version": "off",
+                "isa_identity_blake3": isa_digest,
+                "readback_units_blake3": rb_units_b3,
+                "collection_units": witness.collection_units.len(),
+                "non_applicable_objects": witness.non_applicable_objects.len(),
+                "stage2_cache_hit": cache_hit,
+                "stage2_cache_key": exp_stage2_key,
+                "witness_blake3": wit_b3,
+            }));
+            (unit_specs, wrapper.symbol, runtime, bytes)
+        }
+    } else if let Some(ref cache_root) = cache_dir {
         if let Some(cached) = load_stage2_cache(cache_root, &stage2_key) {
             eprintln!(
                 "[gen-next] stage2 cache-hit key={stage2_key} units={} bytes={}",
@@ -951,19 +1293,31 @@ fn run_for_target(
     if let Some(chain) = experiment {
         let probe_ms = probe_started.elapsed().as_millis();
         let object_bytes = bytes.len();
-        let receipt_sha256 = chain.publish(
-            child,
-            &staged_exe_path,
-            &staged_receipt_path,
-            &inventory_text,
-            experiment::Checked {
-                abc: &abc,
-                project: &project_inputs,
-                link: experimental_link
-                    .ok_or_else(|| ("gen-next.experiment", "missing ELF audit".into()))?,
-                validation: &validation,
-            },
-        )?;
+        let checked = experiment::Checked {
+            abc: &abc,
+            project: &project_inputs,
+            link: experimental_link
+                .ok_or_else(|| ("gen-next.experiment", "missing ELF audit".into()))?,
+            validation: &validation,
+        };
+        let receipt_sha256 = if let Some(cg) = codegen_record {
+            chain.publish_with_codegen(
+                child,
+                &staged_exe_path,
+                &staged_receipt_path,
+                &inventory_text,
+                checked,
+                cg,
+            )?
+        } else {
+            chain.publish(
+                child,
+                &staged_exe_path,
+                &staged_receipt_path,
+                &inventory_text,
+                checked,
+            )?
+        };
         return Ok(format!(
             "experiment {entry_tag} {validation} compile_ms={compile_ms} bridge_ms={bridge_ms} link_ms={link_ms} probe_ms={probe_ms} object_bytes={object_bytes} receipt_sha256={receipt_sha256}"
         ));
@@ -2227,6 +2581,272 @@ fn store_stage2_cache(
     )
 }
 
+const STAGE2_EXP_SCHEMA: &str = "gen-next.stage2-exp-cache/1";
+
+#[derive(Clone, Debug)]
+struct Stage2ExpExpectation {
+    key: String,
+    purpose: String,
+    abc_blake3: String,
+    request_digest: String,
+    bridge_digest: String,
+    runtime_identity: String,
+    isa_identity_blake3: String,
+    opt_level: String,
+    regalloc_algorithm: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Stage2ExpRecord {
+    schema: String,
+    key: String,
+    purpose: String,
+    abc_blake3: String,
+    request_digest: String,
+    bridge_digest: String,
+    runtime_identity: String,
+    isa_identity_blake3: String,
+    opt_level: String,
+    regalloc_algorithm: String,
+    readback_units_blake3: String,
+    collection_units: usize,
+    non_applicable_objects: usize,
+    witness_blake3: String,
+    units: Vec<(String, u32, String)>,
+    wrapper_symbol: String,
+    wrapper_len: u32,
+    wrapper_blake3: String,
+    runtime: ace_aac_bridge::NativeRuntime,
+    bytes_blake3: String,
+}
+
+impl Stage2ExpRecord {
+    fn to_json(&self) -> serde_json::Value {
+        let units_json: Vec<serde_json::Value> = self
+            .units
+            .iter()
+            .map(|(s, l, b)| serde_json::json!([s, l, b]))
+            .collect();
+        serde_json::json!({
+            "schema": self.schema,
+            "key": self.key,
+            "purpose": self.purpose,
+            "abc_blake3": self.abc_blake3,
+            "request_digest": self.request_digest,
+            "bridge_digest": self.bridge_digest,
+            "runtime_identity": self.runtime_identity,
+            "isa_identity_blake3": self.isa_identity_blake3,
+            "opt_level": self.opt_level,
+            "regalloc_algorithm": self.regalloc_algorithm,
+            "readback_units_blake3": self.readback_units_blake3,
+            "collection_units": self.collection_units,
+            "non_applicable_objects": self.non_applicable_objects,
+            "witness_blake3": self.witness_blake3,
+            "units": units_json,
+            "wrapper_symbol": self.wrapper_symbol,
+            "wrapper_len": self.wrapper_len,
+            "wrapper_blake3": self.wrapper_blake3,
+            "runtime": self.runtime,
+            "bytes_blake3": self.bytes_blake3,
+        })
+    }
+
+    fn from_json(v: &serde_json::Value) -> Result<Self, String> {
+        let obj = v.as_object().ok_or_else(|| "meta not an object".to_string())?;
+        if obj.len() != 20 {
+            return Err("unexpected meta field count".into());
+        }
+        let get_str = |k: &str| -> Result<String, String> {
+            obj.get(k)
+                .and_then(|x| x.as_str())
+                .map(str::to_owned)
+                .ok_or_else(|| format!("missing or bad string field `{k}`"))
+        };
+        let get_u64 = |k: &str| -> Result<u64, String> {
+            obj.get(k)
+                .and_then(|x| x.as_u64())
+                .ok_or_else(|| format!("missing or bad int field `{k}`"))
+        };
+        let units_arr = obj
+            .get("units")
+            .and_then(|x| x.as_array())
+            .ok_or_else(|| "missing units array".to_string())?;
+        let mut units = Vec::with_capacity(units_arr.len());
+        for item in units_arr {
+            let triple = item.as_array().ok_or_else(|| "bad unit entry".to_string())?;
+            if triple.len() != 3 {
+                return Err("bad unit triple len".into());
+            }
+            let sym = triple[0]
+                .as_str()
+                .ok_or_else(|| "bad unit sym".to_string())?
+                .to_owned();
+            let len = triple[1]
+                .as_u64()
+                .ok_or_else(|| "bad unit len".to_string())? as u32;
+            let b3 = triple[2]
+                .as_str()
+                .ok_or_else(|| "bad unit b3".to_string())?
+                .to_owned();
+            units.push((sym, len, b3));
+        }
+        let runtime: ace_aac_bridge::NativeRuntime = serde_json::from_value(
+            obj.get("runtime")
+                .cloned()
+                .ok_or_else(|| "missing runtime".to_string())?,
+        )
+        .map_err(|_| "bad runtime".to_string())?;
+        Ok(Self {
+            schema: get_str("schema")?,
+            key: get_str("key")?,
+            purpose: get_str("purpose")?,
+            abc_blake3: get_str("abc_blake3")?,
+            request_digest: get_str("request_digest")?,
+            bridge_digest: get_str("bridge_digest")?,
+            runtime_identity: get_str("runtime_identity")?,
+            isa_identity_blake3: get_str("isa_identity_blake3")?,
+            opt_level: get_str("opt_level")?,
+            regalloc_algorithm: get_str("regalloc_algorithm")?,
+            readback_units_blake3: get_str("readback_units_blake3")?,
+            collection_units: get_u64("collection_units")? as usize,
+            non_applicable_objects: get_u64("non_applicable_objects")? as usize,
+            witness_blake3: get_str("witness_blake3")?,
+            units,
+            wrapper_symbol: get_str("wrapper_symbol")?,
+            wrapper_len: get_u64("wrapper_len")? as u32,
+            wrapper_blake3: get_str("wrapper_blake3")?,
+            runtime,
+            bytes_blake3: get_str("bytes_blake3")?,
+        })
+    }
+}
+
+struct CachedStage2Exp {
+    units: Vec<(String, u32)>,
+    wrapper_symbol: String,
+    runtime: ace_aac_bridge::NativeRuntime,
+    bytes: Vec<u8>,
+    readback_units_blake3: String,
+    collection_units: usize,
+    non_applicable_objects: usize,
+    witness_blake3: String,
+}
+
+fn store_stage2_exp_cache(
+    cache_root: &Path,
+    record: &Stage2ExpRecord,
+    bytes: &[u8],
+) -> std::io::Result<()> {
+    let dir = cache_root.join("stage2-exp");
+    let ledger_dir = cache_root.join("production-ledger");
+    let meta_bytes =
+        serde_json::to_vec_pretty(&record.to_json()).map_err(std::io::Error::other)?;
+    let ledger = serde_json::json!({
+        "schema": "gen-next.stage2-exp-ledger/1",
+        "key": record.key,
+        "purpose": record.purpose,
+        "abc_blake3": record.abc_blake3,
+        "request_digest": record.request_digest,
+        "bridge_digest": record.bridge_digest,
+        "runtime_identity": record.runtime_identity,
+        "isa_identity_blake3": record.isa_identity_blake3,
+        "meta_blake3": blake3::hash(&meta_bytes).to_hex().to_string(),
+        "bytes_blake3": record.bytes_blake3,
+        "witness_blake3": record.witness_blake3,
+    });
+    let ledger_bytes = serde_json::to_vec_pretty(&ledger).map_err(std::io::Error::other)?;
+    write_atomic(&dir.join(format!("{}.bin", record.key)), bytes)?;
+    write_atomic(&dir.join(format!("{}.meta.json", record.key)), &meta_bytes)?;
+    write_atomic(
+        &ledger_dir.join(format!("{}.json", record.key)),
+        &ledger_bytes,
+    )
+}
+
+fn load_stage2_exp_cache(
+    cache_root: &Path,
+    expect: &Stage2ExpExpectation,
+) -> Result<CachedStage2Exp, String> {
+    let dir = cache_root.join("stage2-exp");
+    let ledger_dir = cache_root.join("production-ledger");
+    let meta_bytes = std::fs::read(dir.join(format!("{}.meta.json", expect.key)))
+        .map_err(|_| "missing meta".to_string())?;
+    let ledger_bytes = std::fs::read(ledger_dir.join(format!("{}.json", expect.key)))
+        .map_err(|_| "missing independent production ledger".to_string())?;
+    let ledger: serde_json::Value =
+        serde_json::from_slice(&ledger_bytes).map_err(|_| "bad ledger JSON".to_string())?;
+    let meta_val: serde_json::Value =
+        serde_json::from_slice(&meta_bytes).map_err(|_| "bad meta JSON".to_string())?;
+    let rec = Stage2ExpRecord::from_json(&meta_val)?;
+    if rec.schema != STAGE2_EXP_SCHEMA {
+        return Err("schema mismatch".into());
+    }
+    if rec.key != expect.key
+        || rec.purpose != expect.purpose
+        || rec.abc_blake3 != expect.abc_blake3
+        || rec.request_digest != expect.request_digest
+        || rec.bridge_digest != expect.bridge_digest
+        || rec.runtime_identity != expect.runtime_identity
+        || rec.isa_identity_blake3 != expect.isa_identity_blake3
+        || rec.opt_level != expect.opt_level
+        || rec.regalloc_algorithm != expect.regalloc_algorithm
+    {
+        return Err("trusted input or key binding mismatch".into());
+    }
+    let meta_b3 = blake3::hash(&meta_bytes).to_hex().to_string();
+    if ledger.get("schema").and_then(|v| v.as_str()) != Some("gen-next.stage2-exp-ledger/1")
+        || ledger.get("key").and_then(|v| v.as_str()) != Some(expect.key.as_str())
+        || ledger.get("purpose").and_then(|v| v.as_str()) != Some(expect.purpose.as_str())
+        || ledger.get("abc_blake3").and_then(|v| v.as_str()) != Some(expect.abc_blake3.as_str())
+        || ledger.get("request_digest").and_then(|v| v.as_str())
+            != Some(expect.request_digest.as_str())
+        || ledger.get("bridge_digest").and_then(|v| v.as_str())
+            != Some(expect.bridge_digest.as_str())
+        || ledger.get("runtime_identity").and_then(|v| v.as_str())
+            != Some(expect.runtime_identity.as_str())
+        || ledger.get("isa_identity_blake3").and_then(|v| v.as_str())
+            != Some(expect.isa_identity_blake3.as_str())
+        || ledger.get("meta_blake3").and_then(|v| v.as_str()) != Some(meta_b3.as_str())
+        || ledger.get("bytes_blake3").and_then(|v| v.as_str()) != Some(rec.bytes_blake3.as_str())
+        || ledger.get("witness_blake3").and_then(|v| v.as_str())
+            != Some(rec.witness_blake3.as_str())
+    {
+        return Err("independent production ledger mismatch".into());
+    }
+    let bytes = std::fs::read(dir.join(format!("{}.bin", expect.key)))
+        .map_err(|_| "missing payload bin".to_string())?;
+    if blake3::hash(&bytes).to_hex().as_str() != rec.bytes_blake3 {
+        return Err("payload digest mismatch".into());
+    }
+    let mut rem = bytes.as_slice();
+    let mut units = Vec::with_capacity(rec.units.len());
+    for (sym, len, b3) in &rec.units {
+        let Some((slice, rest)) = rem.split_at_checked(*len as usize) else {
+            return Err(format!("truncated unit `{sym}`"));
+        };
+        if blake3::hash(slice).to_hex().as_str() != b3 {
+            return Err(format!("unit `{sym}` digest mismatch"));
+        }
+        units.push((sym.clone(), *len));
+        rem = rest;
+    }
+    if rem.len() != rec.wrapper_len as usize
+        || blake3::hash(rem).to_hex().as_str() != rec.wrapper_blake3
+    {
+        return Err("wrapper length or digest mismatch".into());
+    }
+    Ok(CachedStage2Exp {
+        units,
+        wrapper_symbol: rec.wrapper_symbol,
+        runtime: rec.runtime,
+        bytes,
+        readback_units_blake3: rec.readback_units_blake3,
+        collection_units: rec.collection_units,
+        non_applicable_objects: rec.non_applicable_objects,
+        witness_blake3: rec.witness_blake3,
+    })
+}
+
 #[cfg(test)]
 #[path = "../../support/pe_fixture.rs"]
 mod pe_fixture;
@@ -2255,6 +2875,110 @@ mod tests {
             RecoverySeed::new(path, sha256_hex(foreign), TargetFormat::PeX64, true).unwrap();
         assert!(wrong.validate().is_err());
         std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn stage2_experiment_cache_key_swap_unit_and_runtime_tamper_rejection() {
+        use super::{
+            load_stage2_exp_cache, store_stage2_exp_cache, Stage2ExpExpectation, Stage2ExpRecord,
+            STAGE2_EXP_SCHEMA,
+        };
+        let root = ace_aac_gen1_conformance::scratch("stage2-exp-v02");
+        let u0 = b"unit0-speed";
+        let wrap = b"wrap0";
+        let mut payload = Vec::new();
+        payload.extend_from_slice(u0);
+        payload.extend_from_slice(wrap);
+
+        let exp_a = Stage2ExpExpectation {
+            key: "key-a".into(),
+            purpose: "gen-next-compiler".into(),
+            abc_blake3: "abc-a".into(),
+            request_digest: "req-a".into(),
+            bridge_digest: "bridge-a".into(),
+            runtime_identity: "rt-a".into(),
+            isa_identity_blake3: "isa-speed".into(),
+            opt_level: "speed".into(),
+            regalloc_algorithm: "backtracking".into(),
+        };
+        let rec_a = Stage2ExpRecord {
+            schema: STAGE2_EXP_SCHEMA.into(),
+            key: exp_a.key.clone(),
+            purpose: exp_a.purpose.clone(),
+            abc_blake3: exp_a.abc_blake3.clone(),
+            request_digest: exp_a.request_digest.clone(),
+            bridge_digest: exp_a.bridge_digest.clone(),
+            runtime_identity: exp_a.runtime_identity.clone(),
+            isa_identity_blake3: exp_a.isa_identity_blake3.clone(),
+            opt_level: exp_a.opt_level.clone(),
+            regalloc_algorithm: exp_a.regalloc_algorithm.clone(),
+            readback_units_blake3: "rb-a".into(),
+            collection_units: 1,
+            non_applicable_objects: 0,
+            witness_blake3: "wit-a".into(),
+            units: vec![(
+                "app__main".into(),
+                u0.len() as u32,
+                blake3::hash(u0).to_hex().to_string(),
+            )],
+            wrapper_symbol: "ac_start".into(),
+            wrapper_len: wrap.len() as u32,
+            wrapper_blake3: blake3::hash(wrap).to_hex().to_string(),
+            runtime: ace_aac_bridge::NativeRuntime::Collections,
+            bytes_blake3: blake3::hash(&payload).to_hex().to_string(),
+        };
+        store_stage2_exp_cache(&root, &rec_a, &payload).unwrap();
+        let hit = load_stage2_exp_cache(&root, &exp_a).unwrap();
+        assert_eq!(hit.bytes, payload);
+
+        // 1. Key swap: copy valid key-a cache + meta + ledger onto key-b -> rejected!
+        let mut exp_b = exp_a.clone();
+        exp_b.key = "key-b".into();
+        exp_b.isa_identity_blake3 = "isa-none".into();
+        exp_b.opt_level = "none".into();
+        std::fs::copy(
+            root.join("stage2-exp/key-a.bin"),
+            root.join("stage2-exp/key-b.bin"),
+        )
+        .unwrap();
+        std::fs::copy(
+            root.join("stage2-exp/key-a.meta.json"),
+            root.join("stage2-exp/key-b.meta.json"),
+        )
+        .unwrap();
+        std::fs::copy(
+            root.join("production-ledger/key-a.json"),
+            root.join("production-ledger/key-b.json"),
+        )
+        .unwrap();
+        assert!(load_stage2_exp_cache(&root, &exp_b).is_err());
+
+        // 2. Runtime library swap on same key -> rejected!
+        let mut wrong_rt = exp_a.clone();
+        wrong_rt.runtime_identity = "rt-other".into();
+        assert!(load_stage2_exp_cache(&root, &wrong_rt).is_err());
+
+        // 3. Unit table replacement (recompute meta bytes_blake3 but not independent ledger) -> rejected!
+        let mut fake_rec = rec_a.clone();
+        let fake_u0 = b"unit0-tampr";
+        let mut fake_pay = Vec::new();
+        fake_pay.extend_from_slice(fake_u0);
+        fake_pay.extend_from_slice(wrap);
+        fake_rec.units[0].2 = blake3::hash(fake_u0).to_hex().to_string();
+        fake_rec.bytes_blake3 = blake3::hash(&fake_pay).to_hex().to_string();
+        std::fs::write(root.join("stage2-exp/key-a.bin"), &fake_pay).unwrap();
+        std::fs::write(
+            root.join("stage2-exp/key-a.meta.json"),
+            serde_json::to_vec_pretty(&fake_rec.to_json()).unwrap(),
+        )
+        .unwrap();
+        assert!(load_stage2_exp_cache(&root, &exp_a).is_err());
+
+        // 4. Rebuild & reopen recovery -> valid hit again!
+        store_stage2_exp_cache(&root, &rec_a, &payload).unwrap();
+        let recovered = load_stage2_exp_cache(&root, &exp_a).unwrap();
+        assert_eq!(recovered.bytes, payload);
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]

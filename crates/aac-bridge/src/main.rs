@@ -56,6 +56,18 @@ fn run(args: &[std::ffi::OsString]) -> Result<(), Failure> {
                 &permit,
             )
         }
+        [mode, config, expected, witness] if mode == "--worker-experiment" => {
+            let admitted = ace_aac_bridge::ExperimentConfig::read(
+                Path::new(config),
+                config_hash(expected)?,
+            )?;
+            ace_aac_bridge::serve_with_experiment(
+                std::io::stdin().lock(),
+                std::io::stdout().lock(),
+                &admitted,
+                Path::new(witness),
+            )
+        }
         [mode, input, target] if mode == "--exchange" => {
             let executable = std::env::current_exe().map_err(|error| Failure {
                 kind: FailureKind::Tool,

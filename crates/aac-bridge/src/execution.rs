@@ -1,3 +1,6 @@
+use crate::experiment::{
+    AdmittedExperiment, NonApplicableObjectWitness, ObjectWitness,
+};
 use crate::foreign::Provider;
 use crate::protocol::{hash_bytes, CtFacts, Object, SourceSpan};
 use crate::ForeignPermit;
@@ -15,12 +18,47 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+pub(crate) struct ExperimentRunReport {
+    pub readback: ace_native::gen1_codegen::Readback,
+    pub collection_units: Vec<ObjectWitness>,
+    pub non_applicable_objects: Vec<NonApplicableObjectWitness>,
+    pub wrapper: ObjectWitness,
+    pub runtime: NativeRuntime,
+}
+
 pub(crate) fn run(
     request: Request,
     bytes: &[u8],
     started: Instant,
     permit: Option<&ForeignPermit>,
 ) -> Result<(Outcome, Vec<u8>), Failure> {
+    let (outcome, payload, _) = run_inner(request, bytes, started, permit, None)?;
+    Ok((outcome, payload))
+}
+
+pub(crate) fn run_with_experiment(
+    request: Request,
+    bytes: &[u8],
+    started: Instant,
+    experiment: &AdmittedExperiment,
+) -> Result<(Outcome, Vec<u8>, ExperimentRunReport), Failure> {
+    let (outcome, payload, report) = run_inner(request, bytes, started, None, Some(experiment))?;
+    let report = report.ok_or_else(|| {
+        Failure::admission(
+            "bridge.experiment-mode",
+            "experimental codegen did not hit the Spark collections emitter",
+        )
+    })?;
+    Ok((outcome, payload, report))
+}
+
+fn run_inner(
+    request: Request,
+    bytes: &[u8],
+    started: Instant,
+    permit: Option<&ForeignPermit>,
+    experiment: Option<&AdmittedExperiment>,
+) -> Result<(Outcome, Vec<u8>, Option<ExperimentRunReport>), Failure> {
     let spark = cfg!(all(
         target_os = "linux",
         target_arch = "aarch64",
@@ -31,6 +69,19 @@ pub(crate) fn run(
         target_arch = "x86_64",
         target_env = "gnu"
     ));
+    if let Some(exp) = experiment {
+        if !spark
+            || request.external_provider.is_some()
+            || request.mode != exp.config.mode
+            || request.domains.target != exp.config.target
+            || request.domains.abi != exp.config.abi
+        {
+            return Err(Failure::admission(
+                "bridge.experiment-mode",
+                "request mode, target, ABI, or provider does not match experimental codegen config",
+            ));
+        }
+    }
     let expected = if spark {
         Domains::spark(request.mode)
     } else if linux_amd64 {
@@ -187,15 +238,18 @@ pub(crate) fn run(
         let _provider = permit.verified_image()?;
         remaining(&request, started)?;
         if spark {
-            return spark_foreign_objects(checked.module(), &authority, request.options.lang_nonce);
+            let (outcome, payload) =
+                spark_foreign_objects(checked.module(), &authority, request.options.lang_nonce)?;
+            return Ok((outcome, payload, None));
         }
-        return native_objects(
+        let (outcome, payload) = native_objects(
             checked.module(),
             Mode::NativeObjects,
             Some(&authority),
             false,
             0,
-        );
+        )?;
+        return Ok((outcome, payload, None));
     }
     let (loaded, provider) = if let Some(permit) = foreign {
         if !module.globals.is_empty() || !module.init.is_empty() {
@@ -234,27 +288,38 @@ pub(crate) fn run(
     #[cfg(test)]
     EXECUTION_ENTRIES.with(|entries| entries.set(entries.get() + 1));
     match request.mode {
-        Mode::NativeObjects if linux_amd64 => linux_amd64_objects(&loaded),
-        Mode::NativeObjects if spark => spark_objects(loaded.module(), request.options.lang_nonce),
+        Mode::NativeObjects if linux_amd64 => {
+            let (o, p) = linux_amd64_objects(&loaded)?;
+            Ok((o, p, None))
+        }
+        Mode::NativeObjects if spark => {
+            let (o, p) = spark_objects(loaded.module(), request.options.lang_nonce)?;
+            Ok((o, p, None))
+        }
         Mode::NativeCollections | Mode::NativeHostedCollections if spark => {
             spark_collections_objects(
                 loaded.module(),
                 request.mode,
                 request.options.observe_lifecycle,
                 request.options.lang_nonce,
+                experiment.map(|exp| &exp.native),
             )
         }
         Mode::NativeObjects | Mode::NativeCollections | Mode::NativeHostedCollections => {
-            native_objects(
+            let (o, p) = native_objects(
                 loaded.module(),
                 request.mode,
                 None,
                 request.options.observe_lifecycle,
                 request.options.lang_nonce,
-            )
+            )?;
+            Ok((o, p, None))
         }
-        Mode::NativeScheduler => native_scheduler(loaded.module()),
-        Mode::CompileTime => ct(&loaded, budget, provider),
+        Mode::NativeScheduler => {
+            let (o, p) = native_scheduler(loaded.module())?;
+            Ok((o, p, None))
+        }
+        Mode::CompileTime => ct(&loaded, budget, provider).map(|(o, p)| (o, p, None)),
     }
 }
 
@@ -623,7 +688,8 @@ fn spark_collections_objects(
     mode: Mode,
     observe_lifecycle: bool,
     lang_nonce: u64,
-) -> Result<(Outcome, Vec<u8>), Failure> {
+    experiment: Option<&ace_native::gen1_codegen::Config>,
+) -> Result<(Outcome, Vec<u8>, Option<ExperimentRunReport>), Failure> {
     let target = ace_native::mn_target::TargetDesc::LINUX_AARCH64;
     let hosted = mode == Mode::NativeHostedCollections;
     let stateful = !module.globals.is_empty() || !module.init.is_empty();
@@ -687,8 +753,29 @@ fn spark_collections_objects(
     };
     let mut payload = Vec::new();
     let mut objects = Vec::with_capacity(units.len() + 4);
+    let mut audit = experiment.map(ace_native::gen1_codegen::Audit::new);
+    let mut collection_units = Vec::with_capacity(if experiment.is_some() { units.len() } else { 0 });
+    let mut non_applicable_objects = Vec::new();
     for unit in &units {
-        let object = if hosted {
+        let object = if let Some(audit) = audit.as_mut() {
+            if hosted {
+                ace_native::collections_lower::emit_hosted_unit_elf_for_target_audited(
+                    target,
+                    unit,
+                    has_lang_err,
+                    &sched_callees,
+                    audit,
+                )
+            } else {
+                ace_native::collections_lower::emit_unit_elf_language_with_sched_for_target_audited(
+                    target,
+                    unit,
+                    has_lang_err,
+                    &sched_callees,
+                    audit,
+                )
+            }
+        } else if hosted {
             ace_native::collections_lower::emit_hosted_unit_elf_for_target(
                 target,
                 unit,
@@ -704,54 +791,101 @@ fn spark_collections_objects(
             )
         }
         .map_err(native_failure)?;
-        objects.push(append_object(object, &mut payload)?);
+        let appended = append_object(object, &mut payload)?;
+        if experiment.is_some() {
+            collection_units.push(ObjectWitness {
+                symbol: appended.symbol.clone(),
+                len: appended.len,
+                blake3: blake3::Hash::from(appended.hash).to_hex().to_string(),
+            });
+        }
+        objects.push(appended);
     }
+    let readback = audit
+        .map(|a| a.finish(units.len()).map_err(native_failure))
+        .transpose()?;
     let support =
         ace_native::linux_support::emit_linux_support_object_for(target).map_err(native_failure)?;
-    objects.push(append_object(
+    let support_obj = append_object(
         emit::UnitObject {
             symbol: ace_native::config::LINUX_START_TRAMPOLINE.into(),
             imports: Vec::new(),
             bytes: support,
         },
         &mut payload,
-    )?);
+    )?;
+    if experiment.is_some() {
+        non_applicable_objects.push(NonApplicableObjectWitness {
+            symbol: support_obj.symbol.clone(),
+            role: "linux_support".into(),
+            len: support_obj.len,
+            blake3: blake3::Hash::from(support_obj.hash).to_hex().to_string(),
+        });
+    }
+    objects.push(support_obj);
     if hosted && !module.host_imports.is_empty() {
         let shim = ace_native::platform_io_linux::emit_hosted_platform_shim_elf_for(target)
             .map_err(native_failure)?;
-        objects.push(append_object(
+        let shim_obj = append_object(
             emit::UnitObject {
                 symbol: "mn-platform-shim-elf".into(),
                 imports: Vec::new(),
                 bytes: shim,
             },
             &mut payload,
-        )?);
+        )?;
+        if experiment.is_some() {
+            non_applicable_objects.push(NonApplicableObjectWitness {
+                symbol: shim_obj.symbol.clone(),
+                role: "platform_shim".into(),
+                len: shim_obj.len,
+                blake3: blake3::Hash::from(shim_obj.hash).to_hex().to_string(),
+            });
+        }
+        objects.push(shim_obj);
     }
     if has_lang_err {
         let shim = ace_native::console::emit_lang_error_shim_elf_for(target, false, lang_nonce)
             .map_err(native_failure)?;
-        objects.push(append_object(
+        let shim_obj = append_object(
             emit::UnitObject {
                 symbol: "mn-lang-error-shim-elf".into(),
                 imports: Vec::new(),
                 bytes: shim,
             },
             &mut payload,
-        )?);
+        )?;
+        if experiment.is_some() {
+            non_applicable_objects.push(NonApplicableObjectWitness {
+                symbol: shim_obj.symbol.clone(),
+                role: "lang_error_shim".into(),
+                len: shim_obj.len,
+                blake3: blake3::Hash::from(shim_obj.hash).to_hex().to_string(),
+            });
+        }
+        objects.push(shim_obj);
     }
     let report_wide_exit = lang_nonce != 0 && !unit_entry && !lang_result_entry;
     if report_wide_exit {
         let shim = ace_native::console::emit_lang_exit_shim_elf_for(target, lang_nonce)
             .map_err(native_failure)?;
-        objects.push(append_object(
+        let shim_obj = append_object(
             emit::UnitObject {
                 symbol: "mn-lang-exit-shim-elf".into(),
                 imports: Vec::new(),
                 bytes: shim,
             },
             &mut payload,
-        )?);
+        )?;
+        if experiment.is_some() {
+            non_applicable_objects.push(NonApplicableObjectWitness {
+                symbol: shim_obj.symbol.clone(),
+                role: "lang_exit_shim".into(),
+                len: shim_obj.len,
+                blake3: blake3::Hash::from(shim_obj.hash).to_hex().to_string(),
+            });
+        }
+        objects.push(shim_obj);
     }
     let knobs = ace_native::collections_lower::WrapperKnobs {
         observe: observe_lifecycle,
@@ -799,6 +933,18 @@ fn spark_collections_objects(
         },
         &mut payload,
     )?;
+    let wrapper_witness = experiment.map(|_| ObjectWitness {
+        symbol: wrapper.symbol.clone(),
+        len: wrapper.len,
+        blake3: blake3::Hash::from(wrapper.hash).to_hex().to_string(),
+    });
+    let report = readback.map(|rb| ExperimentRunReport {
+        readback: rb,
+        collection_units,
+        non_applicable_objects,
+        wrapper: wrapper_witness.expect("wrapper witness"),
+        runtime: NativeRuntime::Collections,
+    });
     Ok((
         Outcome::Objects {
             entry: entry_symbol,
@@ -807,6 +953,7 @@ fn spark_collections_objects(
             runtime: NativeRuntime::Collections,
         },
         payload,
+        report,
     ))
 }
 

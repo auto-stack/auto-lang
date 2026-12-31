@@ -130,12 +130,19 @@ fn locked_version(name: &str) -> Result<String, String> {
     Ok(version.into())
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MismatchKind {
+    DefaultNoneBacktracking,
+    OptLevel,
+    RegallocAlgorithm,
+}
+
 /// Only construction through the real target and flag setters produces a
 /// configuration. A receipt's deserialized Identity cannot configure codegen.
 #[derive(Clone, Debug)]
 pub struct Config {
     identity: Identity,
-    mismatch_at: Option<usize>,
+    mismatch: Option<(usize, MismatchKind)>,
 }
 
 impl Config {
@@ -163,7 +170,7 @@ impl Config {
             .map_err(|e| format!("native_config: {e}"))?;
         Ok(Self {
             identity,
-            mismatch_at: None,
+            mismatch: None,
         })
     }
 
@@ -175,7 +182,21 @@ impl Config {
     /// configuration is unchanged. A missed injection must also fail closed.
     #[doc(hidden)]
     pub fn with_mismatch_at(mut self, index: usize) -> Self {
-        self.mismatch_at = Some(index);
+        self.mismatch = Some((index, MismatchKind::DefaultNoneBacktracking));
+        self
+    }
+
+    /// PLAN-1521 V-01 negative control: alter only `opt_level` on unit `index`.
+    #[doc(hidden)]
+    pub fn with_opt_mismatch_at(mut self, index: usize) -> Self {
+        self.mismatch = Some((index, MismatchKind::OptLevel));
+        self
+    }
+
+    /// PLAN-1521 V-01 negative control: alter only `regalloc_algorithm` on unit `index`.
+    #[doc(hidden)]
+    pub fn with_regalloc_mismatch_at(mut self, index: usize) -> Self {
+        self.mismatch = Some((index, MismatchKind::RegallocAlgorithm));
         self
     }
 }
@@ -219,23 +240,44 @@ impl Readback {
     }
 }
 
-pub(crate) struct Audit<'a> {
+pub struct Audit<'a> {
     config: &'a Config,
     symbols: Vec<String>,
 }
 
 impl<'a> Audit<'a> {
-    pub(crate) fn new(config: &'a Config) -> Self {
+    pub fn new(config: &'a Config) -> Self {
         Self {
             config,
             symbols: Vec::new(),
         }
     }
 
-    pub(crate) fn make_isa(&self, target: TargetDesc) -> Result<OwnedTargetIsa, MnError> {
+    pub fn make_isa(&self, target: TargetDesc) -> Result<OwnedTargetIsa, MnError> {
         let expected = self.config.identity();
-        if self.config.mismatch_at == Some(self.symbols.len()) {
-            return emit::make_isa_for_settings(target, "none", Some("backtracking"));
+        if let Some((index, kind)) = self.config.mismatch {
+            if index == self.symbols.len() {
+                let (opt, algo) = match kind {
+                    MismatchKind::DefaultNoneBacktracking => ("none", "backtracking"),
+                    MismatchKind::OptLevel => {
+                        let flipped = if expected.opt_level == "speed" {
+                            "none"
+                        } else {
+                            "speed"
+                        };
+                        (flipped, expected.regalloc_algorithm.as_str())
+                    }
+                    MismatchKind::RegallocAlgorithm => {
+                        let flipped = if expected.regalloc_algorithm == "backtracking" {
+                            "single_pass"
+                        } else {
+                            "backtracking"
+                        };
+                        (expected.opt_level.as_str(), flipped)
+                    }
+                };
+                return emit::make_isa_for_settings(target, opt, Some(algo));
+            }
         }
         emit::make_isa_for_settings(
             target,
@@ -244,7 +286,7 @@ impl<'a> Audit<'a> {
         )
     }
 
-    pub(crate) fn record(&mut self, isa: &dyn TargetIsa, symbol: &str) -> Result<(), MnError> {
+    pub fn record(&mut self, isa: &dyn TargetIsa, symbol: &str) -> Result<(), MnError> {
         self.config
             .identity
             .check_isa(isa)
@@ -253,8 +295,8 @@ impl<'a> Audit<'a> {
         Ok(())
     }
 
-    pub(crate) fn finish(self, count: usize) -> Result<Readback, MnError> {
-        if let Some(index) = self.config.mismatch_at {
+    pub fn finish(self, count: usize) -> Result<Readback, MnError> {
+        if let Some((index, _)) = self.config.mismatch {
             return Err(MnError::Admit(
                 "isa",
                 format!("unit index={index}: mismatch injection ineffective"),
@@ -292,6 +334,9 @@ mod tests {
         assert_eq!(identity.features["has_lse"], "false");
         let original = emit::make_isa_for_target(TARGET).unwrap();
         identity.check_isa(original.as_ref()).unwrap();
+        let hosted_default = emit::make_isa_for_target_speed(TARGET).unwrap();
+        let hosted_cfg = Config::new("speed", "backtracking").unwrap();
+        hosted_cfg.identity().check_isa(hosted_default.as_ref()).unwrap();
         for (opt, algorithm) in [("speed", "backtracking"), ("none", "single_pass")] {
             let other = Config::new(opt, algorithm).unwrap();
             assert_ne!(identity.digest(), other.identity().digest());

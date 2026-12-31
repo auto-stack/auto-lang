@@ -140,6 +140,8 @@ struct CliReceipt {
     modules: Option<BTreeMap<String, String>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     combined_sha256: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    experimental_codegen: Option<serde_json::Value>,
     elapsed_ms: u64,
     #[serde(skip_serializing_if = "Option::is_none")]
     error: Option<ErrorRecord>,
@@ -198,6 +200,7 @@ impl CliReceipt {
             profile: None,
             modules: None,
             combined_sha256: None,
+            experimental_codegen: None,
             elapsed_ms: started.elapsed().as_millis() as u64,
             error: None,
         }
@@ -588,92 +591,141 @@ fn aq01_body_hash(metadata: &[u8], payload: &[u8]) -> [u8; 32] {
     blake3_hash_bytes(&buf)
 }
 
-fn invoke_sdk_bridge(
-    sdk: &ValidatedAaceSdk,
-    abc: &[u8],
-    package: &str,
-    aace_invocations: &mut u64,
-) -> Result<(Vec<(String, Vec<u8>)>, Vec<u8>, String, String), AaceCliError> {
-    let (mir_schema, mode, abi, execution) = route_abc_header(abc)?;
-    let abc_hash = blake3_hash_bytes(abc);
-    let sdk_hash = blake3_hash_bytes(sdk.manifest.sdk_digest.as_bytes());
-    let mut id = [0u8; 16];
-    id.copy_from_slice(&abc_hash[..16]);
-    let lang_nonce = u64::from_le_bytes(abc_hash[0..8].try_into().unwrap()) | 1u64;
+#[derive(Clone, Debug)]
+struct ExperimentalCodegenCli {
+    opt_level: String,
+    regalloc_algorithm: String,
+    witness_out: Option<PathBuf>,
+    fault_inject: Option<(String, usize)>,
+}
 
-    let req = BridgeRequest {
-        id,
-        mode: mode.to_string(),
-        domains: BridgeDomains {
-            build: AACE_HOST_TARGET.to_string(),
-            host: AACE_HOST_TARGET.to_string(),
-            target: AACE_HOST_TARGET.to_string(),
-            abi: abi.to_string(),
-            execution: execution.to_string(),
-        },
-        inputs: BridgeInputIdentity {
-            source: abc_hash,
-            grammar: blake3_hash_bytes(sdk.manifest.frontend_digest.as_bytes()),
-            passes: blake3_hash_bytes(sdk.manifest.tools.aac.sha256.as_bytes()),
-            stdlib: blake3_hash_bytes(sdk.manifest.stdlib_digest.as_bytes()),
-            dependencies: sdk_hash,
-        },
-        owner: format!("{package}.main"),
-        mir_schema: mir_schema.to_string(),
-        options: BridgeOptions {
-            remaining_ms: 30_000,
-            lang_nonce,
-        },
-        capabilities: record_capabilities(abc)?,
-        globals: Vec::new(),
-        initializers: Vec::new(),
-    };
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct CliWitnessObj {
+    symbol: String,
+    len: u32,
+    blake3: String,
+}
 
-    let meta_bytes = serde_json::to_vec(&req)
-        .map_err(|e| AaceCliError::new("aace.bridge/encode", e.to_string()))?;
-    let hash = aq01_body_hash(&meta_bytes, abc);
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct CliWitnessNonApplicable {
+    symbol: String,
+    role: String,
+    len: u32,
+    blake3: String,
+}
 
-    let mut frame = Vec::with_capacity(44 + meta_bytes.len() + abc.len());
-    frame.extend_from_slice(b"AQ01");
-    frame.extend_from_slice(&(meta_bytes.len() as u32).to_le_bytes());
-    frame.extend_from_slice(&(abc.len() as u32).to_le_bytes());
-    frame.extend_from_slice(&hash);
-    frame.extend_from_slice(&meta_bytes);
-    frame.extend_from_slice(abc);
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct CliWitnessIsa {
+    target: String,
+    abi: String,
+    external_c_abi: String,
+    call_conv: String,
+    cranelift_version: String,
+    regalloc2_version: String,
+    opt_level: String,
+    regalloc_algorithm: String,
+    flags: BTreeMap<String, String>,
+    features: BTreeMap<String, String>,
+}
 
-    let mut child = Command::new(&sdk.bridge_path)
-        .arg("--worker")
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .map_err(|e| {
-            AaceCliError::new(
-                "aace.bridge/spawn",
-                format!("spawn SDK bridge {}: {e}", sdk.bridge_path.display()),
-            )
-        })?;
-    // Count the worker even if it later rejects the request or fails to reply.
-    *aace_invocations += 1;
-    if let Some(mut stdin) = child.stdin.take() {
-        stdin
-            .write_all(&frame)
-            .map_err(|e| AaceCliError::new("aace.bridge/write", e.to_string()))?;
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct CliWitnessReadback {
+    isa_reads: usize,
+    identity_blake3: String,
+    units_blake3: String,
+    symbols: Vec<String>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct CliExperimentWitness {
+    schema: String,
+    status: String,
+    #[serde(default)]
+    failure_code: Option<String>,
+    #[serde(default)]
+    failure_message: Option<String>,
+    config_blake3: String,
+    purpose: String,
+    request_id: [u8; 16],
+    request_hash: [u8; 32],
+    abc_blake3: String,
+    mode: String,
+    domains: BTreeMap<String, String>,
+    mir_schema: String,
+    capabilities: Vec<String>,
+    inputs: serde_json::Value,
+    mir_rules_version: String,
+    bridge_blake3: String,
+    tool_digest: String,
+    runtime_blake3: String,
+    #[serde(default)]
+    isa_identity: Option<CliWitnessIsa>,
+    #[serde(default)]
+    isa_identity_blake3: Option<String>,
+    #[serde(default)]
+    readback: Option<CliWitnessReadback>,
+    collection_units: Vec<CliWitnessObj>,
+    non_applicable_objects: Vec<CliWitnessNonApplicable>,
+    #[serde(default)]
+    wrapper: Option<CliWitnessObj>,
+    #[serde(default)]
+    runtime: Option<String>,
+}
+
+fn hex_bytes(bytes: &[u8]) -> String {
+    let mut s = String::with_capacity(bytes.len() * 2);
+    for b in bytes {
+        use std::fmt::Write as _;
+        let _ = write!(s, "{b:02x}");
     }
-    let output = child
-        .wait_with_output()
-        .map_err(|e| AaceCliError::new("aace.bridge/wait", e.to_string()))?;
-    if !output.status.success() {
+    s
+}
+
+fn blake3_file_hex_cli(path: &Path) -> Result<String, AaceCliError> {
+    let meta = fs::symlink_metadata(path).map_err(|e| {
+        AaceCliError::new("aace.bridge/io", format!("stat {}: {e}", path.display()))
+    })?;
+    if meta.file_type().is_symlink() || !meta.is_file() {
         return Err(AaceCliError::new(
-            "aace.bridge/failed",
-            format!(
-                "bridge exited {:?}: {}",
-                output.status.code(),
-                String::from_utf8_lossy(&output.stderr).trim()
-            ),
+            "aace.bridge/io",
+            format!("expected regular file {}", path.display()),
         ));
     }
-    let resp = &output.stdout;
+    let bytes = fs::read(path).map_err(|e| {
+        AaceCliError::new("aace.bridge/io", format!("read {}: {e}", path.display()))
+    })?;
+    Ok(hex_bytes(&blake3_hash_bytes(&bytes)))
+}
+
+struct CliExpectedWitness<'a> {
+    config_blake3: &'a str,
+    purpose: &'a str,
+    request_id: [u8; 16],
+    request_hash: [u8; 32],
+    abc_blake3: &'a str,
+    mode: &'a str,
+    target: &'a str,
+    abi: &'a str,
+    execution: &'a str,
+    mir_schema: &'a str,
+    bridge_blake3: &'a str,
+    sdk_digest: &'a str,
+    runtime_blake3: &'a str,
+    opt_level: &'a str,
+    regalloc_algorithm: &'a str,
+    capabilities: &'a [String],
+}
+
+fn parse_and_verify_ar01(
+    resp: &[u8],
+    id: [u8; 16],
+    hash: [u8; 32],
+) -> Result<(Vec<(String, Vec<u8>)>, Vec<u8>, String, String), AaceCliError> {
     if resp.len() < 44 || &resp[0..4] != b"AR01" {
         return Err(AaceCliError::new(
             "aace.bridge/bad-frame",
@@ -749,6 +801,427 @@ fn invoke_sdk_bridge(
             "bridge returned Value instead of Objects",
         )),
     }
+}
+
+fn verify_cli_experiment_witness(
+    witness_bytes: &[u8],
+    exp: &CliExpectedWitness<'_>,
+    units: &[(String, Vec<u8>)],
+    wrapper_symbol: &str,
+    wrapper: &[u8],
+    runtime_kind: &str,
+) -> Result<CliExperimentWitness, AaceCliError> {
+    let w: CliExperimentWitness = serde_json::from_slice(witness_bytes).map_err(|e| {
+        AaceCliError::new(
+            "aace.bridge/witness-decode",
+            format!("bad witness JSON: {e}"),
+        )
+    })?;
+    if w.schema != "aace.bridge-codegen-witness/1" {
+        return Err(AaceCliError::new(
+            "aace.bridge/witness-schema",
+            format!("unexpected witness schema `{}`", w.schema),
+        ));
+    }
+    if w.status != "ok" {
+        return Err(AaceCliError::new(
+            w.failure_code
+                .as_deref()
+                .unwrap_or("aace.bridge/witness-failed"),
+            w.failure_message
+                .as_deref()
+                .unwrap_or("experimental bridge witness reported failure"),
+        ));
+    }
+    if w.config_blake3 != exp.config_blake3
+        || w.purpose != exp.purpose
+        || w.bridge_blake3 != exp.bridge_blake3
+        || w.tool_digest != exp.sdk_digest
+        || w.runtime_blake3 != exp.runtime_blake3
+        || w.mir_rules_version != "off"
+    {
+        return Err(AaceCliError::new(
+            "aace.bridge/witness-identity",
+            "witness config, tool, SDK, runtime, or mir_rules binding mismatch",
+        ));
+    }
+    if w.request_id != exp.request_id
+        || w.request_hash != exp.request_hash
+        || w.abc_blake3 != exp.abc_blake3
+        || w.mode != exp.mode
+        || w.mir_schema != exp.mir_schema
+        || w.capabilities != exp.capabilities
+        || !w.inputs.is_object()
+        || w.domains.get("target").map(String::as_str) != Some(exp.target)
+        || w.domains.get("abi").map(String::as_str) != Some(exp.abi)
+        || w.domains.get("execution").map(String::as_str) != Some(exp.execution)
+    {
+        return Err(AaceCliError::new(
+            "aace.bridge/witness-request",
+            "witness request, ABC, mode, or domains mismatch",
+        ));
+    }
+    let Some(ref isa) = w.isa_identity else {
+        return Err(AaceCliError::new(
+            "aace.bridge/witness-isa",
+            "witness missing isa_identity",
+        ));
+    };
+    if isa.target != exp.target
+        || isa.abi.is_empty()
+        || isa.external_c_abi.is_empty()
+        || isa.call_conv.is_empty()
+        || isa.cranelift_version.is_empty()
+        || isa.regalloc2_version.is_empty()
+        || isa.opt_level != exp.opt_level
+        || isa.regalloc_algorithm != exp.regalloc_algorithm
+        || isa.flags.get("is_pic").map(String::as_str) != Some("false")
+        || isa.flags.get("enable_verifier").map(String::as_str) != Some("true")
+        || isa.features.get("has_lse").is_none_or(String::is_empty)
+    {
+        return Err(AaceCliError::new(
+            "aace.bridge/witness-isa",
+            format!(
+                "witness ISA ({}/{}) differs from expected ({}/{})",
+                isa.opt_level, isa.regalloc_algorithm, exp.opt_level, exp.regalloc_algorithm
+            ),
+        ));
+    }
+    let Some(ref rb) = w.readback else {
+        return Err(AaceCliError::new(
+            "aace.bridge/witness-readback",
+            "witness missing ISA readback",
+        ));
+    };
+    if w.collection_units.is_empty()
+        || rb.isa_reads != w.collection_units.len()
+        || rb.symbols.len() != w.collection_units.len()
+        || rb.units_blake3.is_empty()
+        || w.isa_identity_blake3.as_deref() != Some(rb.identity_blake3.as_str())
+    {
+        return Err(AaceCliError::new(
+            "aace.bridge/witness-readback",
+            "witness ISA readback count or identity digest mismatch",
+        ));
+    }
+    if w.runtime.as_deref() != Some(runtime_kind) {
+        return Err(AaceCliError::new(
+            "aace.bridge/witness-runtime",
+            "witness runtime kind differs from AR01 outcome",
+        ));
+    }
+    if units.len() != w.collection_units.len() + w.non_applicable_objects.len() {
+        return Err(AaceCliError::new(
+            "aace.bridge/witness-units",
+            "AR01 object count differs from witness",
+        ));
+    }
+    for (idx, (sym, bytes)) in units.iter().enumerate() {
+        let actual_hex = hex_bytes(&blake3_hash_bytes(bytes));
+        if idx < w.collection_units.len() {
+            let cu = &w.collection_units[idx];
+            if cu.symbol != *sym
+                || cu.len as usize != bytes.len()
+                || cu.blake3 != actual_hex
+                || rb.symbols[idx] != *sym
+            {
+                return Err(AaceCliError::new(
+                    "aace.bridge/witness-units",
+                    format!("collection unit #{idx} (`{sym}`) mismatches witness"),
+                ));
+            }
+        } else {
+            let na = &w.non_applicable_objects[idx - w.collection_units.len()];
+            if na.role.is_empty()
+                || na.symbol != *sym
+                || na.len as usize != bytes.len()
+                || na.blake3 != actual_hex
+            {
+                return Err(AaceCliError::new(
+                    "aace.bridge/witness-units",
+                    format!("non-applicable object #{idx} (`{sym}`) mismatches witness"),
+                ));
+            }
+        }
+    }
+    let Some(ref ww) = w.wrapper else {
+        return Err(AaceCliError::new(
+            "aace.bridge/witness-wrapper",
+            "witness missing wrapper",
+        ));
+    };
+    let wrap_hex = hex_bytes(&blake3_hash_bytes(wrapper));
+    if ww.symbol != wrapper_symbol || ww.len as usize != wrapper.len() || ww.blake3 != wrap_hex {
+        return Err(AaceCliError::new(
+            "aace.bridge/witness-wrapper",
+            "wrapper symbol, length, or digest mismatches witness",
+        ));
+    }
+    Ok(w)
+}
+
+fn invoke_sdk_bridge(
+    sdk: &ValidatedAaceSdk,
+    abc: &[u8],
+    package: &str,
+    aace_invocations: &mut u64,
+    work: &Path,
+    exp: Option<&ExperimentalCodegenCli>,
+) -> Result<
+    (
+        Vec<(String, Vec<u8>)>,
+        Vec<u8>,
+        String,
+        String,
+        Option<serde_json::Value>,
+    ),
+    AaceCliError,
+> {
+    let (mir_schema, mode, abi, execution) = route_abc_header(abc)?;
+    let capabilities = record_capabilities(abc)?;
+    let abc_hash = blake3_hash_bytes(abc);
+    let sdk_hash = blake3_hash_bytes(sdk.manifest.sdk_digest.as_bytes());
+    let mut id = [0u8; 16];
+    id.copy_from_slice(&abc_hash[..16]);
+    let lang_nonce = u64::from_le_bytes(abc_hash[0..8].try_into().unwrap()) | 1u64;
+
+    let passes_hash = if let Some(exp_cfg) = exp {
+        if matches!(mode, "native_hosted_collections" | "native_collections") {
+            let tag = format!(
+                "{}:exp:{}:{}:off",
+                sdk.manifest.tools.aac.sha256, exp_cfg.opt_level, exp_cfg.regalloc_algorithm
+            );
+            blake3_hash_bytes(tag.as_bytes())
+        } else {
+            blake3_hash_bytes(sdk.manifest.tools.aac.sha256.as_bytes())
+        }
+    } else {
+        blake3_hash_bytes(sdk.manifest.tools.aac.sha256.as_bytes())
+    };
+
+    let req = BridgeRequest {
+        id,
+        mode: mode.to_string(),
+        domains: BridgeDomains {
+            build: AACE_HOST_TARGET.to_string(),
+            host: AACE_HOST_TARGET.to_string(),
+            target: AACE_HOST_TARGET.to_string(),
+            abi: abi.to_string(),
+            execution: execution.to_string(),
+        },
+        inputs: BridgeInputIdentity {
+            source: abc_hash,
+            grammar: blake3_hash_bytes(sdk.manifest.frontend_digest.as_bytes()),
+            passes: passes_hash,
+            stdlib: blake3_hash_bytes(sdk.manifest.stdlib_digest.as_bytes()),
+            dependencies: sdk_hash,
+        },
+        owner: format!("{package}.main"),
+        mir_schema: mir_schema.to_string(),
+        options: BridgeOptions {
+            remaining_ms: 30_000,
+            lang_nonce,
+        },
+        capabilities: capabilities.clone(),
+        globals: Vec::new(),
+        initializers: Vec::new(),
+    };
+
+    let meta_bytes = serde_json::to_vec(&req)
+        .map_err(|e| AaceCliError::new("aace.bridge/encode", e.to_string()))?;
+    let hash = aq01_body_hash(&meta_bytes, abc);
+
+    let mut frame = Vec::with_capacity(44 + meta_bytes.len() + abc.len());
+    frame.extend_from_slice(b"AQ01");
+    frame.extend_from_slice(&(meta_bytes.len() as u32).to_le_bytes());
+    frame.extend_from_slice(&(abc.len() as u32).to_le_bytes());
+    frame.extend_from_slice(&hash);
+    frame.extend_from_slice(&meta_bytes);
+    frame.extend_from_slice(abc);
+
+    let use_exp_worker =
+        exp.is_some() && matches!(mode, "native_hosted_collections" | "native_collections");
+    let mut exp_run_state = None;
+
+    let mut cmd = Command::new(&sdk.bridge_path);
+    cmd.env_remove("ACE_AAC_FOREIGN_CONFIG")
+        .env_remove("ACE_AAC_FOREIGN_CONFIG_BLAKE3");
+    if use_exp_worker {
+        let exp_cfg = exp.unwrap();
+        let bridge_b3 = blake3_file_hex_cli(&sdk.bridge_path)?;
+        let rt_path = sdk
+            .sdk_root
+            .join("lib/runtime-dev/libace_collections_runtime.a");
+        let rt_b3 = blake3_file_hex_cli(&rt_path)?;
+        let mut cfg_json = serde_json::json!({
+            "schema": "aace.bridge-codegen-experiment/1",
+            "purpose": "m8-aace-cli-build",
+            "target": AACE_HOST_TARGET,
+            "abi": abi,
+            "mode": mode,
+            "opt_level": exp_cfg.opt_level,
+            "regalloc_algorithm": exp_cfg.regalloc_algorithm,
+            "mir_rules_version": "off",
+            "bridge_blake3": bridge_b3,
+            "tool_digest": sdk.manifest.sdk_digest,
+            "runtime_blake3": rt_b3,
+        });
+        if let Some((ref fk, idx)) = exp_cfg.fault_inject {
+            cfg_json["fault_inject"] = serde_json::json!({
+                "unit_index": idx,
+                "kind": fk,
+            });
+        }
+        let cfg_bytes = serde_json::to_vec_pretty(&cfg_json)
+            .map_err(|e| AaceCliError::new("aace.bridge/encode", e.to_string()))?;
+        let cfg_b3_hex = hex_bytes(&blake3_hash_bytes(&cfg_bytes));
+        let cfg_path = work.join("exp-codegen-config.json");
+        let wit_path = work.join("exp-codegen-witness.json");
+        fs::write(&cfg_path, &cfg_bytes)
+            .map_err(|e| AaceCliError::new("aace.bridge/io", e.to_string()))?;
+        cmd.arg("--worker-experiment")
+            .arg(&cfg_path)
+            .arg(&cfg_b3_hex)
+            .arg(&wit_path);
+        exp_run_state = Some((cfg_b3_hex, bridge_b3, rt_b3, wit_path));
+    } else {
+        cmd.arg("--worker");
+    }
+
+    let mut child = cmd
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|e| {
+            AaceCliError::new(
+                "aace.bridge/spawn",
+                format!("spawn SDK bridge {}: {e}", sdk.bridge_path.display()),
+            )
+        })?;
+    // Count the worker even if it later rejects the request or fails to reply.
+    *aace_invocations += 1;
+    if let Some(mut stdin) = child.stdin.take() {
+        stdin
+            .write_all(&frame)
+            .map_err(|e| AaceCliError::new("aace.bridge/write", e.to_string()))?;
+    }
+    let output = child
+        .wait_with_output()
+        .map_err(|e| AaceCliError::new("aace.bridge/wait", e.to_string()))?;
+    if !output.status.success() {
+        return Err(AaceCliError::new(
+            "aace.bridge/failed",
+            format!(
+                "bridge exited {:?}: {}",
+                output.status.code(),
+                String::from_utf8_lossy(&output.stderr).trim()
+            ),
+        ));
+    }
+    let (out_units, wrapper_bytes, wrapper_symbol, runtime) =
+        parse_and_verify_ar01(&output.stdout, id, hash)?;
+
+    let exp_summary = if let Some((cfg_b3_hex, bridge_b3, rt_b3, wit_path)) = exp_run_state {
+        let exp_cfg = exp.unwrap();
+        let wit_bytes = fs::read(&wit_path).map_err(|e| {
+            AaceCliError::new(
+                "aace.bridge/witness-missing",
+                format!("read witness {}: {e}", wit_path.display()),
+            )
+        })?;
+        let abc_hex = hex_bytes(&abc_hash);
+        let expected_w = CliExpectedWitness {
+            config_blake3: &cfg_b3_hex,
+            purpose: "m8-aace-cli-build",
+            request_id: id,
+            request_hash: hash,
+            abc_blake3: &abc_hex,
+            mode,
+            target: AACE_HOST_TARGET,
+            abi,
+            execution,
+            mir_schema,
+            bridge_blake3: &bridge_b3,
+            sdk_digest: &sdk.manifest.sdk_digest,
+            runtime_blake3: &rt_b3,
+            opt_level: &exp_cfg.opt_level,
+            regalloc_algorithm: &exp_cfg.regalloc_algorithm,
+            capabilities: &capabilities,
+        };
+        let verified = verify_cli_experiment_witness(
+            &wit_bytes,
+            &expected_w,
+            &out_units,
+            &wrapper_symbol,
+            &wrapper_bytes,
+            &runtime,
+        )?;
+        if let Some(ref dest) = exp_cfg.witness_out {
+            if dest.exists() {
+                return Err(AaceCliError::new(
+                    "aace.bridge/witness-exists",
+                    format!("witness output already exists: {}", dest.display()),
+                ));
+            }
+            if let Some(parent) = dest.parent() {
+                fs::create_dir_all(parent)
+                    .map_err(|e| AaceCliError::new("aace.bridge/io", e.to_string()))?;
+            }
+            fs::write(dest, &wit_bytes)
+                .map_err(|e| AaceCliError::new("aace.bridge/io", e.to_string()))?;
+        }
+        Some(serde_json::json!({
+            "applicable": true,
+            "mode": mode,
+            "opt_level": exp_cfg.opt_level,
+            "regalloc_algorithm": exp_cfg.regalloc_algorithm,
+            "mir_rules_version": "off",
+            "isa_identity_blake3": verified.isa_identity_blake3,
+            "isa_reads": verified.readback.as_ref().map(|r| r.isa_reads).unwrap_or(0),
+            "collection_units": verified.collection_units.len(),
+            "non_applicable_objects": verified.non_applicable_objects.len(),
+            "witness_blake3": hex_bytes(&blake3_hash_bytes(&wit_bytes)),
+        }))
+    } else if let Some(exp_cfg) = exp {
+        let non_app = serde_json::json!({
+            "schema": "aace.bridge-codegen-non-applicable/1",
+            "applicable": false,
+            "reason": "non_collections_mode",
+            "mode": mode,
+            "requested_opt_level": exp_cfg.opt_level,
+            "requested_regalloc_algorithm": exp_cfg.regalloc_algorithm,
+            "mir_rules_version": "off",
+            "units_count": out_units.len(),
+        });
+        if let Some(ref dest) = exp_cfg.witness_out {
+            if dest.exists() {
+                return Err(AaceCliError::new(
+                    "aace.bridge/witness-exists",
+                    format!("witness output already exists: {}", dest.display()),
+                ));
+            }
+            if let Some(parent) = dest.parent() {
+                fs::create_dir_all(parent)
+                    .map_err(|e| AaceCliError::new("aace.bridge/io", e.to_string()))?;
+            }
+            let raw = serde_json::to_vec_pretty(&non_app)
+                .map_err(|e| AaceCliError::new("aace.bridge/encode", e.to_string()))?;
+            fs::write(dest, &raw)
+                .map_err(|e| AaceCliError::new("aace.bridge/io", e.to_string()))?;
+        }
+        Some(non_app)
+    } else {
+        None
+    };
+
+    Ok((
+        out_units,
+        wrapper_bytes,
+        wrapper_symbol,
+        runtime,
+        exp_summary,
+    ))
 }
 
 fn locate_lld(explicit: Option<&Path>) -> Result<PathBuf, AaceCliError> {
@@ -1712,6 +2185,7 @@ struct CliOpts {
     profile: String,
     grammar: Option<PathBuf>,
     overlay: Option<PathBuf>,
+    experimental_codegen: Option<ExperimentalCodegenCli>,
 }
 
 fn run_aace_clean(
@@ -2050,9 +2524,15 @@ fn run_aace_clean(
             rec.abc_bytes = Some(abc_bytes.len());
             rec.abc_sha256 = Some(sha256_bytes_hex(&abc_bytes));
 
-            let (units, wrapper, wrapper_symbol, runtime_kind) =
-                match invoke_sdk_bridge(&sdk, &abc_bytes, &opts.package, &mut rec.aace_invocations)
-                {
+            let (units, wrapper, wrapper_symbol, runtime_kind, exp_summary) =
+                match invoke_sdk_bridge(
+                    &sdk,
+                    &abc_bytes,
+                    &opts.package,
+                    &mut rec.aace_invocations,
+                    &work,
+                    opts.experimental_codegen.as_ref(),
+                ) {
                     Ok(v) => v,
                     Err(e) => {
                         rec.error = Some(ErrorRecord {
@@ -2062,6 +2542,7 @@ fn run_aace_clean(
                         return rec.emit(started, EXIT_FAILED);
                     }
                 };
+            rec.experimental_codegen = exp_summary;
             let lld = match locate_lld(opts.linker.as_deref()) {
                 Ok(l) => l,
                 Err(e) => {
@@ -2581,7 +3062,13 @@ fn main() {
         profile: "aac".to_string(),
         grammar: None,
         overlay: None,
+        experimental_codegen: None,
     };
+
+    let mut exp_opt: Option<String> = None;
+    let mut exp_regalloc: Option<String> = None;
+    let mut exp_witness_out: Option<PathBuf> = None;
+    let mut exp_fault_inject: Option<String> = None;
 
     let mut command_str: Option<String> = None;
     let mut i = 0usize;
@@ -2656,6 +3143,22 @@ fn main() {
                 opts.overlay = rest.get(i + 1).map(PathBuf::from);
                 i += 2;
             }
+            "--experimental-codegen-opt" => {
+                exp_opt = rest.get(i + 1).cloned();
+                i += 2;
+            }
+            "--experimental-codegen-regalloc" => {
+                exp_regalloc = rest.get(i + 1).cloned();
+                i += 2;
+            }
+            "--experimental-witness-out" => {
+                exp_witness_out = rest.get(i + 1).map(PathBuf::from);
+                i += 2;
+            }
+            "--experimental-fault-inject" => {
+                exp_fault_inject = rest.get(i + 1).cloned();
+                i += 2;
+            }
             other if !other.starts_with("--") && command_str.is_none() => {
                 command_str = Some(other.to_string());
                 i += 1;
@@ -2707,6 +3210,88 @@ fn main() {
             std::process::exit(rec.emit(started, EXIT_REJECTED));
         }
     };
+
+    let any_exp = exp_opt.is_some()
+        || exp_regalloc.is_some()
+        || exp_witness_out.is_some()
+        || exp_fault_inject.is_some();
+    if any_exp {
+        let reject_exp = |code: &str, message: String| -> ! {
+            let mut rec = CliReceipt::base(
+                Some(selection.choice),
+                Some(selection.origin),
+                Some(cmd.as_str().to_string()),
+                started,
+            );
+            rec.error = Some(ErrorRecord {
+                code: code.to_string(),
+                message,
+            });
+            std::process::exit(rec.emit(started, EXIT_REJECTED));
+        };
+        if selection.choice != AceImplChoice::Auto || cmd != AaceCliCommand::Build {
+            reject_exp(
+                "aace.experiment/unsupported-command",
+                "experimental codegen flags are restricted to `--ace-impl=auto build`".to_string(),
+            );
+        }
+        let (Some(opt_s), Some(reg_s)) = (exp_opt, exp_regalloc) else {
+            reject_exp(
+                "aace.experiment/missing-option",
+                "experimental codegen requires both `--experimental-codegen-opt` and `--experimental-codegen-regalloc`".to_string(),
+            );
+        };
+        if !matches!(opt_s.as_str(), "none" | "speed") {
+            reject_exp(
+                "aace.experiment/invalid-opt",
+                format!("`{opt_s}` is not in allowlist {{none, speed}}"),
+            );
+        }
+        if !matches!(reg_s.as_str(), "backtracking" | "single_pass") {
+            reject_exp(
+                "aace.experiment/invalid-regalloc",
+                format!("`{reg_s}` is not in allowlist {{backtracking, single_pass}}"),
+            );
+        }
+        let fault = match exp_fault_inject {
+            None => None,
+            Some(spec) => {
+                let Some((kind_s, idx_s)) = spec.split_once(':') else {
+                    reject_exp(
+                        "aace.experiment/invalid-fault",
+                        format!("expected `<opt_level|regalloc_algorithm>:<index>`, got `{spec}`"),
+                    );
+                };
+                if !matches!(kind_s, "opt_level" | "regalloc_algorithm") {
+                    reject_exp(
+                        "aace.experiment/invalid-fault",
+                        format!("unknown fault kind `{kind_s}`"),
+                    );
+                }
+                let Ok(idx) = idx_s.parse::<usize>() else {
+                    reject_exp(
+                        "aace.experiment/invalid-fault",
+                        format!("invalid fault index `{idx_s}`"),
+                    );
+                };
+                Some((kind_s.to_string(), idx))
+            }
+        };
+        if let Some(ref p) = exp_witness_out {
+            if !p.is_absolute() {
+                reject_exp(
+                    "aace.experiment/relative-witness",
+                    "witness output path must be absolute".to_string(),
+                );
+            }
+        }
+        opts.experimental_codegen = Some(ExperimentalCodegenCli {
+            opt_level: opt_s,
+            regalloc_algorithm: reg_s,
+            witness_out: exp_witness_out,
+            fault_inject: fault,
+        });
+    }
 
     // Tool processes use independent working directories. Resolve supplied paths
     // lexically so changing cwd never changes the meaning or follows a link.
@@ -2833,7 +3418,8 @@ mod record_capability_tests {
             (header(2, 3, &["foreign.scalar"]), "aace.abc/capabilities"),
             (header(2, 3, &[text]), "aace.bridge/spawn"),
         ] {
-            let err = invoke_sdk_bridge(&sdk, &abc, "app", &mut invocations).unwrap_err();
+            let err = invoke_sdk_bridge(&sdk, &abc, "app", &mut invocations, root.path(), None)
+                .unwrap_err();
             assert_eq!(err.code, code);
             assert_eq!(invocations, 1);
         }
@@ -2862,5 +3448,216 @@ mod record_capability_tests {
         assert_eq!(err.code, "aace.sdk/missing-file");
         assert!(err.message.contains("lib/runtime-dev/libac_text_runtime.a"));
         assert!(archive.is_file() && !out.exists());
+    }
+}
+
+#[cfg(test)]
+mod plan1521_cli_tests {
+    use super::*;
+
+    fn encode_ar01(meta: &serde_json::Value, payload: &[u8]) -> Vec<u8> {
+        let meta_bytes = serde_json::to_vec(meta).unwrap();
+        let hash = aq01_body_hash(&meta_bytes, payload);
+        let mut out = Vec::with_capacity(44 + meta_bytes.len() + payload.len());
+        out.extend_from_slice(b"AR01");
+        out.extend_from_slice(&(meta_bytes.len() as u32).to_le_bytes());
+        out.extend_from_slice(&(payload.len() as u32).to_le_bytes());
+        out.extend_from_slice(&hash);
+        out.extend_from_slice(&meta_bytes);
+        out.extend_from_slice(payload);
+        out
+    }
+
+    #[test]
+    fn ar01_rejects_altered_id_and_request_hash_separately() {
+        let id = [0x11u8; 16];
+        let req_hash = [0x22u8; 32];
+        let unit = b"unit-elf-bytes";
+        let wrap = b"wrap-elf-bytes";
+        let mut payload = Vec::new();
+        payload.extend_from_slice(unit);
+        payload.extend_from_slice(wrap);
+        let valid_meta = serde_json::json!({
+            "id": id,
+            "request_hash": req_hash,
+            "outcome": {
+                "status": "objects",
+                "entry": "app.main",
+                "units": [{ "symbol": "app__main", "len": unit.len(), "hash": blake3_hash_bytes(unit) }],
+                "wrapper": { "symbol": "ac_start", "len": wrap.len(), "hash": blake3_hash_bytes(wrap) },
+                "runtime": "collections",
+            }
+        });
+        let frame = encode_ar01(&valid_meta, &payload);
+        let (units, w, wsym, rt) = parse_and_verify_ar01(&frame, id, req_hash).unwrap();
+        assert_eq!(units.len(), 1);
+        assert_eq!(w, wrap);
+        assert_eq!(wsym, "ac_start");
+        assert_eq!(rt, "collections");
+
+        // Alter AR01 id alone (valid recomputed checksum) -> rejected
+        let mut bad_id_meta = valid_meta.clone();
+        let mut id2 = id;
+        id2[0] ^= 1;
+        bad_id_meta["id"] = serde_json::json!(id2);
+        let err_id =
+            parse_and_verify_ar01(&encode_ar01(&bad_id_meta, &payload), id, req_hash).unwrap_err();
+        assert_eq!(err_id.code, "aace.bridge/identity");
+
+        // Alter AR01 request_hash alone (valid recomputed checksum) -> rejected
+        let mut bad_hash_meta = valid_meta.clone();
+        let mut h2 = req_hash;
+        h2[0] ^= 1;
+        bad_hash_meta["request_hash"] = serde_json::json!(h2);
+        let err_hash = parse_and_verify_ar01(&encode_ar01(&bad_hash_meta, &payload), id, req_hash)
+            .unwrap_err();
+        assert_eq!(err_hash.code, "aace.bridge/identity");
+    }
+
+    #[test]
+    fn cli_witness_verification_rejects_swapped_objects_sdk_config_and_runtime() {
+        let id = [0x33u8; 16];
+        let req_hash = [0x44u8; 32];
+        let unit = b"unit-speed";
+        let unit_other = b"unit-none!";
+        let wrap = b"wrap-bytes";
+        let u_hex = hex_bytes(&blake3_hash_bytes(unit));
+        let w_hex = hex_bytes(&blake3_hash_bytes(wrap));
+        let wit_json = serde_json::json!({
+            "schema": "aace.bridge-codegen-witness/1",
+            "status": "ok",
+            "config_blake3": "cfg1",
+            "purpose": "m8-aace-cli-build",
+            "request_id": id,
+            "request_hash": req_hash,
+            "abc_blake3": "abc1",
+            "mode": "native_hosted_collections",
+            "domains": {
+                "build": AACE_HOST_TARGET,
+                "host": AACE_HOST_TARGET,
+                "target": AACE_HOST_TARGET,
+                "abi": "mn.collections.cell/3",
+                "execution": "native-hosted-collections"
+            },
+            "mir_schema": "auto.mir.av-collections/1",
+            "capabilities": [],
+            "inputs": {},
+            "mir_rules_version": "off",
+            "bridge_blake3": "bridge1",
+            "tool_digest": "sdk1",
+            "runtime_blake3": "rt1",
+            "isa_identity": {
+                "target": AACE_HOST_TARGET,
+                "abi": "linux-aarch64",
+                "external_c_abi": "aapcs64",
+                "call_conv": "system_v",
+                "cranelift_version": "0.126.2",
+                "regalloc2_version": "0.13.5",
+                "opt_level": "speed",
+                "regalloc_algorithm": "backtracking",
+                "flags": { "is_pic": "false", "enable_verifier": "true" },
+                "features": { "has_lse": "false" }
+            },
+            "isa_identity_blake3": "isa1",
+            "readback": {
+                "isa_reads": 1,
+                "identity_blake3": "isa1",
+                "units_blake3": "units1",
+                "symbols": ["app__main"]
+            },
+            "collection_units": [{ "symbol": "app__main", "len": unit.len(), "blake3": u_hex }],
+            "non_applicable_objects": [],
+            "wrapper": { "symbol": "ac_start", "len": wrap.len(), "blake3": w_hex },
+            "runtime": "collections"
+        });
+        let wit_bytes = serde_json::to_vec(&wit_json).unwrap();
+        let exp = CliExpectedWitness {
+            config_blake3: "cfg1",
+            purpose: "m8-aace-cli-build",
+            request_id: id,
+            request_hash: req_hash,
+            abc_blake3: "abc1",
+            mode: "native_hosted_collections",
+            target: AACE_HOST_TARGET,
+            abi: "mn.collections.cell/3",
+            execution: "native-hosted-collections",
+            mir_schema: "auto.mir.av-collections/1",
+            bridge_blake3: "bridge1",
+            sdk_digest: "sdk1",
+            runtime_blake3: "rt1",
+            opt_level: "speed",
+            regalloc_algorithm: "backtracking",
+            capabilities: &[],
+        };
+        let units = vec![("app__main".to_string(), unit.to_vec())];
+        verify_cli_experiment_witness(&wit_bytes, &exp, &units, "ac_start", wrap, "collections")
+            .unwrap();
+
+        // Swapped valid unit bytes from another config -> rejected before link
+        let swapped = vec![("app__main".to_string(), unit_other.to_vec())];
+        assert_eq!(
+            verify_cli_experiment_witness(
+                &wit_bytes,
+                &exp,
+                &swapped,
+                "ac_start",
+                wrap,
+                "collections"
+            )
+            .unwrap_err()
+            .code,
+            "aace.bridge/witness-units"
+        );
+        // Altered SDK digest -> rejected
+        let mut wrong_sdk = exp;
+        wrong_sdk.sdk_digest = "sdk-other";
+        assert_eq!(
+            verify_cli_experiment_witness(
+                &wit_bytes,
+                &wrong_sdk,
+                &units,
+                "ac_start",
+                wrap,
+                "collections"
+            )
+            .unwrap_err()
+            .code,
+            "aace.bridge/witness-identity"
+        );
+        // Altered opt_level expectation -> rejected
+        let mut wrong_opt = CliExpectedWitness {
+            sdk_digest: "sdk1",
+            opt_level: "none",
+            ..wrong_sdk
+        };
+        assert_eq!(
+            verify_cli_experiment_witness(
+                &wit_bytes,
+                &wrong_opt,
+                &units,
+                "ac_start",
+                wrap,
+                "collections"
+            )
+            .unwrap_err()
+            .code,
+            "aace.bridge/witness-isa"
+        );
+        // Altered runtime digest -> rejected
+        wrong_opt.opt_level = "speed";
+        wrong_opt.runtime_blake3 = "rt-other";
+        assert_eq!(
+            verify_cli_experiment_witness(
+                &wit_bytes,
+                &wrong_opt,
+                &units,
+                "ac_start",
+                wrap,
+                "collections"
+            )
+            .unwrap_err()
+            .code,
+            "aace.bridge/witness-identity"
+        );
     }
 }

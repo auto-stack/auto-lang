@@ -532,6 +532,7 @@ pub fn emit_unit_coff(m: &MirModule) -> Result<emit::UnitObject, MnError> {
         crate::mn_target::TargetDesc::WINDOWS_X86_64,
         false,
         &[],
+        None,
     )
 }
 
@@ -557,6 +558,7 @@ pub fn emit_unit_coff_language_with_sched(
         crate::mn_target::TargetDesc::WINDOWS_X86_64,
         lang_err,
         sched_callees,
+        None,
     )
 }
 
@@ -578,6 +580,7 @@ pub(crate) fn emit_unit_elf_for(
         target,
         lang_err,
         &[],
+        None,
     )
 }
 
@@ -590,6 +593,7 @@ pub fn emit_hosted_unit_coff(m: &MirModule) -> Result<emit::UnitObject, MnError>
         crate::mn_target::TargetDesc::WINDOWS_X86_64,
         false,
         &[],
+        None,
     )
 }
 
@@ -613,6 +617,7 @@ pub fn emit_hosted_unit_coff_language_with_sched(
         crate::mn_target::TargetDesc::WINDOWS_X86_64,
         lang_err,
         sched_callees,
+        None,
     )
 }
 
@@ -632,7 +637,22 @@ pub fn emit_unit_elf_language_with_sched_for_target(
         target,
         lang_err,
         sched_callees,
+        None,
     )
+}
+
+/// PLAN-1521: Audited ordinary-collections ELF unit emitter that constructs
+/// the ISA through the frozen experimental config and reads back `ObjectModule::isa()`.
+pub fn emit_unit_elf_language_with_sched_for_target_audited(
+    target: crate::mn_target::TargetDesc,
+    m: &MirModule,
+    lang_err: bool,
+    sched_callees: &[CollSchedCallee],
+    audit: &mut crate::gen1_codegen::Audit<'_>,
+) -> Result<emit::UnitObject, MnError> {
+    let layouts = admit_layouts_lane(m, false, true)?;
+    let isa = audit.make_isa(target)?;
+    emit_admitted(m, &layouts, isa, target, lang_err, sched_callees, Some(audit))
 }
 
 /// PLAN-1497: Linux ELF hosted-compiler unit emitter for an explicit target
@@ -651,8 +671,24 @@ pub fn emit_hosted_unit_elf_for_target(
         target,
         lang_err,
         sched_callees,
+        None,
     )
 }
+
+/// PLAN-1521: Audited hosted-collections ELF unit emitter that constructs
+/// the ISA through the frozen experimental config and reads back `ObjectModule::isa()`.
+pub fn emit_hosted_unit_elf_for_target_audited(
+    target: crate::mn_target::TargetDesc,
+    m: &MirModule,
+    lang_err: bool,
+    sched_callees: &[CollSchedCallee],
+    audit: &mut crate::gen1_codegen::Audit<'_>,
+) -> Result<emit::UnitObject, MnError> {
+    let layouts = admit_layouts_lane(m, true, true)?;
+    let isa = audit.make_isa(target)?;
+    emit_admitted(m, &layouts, isa, target, lang_err, sched_callees, Some(audit))
+}
+
 pub(crate) fn emit_checked(checked: &CheckedCollectionUnit) -> Result<emit::UnitObject, MnError> {
     emit_admitted(
         checked.module(),
@@ -661,6 +697,7 @@ pub(crate) fn emit_checked(checked: &CheckedCollectionUnit) -> Result<emit::Unit
         crate::mn_target::TargetDesc::WINDOWS_X86_64,
         false,
         &[],
+        None,
     )
 }
 fn emit_admitted(
@@ -670,6 +707,7 @@ fn emit_admitted(
     target: crate::mn_target::TargetDesc,
     lang_err: bool,
     sched_callees: &[CollSchedCallee],
+    audit: Option<&mut crate::gen1_codegen::Audit<'_>>,
 ) -> Result<emit::UnitObject, MnError> {
     let call_conv = target.call_conv();
     let mut om = ObjectModule::new(
@@ -684,6 +722,9 @@ fn emit_admitted(
         call_conv,
     );
     let symbol = symbols::function_symbol(&m.owner, &f.name);
+    if let Some(audit) = audit {
+        audit.record(om.isa(), &symbol)?;
+    }
     let id = om
         .declare_function(&symbol, Linkage::Export, &sig)
         .map_err(backend)?;
