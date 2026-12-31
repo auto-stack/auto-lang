@@ -4,7 +4,7 @@ status: execution_done
 feature_name: m9-suspension-borrow-checks
 author: [Codex]
 created_at: 2026-12-30
-updated_at: 2026-12-31
+updated_at: 2027-01-01
 plan_revision: 3
 priority: P1
 milestone: v0.6-M9
@@ -178,6 +178,13 @@ python3 -B scripts/aace-module-dependencies.py --check --check-m8-isolation
 - **v3 全量门禁结果**：`replay.py --self-test` 50/50（0.00057s）；`scheduler.py` 46/46（0.202s）。Debug SDK：`1536/replay.py` **42/42 PASS（2.319s）**、`1535/replay.py` **100% PASS（7.682s）**、`1534/replay.py` **32/32 PASS（4.046s）**；Gen2 SDK：`1536/replay.py` **42/42 PASS（2.175s，0 差）**、`1535/replay.py` **100% PASS（6.583s）**、`1534/replay.py` **32/32 PASS（3.566s）**。460/460-plus35/restore 真实 ABC 保持字节恒等。`auto-test-cases --lib ac_gen1` **31/31**、`aace-module-dependencies` 0 违例、RACE 默认不变、`spark_gen1` **5/5**、`spec_param_hir` **4/4**、`m7_generated_frontend_default` **6/6**、`m7_c1_three_gen_certification` **4/4**（CL 821/821 零差：`647 PASS / 101 named_gap [26 M8-DIAG-TAXONOMY] / 4 FAIL / 0 adapter_error / 69 no_paired`）；`cargo t --run-prepared`（`$P/final03-run`）`ace-aac-syntax` **13/13**、`ace-aac-gen1` **88/88**（13 excluded / 1 native_unselected）。停止在 v3 冻结态，转第三轮独立复审。
 
 **2026-12-31 · T-06 第三轮独审 `needs_fix`。** [第三轮独审](../reviews/plan-1536.md#round3)（`plan-1536-dev@08349f67f0`）核 `8ef0efd961`：F-06 全部闭合（12/12 探针通过），42/42 `1536/replay.py`、114/114 `1535/replay.py`、32/32 `1534/replay.py`、三代固定点与 647 PASS CL 全通过；新对抗探针仅检出 `desugar_sched.at` 内两项细微残余：（1）**F-07** 条件分支合流后再经别名传递（`let h = g` / `var h = pure; h = g`）时 `ds_resolve_alias_value` 丢弃中间 `var-stmt` `g`，跳过 `ds_find_assigned_borrow_lambda`；（2）**F-08** `ds_closure_direct_sync_only` 仅对直接出现在 `async-block` 内的 `size` 返回 `3`，含模板时经 `let g = size` 或分支赋值传递的借用闭包仍在 `run_pre_desugar_pass` 触发 `resolve/0..0` 并遮蔽 1534 约束错。转原树第 3 轮自动修复（仅改 `desugar_sched.at` 与专测）并全量复验后进入第四轮独立复审。
+
+### 2027-01-01 · Round-3 阻断缺陷修复与 v4 候选冻结回执（`plan-1536-dev@335d3d8467`）
+
+- **冻结提交与边界**：在 `plan-1536-dev`（保留三轮评审 `08349f67f0`）上冻结 v4 候选提交 `335d3d8467`（增量 `08349f67f0..335d3d8467` 仅改动 `aac/semantics/desugar_sched.at` 与 `tests/m9/product/1536/{replay.py,scheduler.py}`，+133 / -60 行，工作树干净；`aac/semantics/desugar_source.at` 维持 **427,833 B** `+0 B` `< 429,632 B`，`aac/hir/core_hir.at` 维持 **524,184 B** 未改，`tests/aac-syntax/semantic_driver.at` 零修改）。
+- **F-07 / F-08 修复要点**：**F-07** 在 `desugar_sched.at` 中引入有界深度递归的 `ds_find_borrow_lambda_for_decl` 追踪多跳别名链上的全部中间 `var-stmt` 及其在对应 `limit_row` 处的条件分支借用闭包（保留同块无条件覆写 `g = pure` 对照不误报）；**F-08** 在 `ds_closure_direct_sync_only` 中结合 `fn_has_async` 判断，对含异步语法函数内的局部 `let-stmt`/`var-stmt`/`assign-stmt` 借用闭包引用返回 `3` 以延后至泛型展开后的 `before_resource_rewrite` 判定（完整保留非异步 `1363` 与 `return size` 的旧 `source.closure-capture-unsupported`）。
+- **v4 产物摘要（`P=/home/zpm/autostack/plan-artifacts/plan-1536`）**：CLI `0960086db9a8…`、post-1537 `aav` `19fdf9befee1…`、`m9_1536_abc` `9c25e3798a6b…`、`m9_1536_facts` `7dff9bbca776…`、`m9_1536_sched` `fba79ee442a7…`；Debug SDK（`$P/pair08/sdk`，`sdk_digest=9d53f98bbd8b…`，manifest `d83e39045e0e…`）；静态 Gen2 SDK（`$P/gen2-v7/sdk`，`sdk_digest=4142aee4bf4a…`，manifest `7b1efdc88489…`）；三代 C1（`$P/m7-c1-v7`，`--fresh`，默认 15s 预算，0 timeout / 0 `adapter_error`，2663.45s，收据 `e8a5370af1ae…`），Gen2 == Gen3 四件零字节差（`compile/aac1053-compile.exe=b3178f549ca8…`，`compile/s.abc=83b5b7159f45…`，`boot/aac1054-gen{2,3}.exe=febf883532d4…`，`boot/s.abc=124977bc9e4d…`）。
+- **v4 全量门禁结果**：`replay.py --self-test` 50/50（0.0006s）；`scheduler.py` 51/51（0.385s）。Debug SDK：`1536/replay.py` **51/51 PASS（2.163s）**、`1535/replay.py` **114/114 PASS（5.985s）**、`1534/replay.py` **32/32 PASS（3.180s）**；Gen2 SDK：`1536/replay.py` **51/51 PASS（1.857s，与 Debug 0 差异）**、`1535/replay.py` **114/114 PASS（4.859s）**、`1534/replay.py` **32/32 PASS（2.639s）**。460 真实 ABC `794 B`（`ecd40164fc30…`）在 post-1537 AAV 与 Rust AV `m9_1536_abc` 均返回 `42`（`parked=1, woken=1, live_text=0`）。`auto-test-cases --lib ac_gen1` **31/31**、`aace-module-dependencies` 0 违例、RACE 默认不变、`spark_gen1` **5/5**、`spec_param_hir` **4/4**、`m7_generated_frontend_default` **6/6**、`m7_c1_three_gen_certification` **4/4**（CL 821/821 零差：`647 PASS / 101 named_gap [26 M8-DIAG-TAXONOMY] / 4 FAIL / 0 adapter_error / 69 no_paired`）；`cargo t --run-prepared`（`$P/final04-run`，`5463e17ab0fc…`，`18.018s`，`gate_passed=true`）`ace-aac-syntax` **13/13**、`ace-aac-gen1` **88/88**（13 excluded / 1 native_unselected）。停止在 v4 冻结态，转第四轮独立复审。
 
 ## 10. 待澄清事项
 
