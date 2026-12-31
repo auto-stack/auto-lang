@@ -265,7 +265,9 @@ cargo test --offline --locked -p ace-aac-gen1-conformance --features spark-integ
 
 **2026-12-31 · stage: review · 第十轮独审 `pass`。** [第十轮独审](../../reviews/plan-1533.md#round10)（`plan-1533-dev@dfb26619cf` → 等价 `4a92bb82f2`）核 `37b756ac14`：AC-01～03 与 SD-01 全部通过，143/143 专测逐字节一致且 ≤ 7.14 s，双 SDK 泛型 F-12a/b/c 与 F-07a/b 探针全通过，零阻断。
 
-**2026-12-31 · stage: merge · `landed` / `canonical_verified` / `archived`。** 与 PLAN-1535 联合快进合入 `master@4a92bb82f2636f0528c67d39f6a9368cdefb22f7`（73/73 `range-diff` 全等，`diff --check` 与 `aace-module-dependencies.py --check --check-m8-isolation` 通过）。SD-01 已落地 [aac-instantiation-and-cte.md](../../specs/auto-ac/aac-instantiation-and-cte.md)，交付报告 [plan-1533.md](../../reports/plan-1533.md)，`D-1528-01` 与 `D-1533-02` 已关闭，`D-1533-01` 维持 OPEN；路线图已更新并归档至 `docs/plans/archive/`。守卫清理收据见下。
+**2026-12-31 · stage: merge · `landed` / `canonical_verified` / `archived`。** 与 PLAN-1535 联合快进合入 `master@4a92bb82f2636f0528c67d39f6a9368cdefb22f7`（73/73 `range-diff` 全等，`diff --check` 与 `aace-module-dependencies.py --check --check-m8-isolation` 通过）。SD-01 已落地 [aac-instantiation-and-cte.md](../../specs/auto-ac/aac-instantiation-and-cte.md)，交付报告 [plan-1533.md](../../reports/plan-1533.md)，`D-1528-01` 与 `D-1533-02` 已关闭，`D-1533-01` 维持 OPEN；路线图已更新并归档至 `docs/plans/archive/`（`5edc6a09c0`）。
+
+**2026-12-31 · stage: merge · `cleaned`。** 守卫检查通过（零未提交改动、零符号链接、73/73 提交全落主）。移除专树 `/home/zpm/autostack/.wt/lang-1533/{auto-lang,auto-parser,auto-down}`（3.189/0.011/0.022 s）及空组目录，删除 `plan-1533-dev`（原 `dfb26619cf`）；清理 `/home/zpm/autostack/plan-artifacts/plan-1533` 共 119,007 文件 / 28,731,754,040 B / 0 符号链接（3.062 s，完成于 `2026-12-31T19:09:43+08:00`），并更新 `plan-artifacts/.retention/policy.json` 为 `deleted`。本案编号非整十，不单独触发周期全量批量回归。
 
 ## 10. 待澄清事项
 

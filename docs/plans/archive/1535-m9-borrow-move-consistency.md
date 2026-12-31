@@ -314,7 +314,9 @@ r1 获确认后从含 1532 的最新 `master` 建 `~/autostack/.wt/lang-1535/aut
 
 **2026-12-31 · stage: review · 第十轮独审 `pass`。** [第十轮独审](../../reviews/plan-1535.md#round10)（`plan-1535-dev@b4c4ef3221` → 等价 `45ff8623da`）核 `37b756ac14`：AC-01～04 与 SD-01/SD-02 全部通过，13/13 SDK 套件 ≤ 6.35 s，97 项四路双 SDK 对抗探针 0 误放行、0 Gen2/Debug 差异，F-12a/b/c 全部闭合。
 
-**2026-12-31 · stage: merge · `landed` / `canonical_verified` / `archived`。** 与 PLAN-1533 联合快进合入 `master@4a92bb82f2636f0528c67d39f6a9368cdefb22f7`（74/74 `range-diff` 全等，`diff --check` 与 `aace-module-dependencies.py --check --check-m8-isolation` 通过）。SD-01/SD-02 已落地 [aac-complete-semantics.md](../../specs/auto-ac/aac-complete-semantics.md) 与 [aac-mir-lowering.md](../../specs/auto-ac/aac-mir-lowering.md)，交付报告 [plan-1535.md](../../reports/plan-1535.md)，`D-1535-06`、`D-1533-02` 及 `D-1529-01` 同步部分已关闭，`D-1535-01`～`05` 维持 OPEN；路线图已更新并归档至 `docs/plans/archive/`。守卫清理收据见下。
+**2026-12-31 · stage: merge · `landed` / `canonical_verified` / `archived`。** 与 PLAN-1533 联合快进合入 `master@4a92bb82f2636f0528c67d39f6a9368cdefb22f7`（74/74 `range-diff` 全等，`diff --check` 与 `aace-module-dependencies.py --check --check-m8-isolation` 通过）。SD-01/SD-02 已落地 [aac-complete-semantics.md](../../specs/auto-ac/aac-complete-semantics.md) 与 [aac-mir-lowering.md](../../specs/auto-ac/aac-mir-lowering.md)，交付报告 [plan-1535.md](../../reports/plan-1535.md)，`D-1535-06`、`D-1533-02` 及 `D-1529-01` 同步部分已关闭，`D-1535-01`～`05` 维持 OPEN；路线图已更新并归档至 `docs/plans/archive/`（`5edc6a09c0`）。
+
+**2026-12-31 · stage: merge · `cleaned`。** 守卫检查通过（零未提交改动、零符号链接、74/74 提交全落主）。移除专树 `/home/zpm/autostack/.wt/lang-1535/{auto-lang,auto-parser,auto-down}`（3.125/0.011/0.029 s）及空组目录，删除已合入分支 `plan-1535-dev`（`4a92bb82f2`）；清理 `/home/zpm/autostack/plan-artifacts/plan-1535` 共 255,722 文件 / 36,633,801,029 B / 0 符号链接（9.325 s，完成于 `2026-12-31T19:11:16+08:00`），并更新 `plan-artifacts/.retention/policy.json` 为 `deleted`。本案编号非整十，不单独触发周期全量批量回归。
 
 ## 10. 待澄清事项
 
