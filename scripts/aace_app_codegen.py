@@ -191,7 +191,7 @@ def archive(folder, libs):
     return library
 
 
-def compile_app(p, backend, sdk, out, vm_src=None, jobs=3):
+def compile_app(p, backend, sdk, out, vm_src=None, jobs=3, *, namespace="ui", emit_trap=True):
     require(backend in ("aav", "aac", "aa2r"), "invalid AACE backend")
     manifest = json.loads((sdk / "sdk-manifest.json").read_bytes())
     aac_path = sdk / manifest["tools"]["aac"]["rel_path"]
@@ -211,7 +211,7 @@ def compile_app(p, backend, sdk, out, vm_src=None, jobs=3):
             rust, obj = "", compile_vm(sdk, src, unit, aac_path=aac_path)
         elif backend == "aac":
             from aace_app_aac import emit_aac
-            rust, obj = emit_aac(sdk, src, unit / "build", names)
+            rust, obj = emit_aac(sdk, src, unit / "build", names, namespace=namespace)
         else:
             from aace_app_aa2r import emit_aa2r
             rust, obj = emit_aa2r(sdk, src, unit / "build", names), None
@@ -229,7 +229,7 @@ def compile_app(p, backend, sdk, out, vm_src=None, jobs=3):
     units, objects, records = zip(*results)
     # Programs with a typed collection ABI can supply their own desktop boundary.
     body = getattr(p, "bindings", bindings)(p, groups, backend, sources)
-    if backend == "aac" and os.name != "nt":
+    if backend == "aac" and os.name != "nt" and emit_trap:
         body += (
             '\n#[cfg(target_os = "linux")]\n'
             '#[unsafe(no_mangle)]\n'

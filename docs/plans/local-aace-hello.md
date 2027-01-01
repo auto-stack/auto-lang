@@ -328,5 +328,12 @@ Windows r9 在 4 个原始示例上检查了三路共 12 个程序，含 12 次�
 - **`auto-calendar 0.5.2` 只读异步 HTTP 挂起**：每根独立 FIFO 工作线程直接调用各路编译产物（AAV 走 `vm::run_abc`，AAC/AA2R 走原生编译函数，零回退 AAV），三路通过完整异步合同探针与 X11 真实 Iced `--iced-probe` 自动 8 ms 订阅投递及空闲停表。
 - **`auto-os` 桌面壳五面**：零修改 `auto-os/shell/{shell,desktop,dashboard,notification_center,switcher}.at`，三路 15/15 独立构建与命令总线全通，`shell` 与 `desktop` 实时 X11 渲染启动 `243–270 ms`、实时点击生效且三路 AURA 树与 PNG 截图逐字节 100% 一致。
 
+### 2027-01-01 · Spark Linux ARM64 试点（r16：多面 AAC 命名空间隔离与同进程 `aace-shell-pack` + Rust CLI 驱动收敛）
+
+为支撑 `auto-os` 五面桌面壳在单个宿主进程内静态共链（不修改 Cranelift 后端、不推送远端）：
+
+- **语言侧符号命名空间隔离（`scripts/{aace_app_aac.py,aace_app_codegen.py}`）**：`emit_aac` 与 `compile_app` 新增向后兼容可选参数 `namespace`（默认 `"ui"`）与 `emit_trap`（默认 `True`），使同进程内链接多个 AAC 静态库时每个面拥有互不碰撞的 `ac8.<hash>.*` 符号前缀，并由库根统一提供单一 `mn_typed_trap`。
+- **跨仓联合验证**：配合 `auto-ui` 的 `aace_shell_pack.py` 与收敛后的 Rust CLI `auto-ui-tool aace-desktop`（Rust 直接接管 `cargo build`/`cargo test`/SHA-256 溯源、`--async-read` 与 `shell-pack --verify`），完成 `auto-os/shell` 五面同进程 `ShellFaces` 在 AAV / AAC Release / AA2R Release 三路 4/4 契约测试通过（双面装载 AAV `1.64 ms` / AAC `0.51 ms` / AA2R `0.62 ms`），以及 `002-counter` 三路、`auto-calendar --async-read`（AAC Release）和零回退负例全通。
+
 ## 10. 待澄清事项
 正式取号、跨平台及纳入默认入口后置。Hello 的 AV 结果不用于认定 Calc、通用 UI 或 Release 性能已通过。

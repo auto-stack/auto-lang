@@ -158,12 +158,14 @@ def _rust(names, symbols):
     return "\n".join(lines) + "\n"
 
 
-def emit_aac(sdk: Path, src: Path, out: Path, names: dict[str, int]) -> tuple[str, Path]:
+def emit_aac(sdk: Path, src: Path, out: Path, names: dict[str, int], *, namespace: str = "ui") -> tuple[str, Path]:
     """Return a Rust module body calling super::host and its static library for -Clink-arg."""
     _require(isinstance(names, dict) and names and all(
         isinstance(name, str) and re.fullmatch(r"au[0-9]+", name)
         and type(arity) is int and arity >= 0 for name, arity in names.items()),
         "invalid AAC exports")
+    _require(isinstance(namespace, str) and bool(re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", namespace)),
+             f"invalid AAC namespace: {namespace!r}")
     src, out = src.resolve(strict=True), out.resolve()
     _require(src.name == "main.at", "AAC partition must be a main.at file")
     target = native_target()
@@ -180,7 +182,7 @@ def emit_aac(sdk: Path, src: Path, out: Path, names: dict[str, int]) -> tuple[st
     objdir.mkdir()
     # Distinct partitions all declare ahost and abit at the same source offsets.
     # Give each a stable, disjoint module owner before the bridge computes symbols.
-    package = "ui" + min(names)
+    package = namespace + min(names)
     owner = package + ".main"
     digest = _hash(src)
     hir = _compile(compiler, src, out, package, "hir")
