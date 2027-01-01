@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1486
-status: executing
+status: execution_done
 feature_name: ace-gen1-function-cache
 author: [Codex]
 created_at: 2026-12-26
@@ -12,7 +12,7 @@ supersedes_spec_components: [docs/specs/auto-ac/mir-native-cache.md]
 new_spec_components: []
 touched_goals: []
 affects: [auto-ac/mir-native-cache, auto-ac/aac-service-boundary]
-current_step: 1
+current_step: 4
 total_steps: 6
 ---
 
@@ -90,10 +90,10 @@ python3 -B scripts/aace_native_cycle.py --suite cache --root "$P"
 
 r2 确认后从 Spark 已验 `master` 建 `~/autostack/.wt/lang-1486/auto-lang`、`plan-1486-dev`。登记 `$P=~/autostack/plan-artifacts/plan-1486` 及任务，簿记留主检出。
 
-- [ ] T-01 work · 接 1485。在 `execution.rs` 与 `gen-next.rs` 复核准入、整包命中和可省上限，冻结 V-01～04、容量与 D，AC-01/03。
-- [ ] T-02 work · 接 T-01。在 `cache.rs`、`collections_lower.rs` 和 Bridge 核 §5 键、域、真实对象及失效表，V-01/02，AC-01。
-- [ ] T-03 work · 接 T-02。串接 `m8-aace-cli.rs`、`gen-next.rs`、Bridge 实验和链接，实测 V-01～03，AC-01/02。已证上限不足时 T-02/03 仅核否决依据与原路。
-- [ ] T-04 work · 接 T-03。执行 §6 适用组与 V-04，核关闭与恢复，决定保留范围，AC-01～03。
+- [x] T-01 work · 接 1485。在 `execution.rs` 与 `gen-next.rs` 复核准入、整包命中和可省上限，冻结 V-01～04、容量与 D，AC-01/03。
+- [x] T-02 work · 接 T-01。在 `cache.rs`、`collections_lower.rs` 和 Bridge 核 §5 键、域、真实对象及失效表，V-01/02，AC-01。
+- [x] T-03 work · 接 T-02。串接 `m8-aace-cli.rs`、`gen-next.rs`、Bridge 实验和链接，实测 V-01～03，AC-01/02。已证上限不足时 T-02/03 仅核否决依据与原路。
+- [x] T-04 work · 接 T-03。执行 §6 适用组与 V-04，核关闭与恢复，决定保留范围，AC-01～03。
 - [ ] T-05 review · 接 T-04。同树独立复核冻结提交、故障和成本归因，AC-04。
 - [ ] T-06 merge · 接独立通过。执行 AC-05、核批量到期，合回 master、更新路线、报告及适用 Spec，归档，守卫 clean 后清理专树与材料并对账。
 
@@ -102,6 +102,7 @@ r2 确认后从 Spark 已验 `master` 建 `~/autostack/.wt/lang-1486/auto-lang`�
 - `stage: new` · `PLAN-1486 r1` · `outcome: pass`（草案编制）· `next: work`（当时待确认及前置满足）。原快照 `00e2119348`，调查基面 `595d7013f1`。原批获确认，未执行、未复审，无性能结论。旧路径停止调度。
 - `stage: new` · `PLAN-1486 r2` · `outcome: pass`（仅编制）· `next: work` 须先确认 r2 并核 1485 结论。用户已决定转向 AACE，本案未获实施授权。确认时登记批准快照。
 - 2027-01-02 · `stage: work` · `PLAN-1486 r2` · `executing` · T-01。承接 PLAN-1485 归档结论（`master@d78b60f27e`，4,137 单元实测 Cranelift `define_function` 占 Bridge 发射 93.01%，维持原路逐单元发射）；从 `master` 建立专树 `/home/zpm/autostack/.wt/lang-1486/auto-lang`（分支 `plan-1486-dev`）与唯一材料根 `P=/home/zpm/autostack/plan-artifacts/plan-1486` 并登记 `.retention/policy.json`。
+- 2027-01-02 · `stage: work` · `PLAN-1486 r2` · `execution_done` · T-01～T-04（冻结提交 `plan-1486-dev@47a49a888b`）。在 `crates/aac-bridge/src/fn_cache.rs` 实现隔离域 `aace-spark-coll-fn-elf/1` 函数级 ELF64 `.o` 缓存（全量准入优先含托管双参布局、账本 + `check_elf_unit(..., 183, Some(sym))` + 导入校验、坏件零消费隔离重建、原子 `persist_noclobber` 发布、容量淘汰与 `forbid_emit` 跳过探针），串接 `m8-aace-cli.rs`、`gen-next.rs`、`SD-01`（`mir-native-cache.md`）与 `--suite cache`。Spark `cpu15-18` 端到端实测：4,137 单元 `compiler-1` 热命中 `4,137/4,137`（`forbid_emit=true` 零发射），Bridge **`65,919 → 9,515 ms`（-85.57%，省 56.40 s）**、整链 **`378.91 → 322.11 s`（-14.99%）**、单件篡改拒用重建 `4,136/1`、四份 ELF 逐字节一致（`76c548ea...`）；`boot-1` 160 单元热命中 `160/160`、`--no-cache` 零读写；D 2 模块 CLI 证实 `clean(0/2)→reopen(2/2)→body(1/2)→undo(2/2)→sig(0/2)→cold(零IO)` 逐字节一致（同时诚实归因短进程自哈希 130 MB debug Bridge 约 +2 s 开销，待 PLAN-1586 常驻会话消除）。交付 T-05 独立终审。
 
 ## 10. 待澄清事项
 
