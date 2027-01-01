@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1539
-status: executing
+status: execution_done
 feature_name: m9-query-and-cte-handoff
 author: [Codex]
 created_at: 2026-12-30
@@ -13,7 +13,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-ac/aac-instantiation-and-cte, auto-ac/aac-incremental-driver, auto-ac/aac-service-boundary]
-current_step: 0
+current_step: 6
 total_steps: 8
 ---
 
@@ -133,12 +133,12 @@ work 和独立 review 按触面核完整组、上游实际命令和显式集成�
 
 r1 确认且两线独立复审通过并合入后，从已核主线建 `~/autostack/.wt/lang-1539/auto-lang`、`plan-1539-dev`，登记 `P="$HOME/autostack/plan-artifacts/plan-1539"`。各阶段共用专树，主检出仅簿记。
 
-- [ ] T-01 work · 接 1537、1538。核 §4 版本与 §6 制备入口、实际消费和失败基线，在拟增 `tests/m9/product/1539/replay.py` 固定 V-01/02/05 输入，AC-01/04。
-- [ ] T-02 work · 接 T-01。连接 `meta.at`、`cte.at` 与 `semantic_driver.at` 的受检读集，跑 V-01/02，AC-01。
-- [ ] T-03 work · 接 T-02。经 `m8-aace-cli.rs` 接入宿主授权、受检闭包与 AAV，执行 V-02/03 及 §6 独立对照，AC-02。
-- [ ] T-04 work · 接 T-03。沿 `query.at`、`store.at` 补依赖、重开与发布控制，跑 V-01～04，AC-01～03。
-- [ ] T-05 work · 接 T-04。冻结联合候选，以本案新 SDK 执行 §6 固定组、V-01～05、适用三端和上游定向反控，AC-01～04。
-- [ ] T-06 work · 接 T-05。按共同门禁和 §6 完成 V-06 自举与恢复，重验关键路径，记录平台及 M10 交件，AC-04。
+- [x] T-01 work · 接 1537、1538。核 §4 版本与 §6 制备入口、实际消费和失败基线，在拟增 `tests/m9/product/1539/replay.py` 固定 V-01/02/05 输入，AC-01/04。
+- [x] T-02 work · 接 T-01。连接 `meta.at`、`cte.at` 与 `semantic_driver.at` 的受检读集，跑 V-01/02，AC-01。
+- [x] T-03 work · 接 T-02。经 `m8-aace-cli.rs` 接入宿主授权、受检闭包与 AAV，执行 V-02/03 及 §6 独立对照，AC-02。
+- [x] T-04 work · 接 T-03。沿 `query.at`、`store.at` 补依赖、重开与发布控制，跑 V-01～04，AC-01～03。
+- [x] T-05 work · 接 T-04。冻结联合候选，以本案新 SDK 执行 §6 固定组、V-01～05、适用三端和上游定向反控，AC-01～04。
+- [x] T-06 work · 接 T-05。按共同门禁和 §6 完成 V-06 自举与恢复，重验关键路径，记录平台及 M10 交件，AC-04。
 - [ ] T-07 review · 接 T-06。独立上下文复审冻结提交，核 §5～7、登记规范影响及复审记录，AC-05。
 - [ ] T-08 merge · 接 T-07 通过。按共同门禁冻结复验、合回、沉淀 SD-01～03、更新路线、归档清理，AC-06。
 
@@ -147,6 +147,17 @@ r1 确认且两线独立复审通过并合入后，从已核主线建 `~/autosta
 2026-12-30 · `stage: new` · PLAN-1539 r1 · `outcome: pass`（仅计划编制）。用户同意首批产品立项。`next: work` 待用户确认 r1 与上游交付。未建树、未实施、未运行上述测试。
 
 2026-12-31 · r1 验收输入整理。已比对 `6db5486f87` 与 `caa1ebeacd` 的 sources.json、queries.json、test_facts.py 内容一致，计时见 1538 §9。六版三种运行方式、授权和发布时序均待真实候选。仅核对输入，未建实施树、未执行产品验证或计入步骤。用户已确认首批 r1，执行仍待上游交付。
+
+### 2027-01-01 · T-01..T-06 联合候选冻结与全量验证回执（`plan-1539-dev@9331f8ece6`）
+
+`stage: work` · `outcome: pass`（T-01～T-06 冻结，待 T-07 独立复审）。专树 `/home/zpm/autostack/.wt/lang-1539/auto-lang`，`plan-1539-dev@9331f8ece6e87d381ceb19f1c82217a3ab7c04b9`（基于 `master@576e905177`，含已合入归档的 PLAN-1533～1538；同级只读 `auto-parser@58dfaa8437`、`auto-down@ec81459e1b`）。
+
+- **实现与边界（14 文件：13 改 1 增）**：`meta.at::query_checked_signature`（只读受检签名，`GRANTS_EXECUTION_PERMIT false, CT_EXECUTED false`）、`cte.at::admit_checked_cte_eval`（受检求值准入、严整型解析与零参入口合成）、`semantic_driver.at`（接入 `checked-meta`/`checked-cte-admit`/`checked-cte-emit`，对齐 `ct-mir` 与 `mir` 模板展开，拆分函数控在 16 MiB 预算内）、`query.at`（分离 `instance_sig_key` 与 `instance_value_key`）、`store.at`（`cte_entry_checksum`/`cte_store_admit`/`cte_publish_guard` 原子保旧，许可不入缓存）、`checked_facts.at`（补齐 NB-03 `consumer.trailing-bytes`）、`aav/core/exec.at` 与 `aav/host/cte_exec.at`（追踪真实 `ext_calls` 替换原固定 `"0"`）、`m8-aace-cli.rs`（显式 `--ace-impl=auto cte-query` 接 `HostAuthorityRegistry` 三点撤权、严整型 JSON 边界、伪许可拒绝、原子发布与严格 AAV 派发，默认 RACE 零探测拒绝）及 `tests/m9/product/1539/replay.py`。边界：`core_hir.at = 524,184 B <= 524,288 B`（未改）、`desugar_source.at = 427,833 B < 429,632 B`（未改）、`aace-module-dependencies` **0 违例**、5 份手写语法与 RACE 默认零回退。
+- **冻结产物摘要（`P=/home/zpm/autostack/plan-artifacts/plan-1539`）**：静态 Gen2 SDK（`$P/gen2-v1/sdk`，`sdk_digest=0e2dbf749f2a…`，manifest `4134fa966c30…`，`aav=b06fa4bbb69d…`，`aa2r=19ff0a8bb7c6…`，`bridge=fa301e15935b…`，`aac=84b0b201b356…`，`auto-parser-auto.elf=594520b7cfa3…`）；Debug SDK（`$P/pair01/sdk`，`sdk_digest=8b0b870f7de8…`，manifest `991ecc426c41…`）；三代 C1（`$P/m7-c1-v1`，`2814.83s`，收据 `719deb6d2ae5…`，**Gen2 == Gen3 4/4 + 生成器 5/5 逐字节一致**，Boot 退出 `1128033384`，CL 821/821 零差 `647 PASS / 101 named_gap [26 M8-DIAG-TAXONOMY, 67 AC-SCOPE-PYTHON, 8 other] / 4 FAIL / 0 adapter_error / 69 no_paired`）；三路独立恢复（`$P/recovery/three-path-recovery.json`，`df4b6c3f7edf…`，未跳 Gen3，三路零字节收敛 `sdk_digest=ecf01c817f6a…`、`replay_receipt=77130a408c7a…`，`--validate-receipt` 0 违例，`m8_isolation_audit --validate-recovery` PASS）。
+- **联合复验与门禁结果**：
+  - `1539/replay.py --self-test` PASS（`0.0002s`）；双 SDK `1539/replay.py`（V-01..V-05 + 1533..1538 全联验）全通过：Gen2 SDK 日常 V-01..V-04 `6.201s <= 10s`（总计 `28.105s`）、Debug SDK 日常 `9.014s <= 10s`（总计 `38.041s`）；1536 真实 460 `s.abc`（794 B，`ecd40164fc30…`，双 SDK 逐字节一致）直入 `1537/replay.py --abc` 返回 `42`、真实 park/wake 与零泄漏，470 原位 `verify/verify.closure-borrow-escape@130..136` 零产物，满足关闭 `D-1529-01` 条件。
+  - `m8_b4_safety_amp_verify.py --run --replay-only` 双 SDK 全绿（`stage1_false_accepts=0, stage2_external_calls=0, race=0`）；`m7_c1_three_gen_certification` **4/4**；`m5_spark_ct_entry` **9/9**；`service_authority` PASS；`m7_aav_full_diff` **11/11**；`ace-aac-incremental` **41/41**、`ace-semantics` **310/310**、`ace-aac-bridge` **15/15**、`ace-spark-av` **4/4**、`m4::checked_events` **23/23**、`ace-source-cte` **137/137**（Windows PE 专属项如实分列排除）。
+  - V-06 三端对照：`scalar`/`generic_scalar` AAV == Native == AA2R `42`；`1364` AAV == Native `42`（AA2R `unsupported-type` 如实保留）；`460` AAV `42`（Native `D-1144-01` 与 AA2R `a2x.unsupported-op` 如实保留）；默认 RACE 零 AACE 探测。M10 与 M9-W（Windows x64）/ M9-A（Aunix AMD64）交接清单已齐备。停止在冻结态，转 T-07 独立复审。
 
 ## 10. 待澄清事项
 
