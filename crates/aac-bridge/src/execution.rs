@@ -27,7 +27,7 @@ pub(crate) struct ExperimentRunReport {
 
 pub(crate) fn run(
     request: Request,
-    bytes: &[u8],
+    bytes: Vec<u8>,
     started: Instant,
     permit: Option<&ForeignPermit>,
 ) -> Result<(Outcome, Vec<u8>), Failure> {
@@ -37,7 +37,7 @@ pub(crate) fn run(
 
 pub(crate) fn run_with_experiment(
     request: Request,
-    bytes: &[u8],
+    bytes: Vec<u8>,
     started: Instant,
     experiment: &AdmittedExperiment,
 ) -> Result<(Outcome, Vec<u8>, ExperimentRunReport), Failure> {
@@ -53,7 +53,7 @@ pub(crate) fn run_with_experiment(
 
 fn run_inner(
     request: Request,
-    bytes: &[u8],
+    bytes: Vec<u8>,
     started: Instant,
     permit: Option<&ForeignPermit>,
     experiment: Option<&AdmittedExperiment>,
@@ -113,7 +113,11 @@ fn run_inner(
         ));
     }
     remaining(&request, started)?;
-    let mut decoded = decode_abc(bytes).map_err(abc_decode_failure)?;
+    let abc_len = bytes.len();
+    let mut decoded = decode_abc(&bytes).map_err(abc_decode_failure)?;
+    // PLAN-1488: release raw ABC payload immediately after decode, before
+    // MIR verification and per-unit splitting allocate their structures.
+    drop(bytes);
     let module = &mut decoded.module;
     let expected_schema = match module.profile.as_str() {
         ace_av_core::contract::AV_PROFILE => ace_av_core::contract::MIR_SCHEMA,
@@ -283,7 +287,7 @@ fn run_inner(
     }
     // PLAN-1142 T-03: object generation alone takes the size-tiered ceiling;
     // admission above stayed on the mode's base budget.
-    let budget = remaining_for(&request, bytes.len(), started)?;
+    let budget = remaining_for(&request, abc_len, started)?;
     #[cfg(test)]
     EXECUTION_ENTRIES.with(|entries| entries.set(entries.get() + 1));
     match request.mode {
@@ -297,7 +301,7 @@ fn run_inner(
         }
         Mode::NativeCollections | Mode::NativeHostedCollections if spark => {
             spark_collections_objects(
-                loaded.module(),
+                loaded,
                 request.mode,
                 request.options.observe_lifecycle,
                 request.options.lang_nonce,
@@ -683,7 +687,7 @@ fn spark_foreign_objects(
 }
 
 fn spark_collections_objects(
-    module: &MirModule,
+    loaded: ace_av_core::abc_verify::LoadedModule,
     mode: Mode,
     observe_lifecycle: bool,
     lang_nonce: u64,
@@ -691,70 +695,103 @@ fn spark_collections_objects(
 ) -> Result<(Outcome, Vec<u8>, Option<ExperimentRunReport>), Failure> {
     let target = ace_native::mn_target::TargetDesc::LINUX_AARCH64;
     let hosted = mode == Mode::NativeHostedCollections;
-    let stateful = !module.globals.is_empty() || !module.init.is_empty();
-    let entry = &module.funcs[module.entry as usize];
-    let sig = module.sig_of(entry.sig).expect("verified entry signature");
-    let unit_entry = matches!(module.types[sig.result as usize], MirType::Unit);
-    let lang_result_entry = lang_nonce != 0
-        && matches!(
-            module.types[sig.result as usize],
-            MirType::Str | MirType::List(_)
-        );
-    if !sig.params.is_empty()
-        || (!unit_entry
-            && !lang_result_entry
-            && !matches!(
+    let (
+        stateful,
+        has_host_imports,
+        unit_entry,
+        lang_result_entry,
+        entry_symbol,
+        units,
+        has_sched,
+        has_lang_err,
+        sched_callees,
+    ) = {
+        let module = loaded.module();
+        let stateful = !module.globals.is_empty() || !module.init.is_empty();
+        let has_host_imports = !module.host_imports.is_empty();
+        let entry = &module.funcs[module.entry as usize];
+        let sig = module.sig_of(entry.sig).expect("verified entry signature");
+        let unit_entry = matches!(module.types[sig.result as usize], MirType::Unit);
+        let lang_result_entry = lang_nonce != 0
+            && matches!(
                 module.types[sig.result as usize],
-                MirType::I32 | MirType::Bool | MirType::Char
-            ))
-    {
-        return Err(Failure::admission(
-            "bridge.native-entry",
-            "startup wrapper requires a zero-argument i32-family or unit entry",
-        ));
-    }
-    let entry_symbol = ace_native::symbols::function_symbol(&module.owner, &entry.name);
-    let units = ace_av::cache::split_units(module)
-        .map_err(|message| Failure::admission("bridge.native-units", message))?;
-    for unit in &units {
-        if hosted {
-            ace_native::collections_lower::admit_hosted_unit(unit)
-        } else {
-            ace_native::collections_lower::admit_unit_language(unit)
+                MirType::Str | MirType::List(_)
+            );
+        if !sig.params.is_empty()
+            || (!unit_entry
+                && !lang_result_entry
+                && !matches!(
+                    module.types[sig.result as usize],
+                    MirType::I32 | MirType::Bool | MirType::Char
+                ))
+        {
+            return Err(Failure::admission(
+                "bridge.native-entry",
+                "startup wrapper requires a zero-argument i32-family or unit entry",
+            ));
         }
-        .map_err(native_failure)?;
-    }
-    let has_sched = ace_native::sched::module_has_sched_instructions(module);
-    let has_lang_err = has_sched
-        || units.iter().any(|u| {
-            u.funcs.iter().any(|f| {
-                f.blocks.iter().any(|b| {
-                    matches!(
-                        b.term,
-                        ace_av_core::mir::Terminator::LangFail { .. }
-                            | ace_av_core::mir::Terminator::Raise { .. }
-                            | ace_av_core::mir::Terminator::Invoke { .. }
-                    )
+        let entry_symbol = ace_native::symbols::function_symbol(&module.owner, &entry.name);
+        let units = ace_av::cache::split_units(module)
+            .map_err(|message| Failure::admission("bridge.native-units", message))?;
+        for unit in &units {
+            if hosted {
+                ace_native::collections_lower::admit_hosted_unit(unit)
+            } else {
+                ace_native::collections_lower::admit_unit_language(unit)
+            }
+            .map_err(native_failure)?;
+        }
+        let has_sched = ace_native::sched::module_has_sched_instructions(module);
+        let has_lang_err = has_sched
+            || units.iter().any(|u| {
+                u.funcs.iter().any(|f| {
+                    f.blocks.iter().any(|b| {
+                        matches!(
+                            b.term,
+                            ace_av_core::mir::Terminator::LangFail { .. }
+                                | ace_av_core::mir::Terminator::Raise { .. }
+                                | ace_av_core::mir::Terminator::Invoke { .. }
+                        )
+                    })
                 })
-            })
-        });
-    let sched_callees: Vec<ace_native::collections_lower::CollSchedCallee> = if has_sched {
-        module
-            .funcs
-            .iter()
-            .map(|f| ace_native::collections_lower::CollSchedCallee {
-                symbol: ace_native::symbols::function_symbol(&module.owner, &f.name),
-                arity: module.sig_of(f.sig).map_or(0, |s| s.params.len()),
-            })
-            .collect()
-    } else {
-        Vec::new()
+            });
+        let sched_callees: Vec<ace_native::collections_lower::CollSchedCallee> = if has_sched {
+            module
+                .funcs
+                .iter()
+                .map(|f| ace_native::collections_lower::CollSchedCallee {
+                    symbol: ace_native::symbols::function_symbol(&module.owner, &f.name),
+                    arity: module.sig_of(f.sig).map_or(0, |s| s.params.len()),
+                })
+                .collect()
+        } else {
+            Vec::new()
+        };
+        (
+            stateful,
+            has_host_imports,
+            unit_entry,
+            lang_result_entry,
+            entry_symbol,
+            units,
+            has_sched,
+            has_lang_err,
+            sched_callees,
+        )
     };
+    // PLAN-1488: release whole-program MIR once stateless metadata extraction,
+    // unit splitting, and full pre-emission admission complete. Stateful
+    // closures retain `loaded` strictly for program-startup wrapper emission.
+    let mut loaded = Some(loaded);
+    if !stateful {
+        drop(loaded.take());
+    }
+    let total_units = units.len();
     let mut payload = Vec::new();
-    let mut objects = Vec::with_capacity(units.len() + 4);
+    let mut objects = Vec::with_capacity(total_units + 4);
     let mut audit = experiment.map(|exp| ace_native::gen1_codegen::Audit::new(&exp.native));
     let mut collection_units =
-        Vec::with_capacity(if experiment.is_some() { units.len() } else { 0 });
+        Vec::with_capacity(if experiment.is_some() { total_units } else { 0 });
     let mut non_applicable_objects = Vec::new();
     let fn_cache_ctx = if let Some(exp) = experiment {
         if let Some(ref fc_cfg) = exp.config.fn_cache {
@@ -786,7 +823,7 @@ fn spark_collections_objects(
     let mut fc_published = 0usize;
     let mut fc_protected = BTreeSet::new();
 
-    for unit in &units {
+    for unit in units {
         let mut unit_cache_hit: Option<bool> = None;
         let object = if let Some((
             ref store,
@@ -798,15 +835,15 @@ fn spark_collections_objects(
         {
             // Enforce full second-pass layout admission BEFORE cache lookup!
             let layouts = if hosted {
-                ace_native::collections_lower::admit_hosted_unit_language_layouts(unit)
+                ace_native::collections_lower::admit_hosted_unit_language_layouts(&unit)
             } else {
-                ace_native::collections_lower::admit_ordinary_unit_language_layouts(unit)
+                ace_native::collections_lower::admit_ordinary_unit_language_layouts(&unit)
             }
             .map_err(native_failure)?;
             let sym = ace_native::symbols::function_symbol(&unit.owner, &unit.funcs[0].name);
-            let exp_imports = crate::fn_cache::expected_unit_imports(unit)?;
+            let exp_imports = crate::fn_cache::expected_unit_imports(&unit)?;
             let key = crate::fn_cache::derive_unit_key(
-                unit,
+                &unit,
                 &sym,
                 &layouts,
                 mode,
@@ -839,7 +876,7 @@ fn spark_collections_objects(
                 let emitted = if hosted {
                     ace_native::collections_lower::emit_hosted_unit_elf_for_target_audited(
                         target,
-                        unit,
+                        &unit,
                         has_lang_err,
                         &sched_callees,
                         audit,
@@ -847,7 +884,7 @@ fn spark_collections_objects(
                 } else {
                     ace_native::collections_lower::emit_unit_elf_language_with_sched_for_target_audited(
                         target,
-                        unit,
+                        &unit,
                         has_lang_err,
                         &sched_callees,
                         audit,
@@ -863,7 +900,7 @@ fn spark_collections_objects(
             if hosted {
                 ace_native::collections_lower::emit_hosted_unit_elf_for_target_audited(
                     target,
-                    unit,
+                    &unit,
                     has_lang_err,
                     &sched_callees,
                     audit,
@@ -871,7 +908,7 @@ fn spark_collections_objects(
             } else {
                 ace_native::collections_lower::emit_unit_elf_language_with_sched_for_target_audited(
                     target,
-                    unit,
+                    &unit,
                     has_lang_err,
                     &sched_callees,
                     audit,
@@ -881,7 +918,7 @@ fn spark_collections_objects(
         } else if hosted {
             ace_native::collections_lower::emit_hosted_unit_elf_for_target(
                 target,
-                unit,
+                &unit,
                 has_lang_err,
                 &sched_callees,
             )
@@ -889,12 +926,14 @@ fn spark_collections_objects(
         } else {
             ace_native::collections_lower::emit_unit_elf_language_with_sched_for_target(
                 target,
-                unit,
+                &unit,
                 has_lang_err,
                 &sched_callees,
             )
             .map_err(native_failure)?
         };
+        // PLAN-1488: release consumed unit MIR before appending object bytes.
+        drop(unit);
         let appended = append_object(object, &mut payload)?;
         if experiment.is_some() {
             collection_units.push(ObjectWitness {
@@ -913,8 +952,8 @@ fn spark_collections_objects(
             cache_dir: fc_cfg.cache_dir.clone(),
             max_bytes: fc_cfg.max_bytes,
             forbid_emit: fc_cfg.forbid_emit,
-            total_units: units.len(),
-            eligible_units: units.len(),
+            total_units,
+            eligible_units: total_units,
             lookups: fc_lookups,
             hits: fc_hits,
             misses: fc_misses,
@@ -932,7 +971,7 @@ fn spark_collections_objects(
             if let Some(ref w) = fn_cache_witness {
                 a.finish_allow_zero(w.emitted_units).map_err(native_failure)
             } else {
-                a.finish(units.len()).map_err(native_failure)
+                a.finish(total_units).map_err(native_failure)
             }
         })
         .transpose()?;
@@ -955,7 +994,7 @@ fn spark_collections_objects(
         });
     }
     objects.push(support_obj);
-    if hosted && !module.host_imports.is_empty() {
+    if hosted && has_host_imports {
         let shim = ace_native::platform_io_linux::emit_hosted_platform_shim_elf_for(target)
             .map_err(native_failure)?;
         let shim_obj = append_object(
@@ -1022,7 +1061,7 @@ fn spark_collections_objects(
     let knobs = ace_native::collections_lower::WrapperKnobs {
         observe: observe_lifecycle,
         quiet_text: !observe_lifecycle,
-        bind_platform_ledger: hosted && !module.host_imports.is_empty(),
+        bind_platform_ledger: hosted && has_host_imports,
         lang_error: has_lang_err,
         lang_nonce,
         sched_drain: has_sched,
@@ -1038,9 +1077,12 @@ fn spark_collections_objects(
     // (non-hosted modes keep `None` -> 8 MiB guest / 32 MiB managed).
     let hosted_caps = hosted.then_some((2048 << 20, 2048 << 20));
     let wrapper_bytes = if stateful {
+        let loaded_mod = loaded
+            .as_ref()
+            .expect("stateful closure retains loaded module for program wrapper");
         ace_native::collections_lower::emit_program_wrapper_hosted_mode_for(
             target,
-            module,
+            loaded_mod.module(),
             &knobs,
             hosted_caps,
             exit_mode,
@@ -1057,6 +1099,7 @@ fn spark_collections_objects(
         )
     }
     .map_err(native_failure)?;
+    drop(loaded);
     let wrapper = append_object(
         emit::UnitObject {
             symbol: ace_native::config::START_SYMBOL.into(),
@@ -1499,4 +1542,62 @@ fn portable(value: AvValue) -> Result<(Value, Vec<u8>), Failure> {
 #[cfg(test)]
 std::thread_local! {
     pub(crate) static EXECUTION_ENTRIES: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+}
+
+#[cfg(test)]
+mod object_budget_boundary_tests {
+    use super::*;
+
+    fn dummy_obj(symbol: &str, len: usize) -> emit::UnitObject {
+        emit::UnitObject {
+            symbol: symbol.into(),
+            imports: Vec::new(),
+            bytes: vec![0x5a; len],
+        }
+    }
+
+    #[test]
+    fn append_object_enforces_exact_single_object_and_response_cap_boundaries() {
+        let started = Instant::now();
+        let max_obj = ace_native::config::MAX_COFF_BYTES;
+
+        // Single-object boundary: -1, =, +1 B around MAX_COFF_BYTES (16 MiB).
+        let mut p_minus = Vec::new();
+        let o_minus = append_object(dummy_obj("m1", max_obj - 1), &mut p_minus).unwrap();
+        assert_eq!(o_minus.len as usize, max_obj - 1);
+        assert_eq!(p_minus.len(), max_obj - 1);
+        drop(p_minus);
+
+        let mut p_eq = Vec::new();
+        let o_eq = append_object(dummy_obj("eq", max_obj), &mut p_eq).unwrap();
+        assert_eq!(o_eq.len as usize, max_obj);
+        assert_eq!(p_eq.len(), max_obj);
+        drop(p_eq);
+
+        let mut p_plus = Vec::new();
+        let err_single = append_object(dummy_obj("p1", max_obj + 1), &mut p_plus).unwrap_err();
+        assert_eq!(err_single.kind, FailureKind::Resource);
+        assert_eq!(err_single.code, "bridge.object-bytes");
+        assert!(p_plus.is_empty());
+
+        // Aggregate RESPONSE_CAP boundary: -1, =, +1 B across multiple legal objects.
+        let mut agg = vec![0u8; RESPONSE_CAP - 16];
+        let o_agg_m1 = append_object(dummy_obj("agg_m1", 15), &mut agg).unwrap();
+        assert_eq!(o_agg_m1.len, 15);
+        assert_eq!(agg.len(), RESPONSE_CAP - 1);
+
+        let o_agg_eq = append_object(dummy_obj("agg_eq", 1), &mut agg).unwrap();
+        assert_eq!(o_agg_eq.len, 1);
+        assert_eq!(agg.len(), RESPONSE_CAP);
+
+        let err_agg = append_object(dummy_obj("agg_p1", 1), &mut agg).unwrap_err();
+        assert_eq!(err_agg.kind, FailureKind::Resource);
+        assert_eq!(err_agg.code, "bridge.object-bytes");
+        assert_eq!(agg.len(), RESPONSE_CAP);
+
+        eprintln!(
+            "append_object_enforces_exact_single_object_and_response_cap_boundaries {:?}",
+            started.elapsed()
+        );
+    }
 }

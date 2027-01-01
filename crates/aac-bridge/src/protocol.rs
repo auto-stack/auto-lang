@@ -334,6 +334,7 @@ pub struct Response {
     pub outcome: Outcome,
 }
 
+#[derive(Debug)]
 pub(crate) struct Frame<T> {
     pub metadata: T,
     pub bytes: Vec<u8>,
@@ -531,6 +532,92 @@ mod build_budget_tests {
         assert_eq!(
             Mode::CompileTime.build_budget(9_000_000),
             Mode::CompileTime.budget()
+        );
+    }
+
+    #[test]
+    fn frame_length_boundaries_and_wire_rejections_v02() {
+        use super::{
+            lengths, read_frame, write_frame, FailureKind, Object, Outcome, HEADER_BYTES,
+            MAX_METADATA_BYTES, REQUEST_CAP, REQUEST_MAGIC, RESPONSE_CAP,
+        };
+        let started = std::time::Instant::now();
+
+        // 1. Metadata cap boundary: -1 / = / +1 B.
+        lengths(MAX_METADATA_BYTES - 1, 0, RESPONSE_CAP).unwrap();
+        lengths(MAX_METADATA_BYTES, 0, RESPONSE_CAP).unwrap();
+        let err_meta = lengths(MAX_METADATA_BYTES + 1, 0, RESPONSE_CAP).unwrap_err();
+        assert_eq!(err_meta.kind, FailureKind::Resource);
+        assert_eq!(err_meta.code, "bridge.frame-size");
+
+        // 2. Request & Response total frame cap boundaries: -1 / = / +1 B (including 44 B header).
+        for cap in [REQUEST_CAP, RESPONSE_CAP] {
+            let meta = 128usize;
+            let exact_payload = cap - HEADER_BYTES - meta;
+            lengths(meta, exact_payload - 1, cap).unwrap();
+            lengths(meta, exact_payload, cap).unwrap();
+            let err_over = lengths(meta, exact_payload + 1, cap).unwrap_err();
+            assert_eq!(err_over.kind, FailureKind::Resource);
+            assert_eq!(err_over.code, "bridge.frame-size");
+        }
+
+        // 3. Truncated, trailing byte, and corrupted checksum rejections on read_frame.
+        let mut wire = Vec::new();
+        write_frame(&mut wire, REQUEST_MAGIC, REQUEST_CAP, &"meta", b"payload").unwrap();
+        let truncated = &wire[..wire.len() - 1];
+        assert_eq!(
+            read_frame::<String>(truncated, REQUEST_MAGIC, REQUEST_CAP)
+                .unwrap_err()
+                .code,
+            "bridge.frame-truncated"
+        );
+        let mut trailing = wire.clone();
+        trailing.push(0x00);
+        assert_eq!(
+            read_frame::<String>(trailing.as_slice(), REQUEST_MAGIC, REQUEST_CAP)
+                .unwrap_err()
+                .code,
+            "bridge.frame-trailing"
+        );
+        let mut bad_sum = wire.clone();
+        let last = bad_sum.len() - 1;
+        bad_sum[last] ^= 0x01;
+        assert_eq!(
+            read_frame::<String>(bad_sum.as_slice(), REQUEST_MAGIC, REQUEST_CAP)
+                .unwrap_err()
+                .code,
+            "bridge.frame-checksum"
+        );
+
+        // 4. Outcome::verify_payload catches tampered object bytes even after valid framing.
+        let good_bytes = b"\x7fELFgood";
+        let obj = Object {
+            symbol: "fn0".into(),
+            imports: Vec::new(),
+            len: good_bytes.len() as u32,
+            hash: super::hash_bytes(good_bytes),
+        };
+        let outcome = Outcome::Objects {
+            entry: "fn0".into(),
+            units: vec![obj.clone()],
+            wrapper: obj,
+            runtime: super::NativeRuntime::Collections,
+        };
+        let mut valid_payload = Vec::new();
+        valid_payload.extend_from_slice(good_bytes);
+        valid_payload.extend_from_slice(good_bytes);
+        outcome.verify_payload(&valid_payload).unwrap();
+
+        let mut tampered_payload = valid_payload.clone();
+        tampered_payload[4] ^= 0x80;
+        assert_eq!(
+            outcome.verify_payload(&tampered_payload).unwrap_err().code,
+            "bridge.response-object"
+        );
+
+        eprintln!(
+            "frame_length_boundaries_and_wire_rejections_v02 {:?}",
+            started.elapsed()
         );
     }
 }

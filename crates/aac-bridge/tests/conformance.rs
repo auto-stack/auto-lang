@@ -1680,3 +1680,163 @@ fn spark_fn_cache_v01_v02_v03_hits_invalidation_tamper_recovery() {
         started.elapsed()
     );
 }
+
+#[cfg(all(target_os = "linux", target_arch = "aarch64"))]
+#[test]
+fn spark_residency_v02_v03_admission_cancel_and_recovery() {
+    use ace_aac_bridge::experiment::{
+        COLLECTIONS_ABI, EXPERIMENT_CONFIG_SCHEMA, MIR_RULES_OFF, SPARK_TARGET,
+    };
+    use ace_aac_bridge::{
+        blake3_file_hex, ExperimentConfig, FailureKind, FaultInject, FaultKind, FnCacheConfig,
+        DEFAULT_FN_CACHE_MAX_BYTES,
+    };
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::Arc;
+
+    let started = Instant::now();
+    let bridge_path = Path::new(env!("CARGO_BIN_EXE_ace-aac-bridge"));
+    let bridge_b3 = blake3_file_hex(bridge_path).unwrap();
+    let cli = Client::new(bridge_path).unwrap();
+    let tmp = tempfile::tempdir().unwrap();
+
+    // 1. V-03: Last-unit admission failure emits ZERO objects (unit 0 valid, last unit rejected).
+    let mut bad_last = collections_fixture_two_units();
+    let str_ty = bad_last.intern_type(MirType::Str);
+    let bad_place = bad_last.intern_type(MirType::Place(ListTypeRef { elem: str_ty }));
+    bad_last.funcs[1].slots.push(MirSlot {
+        kind: SlotKind::Temp,
+        ty: bad_place,
+        name: None,
+    });
+    let bad_abc = ace_av_core::encode_abc(&bad_last).unwrap().to_flat();
+    let mut bad_req = request(Mode::NativeHostedCollections, &bad_last, 201);
+    bad_req.options.remaining_ms = 5000;
+    let cfg_plain = ExperimentConfig {
+        schema: EXPERIMENT_CONFIG_SCHEMA.into(),
+        purpose: "plan-1488-v03-last-unit-admit".into(),
+        target: SPARK_TARGET.into(),
+        abi: COLLECTIONS_ABI.into(),
+        mode: Mode::NativeHostedCollections,
+        opt_level: "speed".into(),
+        regalloc_algorithm: "backtracking".into(),
+        mir_rules_version: MIR_RULES_OFF.into(),
+        bridge_blake3: bridge_b3.clone(),
+        tool_digest: "residency-v03".into(),
+        runtime_blake3: "none".into(),
+        fault_inject: None,
+        fn_cache: None,
+    };
+    let cp_bad = tmp.path().join("bad-last.cfg.json");
+    let wp_bad = tmp.path().join("bad-last.wit.json");
+    let ch_bad = cfg_plain.write_noclobber(&cp_bad).unwrap();
+    let (bad_resp, bad_pay, bad_wit) = cli
+        .run_experiment(&bad_req, &bad_abc, &cp_bad, ch_bad, &wp_bad)
+        .unwrap();
+    assert!(
+        bad_pay.is_empty(),
+        "last-unit admission failure must emit zero payload"
+    );
+    assert!(matches!(
+        bad_resp.outcome,
+        Outcome::Failure { ref error }
+            if error.kind == FailureKind::Admission && error.code == "mn.unsupported.place"
+    ));
+    assert_eq!(bad_wit.status, "failure");
+    assert!(bad_wit.collection_units.is_empty());
+    assert!(bad_wit.readback.is_none());
+
+    // 2. V-03: Mid-emission failure (unit 1 fails after unit 0 emits) leaves zero partial output
+    //    and next valid request succeeds cleanly.
+    let good_mir = collections_fixture_two_units();
+    let good_abc = ace_av_core::encode_abc(&good_mir).unwrap().to_flat();
+    let mut good_req = request(Mode::NativeHostedCollections, &good_mir, 202);
+    good_req.options.remaining_ms = 5000;
+    let (base_resp, base_pay) = cli.run(&good_req, &good_abc).unwrap();
+    assert!(matches!(base_resp.outcome, Outcome::Objects { .. }));
+
+    let mut cfg_mid = cfg_plain.clone();
+    cfg_mid.fault_inject = Some(FaultInject {
+        unit_index: 1,
+        kind: FaultKind::OptLevel,
+    });
+    let cp_mid = tmp.path().join("mid-fail.cfg.json");
+    let wp_mid = tmp.path().join("mid-fail.wit.json");
+    let ch_mid = cfg_mid.write_noclobber(&cp_mid).unwrap();
+    let (mid_resp, mid_pay, mid_wit) = cli
+        .run_experiment(&good_req, &good_abc, &cp_mid, ch_mid, &wp_mid)
+        .unwrap();
+    assert!(mid_pay.is_empty());
+    assert!(matches!(
+        mid_resp.outcome,
+        Outcome::Failure { ref error } if error.code == "mn.admit.isa" && error.message.contains("index=1")
+    ));
+    assert_eq!(mid_wit.status, "failure");
+    assert!(mid_wit.collection_units.is_empty());
+
+    // 3. V-03: Client::run_cancellable cancels an active multi-unit collections worker,
+    //    reaps the process tree, and leaves subsequent valid requests unaffected.
+    let mut big_mir = collections_fixture_two_units();
+    let helper_template = big_mir.funcs[0].clone();
+    for idx in 0..80 {
+        let mut f = helper_template.clone();
+        f.name = format!("helper_{idx}");
+        big_mir.funcs.push(f);
+    }
+    let big_abc = ace_av_core::encode_abc(&big_mir).unwrap().to_flat();
+    let mut big_req = request(Mode::NativeHostedCollections, &big_mir, 203);
+    big_req.options.remaining_ms = 10_000;
+    let cancel = Arc::new(AtomicBool::new(false));
+    let cancel_bg = Arc::clone(&cancel);
+    let trigger = std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(25));
+        cancel_bg.store(true, Ordering::SeqCst);
+    });
+    let cancel_err = cli
+        .run_cancellable(&big_req, &big_abc, &cancel)
+        .unwrap_err();
+    trigger.join().unwrap();
+    assert_eq!(cancel_err.kind, FailureKind::Cancelled);
+    assert_eq!(cancel_err.code, "bridge.cancelled");
+
+    // 4. Recovery & PLAN-1486 fn_cache compatibility after early-release refactor:
+    //    cold fill -> warm forbid_emit -> default worker all byte-identical.
+    let cache_dir = tmp.path().join("fn-cache");
+    let mut cfg_fill = cfg_plain.clone();
+    cfg_fill.fn_cache = Some(FnCacheConfig {
+        cache_dir: cache_dir.to_string_lossy().into_owned(),
+        max_bytes: DEFAULT_FN_CACHE_MAX_BYTES,
+        forbid_emit: false,
+    });
+    let mut cfg_warm = cfg_fill.clone();
+    cfg_warm.fn_cache.as_mut().unwrap().forbid_emit = true;
+    let cp_f = tmp.path().join("fill.cfg.json");
+    let wp_f = tmp.path().join("fill.wit.json");
+    let ch_f = cfg_fill.write_noclobber(&cp_f).unwrap();
+    let (rf, pf, wf) = cli
+        .run_experiment(&good_req, &good_abc, &cp_f, ch_f, &wp_f)
+        .unwrap();
+    assert_eq!(rf.outcome, base_resp.outcome);
+    assert_eq!(pf, base_pay);
+    assert_eq!(wf.fn_cache.as_ref().unwrap().emitted_units, 2);
+
+    let cp_w = tmp.path().join("warm.cfg.json");
+    let wp_w = tmp.path().join("warm.wit.json");
+    let ch_w = cfg_warm.write_noclobber(&cp_w).unwrap();
+    let (rw, pw, ww) = cli
+        .run_experiment(&good_req, &good_abc, &cp_w, ch_w, &wp_w)
+        .unwrap();
+    assert_eq!(rw.outcome, base_resp.outcome);
+    assert_eq!(pw, base_pay);
+    let fcw = ww.fn_cache.as_ref().unwrap();
+    assert_eq!((fcw.hits, fcw.emitted_units), (2, 0));
+
+    let (after_resp, after_pay) = cli.run(&good_req, &good_abc).unwrap();
+    assert_eq!(after_resp.outcome, base_resp.outcome);
+    assert_eq!(after_pay, base_pay);
+
+    eprintln!(
+        "spark_residency_v02_v03_admission_cancel_and_recovery {:?}",
+        started.elapsed()
+    );
+}

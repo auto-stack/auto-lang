@@ -55,13 +55,14 @@ pub fn serve_with_experiment(
     let started = Instant::now();
     let frame = read_frame::<Request>(input, REQUEST_MAGIC, REQUEST_CAP)?;
     let req = frame.metadata.clone();
+    let request_hash = frame.hash;
     let abc_blake3 = blake3::hash(&frame.bytes).to_hex().to_string();
     let cfg_blake3 = blake3::Hash::from(experiment.config_hash)
         .to_hex()
         .to_string();
     let (outcome, payload, witness) = match crate::execution::run_with_experiment(
         frame.metadata,
-        &frame.bytes,
+        frame.bytes,
         started,
         experiment,
     ) {
@@ -76,7 +77,7 @@ pub fn serve_with_experiment(
                 config_blake3: cfg_blake3,
                 purpose: experiment.config.purpose.clone(),
                 request_id: req.id,
-                request_hash: frame.hash,
+                request_hash,
                 abc_blake3,
                 mode: req.mode,
                 domains: req.domains,
@@ -107,7 +108,7 @@ pub fn serve_with_experiment(
                 config_blake3: cfg_blake3,
                 purpose: experiment.config.purpose.clone(),
                 request_id: req.id,
-                request_hash: frame.hash,
+                request_hash,
                 abc_blake3,
                 mode: req.mode,
                 domains: req.domains,
@@ -131,49 +132,54 @@ pub fn serve_with_experiment(
         }
     };
     write_witness_noclobber(witness_path, &witness)?;
-    let mut response = Response {
+    let response = Response {
         id: req.id,
-        request_hash: frame.hash,
+        request_hash,
         outcome,
     };
-    match write_frame(
-        &mut output,
-        RESPONSE_MAGIC,
-        RESPONSE_CAP,
-        &response,
-        &payload,
-    ) {
-        Ok(_) => {}
-        Err(error) if error.kind == crate::FailureKind::Resource => {
-            response.outcome = Outcome::Failure { error };
-            write_frame(&mut output, RESPONSE_MAGIC, RESPONSE_CAP, &response, &[])?;
-        }
-        Err(error) => return Err(error),
-    }
-    Ok(())
+    write_response_frame(&mut output, response, &payload, RESPONSE_CAP)
 }
 
 fn serve_inner(
     input: impl Read,
+    output: impl Write,
+    permit: Option<&ForeignPermit>,
+) -> Result<(), Failure> {
+    serve_inner_with_cap(input, output, permit, RESPONSE_CAP)
+}
+
+fn serve_inner_with_cap(
+    input: impl Read,
     mut output: impl Write,
     permit: Option<&ForeignPermit>,
+    response_cap: usize,
 ) -> Result<(), Failure> {
     let started = Instant::now();
     let frame = read_frame::<Request>(input, REQUEST_MAGIC, REQUEST_CAP)?;
     let id = frame.metadata.id;
-    let (outcome, payload) = crate::execution::run(frame.metadata, &frame.bytes, started, permit)
+    let request_hash = frame.hash;
+    let (outcome, payload) = crate::execution::run(frame.metadata, frame.bytes, started, permit)
         .unwrap_or_else(|error| (Outcome::Failure { error }, Vec::new()));
-    let mut response = Response {
+    let response = Response {
         id,
-        request_hash: frame.hash,
+        request_hash,
         outcome,
     };
+    write_response_frame(&mut output, response, &payload, response_cap)
+}
+
+fn write_response_frame(
+    mut output: impl Write,
+    mut response: Response,
+    payload: &[u8],
+    response_cap: usize,
+) -> Result<(), Failure> {
     match write_frame(
         &mut output,
         RESPONSE_MAGIC,
-        RESPONSE_CAP,
+        response_cap,
         &response,
-        &payload,
+        payload,
     ) {
         Ok(_) => {}
         // Frame bounds are checked before any writer call. A typed resource
@@ -780,6 +786,79 @@ mod tests {
         );
         eprintln!(
             "a_previous_valid_response_cannot_bind_to_a_new_id_or_request_digest {:?}",
+            start.elapsed()
+        );
+    }
+
+    #[test]
+    fn oversized_response_emits_single_bound_failure_frame_and_broken_pipe_is_tool_error() {
+        let start = Instant::now();
+        let (req, mir) = fixture(Mode::NativeObjects);
+        let (valid, hash) = frame(&req, &mir);
+
+        let mut exact_out = Vec::new();
+        serve(valid.as_slice(), &mut exact_out).unwrap();
+        let exact_len = exact_out.len();
+        let (exact_resp, exact_payload) = accept_response(&req, hash, &exact_out).unwrap();
+        assert!(matches!(exact_resp.outcome, Outcome::Objects { .. }));
+        assert!(!exact_payload.is_empty());
+
+        // Exact cap == frame length succeeds with identical response.
+        let mut at_cap = Vec::new();
+        serve_inner_with_cap(valid.as_slice(), &mut at_cap, None, exact_len).unwrap();
+        assert_eq!(at_cap, exact_out);
+
+        // Cap == frame length - 1 emits ONLY a single bound AR01 failure frame (zero success prefix).
+        let mut over_cap = Vec::new();
+        serve_inner_with_cap(valid.as_slice(), &mut over_cap, None, exact_len - 1).unwrap();
+        let (fail_resp, fail_payload) = accept_response(&req, hash, &over_cap).unwrap();
+        assert_eq!(fail_resp.id, req.id);
+        assert_eq!(fail_resp.request_hash, hash);
+        assert!(fail_payload.is_empty());
+        assert!(matches!(
+            fail_resp.outcome,
+            Outcome::Failure { ref error }
+                if error.kind == crate::FailureKind::Resource && error.code == "bridge.frame-size"
+        ));
+
+        // Tampering an object byte and recomputing AR01 frame checksum is caught by accept_response.
+        let mut tampered_payload = exact_payload.clone();
+        tampered_payload[0] ^= 0xff;
+        let mut tampered_wire = Vec::new();
+        write_frame(
+            &mut tampered_wire,
+            RESPONSE_MAGIC,
+            RESPONSE_CAP,
+            &exact_resp,
+            &tampered_payload,
+        )
+        .unwrap();
+        assert_eq!(
+            accept_response(&req, hash, &tampered_wire)
+                .unwrap_err()
+                .code,
+            "bridge.response-object"
+        );
+
+        // Broken write pipe returns FailureKind::Tool (bridge.write), distinct from business Failure.
+        struct BrokenPipeWriter;
+        impl Write for BrokenPipeWriter {
+            fn write(&mut self, _buf: &[u8]) -> std::io::Result<usize> {
+                Err(std::io::Error::new(
+                    std::io::ErrorKind::BrokenPipe,
+                    "simulated broken pipe",
+                ))
+            }
+            fn flush(&mut self) -> std::io::Result<()> {
+                Ok(())
+            }
+        }
+        let err = serve(valid.as_slice(), BrokenPipeWriter).unwrap_err();
+        assert_eq!(err.kind, crate::FailureKind::Tool);
+        assert_eq!(err.code, "bridge.write");
+
+        eprintln!(
+            "oversized_response_emits_single_bound_failure_frame_and_broken_pipe_is_tool_error {:?}",
             start.elapsed()
         );
     }
