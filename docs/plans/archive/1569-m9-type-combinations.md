@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1569
-status: execution_done
+status: archived
 feature_name: m9-type-combinations
 author: [Codex]
 created_at: 2027-01-01
@@ -9,11 +9,11 @@ plan_revision: 1
 priority: P1
 milestone: v0.6-M9
 depends_on: [PLAN-1539]
-supersedes_spec_components: []
+supersedes_spec_components: [docs/specs/auto-ac/aac-instantiation-and-cte.md, docs/specs/auto-ac/aac-complete-semantics.md]
 new_spec_components: []
 touched_goals: []
 affects: [auto-ac/aac-instantiation-and-cte, auto-ac/aac-complete-semantics]
-current_step: 4
+current_step: 6
 total_steps: 6
 ---
 
@@ -91,8 +91,8 @@ cargo t ace-aac-syntax ace-aac-gen1 ace-aac-incremental ace-comptime
 - [x] T-02 work · 接 T-01。沿实例展开与语义驱动核实并补齐组合来源，重放 V-01/02，AC-01。
 - [x] T-03 work · 接 T-02。核 `checked_facts.at` 和 1539 两个读者，补齐方法效果及失效，重放 V-03/04，AC-02。
 - [x] T-04 work · 接 T-03。重建候选，执行 §6、1539 §6 受影响入口，冻结交件，AC-01/02。
-- [ ] T-05 review · 接 T-04。停写并独立核同一提交，问题回本树重验，AC-03。
-- [ ] T-06 merge · 接 T-05 通过。核并集及基面变动，合入、交接和清理，AC-04。
+- [x] T-05 review · 接 T-04。停写并独立核同一提交，问题回本树重验，AC-03。
+- [x] T-06 merge · 接 T-05 通过。核并集及基面变动，合入、交接和清理，AC-04。
 
 ## 9. 复审记录
 
@@ -127,6 +127,8 @@ cargo t ace-aac-syntax ace-aac-gen1 ace-aac-incremental ace-comptime
 
 - **冻结提交与最小修复面**：在 `plan-1569-dev`（保留三轮评审 `bdc26d4bf3`）提交 `ef213cf72c`（仅 2 文件，**零改 `aac/` 与 `semantic_driver.at`**，`git status -s` 100% 干净，`aace-module-dependencies` 0 违例）：`aav/core/abc_decode.at`（+95/-15）新增 `record_leaf_allowed` 严格白名单与三色 DFS `record_fields_valid`（拒借用/令牌/函数/闭包字段及循环记录图，并在 `task_function` 全槽/返回类型与 `op_aggregate` 双点强制校验），同时在 `decode_abc_bytes` 计算 `(owner_module, record_name, field_names...)` 双 31-bit 名义哈希并在 `record_types_match` 闭合 `NB-04`；`crates/av/tests/m7_aav_full_diff.rs` 新增 4 项 F-05/NB-04 双轨对齐回归。
 - **v4 产物与全绿验证（`P=/home/zpm/autostack/plan-artifacts/plan-1569`）**：新 `aav` `$P/pair04/aav/aav`（`0a3c7ac2c256…`）、Debug SDK `$P/pair04/sdk`（`sdk_digest=70124d2ec0fc…`，manifest `854cf98af014…`）、Gen2 SDK `$P/gen2-v4/sdk`（`sdk_digest=5193049087ff…`，manifest `09f5b97eb3d9…`，复用未变的 v2 C1 `aac` 与 `auto-parser-auto.elf`）；一/二/三轮全量坏探针（5/5 + 11/11 + 14/14 + 3/3 F-05 + 1/1 NB-04 + 15/15 F-04）均返回 `rc=3, STATUS=REJECT, STEPS=0, LIVE_ALLOCS=0`，全部正向对照通过；`m7_aav_full_diff` **14/14 PASS**（`0.22s`）；双 SDK `1569/replay.py` 全通（Debug `7.323s` / Gen2 `4.554s <= 10s`，0 语义差）；Gen2 `1538` PASS（`4.003s`）、Gen2 `1539`（含 1533..1538）PASS（日常 `5.920s <= 10s`）。停止在 v4 冻结态，转第四轮聚焦独立终审。
+
+**2027-01-01 · T-05 第四轮独审 `pass` 与 T-06 合入归档。** [第四轮独立终审](../../reviews/plan-1569.md#round4)（`plan-1569-dev@f12c2d30de`，核 `ef213cf72c`）：F-05 与 NB-04 彻底闭合，75/75 探针全绿（67 畸形 `STEPS=0` 拒 + 8 正向对照 `OK`），`m7_aav_full_diff` 14/14，双 SDK `1569` `7.454s`/`4.404s` 零差，Gen2 `1538` `4.025s`、Gen2 `1539` 日常 `5.848s`，SD-01/SD-02 核准。已无冲突变基并 `--ff-only` 合入 `master@adb09a1704`，变基后 Gen2 `1569/replay.py` 实测 `5.583s` 通过，已沉淀 SD-01/SD-02、交付[报告](../../reports/plan-1569.md)并更新双路线图，转归档与守卫清理。
 
 ## 10. 待澄清事项
 

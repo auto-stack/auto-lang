@@ -1,6 +1,6 @@
 # v0.6 · M9～M13 研发与交付路线
 
-2027-01-01 · 预研已复验 · M9 产品第一批七案（1533～1539）在 Spark Linux ARM64 全部合入归档（关闭 `D-1527-01`、`D-1528-01`、`D-1529-01`），交 M10 读集契约与 M9-W/M9-A 平台复验 · [版本总表](../../roadmap-v0.6.md#joint-m4-m13) · [Design 86](../86-v06-typed-instances-and-task-lifetimes.md) · [各期平台责任](v06-m4-m13-platforms.md#stage)
+2027-01-01 · 预研已复验 · M9 产品第一批七案（1533～1539）与最终批 [1569](../../reports/plan-1569.md) 已在 Spark Linux ARM64 全部合入归档（关闭 `D-1527-01`、`D-1528-01`、`D-1529-01`），推进 1570 线程转交冻结与 M9-W/M9-A 平台复验 · [版本总表](../../roadmap-v0.6.md#joint-m4-m13) · [Design 86](../86-v06-typed-instances-and-task-lifetimes.md) · [各期平台责任](v06-m4-m13-platforms.md#stage)
 
 **[M8.5-E 已签收](../../plans/archive/1532-m85-final-closure-and-dual-track-signoff.md)，M9 首批四案在各自原分支完成[签收后复验](#post-e)和独立复审。** 保留 RACE 默认、RACE/AACE 双轨及五份手写语法源码。[M9 产品第一批](#m9-product)七案已获确认，按依赖实施。预研分支尚未合入，M9 正式产品能力尚未签收。[M9 收官五案](#m9-final)和 [M10 八案](#m10)均为 r1 草案，待确认。M11～M13 维持路线规划。[AACE 优化](v06-ace-performance-roadmap.md#parallel)贯穿五期，单独排期。
 
@@ -140,8 +140,8 @@ cargo test --offline --locked -p ace-aac-gen1-conformance --features spark-integ
 
 | 计划 | 接收 | 独立交付与判据 |
 |---|---|---|
-| [1569](../../plans/1569-m9-type-combinations.md) 类型组合 | 1539 | 交叉约束、含所有权字段的实例和方法分派。只变选中方法的效果，核调用位置、读集和执行资格 |
-| [1570](../../plans/1570-m9-thread-transfer.md) 线程转交 | 1569 | 对照真实交接、拒绝后原主仍可用、接收后只释放一次。复验首批与组合，冻结 Spark 候选 |
+| [1569 · 类型组合，已合入 adb09a1704](../../plans/archive/1569-m9-type-combinations.md)（[报告](../../reports/plan-1569.md)） | 1539 已归档 | 交叉约束、含所有权字段的实例和方法分派。只变选中方法的效果，核调用位置、读集和执行资格（4 轮独审 pass、双 SDK 0 差、75/75 探针通过；1370 `440` AAV 实跑 `42`，Native `D-1144-01` 与 AA2R 记录型边界如实分列） |
+| [1570](../../plans/1570-m9-thread-transfer.md) 线程转交 | 1569 已归档 | 对照真实交接、拒绝后原主仍可用、接收后只释放一次。复验首批与组合，冻结 Spark 候选 |
 | [1571](../../plans/1571-m9-windows-validation.md) M9-W | 1570 | Windows x64 实跑同源输入，核 Win64、服务、FFI、诊断和恢复 |
 | [1572](../../plans/1572-m9-aunix-validation.md) M9-A | 1570 | Aunix AMD64 来宾实跑 ELF，核 SysV、平台选择、值和拒绝位置 |
 | [1573](../../plans/1573-m9-joint-signoff.md) 联合签收 | 1570、1571、1572 | 对账三站及逐代恢复，逐项处置差异。交 M10 已决事实、M11/M12 持有与释放边界，更新 M9 结论 |

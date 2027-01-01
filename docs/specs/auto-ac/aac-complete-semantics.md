@@ -117,3 +117,9 @@ Spec 归 PLAN-1049 (SD-01) 交付。描述已落地的 Auto 侧控制效果分�
 - **1535/1536 资源与挂起事实消费**：`aac/semantics/instances/checked_facts.at` 在改写前与受检后消费 `resources.at` 与 `desugar_sched.at` 的真实绑定、资源代次、读写/独占访问、末用（`LAST-USE`）、移动/恢复及跨挂起活值/清理归属（`SUSPEND-FACT`/`SUSPEND-STATUS`），按作用域与调用点分别绑定（绝不将某处安全借用扩至另一作用域或将 460 成功事实回填 470）。
 - **有界传递效果闭包与改写前 `mut` 写入采集**：`capture_pre_rewrite_mut_facts` 在 `run_resource_stage` 与 `desugar_mir_sources` 剥离 `mut` 参数写回和 `mut fn`（`__mutm_<Type>_<method>`）前采集 `PMUT-FN`/`PMUT-METHOD` 并还原 `<Type>.<method>` 名称（过滤 `__MpRet_*`/`__MutResult_*`/`__mutr_*` 合成载体）；`analyze_owner_effects` / `walk_fn_effects` 沿受检调用边遍历标量、只读字段、内建算术/比较、已选静态函数与具体接收者方法（含 `type`/`ext` 方法与未执行死分支），仅当完整闭包零可观察写入、零控制台/外调/平台服务、零挂起、零未知动态边、零未证依赖环且零预算耗尽时才证明 `pure`（纯局部 `var` 写入保持 `pure`），同时记录正依赖（`POS-DEP`）、负依赖（`NEG-DEP`）、传播链（`EFFECT-CHAIN`）与回边环（`CYCLE`，不拒绝合法运行时递归）；未解析后缀内建方法（`-4`）与直接调用（`-3`）分离判定，避免遮蔽平台 I/O 名。
 - **燃料、取消与未知边界**：沿用显式燃料预算（`AAC1538_EFFECT_BUDGET`）与取消标记（`AAC1538_CANCEL`），严格区分 `budget` 耗尽、语义冲突、`unknown` 与 `unproved-cycle`，且未决效果不抹除独立已决的签名事实。
+
+## 10. PLAN-1569 更新（跨模块限定事实解析与选定方法效果失效分离，SD-02，2027-01-01）
+
+- **跨模块限定调用受检解析（`aac/semantics/instances/checked_facts.at`）**：`resolve_checked_call` 补齐 `direct_callee` 跨模块限定调用路径解析，使多模块同名记录与泛型实例（如 1088 `535` 与双模块 `Box<Str>`/标量对照）准确命中真实目标声明与正依赖，消除伪 `unknown` 与伪 `NEG-DEP`。
+- **选定方法效果精确传播与签名/求值失效分离**：在 1364 两键三处（`Alpha,Beta`、`Beta,Alpha`、`Alpha,Beta`）中仅编辑中间调用实际选中的 `Beta.first` 方法体增设控制台打印时，传递效果闭包仅将依赖该具体选定实现的 `Beta,Alpha` 标记为 `impure/console`（运行时实测打印 `beta-first` 且受检 CTE 求值即使存在旧值缓存亦拒绝执行与复用），同时保持未受影响的 `Alpha,Beta` 实例 `pure` 热缓存命中，并保持受影响调用的只读签名查询（`query_checked_signature`）在零执行下仍可读；编辑未被选中的方法（同宽 `unused` 对照）不触发任何伪失效。
+- **候选增删、错证拒控与恢复一致**：在同工程增删候选方法/遵从关系、重送旧关联或篡改依赖后重算事实页摘要时，1538 真实准入与 1539 真实消费双端一律拒收；冷建、重开、三点撤权与恢复均记录真实计数且恢复与独立冷建一致，保持 RACE 默认与各后端真实支持面（1370 `440` AAV 实跑 `42/40/2/43` 得 `42`、`LIVE_ALLOCS=0`，Native `D-1144-01` 与 AA2R 记录型边界如实分列）。
