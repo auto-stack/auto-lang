@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1536
-status: execution_done
+status: archived
 feature_name: m9-suspension-borrow-checks
 author: [Codex]
 created_at: 2026-12-30
@@ -9,11 +9,11 @@ plan_revision: 3
 priority: P1
 milestone: v0.6-M9
 depends_on: [PLAN-1535]
-supersedes_spec_components: []
+supersedes_spec_components: [docs/specs/auto-ac/aac-complete-semantics.md, docs/specs/auto-ac/aac-mir-lowering.md, docs/specs/auto-ac/aac-certification.md]
 new_spec_components: []
 touched_goals: []
 affects: [auto-ac/aac-complete-semantics, auto-ac/aac-mir-lowering, auto-ac/aac-certification]
-current_step: 7
+current_step: 9
 total_steps: 9
 ---
 
@@ -116,8 +116,8 @@ python3 -B scripts/aace-module-dependencies.py --check --check-m8-isolation
 - [x] T-03 work · 接 T-02，接入拒绝定位，更新 ac_gen1.rs 的 470 例外、实数断言和反控，核 V-02、03，AC-02。
 - [x] T-04 work · 接 T-02，对接 §6 独立准入入口，核合法源码至 ABC 全链和变异，V-04，AC-03。
 - [x] T-05 work · 接 T-03、04，重建候选并跑 §6，冻结交 1538、1537 与 1539 的依据，AC-01～03。
-- [ ] T-06 review · 接 T-05，停写独审冻结提交和适用检查，发现问题回原树修复再审，AC-04。
-- [ ] T-07 merge · 接 T-06，按 AC-05 复验合入，更新规范、路线和债务覆盖，归档并据实核对清理。
+- [x] T-06 review · 接 T-05，停写独审冻结提交和适用检查，发现问题回原树修复再审，AC-04。
+- [x] T-07 merge · 接 T-06，按 AC-05 复验合入，更新规范、路线和债务覆盖，归档并据实核对清理。
 
 ## 9. 复审记录
 
@@ -201,6 +201,12 @@ python3 -B scripts/aace-module-dependencies.py --check --check-m8-isolation
 - **冻结提交与边界**：在 `plan-1536-dev`（保留五轮评审 `e8aad8f676`）上冻结 v6 候选提交 `391ae1d081`（增量 `e8aad8f676..391ae1d081` 仅改 2 文件 `+103 / -1`：`aac/semantics/desugar_sched.at` 恢复 `in_async_block` 仅判 `async-block`，新增 `ds_direct_async_owner` / `ds_is_direct_sleep_in_owner` 与 `async_body_row` 追踪，使 `~T`/`#[async]` 函数体内的局部闭包仅在存在直接归属该异步体的跨挂起点（`sleep`/`.wait`，与 `resources.at:1718` 同构）或嵌套/别名逃逸时延后，同步消费均正常提升、`B16` ABC 恢复紧凑 `842 B`；`tests/m9/product/1536/replay.py` 新增 7 项 F-10 回归与正控；工作树干净，`aac/semantics/desugar_source.at` 维持 **427,833 B** `+0 B` `< 429,632 B`，`aac/hir/core_hir.at` 维持 **524,184 B** 未改，`tests/aac-syntax/semantic_driver.at` 零修改）。
 - **v6 产物摘要（`P=/home/zpm/autostack/plan-artifacts/plan-1536`）**：CLI `0960086db9a8…`、post-1537 `aav` `19fdf9befee1…`、`m9_1536_abc` `9c25e3798a6b…`、`m9_1536_sched` `0e0b1b92d66b…`、`m9_1536_facts` `07ce068bba16…`；Debug SDK（`$P/pair10/sdk`，`sdk_digest=6ed9da51c632…`，manifest `22d0a69ca77a…`）；静态 Gen2 SDK（`$P/gen2-v9/sdk`，`sdk_digest=156215e9b518…`，manifest `bf7a4446c1e2…`）；三代 C1（`$P/m7-c1-v9`，`--fresh`，默认 15s 预算，0 timeout / 0 `adapter_error`，2652.84s，收据 `d74835dbd733…`），Gen2 == Gen3 四件零字节差（`compile/aac1053-compile.exe=3b6b07a06d46…`，`compile/s.abc=6537c4f4f6cc…`，`boot/aac1054-gen{2,3}.exe=1c7cd0b94dcf…`，`boot/s.abc=99d62c152e4d…`）。
 - **v6 全量门禁结果**：`replay.py --self-test` 50/50（0.0006s）；`scheduler.py` 51/51（0.351s）。Debug SDK：`1536/replay.py` **63/63 PASS（2.789s）**、`1535/replay.py` **114/114 PASS（6.630s）**、`1534/replay.py` **32/32 PASS（3.337s）**；Gen2 SDK：`1536/replay.py` **63/63 PASS（2.192s，与 Debug 0 差异）**、`1535/replay.py` **114/114 PASS（4.837s）**、`1534/replay.py` **32/32 PASS（2.650s）**。460 真实 ABC `794 B`（`ecd40164fc30…`）在 post-1537 AAV 与 Rust AV `m9_1536_abc` 均返回 `42`（`parked=1, woken=1, live_text=0`）。`auto-test-cases --lib ac_gen1` **31/31**、`aace-module-dependencies` 0 违例、RACE 默认不变、`spark_gen1` **5/5**、`spec_param_hir` **4/4**、`m7_generated_frontend_default` **6/6**、`m7_c1_three_gen_certification` **4/4**（CL 821/821 零差：`647 PASS / 101 named_gap [26 M8-DIAG-TAXONOMY] / 4 FAIL / 0 adapter_error / 69 no_paired`）；`cargo t --run-prepared`（`$P/final06-run`，`03c6af21115b…`，`17.898s`，`gate_passed=true`）`ace-aac-syntax` **13/13**、`ace-aac-gen1` **88/88**（13 excluded / 1 native_unselected）。停止在 v6 冻结态，转第六轮独立复审。
+
+**2027-01-01 · T-06 第六轮独审 `pass`。** [第六轮独审](../../reviews/plan-1536.md#round6)（`plan-1536-dev@4abace2aaf`）核冻结 v6 候选 `391ae1d081`：零阻断缺陷，F-10 闭合 7/7、F-09 保活 9/9、新增 16/16 边缘对抗探针全通过；Debug/Gen2 双 SDK `1536` 63/63（`3.538s`/`2.966s`，0 差异）、`1535` 114/114、`1534` 32/32、三代固定点 `Gen2 == Gen3` 4/4 零字节差、CL 821/821 零差（`647 PASS / 101 named_gap [26 M8-DIAG-TAXONOMY] / 4 FAIL / 0 adapter_error`）、`m7_c1_three_gen_certification` 4/4、`ac_gen1` 31/31、默认 RACE 与硬边界全部通过；定稿 SD-01～SD-03 与 `D-1529-01` 保持 `OPEN`。
+
+### 2027-01-01 · T-07 合入、规范沉淀与归档回执（`master@2a795be2d5`）
+
+`stage: merge` · `outcome: pass`。`plan-1536-dev`（18/18 `git range-diff` 全 `=`，`git diff --check` 零告警，`aace-module-dependencies` 0 违例）变基至最新 `master@d535c0dbc3` 后重建 `m8-aace-cli`（`e79854b460ef…`）复跑 Gen2 SDK `1536/replay.py` **63/63 PASS**（`2.978s`）与 `ac_gen1` **31/31 PASS**，快进合入 `master@2a795be2d5`。已发布规范增量 SD-01（`aac-complete-semantics.md` §8）、SD-02（`aac-mir-lowering.md` §2/§7）、SD-03（`aac-certification.md` §10）、正式报告 [plan-1536.md](../../reports/plan-1536.md)、路线与 `D-1529-01`（继续保持 `OPEN` 交 1539 联验关闭）并归档至 `docs/plans/archive/1536-m9-suspension-borrow-checks.md`。守卫清理记录紧随其后补记。
 
 ## 10. 待澄清事项
 

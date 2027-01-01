@@ -47,7 +47,7 @@ Spark Linux ARM64，Auto 的 AAC 生成式前端、语义层、HIR 与 MIR，原
 
 签收后各专树的**代码 → 复审**分别为 [1527](1527-m9-spark-constraint-prototype.md) `3b8c7c3649 → f184a29439`、[1528](1528-m9-spark-instance-edits.md) `ad2ea38388 → 2d58ec9aa8`、[1529](1529-m9-spark-borrow-boundaries.md) `c65faf209c → 763ed5ec93`、[1530 §9](1530-m9-spark-fact-handoff.md#9-复审记录) `6db5486f87 → caa1ebeacd`。可取原文、编辑、资源反例和缺证判据。1530 的纯度与借用是模型输入，真实求值缺证。只从核定 Git 普通文件取样，复核完整提交、文件摘要和 1530 输入锁，不改预研树或依赖其材料。
 
-待 [1534](archive/1534-m9-bound-callsite-diagnostics.md) 提供承接 1533 参数所有权的原调用、逐槽约束与实例定位，[1536](1536-m9-suspension-borrow-checks.md) 提供承接 1535 同步借用的挂起事实。1537 负责 AAV 执行，可并行。只改语言仓，沿用 RACE 默认、双轨、五份手写语法和原种子。无公开查询协议、求值授权或 M11 帧变更。
+待 [1534](archive/1534-m9-bound-callsite-diagnostics.md) 提供承接 1533 参数所有权的原调用、逐槽约束与实例定位，[1536](archive/1536-m9-suspension-borrow-checks.md) 提供承接 1535 同步借用的挂起事实。1537 负责 AAV 执行，可并行。只改语言仓，沿用 RACE 默认、双轨、五份手写语法和原种子。无公开查询协议、求值授权或 M11 帧变更。
 
 ## 5. 详细设计
 

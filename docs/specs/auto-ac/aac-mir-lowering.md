@@ -39,7 +39,7 @@ unchecked 对象。机器 ABI/layout 映射（Cranelift/COFF/PE）属 Rust 后�
 
 | 缺口 | 现状 | owner / 解除动作 |
 |---|---|---|
-| closures/dynamic/async/scheduler HIR | Auto HIR 前端（core_hir）不产出；lowering 无法以真实输入覆盖 | 前端生产者（1046/1047/1049 链）；产 HIR 后本包 lowering 扩面 |
+| closures/dynamic/async/scheduler HIR | 1252 已落地 `OP_SCHED_*` 与捕获闭包降低，1536 已验证 1370-460 受检输入与 794 B 真实 ABC 独立准入（见 §7）；通用无栈状态机帧布局与 M:N 调度仍属后继 | 帧生命周期归 M11、结构化调度归 M12；动态模型按既有差额账承接 |
 | owned Str/record 跨函数与入口返回 | typecheck `type.return` 拒所有 Str/record 结果 | 前端 typecheck owner；放开后补 drop/borrow 显式化与释放计数验证 |
 | foreign 调用 MIR 绑定 | driver mir 路径停 `aac.pending-work/1`（JSON 页准入后未进 MIR） | 声明绑定/imports 段供给 |
 | globals getter/setter/init | intrinsic+init 链需 imports 段与 snapshot 接线 | 机器/链路 owner |
@@ -79,3 +79,8 @@ unchecked 对象。机器 ABI/layout 映射（Cranelift/COFF/PE）属 Rust 后�
 - **原操作定位与合流初始化**：`aac/mir/verify_base.at` 的 `verify_initialization` 与 `verify_base_with_blame` 在 CFG 控制流合流点仅当所有可达前驱均已初始化且未移动时才允许读取；槽位重置建立新代（仅在赋值右侧求值完成后生效），异常控制流（`try/catch/finally`）保留原槽位借用结束与清理义务，拒绝诊断通过模块局部编辑逆映射回源码原操作位置。
 - **隐式移动、闭包捕获与变体载荷双移防护**：`verify_initialization` 经 `apply_instruction_moves` 统一跟踪显式 `OP_MOVE` 及 `CALL`、`CALL_CLOSURE`、`CREATE_CLOSURE`（拥有捕获）、`RECORD_NEW`、`VARIANT_PACK`、`FIELD_SET`、`LIST_PUSH`、`LIST_SET`、`LIST_INSERT` 触发的隐式所有权转移（`lane_is_owned` 覆盖 `Str`、资源记录、闭包、列表与全部变体类型），并以 `payload_moved` 位图拒绝拥有载荷 `variant_project_instruction()` 的二次移出（对齐 `av-core/src/ownership.rs`）。
 - **改写后参数写入守卫与独立信任边界**：`verify_base.at::check_instruction` 拒绝改写后仍残留的向 `parameter_slot()` 执行 `FIELD_SET` 的指令（阻断未改写 `mut` 形参静默丢写回）。Auto 侧受检验证与消费端 Rust `ace_av_core::verify_abc` 均保持独立准入，不改动 ABC 线格式或默认 RACE 轨道。
+
+## 7. PLAN-1536 更新（460 受检输入、真实 794 B ABC 与独立准入边界，SD-02，2027-01-01）
+
+- **受检输入与真实 ABC 产出**：1370 `460`（`async-borrow-consumed-before-wait`）经 `before_resource_rewrite` 核验同步借用结束且异步体仅捕获标量后进入既有 `lower_base`/`verify_base`/`base_abc.at`，在 Debug SDK 与静态 Gen2 SDK 上零差异产出真实 `794 B` ABC（SHA-256 `ecd40164fc30f0682dc59394898d7873fbeadb3ed68eff72c0b37d5631c02ba3`）；改加数 `+36 → +35` 产出同宽 `794 B` ABC（`a8157e7465dc…`），`460 → 470 → 460` 同工程恢复与冷建字节恒等。
+- **独立准入与双端执行分列**：`tests/aac-syntax/examples/m9_1536_abc.rs` 以 `MIR_CLOSURES_SCHEMA` 与显式所有者 `app.main` 调用 Rust `ace_av_core::verify_abc_bytes` 独立准入，核验可达异步体、标量捕获槽、`sleep` 与等待指令并拒绝字节/模块/常量/移克隆/等待槽位篡改；Rust AV 独立对照返回 `42`（`+35` 返回 `41`，33 步、`parked_awaits=1, woken_awaits=1, live_text_after_cleanup=0`），与纯 Auto post-1537 AAV（`i32:42` / `i32:41`，21 步）分列记录、不互相替代。同候选端到端与 1537 联验由 PLAN-1539 收口。
