@@ -13,7 +13,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-ac/aac-instantiation-and-cte, auto-ac/aac-service-boundary]
-current_step: 1
+current_step: 2
 total_steps: 5
 ---
 
@@ -94,7 +94,8 @@ python3 -B scripts/aace-module-dependencies.py --check --check-m8-isolation
 
 - [x] T-01 work · 接 1539。核 1539 交件及 1514 标量基线，在 `tests/m10/product/1574/` 固定 V-01～04 输入、状态观测和预算单位。
   - [✅ 已完成] 2027-01-02 · `b7facaaf5d` · 已固定四种输入、预算单位和拒绝条件，离线检查 4/4。见 §9。
-- [ ] T-02 work · 接 T-01。在 `aav/core/exec.at` 与 `aav/host/cte_exec.at` 接入有界冻结和释放，跑 V-01～03 的执行器部分。
+- [x] T-02 work · 接 T-01。在 `aav/core/exec.at` 与 `aav/host/cte_exec.at` 接入有界冻结和释放，跑 V-01～03 的执行器部分。
+  - [✅ 已完成] 2027-01-02 · `774b5edf70` · AAV 有界冻结与退出核账。定向 18/18 并验证真实图和中断，见 §9。
 - [ ] T-03 work · 接 T-02 及 1570 合入。同步最新主线后在 `aac/semantics/cte/`、驱动和显式 CLI 接入授权、载荷校验与复合读回。完成 replay.py，联跑 V-01～04 和 §6，交 1575 接线基面与 1576 值域。
 - [ ] T-04 review · 接 T-03。独立重放 §6，按 AC-04 记录结论和复现依据。修复回原树，重核受影响项。
 - [ ] T-05 merge · 接 T-04。按 AC-05 复验、合入、沉淀、归档，核材料去向和专树守卫后清理。
@@ -126,6 +127,31 @@ Spark Linux ARM64 在 `~/autostack/.wt/lang-1574/auto-lang` 建 `plan-1574-dev`�
 仅提供外部 `TMPDIR` 的变体也通过（4/4，0.072817070 秒）。`python3 -B tests/m9/product/1539/replay.py --self-test` 1/1，0.060315 秒。`scripts/test_m8_b4_safety_amp_verify.py` 12/12，0.081206572 秒。新增检查和包装均在 10 秒内。`next: work` T-02。
 
 **T-02 启动 · 2027-01-02。** 用户确认两案持续并行推进至独立复审、修复、合入和归档。保持 1570 → 1574 → 1575 的共享接线与合入顺序。基于本树 `b7facaaf5d` 在 `target` 制备 `cargo build --jobs 2 --offline --locked -p ace-av --example prepare_m7_aav` 及 `cargo build --jobs 2 --offline --locked --profile runtime-dev -p ace-collections-runtime`（低优先级，CPU 3～5）。分别退出 0，117.571962 秒和 1.444597 秒。`prepare_m7_aav` SHA-256 `4c9d4bd6302883cabc96c7ee2a4c903b11c299b24c7b8f3c9aa9b694942a39ac`，`libace_collections_runtime.a` SHA-256 `334f78e996146e34f9fecbae0c3cfa005c02bf203b08cce4719592e245ecbd4e`。后续以修改后的源码在本案目录另行生成 AAV 并实测。制备日志位于本案 `$P/t02-dev-tools/`。以上为定向工具制备，包含既有依赖告警，需对照最终增量。未据此勾选 T-02 或验收项。
+
+**T-02 · 2027-01-02 · `plan-1574-dev@774b5edf703d2e2ab1d364d098b41114c085c45c`。** V-01～03 的 AAV 部分已验。`exec_core_with_state` 在释放根返回槽前，按 ABC 类型和原始模块、记录、字段名复制值。内部 `record:1;` 用显式计长和类型标签区分布尔及整数。同一子对象可多次复制，活动祖先回边拒绝。只为受限求值增加累计预算和退出核账。执行器的单调时钟用于检查截止时间，受测 ABC 仍禁止平台派发。默认帧数、累计堆对象、值深、节点、输出字节、毫秒上界分别为 1024、1000000、32、4096、65536、300000。T-03 尚须由 AAC 对照本次受检实例、声明版本、许可与实际产物复验，不能以 ABC 名称自行授权。
+
+**制备和纠正。** 同上组内环境，`CARGO_NET_OFFLINE=true CARGO_BUILD_JOBS=3 RUSTC_WRAPPER=`，`ACE_LINUX_ELF_LINKER` 取 `rustc --print sysroot` 下 `lib/rustlib/aarch64-unknown-linux-gnu/bin/gcc-ld/ld.lld`，`ACE_AAC_COLLECTIONS_LIB=$PWD/target/runtime-dev/libace_collections_runtime.a`。AAV r01～04 依次为列表字面语法（0.52 秒）、视图逸出（3.90 秒）、未授 `platform.clock`（4.26 秒）、取消路径移后再用（5.33 秒）。采用逐项读参、两处制备许可和按需复制，r05 起成功（11.57 秒）。首个运行探针缺泛型实例化（0.05 秒），接入 `instantiate_auto_program`。第二次原 T-01 的值记录显式 `move` 触发 `mir.ownership-required`（0.05 秒），换为按值 `capture<T>(item T)`，同步修正原文哈希和区间断言（原断言 319，实测 309，首败分别 0.08 和 0.10 秒）。新 `nested.at` SHA-256 `233cbc287750b80990a6d437b888498884d7d6833fb3e2158aeff34ffdcbee03`。早期故意以空串探测实际记录的失败（0.07 秒）不计通过。Rust AC 的 `m_src/t_rec_*` 和 `aac/mir/base_abc.at` 的 `m/t<声明编号>` 身份来源不同，T-03 按实际产物映射核对。
+
+| 定向制备与检查 | 结果 | 整令秒 |
+|---|---|---:|
+| `cargo build --offline --locked -p ace-av --example prepare_m7_aav` | dev 制备 | 3.88 |
+| `target/debug/examples/prepare_m7_aav "$P/aav-r08"` | AAV SHA-256 `ec7b2b091f10d55a5002d7c1a0e8268f6d0a1be44212b94fd2cc796df630e78f` | 11.48 |
+| 同工具 `"$P/aav-probe02" --freeze-probe` | 独立图探针 SHA-256 `25f44d7e9ff8c7b132737dd9e31ab81a7136b0397fdbb993d7db35c11f61951f` | 5.92 |
+| `cargo test --offline --locked -p ace-av --test m7_aav_full_diff --no-run --message-format=json` | 取本目标 JSON 中的 executable 为 `EXE`，冷制备与最后增量分列 | 94.06 / 2.31 |
+| `cargo check --offline --locked -p ace-av --example prepare_m7_aav --example prepare_m7_aa2r_closure_native --test m7_aav_full_diff` | 退出 0，12 条清单及 70 条未改库既有告警，变更处零新增。四个 Rust 文件 `rustfmt --edition 2021 --check` 及暂存 diff 检查通过 | 23.03 |
+
+**定向验证。** 导出 `M7_AAV_BIN=$P/aav-r08/aav`。`"$EXE" --nocapture --test-threads=1` 的 `m7_aav_full_diff` 全部 18/18，未过滤，含旧标量、严格隔离、1537、1569，整令 2.09 秒。再以 `"$EXE" cte_frozen_1574::<名称> --exact --nocapture --test-threads=1` 逐案计时，加探针和语料整轮 1.225140 秒（发现 0.001621 秒）。启动、子进程和清理计入整令，未单拆。两轮不相加。日志 `$P/{run-r07.log,time-r08.log,r08-case-*.log,check-r08.log}`。
+
+| 新增或修订用例 | 独立观察 | 秒，均通过 |
+|---|---|---:|
+| `cumulative_budgets_and_recovery` | 实测足额与少一逐项判错，零时间、取消、非法限额，随后恢复 | 0.293447312 |
+| `freezes_nested_generic_after_frame_exit` | 通用函数从实际源码生成 ABC，精确比对 42/true/0、-38/false/0 及异名记录 | 0.168992322 |
+| `interruptions_release_live_heap` | 活跃堆至少 2 项时超时、取消并验清理，后续正常返回 | 0.251505761 |
+| `nominal_types_shape_and_shared_children` | 类型、形状、重复子对象及最小整数 | 0.399759517 |
+| `"$P/aav-probe02/freeze-probe"` | 生产冻结函数检测实际回边、悬空、句柄、借用和深度，释放后副本独立。MN-COLL 分配/释放 341/341，live、bytes、invalid 均为 0 | 0.003956803 |
+| `python3 -B tests/m10/product/1574/check_inputs.py` | 4/4，V-01～04 依次 0.001544290、0.000092771、0.000031153、0.000034577 秒 | 0.105763144 |
+
+`stage: work`，`next: work` T-03。1570 的 `cb4ef47b74` 此时尚未合入。先备独立验收输入，合入后同步最新主线再改共享驱动。未验完整 AC-01～03、SDK、固定组及独立复审。
 
 ## 10. 待澄清事项
 
