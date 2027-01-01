@@ -1321,6 +1321,48 @@ pub fn scheduler_source_edges(pg List<int>, ast List<List<int>>, links List<List
 //      scheduler lifts the async block into its own function)
 //   0: non-direct or escaping use
 //   bind_budget(): budget exhausted
+fn ds_direct_async_owner(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, row int, fn_row int) int {
+    var p = parent(ast, row)
+    for (p >= 0 && p != fn_row) {
+        let k = kind(pg, ast, p)
+        if (k == "async-block" || k == "lambda-expr") { return p }
+        if (k == "block" && ds_async_body(pg, ast, links, src, p)) { return p }
+        p = parent(ast, p)
+    }
+    return -1
+}
+
+fn ds_is_direct_sleep_in_owner(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, locals List<List<int>>, ident int, owner_row int, fn_row int, fuel List<int>, deadline i64) int {
+    if (spelling(src, ast, ident) != "sleep") { return -1 }
+    let b = ds_source_binding(ast, src, locals, ident, fuel, deadline)
+    if (b == bind_budget()) { return b }
+    if (b >= 0) { return -1 }
+    var call = -1
+    var pf = -1
+    var p = parent(ast, ident)
+    for (p >= 0 && p != fn_row) {
+        if (!take_step(fuel, deadline)) { return bind_budget() }
+        let k = kind(pg, ast, p)
+        if (k == "async-block" || k == "lambda-expr") { return -1 }
+        if (k == "block" && ds_async_body(pg, ast, links, src, p)) {
+            if (p != owner_row) { return -1 }
+            break
+        }
+        if (k == "call" && call < 0) {
+            let callee = call_postfix(pg, ast, links, p)
+            if (callee >= 0 && ds_value_node(pg, ast, links, first_child(links, callee)) == ident) {
+                call = p
+                pf = callee
+            }
+        }
+        p = parent(ast, p)
+    }
+    if (call >= 0 && pf >= 0 && ds_postfix_steps(pg, ast, links, pf).len() == 0 && ds_call_args_list(pg, ast, links, call).len() == 1) {
+        if (ds_direct_async_owner(pg, ast, links, src, call, fn_row) == owner_row) { return call }
+    }
+    return -1
+}
+
 pub fn ds_closure_direct_sync_only(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, fn_row int, decl_row int, fuel List<int>, deadline i64) int {
     let k_param = find_ast_kind(pg, "param")
     let k_lparam = find_ast_kind(pg, "lambda-param")
@@ -1330,6 +1372,8 @@ pub fn ds_closure_direct_sync_only(pg List<int>, ast List<List<int>>, links List
     let k_ident = find_ast_kind(pg, "ident")
     let k_atom = find_ast_kind(pg, "atom-expr")
     let k_catom = find_ast_kind(pg, "condition-atom")
+    let k_postfix = find_ast_kind(pg, "postfix-expr")
+    let k_cpostfix = find_ast_kind(pg, "condition-postfix")
     let k_async = find_ast_kind(pg, "async-block")
     let k_block = find_ast_kind(pg, "block")
     let total = row_count(ast)
@@ -1349,15 +1393,21 @@ pub fn ds_closure_direct_sync_only(pg List<int>, ast List<List<int>>, links List
         sr = sr + 1
     }
     var in_async_block = false
+    var async_body_row = -1
     var p_decl = parent(ast, decl_row)
     for (p_decl >= 0 && p_decl != fn_row) {
-        if (kind_is(pg, ast, p_decl, "async-block") || (kind_is(pg, ast, p_decl, "block") && ds_async_body(pg, ast, links, src, p_decl))) {
+        if (kind_is(pg, ast, p_decl, "async-block")) {
             in_async_block = true
+            break
+        }
+        if (kind_is(pg, ast, p_decl, "block") && ds_async_body(pg, ast, links, src, p_decl)) {
+            async_body_row = p_decl
             break
         }
         p_decl = parent(ast, p_decl)
     }
     var locals = paged_new()
+    var body_suspends = paged_new()
     var call_cnt = 0
     var has_async_escape = false
     var row = fn_row + 1
@@ -1368,11 +1418,30 @@ pub fn ds_closure_direct_sync_only(pg List<int>, ast List<List<int>>, links List
         if (parameter || k == k_let || k == k_var) {
             ds_register_local(pg, ast, links, locals, row, parameter)
         }
+        if (async_body_row >= 0 && (k == k_postfix || k == k_cpostfix)) {
+            let wsteps = ds_postfix_steps(pg, ast, links, row)
+            var wi = 0
+            for (wi < wsteps.len()) {
+                let wmem = child_with_role(pg, ast, links, wsteps.get(wi), "member")
+                if (wmem >= 0 && spelling(src, ast, wmem) == "wait") {
+                    if (ds_direct_async_owner(pg, ast, links, src, row, fn_row) == async_body_row) {
+                        paged_push(body_suspends, row)
+                    }
+                    break
+                }
+                wi = wi + 1
+            }
+        }
         if (k == k_ident) {
             let outer = parent(ast, row)
             if (outer >= 0) {
                 let ok = kind_code(ast, outer)
                 if (ok == k_atom || ok == k_catom) {
+                    if (async_body_row >= 0) {
+                        let s_call = ds_is_direct_sleep_in_owner(pg, ast, links, src, locals, row, async_body_row, fn_row, fuel, deadline)
+                        if (s_call == bind_budget()) { return s_call }
+                        if (s_call >= 0) { paged_push(body_suspends, s_call) }
+                    }
                     let bound = ds_source_binding(ast, src, locals, row, fuel, deadline)
                     if (bound == bind_budget()) { return bound }
                     if (bound == decl_row) {
@@ -1422,6 +1491,17 @@ pub fn ds_closure_direct_sync_only(pg List<int>, ast List<List<int>>, links List
                                     return 0
                                 }
                             } else {
+                                if (async_body_row >= 0) {
+                                    var si = 0
+                                    for (si < paged_len(body_suspends)) {
+                                        let s_site = paged_get(body_suspends, si)
+                                        if (end_of(ast, decl_row) <= start_of(ast, s_site) && end_of(ast, s_site) <= start_of(ast, call_node)) {
+                                            has_async_escape = true
+                                            break
+                                        }
+                                        si = si + 1
+                                    }
+                                }
                                 call_cnt = call_cnt + 1
                             }
                         }

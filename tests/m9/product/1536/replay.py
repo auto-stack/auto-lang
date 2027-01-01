@@ -685,6 +685,28 @@ def round1_regression_specs():
         ("r4-f09-b16-tilde-sync-ctrl",
          b'fn id<T>(x T) T { return x }\nfn work() ~int {\n    let s Str = "abcdef"\n    let size = () => { return s.len() }\n    let n = size()\n    sleep(25)\n    return n + 36\n}\nfn main() int { return work().wait }\n',
          "check", ("SYNC-CALL", "BORROW-END")),
+        # Round-5 review regressions (F-10 parameterized ~T / #[async] sync hoisting + .wait crossing):
+        ("r5-f10-borrow-tilde-param",
+         b'fn work(n int) ~int {\n    let s Str = "abcdef"\n    let size = () => { return s.len() }\n    let k = size()\n    sleep(25)\n    return n + k\n}\nfn main() int { return work(36).wait }\n',
+         "check", ("SYNC-CALL", "BORROW-END")),
+        ("r5-f10-borrow-attr-async-param",
+         b'#[async]\nfn work(n int) int {\n    let s Str = "abcdef"\n    let size = () => { return s.len() }\n    let k = size()\n    sleep(25)\n    return n + k\n}\nfn main() int { return work(36).wait }\n',
+         "check", ("SYNC-CALL", "BORROW-END")),
+        ("r5-f10-borrow-tilde-param-tpl",
+         b'fn id<T>(x T) T { return x }\nfn work(n int) ~int {\n    let s Str = "abcdef"\n    let size = () => { return s.len() }\n    let k = size()\n    sleep(25)\n    return id(n) + k\n}\nfn main() int { return work(36).wait }\n',
+         "check", ("SYNC-CALL", "BORROW-END")),
+        ("r5-f10-sync-before-wait-param",
+         b'fn work(n int) ~int {\n    let f = ~{ sleep(1); 1 }\n    let s Str = "abcdef"\n    let size = () => { return s.len() }\n    let k = size()\n    let a = f.wait\n    return k + a + n\n}\nfn main() int { return work(35).wait }\n',
+         "check", ("SYNC-CALL", "BORROW-END")),
+        ("r5-f10-mut-cl-tilde-param",
+         b'fn work(n int) ~int {\n    var x = 5\n    let inc = () => { x = x + 1; return x }\n    let k = inc()\n    sleep(25)\n    return n + k\n}\nfn main() int { return work(36).wait }\n',
+         "check", ("SUSPENSION-STATUS resolved",)),
+        ("r5-f10-after-wait-tpl",
+         b'fn id<T>(x T) T { return x }\nfn work() ~int {\n    let f = ~{ sleep(1); 1 }\n    let s Str = "abcdef"\n    let size = () => { return s.len() }\n    let a = f.wait\n    return size() + a\n}\nfn main() int { return work().wait }\n',
+         "reject-generic", b"size()"),
+        ("r5-f10-after-wait-param-tpl",
+         b'fn id<T>(x T) T { return x }\nfn work(n int) ~int {\n    let f = ~{ sleep(1); 1 }\n    let s Str = "abcdef"\n    let size = () => { return s.len() }\n    let a = f.wait\n    return size() + a + id(n)\n}\nfn main() int { return work(35).wait }\n',
+         "reject-generic", b"size()"),
     ]
 
 
