@@ -73,7 +73,7 @@ TARGET = "aarch64-unknown-linux-gnu"
 FROZEN_UI_SHA = "7628a783df4db4a24dc2f4bf481d9e0c4078cdf1"
 FROZEN_DOWN_SHA = "ec81459e1beb996235032d3f077124276cb858ab"
 FROZEN_WEB_SHA = "f5ea2536d59ec9147fb449eab28cabcbab81c5ae"
-FROZEN_PARSER_SHA = "58dfaa8437e86ce0dab69cc2ab81883684975d03"
+FROZEN_PARSER_SHA = "ff72b3c7535c8af1a329e06fcd7d10a488792e84"
 
 REQUIRED_LANG_SUITES: dict[str, int] = {
     "m6_inprocess_service": 6,

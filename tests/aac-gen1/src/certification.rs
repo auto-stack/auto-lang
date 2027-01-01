@@ -2132,7 +2132,7 @@ mod tests {
         };
         FrontendGenReceipt {
             schema: FrontendGenReceipt::SCHEMA.to_owned(),
-            auto_parser_commit: "58dfaa8437e86ce0dab69cc2ab81883684975d03".to_owned(),
+            auto_parser_commit: "ff72b3c7535c8af1a329e06fcd7d10a488792e84".to_owned(),
             generator_source_files: gen_src,
             generator_source_sha256,
             grammar_source_sha256: grammar_sha.clone(),

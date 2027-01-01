@@ -5400,14 +5400,16 @@ fn p_diag(dmsg List<List<int>>, kind int, param int, start int, end int) int {
 
 fn p_hint(hints List<List<int>>, depth int, start int, end int, kind int, param int) int {
     let n = paged_len(hints) / 5
-    var i = 0
-    for (i < n) {
+    var lo = n - 8
+    if (lo < 0) { lo = 0 }
+    var i = n - 1
+    for (i >= lo) {
         let base = i * 5
         if (paged_get(hints, base + 1) == start && paged_get(hints, base + 2) == end && paged_get(hints, base + 3) == kind && paged_get(hints, base + 4) == param) {
             if (depth > paged_get(hints, base)) { paged_set(hints, base, depth) }
             return 0
         }
-        i = i + 1
+        i = i - 1
     }
     paged_push2(hints, depth, start)
     paged_push2(hints, end, kind)
@@ -6668,8 +6670,69 @@ fn p_step_pratt(toks List<List<int>>, t List<List<int>>, ef List<List<int>>, dec
     return 0
 }
 
+fn p_hint_hash(s int, e int, kind int, param int, mask int) int {
+    var h = (s & 1073741823) ^ (e & 1073741823)
+    h = ((h & 65535) * 31 + ((h / 65536) & 32767)) ^ (kind & 1073741823)
+    h = ((h & 65535) * 31 + ((h / 65536) & 32767)) ^ (param & 1073741823)
+    h = ((h & 65535) * 31 + ((h / 65536) & 32767)) ^ (e & 1073741823)
+    return h & mask
+}
+
+fn p_dedup_hints(hints List<List<int>>, uniq List<List<int>>) int {
+    let raw_n = paged_len(hints) / 5
+    if (raw_n == 0) { return 0 }
+    var cap = 16
+    for (cap / 2 < raw_n && cap < 536870912) {
+        cap = cap * 2
+    }
+    let mask = cap - 1
+    var ht = paged_new()
+    var ci = 0
+    for (ci < cap) {
+        paged_push(ht, -1)
+        ci = ci + 1
+    }
+    var un = 0
+    var i = 0
+    for (i < raw_n) {
+        let base = i * 5
+        let d = paged_get(hints, base)
+        let s = paged_get(hints, base + 1)
+        let e = paged_get(hints, base + 2)
+        let kind = paged_get(hints, base + 3)
+        let param = paged_get(hints, base + 4)
+        var slot = p_hint_hash(s, e, kind, param, mask)
+        var found = -1
+        var probe = 0
+        for (probe < cap) {
+            let cur = paged_get(ht, slot)
+            if (cur < 0) { break }
+            let ub = cur * 5
+            if (paged_get(uniq, ub + 1) == s && paged_get(uniq, ub + 2) == e && paged_get(uniq, ub + 3) == kind && paged_get(uniq, ub + 4) == param) {
+                found = cur
+                break
+            }
+            slot = (slot + 1) & mask
+            probe = probe + 1
+        }
+        if (found >= 0) {
+            let ub = found * 5
+            if (d > paged_get(uniq, ub)) { paged_set(uniq, ub, d) }
+        } else {
+            paged_set(ht, slot, un)
+            paged_push2(uniq, d, s)
+            paged_push2(uniq, e, kind)
+            paged_push(uniq, param)
+            un = un + 1
+        }
+        i = i + 1
+    }
+    return un
+}
+
 fn p_merge_hints(hints List<List<int>>, dmsg List<List<int>>) int {
-    let n = paged_len(hints) / 5
+    var uniq = paged_new()
+    let n = p_dedup_hints(hints, uniq)
     var idx = paged_new()
     var i = 0
     for (i < n) {
@@ -6679,9 +6742,9 @@ fn p_merge_hints(hints List<List<int>>, dmsg List<List<int>>) int {
     var k = 1
     for (k < n) {
         let cur = paged_get(idx, k)
-        let cd = paged_get(hints, cur * 5)
+        let cd = paged_get(uniq, cur * 5)
         var j = k - 1
-        for (j >= 0 && paged_get(hints, paged_get(idx, j) * 5) < cd) {
+        for (j >= 0 && paged_get(uniq, paged_get(idx, j) * 5) < cd) {
             paged_set(idx, j + 1, paged_get(idx, j))
             j = j - 1
         }
@@ -6692,10 +6755,10 @@ fn p_merge_hints(hints List<List<int>>, dmsg List<List<int>>) int {
     let dn = paged_len(dmsg) / 4
     for (m < n) {
         let hi = paged_get(idx, m)
-        let s = paged_get(hints, hi * 5 + 1)
-        let e = paged_get(hints, hi * 5 + 2)
-        let kind = paged_get(hints, hi * 5 + 3)
-        let param = paged_get(hints, hi * 5 + 4)
+        let s = paged_get(uniq, hi * 5 + 1)
+        let e = paged_get(uniq, hi * 5 + 2)
+        let kind = paged_get(uniq, hi * 5 + 3)
+        let param = paged_get(uniq, hi * 5 + 4)
         var dup = false
         var q = 0
         for (q < dn) {

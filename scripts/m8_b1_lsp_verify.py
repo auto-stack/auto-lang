@@ -64,7 +64,7 @@ TARGET = "aarch64-unknown-linux-gnu"
 REPORT_SCHEMA = "m8.b1-lsp-verify/1"
 REPORT_FILENAME = "b1-lsp-report.json"
 
-M8_AUTO_PARSER_COMMIT = "58dfaa8437e86ce0dab69cc2ab81883684975d03"
+M8_AUTO_PARSER_COMMIT = "ff72b3c7535c8af1a329e06fcd7d10a488792e84"
 
 # Read-only cross-repo commits used for isolated verification (never modify main checkouts).
 READONLY_CROSS_REPOS: dict[str, dict[str, str]] = {
