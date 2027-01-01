@@ -158,6 +158,14 @@ fn semantic_compiler_tail_modules() -> Vec<(String, String)> {
             include_str!("../../../aac/semantics/instances/checked_facts.at").into(),
         ),
         (
+            "query.at".into(),
+            include_str!("../../../aac/driver/query.at").into(),
+        ),
+        (
+            "store.at".into(),
+            include_str!("../../../aac/store/store.at").into(),
+        ),
+        (
             "meta.at".into(),
             include_str!("../../../aac/semantics/meta/meta.at").into(),
         ),

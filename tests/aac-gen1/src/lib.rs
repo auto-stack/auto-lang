@@ -547,20 +547,12 @@ pub fn gen1_modules() -> Vec<(String, String)> {
             include_str!("../../../aac/host/host_publish.at").into(),
         ),
         (
-            "store.at".into(),
-            include_str!("../../../aac/store/store.at").into(),
-        ),
-        (
             "driver.at".into(),
             include_str!("../../../aac/driver/driver.at").into(),
         ),
         (
             "package.at".into(),
             include_str!("../../../aac/driver/package.at").into(),
-        ),
-        (
-            "query.at".into(),
-            include_str!("../../../aac/driver/query.at").into(),
         ),
         (
             "codec.at".into(),

@@ -30,6 +30,10 @@ use auto_host_runtime::aace_cli::{
     verify_elf64_aarch64_bytes, verify_pe_x64_bytes, AaceCacheNamespace, AaceCliCommand,
     AaceCliError, ValidatedAaceSdk, AACE_HOST_TARGET,
 };
+use auto_host_runtime::service_authority::{
+    HostAuthorityRegistry, PermitGrantRequest, PermitOperation, PermitScope, PermitVerifyTarget,
+};
+use auto_host_runtime::service_session::HostConnectionAnchor;
 use auto_host_runtime::{
     check_ace_project, packages_capabilities, parse_ace_impl_with_env, AceCheckOutcome,
     AceCheckRequest, AceEngineChoice, AceImplChoice, AceImplOrigin, AceModuleSpec, ACE_IMPL_ENV,
@@ -142,6 +146,8 @@ struct CliReceipt {
     combined_sha256: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     experimental_codegen: Option<serde_json::Value>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    cte_query: Option<serde_json::Value>,
     elapsed_ms: u64,
     #[serde(skip_serializing_if = "Option::is_none")]
     error: Option<ErrorRecord>,
@@ -201,6 +207,7 @@ impl CliReceipt {
             modules: None,
             combined_sha256: None,
             experimental_codegen: None,
+            cte_query: None,
             elapsed_ms: started.elapsed().as_millis() as u64,
             error: None,
         }
@@ -370,6 +377,29 @@ fn run_aac_compile(
     report_out: &Path,
     abc_out: Option<&Path>,
 ) -> Result<String, AaceCliError> {
+    run_aac_compile_with_env(
+        sdk,
+        project_dir,
+        package,
+        inventory,
+        hir_mode,
+        report_out,
+        abc_out,
+        &[],
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn run_aac_compile_with_env(
+    sdk: &ValidatedAaceSdk,
+    project_dir: &Path,
+    package: &str,
+    inventory: &str,
+    hir_mode: &str,
+    report_out: &Path,
+    abc_out: Option<&Path>,
+    extra_env: &[(&str, String)],
+) -> Result<String, AaceCliError> {
     let mut cmd = offline_tool(&sdk.aac_path);
     cmd.current_dir(project_dir)
         .env("A2X_RT_BUDGET", "2199023255552")
@@ -386,6 +416,9 @@ fn run_aac_compile(
         .env("AAC1047_HIR", hir_mode);
     if let Some(abc) = abc_out {
         cmd.env("AAC1055_ABC", auto_path(abc));
+    }
+    for (k, v) in extra_env {
+        cmd.env(k, v);
     }
     let out = cmd.output().map_err(|e| {
         AaceCliError::new(
@@ -2186,6 +2219,1222 @@ struct CliOpts {
     grammar: Option<PathBuf>,
     overlay: Option<PathBuf>,
     experimental_codegen: Option<ExperimentalCodegenCli>,
+    request_json: Option<PathBuf>,
+    cte_cache_dir: Option<PathBuf>,
+}
+
+// ---------------------------------------------------------------------------
+// PLAN-1539: Explicit Auto internal checked signature query & CTE evaluation
+// boundary (reuses SDK validation, `run_aac_compile`, `HostAuthorityRegistry`,
+// and strict `aav cte-eval`; NEVER reachable from default RACE or check/run).
+// ---------------------------------------------------------------------------
+
+fn cte_identity_hex2(domain: &str, a: &str, b: &str) -> String {
+    let mut buf = Vec::with_capacity(16 + domain.len() + a.len() + b.len() + 16);
+    buf.extend_from_slice(b"blake3-1.5\0");
+    buf.extend_from_slice(domain.as_bytes());
+    buf.push(0);
+    buf.extend_from_slice(&(a.len() as u64).to_le_bytes());
+    buf.extend_from_slice(a.as_bytes());
+    buf.extend_from_slice(&(b.len() as u64).to_le_bytes());
+    buf.extend_from_slice(b.as_bytes());
+    hex_bytes(&blake3_hash_bytes(&buf))
+}
+
+fn cte_entry_checksum_rust(
+    sig_key: &str,
+    val_key: &str,
+    result_tag: &str,
+    result_val: &str,
+    target: &str,
+    executor_id: &str,
+    frontend: &str,
+) -> String {
+    if sig_key.is_empty()
+        || val_key.is_empty()
+        || result_tag.is_empty()
+        || result_val.is_empty()
+        || target.is_empty()
+        || executor_id.is_empty()
+        || frontend.is_empty()
+    {
+        return String::new();
+    }
+    let keys = cte_identity_hex2("ac1539/cte-keys/v1", sig_key, val_key);
+    let res = cte_identity_hex2("ac1539/cte-res/v1", result_tag, result_val);
+    let env_h = cte_identity_hex2(
+        "ac1539/cte-env/v1",
+        target,
+        &cte_identity_hex2("ac1539/cte-exec/v1", executor_id, frontend),
+    );
+    cte_identity_hex2(
+        "ac1539/cte-entry/v1",
+        &cte_identity_hex2("ac1539/cte-kr/v1", &keys, &res),
+        &env_h,
+    )
+}
+
+/// Strict JSON integer check: rejects booleans (`true`/`false`), floats (`0.0`,
+/// `1.0`, `478.0`), strings, arrays, objects, and null.
+fn strict_json_i64(val: &serde_json::Value) -> Option<i64> {
+    match val {
+        serde_json::Value::Number(n) => {
+            if n.is_i64() {
+                n.as_i64()
+            } else {
+                None
+            }
+        }
+        _ => None,
+    }
+}
+
+fn strict_parse_span(val: &serde_json::Value) -> Result<(i64, i64), &'static str> {
+    let Some(arr) = val.as_array() else {
+        return Err("cte.invalid-site");
+    };
+    if arr.len() != 2 {
+        return Err("cte.invalid-site");
+    }
+    let Some(lo) = strict_json_i64(&arr[0]) else {
+        return Err("cte.invalid-site");
+    };
+    let Some(hi) = strict_json_i64(&arr[1]) else {
+        return Err("cte.invalid-site");
+    };
+    if lo < 0 || hi <= lo {
+        return Err("cte.invalid-site");
+    }
+    Ok((lo, hi))
+}
+
+fn parse_kv_lines(report: &str) -> BTreeMap<String, String> {
+    let mut map = BTreeMap::new();
+    for line in report.lines() {
+        let trimmed = line.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        if let Some((k, v)) = trimmed.split_once(' ') {
+            map.insert(k.to_string(), v.to_string());
+        } else if let Some((k, v)) = trimmed.split_once('=') {
+            map.insert(k.to_string(), v.to_string());
+        }
+    }
+    map
+}
+
+#[derive(Debug, Clone)]
+struct CteCacheEntry {
+    sig_key: String,
+    value_key: String,
+    dep_hash: String,
+    body_hash: String,
+    args_hash: String,
+    result_tag: String,
+    result_val: String,
+    result_int: Option<i64>,
+    target: String,
+    expected_type: String,
+    frontend: String,
+    executor: String,
+    sdk_digest: String,
+    abc_sha256: String,
+    checksum: String,
+}
+
+fn load_and_verify_cte_cache_entry(
+    path: &Path,
+    expected_sig_key: &str,
+    expected_val_key: &str,
+    expected_dep_hash: &str,
+    expected_body_hash: &str,
+    expected_args_hash: &str,
+    expected_target: &str,
+    expected_type: &str,
+    expected_frontend: &str,
+    expected_executor: &str,
+    expected_sdk_digest: &str,
+) -> Result<Option<CteCacheEntry>, String> {
+    if !path.is_file() {
+        return Ok(None);
+    }
+    let raw = fs::read_to_string(path).map_err(|e| format!("cte.cache-io: {e}"))?;
+    let val: serde_json::Value =
+        serde_json::from_str(&raw).map_err(|_| "cte.cache-corrupt".to_string())?;
+    let Some(obj) = val.as_object() else {
+        return Err("cte.cache-corrupt".to_string());
+    };
+    if obj.contains_key("permit") || obj.contains_key("permit_id") {
+        return Err("cte.cache-forged-permit".to_string());
+    }
+    let get_str = |k: &str| -> Result<String, String> {
+        obj.get(k)
+            .and_then(|v| v.as_str())
+            .filter(|s| !s.is_empty())
+            .map(ToOwned::to_owned)
+            .ok_or_else(|| "cte.cache-corrupt".to_string())
+    };
+    if get_str("schema")? != "aac.cte-cache-entry/1" {
+        return Err("cte.cache-bad-envelope".to_string());
+    }
+    if let Some(span_v) = obj.get("span") {
+        strict_parse_span(span_v).map_err(|_| "cte.invalid-site".to_string())?;
+    }
+    if let Some(budget_v) = obj.get("budget") {
+        let Some(b) = strict_json_i64(budget_v) else {
+            return Err("cte.budget-exhausted".to_string());
+        };
+        if b < 1 {
+            return Err("cte.budget-exhausted".to_string());
+        }
+    }
+    if let Some(ops_v) = obj.get("operands") {
+        let Some(arr) = ops_v.as_array() else {
+            return Err("cte.invalid-operand".to_string());
+        };
+        for item in arr {
+            if strict_json_i64(item).is_none() {
+                return Err("cte.invalid-operand".to_string());
+            }
+        }
+    }
+    let sig_key = get_str("sig_key")?;
+    let value_key = get_str("value_key")?;
+    let dep_hash = get_str("dep_hash")?;
+    let body_hash = get_str("body_hash")?;
+    let args_hash = get_str("args_hash")?;
+    let result_tag = get_str("result_tag")?;
+    let result_val = get_str("result_val")?;
+    let target = get_str("target")?;
+    let exp_ty = get_str("expected_type")?;
+    let frontend = get_str("frontend")?;
+    let executor = get_str("executor")?;
+    let sdk_digest = get_str("sdk_digest")?;
+    let abc_sha256 = get_str("abc_sha256")?;
+    let checksum = get_str("checksum")?;
+    let result_int = if let Some(rv) = obj.get("result_int") {
+        if rv.is_null() {
+            None
+        } else {
+            Some(strict_json_i64(rv).ok_or_else(|| "cte.invalid-cached-value".to_string())?)
+        }
+    } else {
+        None
+    };
+    let recomputed = cte_entry_checksum_rust(
+        &sig_key,
+        &value_key,
+        &result_tag,
+        &result_val,
+        &target,
+        &executor,
+        &frontend,
+    );
+    if recomputed.is_empty() || recomputed != checksum {
+        return Err("cte.cache-checksum-mismatch".to_string());
+    }
+    if target != expected_target {
+        return Err("cte.target-mismatch".to_string());
+    }
+    if exp_ty != expected_type {
+        return Err("cte.expected-type-mismatch".to_string());
+    }
+    if frontend != expected_frontend
+        || executor != expected_executor
+        || sdk_digest != expected_sdk_digest
+        || sig_key != expected_sig_key
+        || value_key != expected_val_key
+        || dep_hash != expected_dep_hash
+        || body_hash != expected_body_hash
+        || args_hash != expected_args_hash
+    {
+        return Err("cte.cache-key-mismatch".to_string());
+    }
+    Ok(Some(CteCacheEntry {
+        sig_key,
+        value_key,
+        dep_hash,
+        body_hash,
+        args_hash,
+        result_tag,
+        result_val,
+        result_int,
+        target,
+        expected_type: exp_ty,
+        frontend,
+        executor,
+        sdk_digest,
+        abc_sha256,
+        checksum,
+    }))
+}
+
+#[allow(clippy::too_many_arguments)]
+fn execute_one_cte_query_op(
+    sdk: &ValidatedAaceSdk,
+    work_root: &Path,
+    default_project_dir: Option<&Path>,
+    default_package: &str,
+    default_entry: &str,
+    default_fuel: u64,
+    cache_dir: Option<&Path>,
+    registry: &HostAuthorityRegistry,
+    mem_sig_cache: &mut BTreeMap<String, String>,
+    mem_val_cache: &mut BTreeMap<String, CteCacheEntry>,
+    op: &serde_json::Value,
+    step_idx: usize,
+    aace_invocations: &mut u64,
+) -> serde_json::Value {
+    let kind = op
+        .get("kind")
+        .and_then(|v| v.as_str())
+        .unwrap_or("evaluate");
+    let proj_dir_owned = op
+        .get("project")
+        .and_then(|v| v.as_str())
+        .map(PathBuf::from)
+        .or_else(|| default_project_dir.map(Path::to_path_buf));
+    let Some(proj_dir) = proj_dir_owned.as_deref() else {
+        return serde_json::json!({
+            "step": step_idx,
+            "kind": kind,
+            "ok": false,
+            "reason": "cte.missing-project",
+            "grants_execution_permit": false,
+            "ct_executed": false,
+            "solve_delta": 0, "exec_delta": 0, "hit_delta": 0, "publish_delta": 0, "sig_hit_delta": 0, "aav_dispatches": 0,
+        });
+    };
+    let package = op
+        .get("package")
+        .and_then(|v| v.as_str())
+        .unwrap_or(default_package);
+    let entry = op
+        .get("entry")
+        .and_then(|v| v.as_str())
+        .unwrap_or(default_entry);
+    let module = op
+        .get("module")
+        .and_then(|v| v.as_str())
+        .unwrap_or("app.main");
+    let span_val = op.get("span").unwrap_or(&serde_json::Value::Null);
+    let (span_lo, span_hi) = match strict_parse_span(span_val) {
+        Ok(s) => s,
+        Err(code) => {
+            return serde_json::json!({
+                "step": step_idx,
+                "kind": kind,
+                "ok": false,
+                "reason": code,
+                "grants_execution_permit": false,
+                "ct_executed": false,
+                "solve_delta": 0, "exec_delta": 0, "hit_delta": 0, "publish_delta": 0, "sig_hit_delta": 0, "aav_dispatches": 0,
+            });
+        }
+    };
+    let span_str = format!("{span_lo}..{span_hi}");
+    let proj = match discover_project_at_files(proj_dir, entry) {
+        Ok(p) => p,
+        Err(e) => {
+            return serde_json::json!({
+                "step": step_idx,
+                "kind": kind,
+                "ok": false,
+                "reason": e.code,
+                "detail": e.message,
+                "grants_execution_permit": false,
+                "ct_executed": false,
+                "solve_delta": 0, "exec_delta": 0, "hit_delta": 0, "publish_delta": 0, "sig_hit_delta": 0, "aav_dispatches": 0,
+            });
+        }
+    };
+
+    let step_dir = work_root.join(format!("op_{step_idx}"));
+    let _ = fs::create_dir_all(&step_dir);
+
+    if kind == "signature" {
+        let mut extra = vec![
+            ("AAC1539_MOD", module.to_string()),
+            ("AAC1539_SPAN", span_str.clone()),
+        ];
+        if let Some(fin) = op.get("facts_in").and_then(|v| v.as_str()) {
+            extra.push(("AAC1539_FACTS_IN", fin.to_string()));
+        }
+        let rep_path = step_dir.join("meta.txt");
+        *aace_invocations += 1;
+        let report = match run_aac_compile_with_env(
+            sdk,
+            proj_dir,
+            package,
+            &proj.inventory,
+            "checked-meta",
+            &rep_path,
+            None,
+            &extra,
+        ) {
+            Ok(r) => r,
+            Err(e) => {
+                return serde_json::json!({
+                    "step": step_idx,
+                    "kind": "signature",
+                    "ok": false,
+                    "reason": e.code,
+                    "detail": e.message,
+                    "grants_execution_permit": false,
+                    "ct_executed": false,
+                    "solve_delta": 1, "exec_delta": 0, "hit_delta": 0, "publish_delta": 0, "sig_hit_delta": 0, "aav_dispatches": 0,
+                });
+            }
+        };
+        let kv = parse_kv_lines(&report);
+        let status = kv.get("STATUS").map(String::as_str).unwrap_or("REJECT");
+        if status != "ANSWERED" {
+            return serde_json::json!({
+                "step": step_idx,
+                "kind": "signature",
+                "ok": false,
+                "reason": kv.get("REASON").cloned().unwrap_or_else(|| "meta.rejected".to_string()),
+                "detail": kv.get("DETAIL").cloned().unwrap_or_default(),
+                "grants_execution_permit": false,
+                "ct_executed": false,
+                "solve_delta": 1, "exec_delta": 0, "hit_delta": 0, "publish_delta": 0, "sig_hit_delta": 0, "aav_dispatches": 0,
+            });
+        }
+        let sig_key = kv.get("SIG_KEY").cloned().unwrap_or_default();
+        let cold = op.get("cold").and_then(|v| v.as_bool()).unwrap_or(false);
+        let sig_hit = !cold && !sig_key.is_empty() && mem_sig_cache.contains_key(&sig_key);
+        if !cold && !sig_key.is_empty() {
+            mem_sig_cache.insert(
+                sig_key.clone(),
+                kv.get("SIGNATURE").cloned().unwrap_or_default(),
+            );
+        }
+        let reads: Vec<String> = kv
+            .get("READS")
+            .map(|s| s.split(',').map(ToOwned::to_owned).collect())
+            .unwrap_or_default();
+        return serde_json::json!({
+            "step": step_idx,
+            "kind": "signature",
+            "ok": true,
+            "status": "ANSWERED",
+            "grants_execution_permit": false,
+            "ct_executed": false,
+            "reads": reads,
+            "module": kv.get("MODULE").cloned().unwrap_or_default(),
+            "site": [span_lo, span_hi],
+            "callsite": kv.get("CALLSITE").cloned().unwrap_or_default(),
+            "decl": kv.get("DECL").cloned().unwrap_or_default(),
+            "instance": kv.get("INSTANCE").cloned().unwrap_or_default(),
+            "concrete": kv.get("CONCRETE").cloned().unwrap_or_default(),
+            "subst": kv.get("SUBST").cloned().unwrap_or_default(),
+            "visibility": kv.get("VISIBILITY").cloned().unwrap_or_default(),
+            "return_type": kv.get("RETURN_TYPE").cloned().unwrap_or_default(),
+            "signature": kv.get("SIGNATURE").cloned().unwrap_or_default(),
+            "sig_key": sig_key,
+            "frontend": kv.get("FRONTEND").cloned().unwrap_or_default(),
+            "source_sha256": kv.get("SOURCE_SHA256").cloned().unwrap_or_default(),
+            "facts_digest": kv.get("FACTS_DIGEST").cloned().unwrap_or_default(),
+            "solve_delta": 1,
+            "exec_delta": 0,
+            "hit_delta": 0,
+            "publish_delta": 0,
+            "sig_hit_delta": if sig_hit { 1 } else { 0 },
+            "aav_dispatches": 0,
+        });
+    }
+
+    // --- kind == "evaluate" ---
+    let budget_val = op
+        .get("budget")
+        .cloned()
+        .unwrap_or_else(|| serde_json::Value::Number(1.into()));
+    let Some(budget_i) = strict_json_i64(&budget_val) else {
+        return serde_json::json!({
+            "step": step_idx,
+            "kind": "evaluate",
+            "ok": false,
+            "reason": "cte.budget-exhausted",
+            "detail": "non-integer budget rejected at read boundary",
+            "solve_delta": 0, "exec_delta": 0, "hit_delta": 0, "publish_delta": 0, "sig_hit_delta": 0, "aav_dispatches": 0, "aav_dispatches": 0,
+        });
+    };
+    if budget_i < 1 {
+        return serde_json::json!({
+            "step": step_idx,
+            "kind": "evaluate",
+            "ok": false,
+            "reason": "cte.budget-exhausted",
+            "detail": "budget < 1",
+            "solve_delta": 0, "exec_delta": 0, "hit_delta": 0, "publish_delta": 0, "sig_hit_delta": 0, "aav_dispatches": 0, "aav_dispatches": 0,
+        });
+    }
+    if let Some(ops_v) = op.get("operands") {
+        let Some(arr) = ops_v.as_array() else {
+            return serde_json::json!({
+                "step": step_idx,
+                "kind": "evaluate",
+                "ok": false,
+                "reason": "cte.invalid-operand",
+                "detail": "operands must be an array of strict integers",
+                "solve_delta": 0, "exec_delta": 0, "hit_delta": 0, "publish_delta": 0, "sig_hit_delta": 0, "aav_dispatches": 0, "aav_dispatches": 0,
+            });
+        };
+        for item in arr {
+            if strict_json_i64(item).is_none() {
+                return serde_json::json!({
+                    "step": step_idx,
+                    "kind": "evaluate",
+                    "ok": false,
+                    "reason": "cte.invalid-operand",
+                    "detail": "non-integer operand rejected at read boundary",
+                    "solve_delta": 0, "exec_delta": 0, "hit_delta": 0, "publish_delta": 0, "sig_hit_delta": 0, "aav_dispatches": 0, "aav_dispatches": 0,
+                });
+            }
+        }
+    }
+
+    let expected_type = op
+        .get("expected_type")
+        .and_then(|v| v.as_str())
+        .unwrap_or("int");
+    let target_name = op
+        .get("target")
+        .and_then(|v| v.as_str())
+        .unwrap_or(if cfg!(windows) { "Windows" } else { "Linux" });
+    let executor_id = op
+        .get("executor")
+        .and_then(|v| v.as_str())
+        .unwrap_or("aav-cte-strict/1");
+    let fuel = op
+        .get("fuel")
+        .and_then(strict_json_i64)
+        .map(|v| v.max(1) as u64)
+        .unwrap_or(default_fuel);
+    let cold = op.get("cold").and_then(|v| v.as_bool()).unwrap_or(false);
+    let permit_mode = op
+        .get("permit_mode")
+        .and_then(|v| v.as_str())
+        .unwrap_or("allow");
+    let session_gen = op
+        .get("session_gen")
+        .and_then(strict_json_i64)
+        .map(|v| v.max(1) as u64)
+        .unwrap_or(1);
+    let block_publish = op
+        .get("block_publish")
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false);
+    let cancel_aac = op
+        .get("cancel_aac")
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false);
+
+    // Step A: Run AAC checked CTE admission (1538 checked facts + cte.at; ZERO ABC, ZERO AAV!)
+    let mut admit_env = vec![
+        ("AAC1539_MOD", module.to_string()),
+        ("AAC1539_SPAN", span_str.clone()),
+        ("AAC1539_EXPECTED_TYPE", expected_type.to_string()),
+        ("AAC1539_TARGET", target_name.to_string()),
+        ("AAC1539_BUDGET", budget_i.to_string()),
+        ("AAC1539_EXECUTOR", executor_id.to_string()),
+    ];
+    if let Some(fin) = op.get("facts_in").and_then(|v| v.as_str()) {
+        admit_env.push(("AAC1539_FACTS_IN", fin.to_string()));
+    }
+    if op
+        .get("skip_live_diff")
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false)
+    {
+        admit_env.push(("AAC1539_SKIP_LIVE_DIFF", "1".to_string()));
+    }
+    if cancel_aac {
+        admit_env.push(("AAC1538_CANCEL", "1".to_string()));
+    }
+    let admit_rep_path = step_dir.join("cte_admit.txt");
+    *aace_invocations += 1;
+    let admit_report = match run_aac_compile_with_env(
+        sdk,
+        proj_dir,
+        package,
+        &proj.inventory,
+        "checked-cte-admit",
+        &admit_rep_path,
+        None,
+        &admit_env,
+    ) {
+        Ok(r) => r,
+        Err(e) => {
+            return serde_json::json!({
+                "step": step_idx,
+                "kind": "evaluate",
+                "ok": false,
+                "reason": e.code,
+                "detail": e.message,
+                "solve_delta": 1, "exec_delta": 0, "hit_delta": 0, "publish_delta": 0, "sig_hit_delta": 0, "aav_dispatches": 0, "aav_dispatches": 0,
+            });
+        }
+    };
+    let akv = parse_kv_lines(&admit_report);
+    if akv.get("STATUS").map(String::as_str) != Some("ADMITTED") {
+        return serde_json::json!({
+            "step": step_idx,
+            "kind": "evaluate",
+            "ok": false,
+            "reason": akv.get("REASON").cloned().unwrap_or_else(|| "cte.admit-rejected".to_string()),
+            "detail": akv.get("DETAIL").cloned().unwrap_or_default(),
+            "solve_delta": 1, "exec_delta": 0, "hit_delta": 0, "publish_delta": 0, "sig_hit_delta": 0, "aav_dispatches": 0,
+        });
+    }
+
+    let sig_key = akv.get("SIG_KEY").cloned().unwrap_or_default();
+    let value_key = akv.get("VALUE_KEY").cloned().unwrap_or_default();
+    let dep_hash = akv.get("DEP_HASH").cloned().unwrap_or_default();
+    let body_hash = akv.get("BODY_HASH").cloned().unwrap_or_default();
+    let args_hash = akv.get("ARGS_HASH").cloned().unwrap_or_default();
+    let norm_ret = akv.get("RETURN_TYPE").cloned().unwrap_or_default();
+    let concrete = akv.get("CONCRETE").cloned().unwrap_or_default();
+    let frontend = akv.get("FRONTEND").cloned().unwrap_or_default();
+    let source_sha256 = akv.get("SOURCE_SHA256").cloned().unwrap_or_default();
+    let facts_digest = akv.get("FACTS_DIGEST").cloned().unwrap_or_default();
+    let reads: Vec<String> = akv
+        .get("READS")
+        .map(|s| s.split(',').map(ToOwned::to_owned).collect())
+        .unwrap_or_default();
+
+    let sig_hit = !cold && !sig_key.is_empty() && mem_sig_cache.contains_key(&sig_key);
+    if !cold && !sig_key.is_empty() {
+        mem_sig_cache.insert(sig_key.clone(), concrete.clone());
+    }
+
+    // Mint a REAL host-owned `ServiceExecPermit` in `HostAuthorityRegistry`
+    let conn_anchor = HostConnectionAnchor::new(1);
+    let scope = PermitScope {
+        holder: "m8-aace-cli.cte-host".to_string(),
+        operation: PermitOperation::CompileTimeEval,
+        impl_choice: AceImplChoice::Auto,
+        connection_gen: 1,
+        session_id: format!("cte-session:{step_idx}"),
+        open_gen: 1,
+        instance_id: concrete.clone(),
+        source_snapshot_hash: source_sha256.clone(),
+        published_result_gen: session_gen,
+        candidate_artifact_digest: Some(sdk.manifest.sdk_digest.clone()),
+    };
+    let grant_req = PermitGrantRequest::new(scope.clone())
+        .with_connection_invalidation(conn_anchor.signal())
+        .with_max_uses(budget_i as u64);
+    let permit = match registry.grant(grant_req) {
+        Ok(p) => p,
+        Err(err) => {
+            return serde_json::json!({
+                "step": step_idx,
+                "kind": "evaluate",
+                "ok": false,
+                "reason": err.code(),
+                "detail": err.to_string(),
+                "solve_delta": 1, "exec_delta": 0, "hit_delta": 0, "publish_delta": 0, "sig_hit_delta": if sig_hit { 1 } else { 0 }, "aav_dispatches": 0,
+            });
+        }
+    };
+    let mut verify_target = PermitVerifyTarget::from_scope(&scope);
+    if permit_mode == "wrong-gen" {
+        verify_target = verify_target.with_published_result_gen(session_gen + 1);
+    }
+    if permit_mode == "cancel" {
+        conn_anchor.invalidate("host-cancelled");
+    }
+    if permit_mode == "deny-before-dispatch" {
+        let _ = registry.revoke(permit.permit_id(), "revoked-before-dispatch");
+    }
+    if permit_mode == "over-budget" {
+        for _ in 0..budget_i {
+            let _ = registry.consume(&permit, &verify_target);
+        }
+    }
+
+    // Check warm cache (in-memory first, then on-disk reopen) when not cold
+    let cache_file = cache_dir.map(|d| d.join(format!("{value_key}.json")));
+    let mut cached_entry: Option<CteCacheEntry> = None;
+    let mut cache_err: Option<String> = None;
+    if !cold {
+        if let Some(mem) = mem_val_cache.get(&value_key) {
+            if mem.sig_key == sig_key
+                && mem.value_key == value_key
+                && !mem.checksum.is_empty()
+                && mem.dep_hash == dep_hash
+                && mem.body_hash == body_hash
+                && mem.args_hash == args_hash
+                && mem.target == target_name
+                && mem.expected_type == norm_ret
+                && mem.frontend == frontend
+                && mem.executor == executor_id
+                && mem.sdk_digest == sdk.manifest.sdk_digest
+            {
+                cached_entry = Some(mem.clone());
+            }
+        } else if let Some(ref cf) = cache_file {
+            match load_and_verify_cte_cache_entry(
+                cf,
+                &sig_key,
+                &value_key,
+                &dep_hash,
+                &body_hash,
+                &args_hash,
+                target_name,
+                &norm_ret,
+                &frontend,
+                executor_id,
+                &sdk.manifest.sdk_digest,
+            ) {
+                Ok(opt) => {
+                    if let Some(e) = opt {
+                        mem_val_cache.insert(value_key.clone(), e.clone());
+                        cached_entry = Some(e);
+                    }
+                }
+                Err(reason) => {
+                    cache_err = Some(reason);
+                }
+            }
+        }
+    }
+
+    if let Some(reason) = cache_err {
+        return serde_json::json!({
+            "step": step_idx,
+            "kind": "evaluate",
+            "ok": false,
+            "reason": reason,
+            "detail": "persisted cache page failed admission; refused without trusting cached value",
+            "solve_delta": 1, "exec_delta": 0, "hit_delta": 0, "publish_delta": 0, "sig_hit_delta": if sig_hit { 1 } else { 0 }, "aav_dispatches": 0,
+        });
+    }
+
+    // Revocation Checkpoint 3: Pre-cache-hit return verification!
+    if let Some(hit) = cached_entry {
+        if permit_mode == "revoke-before-hit" {
+            let _ = registry.revoke(permit.permit_id(), "revoked-before-hit");
+        }
+        if let Err(err) = registry.verify(&permit, &verify_target) {
+            return serde_json::json!({
+                "step": step_idx,
+                "kind": "evaluate",
+                "ok": false,
+                "checkpoint": "pre-cache-hit",
+                "reason": err.code(),
+                "detail": err.to_string(),
+                "solve_delta": 1, "exec_delta": 0, "hit_delta": 0, "publish_delta": 0, "sig_hit_delta": if sig_hit { 1 } else { 0 }, "aav_dispatches": 0,
+            });
+        }
+        return serde_json::json!({
+            "step": step_idx,
+            "kind": "evaluate",
+            "ok": true,
+            "reused": true,
+            "reads": reads,
+            "module": module,
+            "site": [span_lo, span_hi],
+            "instance": akv.get("INSTANCE").cloned().unwrap_or_default(),
+            "concrete": concrete,
+            "subst": akv.get("SUBST").cloned().unwrap_or_default(),
+            "sig_key": sig_key,
+            "value_key": value_key,
+            "dep_hash": dep_hash,
+            "body_hash": body_hash,
+            "args_hash": args_hash,
+            "result_tag": hit.result_tag,
+            "result_val": hit.result_val,
+            "value": hit.result_int,
+            "target": target_name,
+            "frontend": frontend,
+            "executor": executor_id,
+            "source_sha256": source_sha256,
+            "facts_digest": facts_digest,
+            "abc_sha256": hit.abc_sha256,
+            "aav_tool_sha256": sdk.manifest.tools.aav.sha256,
+            "solve_delta": 1,
+            "exec_delta": 0,
+            "hit_delta": 1,
+            "publish_delta": 0,
+            "sig_hit_delta": if sig_hit { 1 } else { 0 },
+            "aav_dispatches": 0,
+        });
+    }
+
+    // Revocation Checkpoint 1: Pre-dispatch `consume`!
+    if let Err(err) = registry.consume(&permit, &verify_target) {
+        return serde_json::json!({
+            "step": step_idx,
+            "kind": "evaluate",
+            "ok": false,
+            "checkpoint": "pre-dispatch",
+            "reason": err.code(),
+            "detail": err.to_string(),
+            "solve_delta": 1, "exec_delta": 0, "hit_delta": 0, "publish_delta": 0, "sig_hit_delta": if sig_hit { 1 } else { 0 }, "aav_dispatches": 0,
+        });
+    }
+
+    // Step B: Compile ONLY the checked zero-arg wrapper `__aac_ct_eval` to `s.abc`!
+    let emit_rep_path = step_dir.join("cte_emit.txt");
+    let abc_path = step_dir.join("cte_site.abc");
+    let emit_env = vec![
+        ("AAC1539_MOD", module.to_string()),
+        ("AAC1539_SPAN", span_str.clone()),
+        ("AAC1539_EXPECTED_TYPE", expected_type.to_string()),
+    ];
+    *aace_invocations += 1;
+    let emit_report = match run_aac_compile_with_env(
+        sdk,
+        proj_dir,
+        package,
+        &proj.inventory,
+        "checked-cte-emit",
+        &emit_rep_path,
+        Some(&abc_path),
+        &emit_env,
+    ) {
+        Ok(r) => r,
+        Err(e) => {
+            return serde_json::json!({
+                "step": step_idx,
+                "kind": "evaluate",
+                "ok": false,
+                "reason": e.code,
+                "detail": e.message,
+                "solve_delta": 1, "exec_delta": 0, "hit_delta": 0, "publish_delta": 0, "sig_hit_delta": if sig_hit { 1 } else { 0 }, "aav_dispatches": 0,
+            });
+        }
+    };
+    if emit_report.trim_start().starts_with("ERROR ") {
+        return serde_json::json!({
+            "step": step_idx,
+            "kind": "evaluate",
+            "ok": false,
+            "reason": "cte.emit-failed",
+            "detail": emit_report.lines().next().unwrap_or("").to_string(),
+            "solve_delta": 1, "exec_delta": 0, "hit_delta": 0, "publish_delta": 0, "sig_hit_delta": if sig_hit { 1 } else { 0 }, "aav_dispatches": 0,
+        });
+    }
+    let abc_bytes = match fs::read(&abc_path) {
+        Ok(b) if b.len() >= 8 && &b[..4] == b"AVAD" => b,
+        _ => {
+            return serde_json::json!({
+                "step": step_idx,
+                "kind": "evaluate",
+                "ok": false,
+                "reason": "cte.invalid-abc",
+                "detail": "missing or invalid AVAD ABC payload",
+                "solve_delta": 1, "exec_delta": 0, "hit_delta": 0, "publish_delta": 0, "sig_hit_delta": if sig_hit { 1 } else { 0 }, "aav_dispatches": 0,
+            });
+        }
+    };
+    let abc_sha256 = sha256_bytes_hex(&abc_bytes);
+
+    // Dispatch ONLY the checked ABC to `$SDK/bin/aav cte-eval "$ABC" - strict <fuel>`!
+    *aace_invocations += 1;
+    let aav_out = match offline_tool(&sdk.aav_path)
+        .arg("cte-eval")
+        .arg(auto_path(&abc_path))
+        .arg("-")
+        .arg("strict")
+        .arg(fuel.to_string())
+        .output()
+    {
+        Ok(o) => o,
+        Err(e) => {
+            return serde_json::json!({
+                "step": step_idx,
+                "kind": "evaluate",
+                "ok": false,
+                "reason": "aace.aav/spawn",
+                "detail": e.to_string(),
+                "solve_delta": 1, "exec_delta": 0, "hit_delta": 0, "publish_delta": 0, "sig_hit_delta": if sig_hit { 1 } else { 0 }, "aav_dispatches": 0,
+            });
+        }
+    };
+    let aav_stdout = String::from_utf8_lossy(&aav_out.stdout).into_owned();
+    let aav_kv = parse_kv_lines(&aav_stdout);
+    let aav_status = aav_kv.get("STATUS").cloned().unwrap_or_default();
+    let aav_code = aav_kv.get("CODE").cloned().unwrap_or_default();
+    let aav_result = aav_kv.get("RESULT").cloned().unwrap_or_default();
+    let aav_ext_calls = aav_kv
+        .get("EXTERNAL_CALLS")
+        .and_then(|s| s.parse::<u64>().ok())
+        .unwrap_or(u64::MAX);
+    let aav_steps = aav_kv
+        .get("STEPS")
+        .and_then(|s| s.parse::<u64>().ok())
+        .unwrap_or(0);
+    let aav_live = aav_kv
+        .get("LIVE_ALLOCS")
+        .and_then(|s| s.parse::<u64>().ok())
+        .unwrap_or(u64::MAX);
+
+    if aav_out.status.code() != Some(0)
+        || aav_kv.get("FORMAT").map(String::as_str) != Some("AR01")
+        || aav_status != "OK"
+        || aav_code != "ok"
+        || aav_ext_calls != 0
+        || aav_live != 0
+        || aav_steps == 0
+    {
+        return serde_json::json!({
+            "step": step_idx,
+            "kind": "evaluate",
+            "ok": false,
+            "reason": if aav_code.is_empty() { "cte.aav-failed".to_string() } else { aav_code },
+            "aav_status": aav_status,
+            "aav_exit": aav_out.status.code(),
+            "external_calls": aav_ext_calls,
+            "steps": aav_steps,
+            "live_allocs": aav_live,
+            "solve_delta": 1, "exec_delta": 1, "hit_delta": 0, "publish_delta": 0, "sig_hit_delta": if sig_hit { 1 } else { 0 }, "aav_dispatches": 1,
+        });
+    }
+
+    let Some((res_tag, res_raw)) = aav_result.split_once(':') else {
+        return serde_json::json!({
+            "step": step_idx,
+            "kind": "evaluate",
+            "ok": false,
+            "reason": "cte.bad-result-tag",
+            "solve_delta": 1, "exec_delta": 1, "hit_delta": 0, "publish_delta": 0, "sig_hit_delta": if sig_hit { 1 } else { 0 }, "aav_dispatches": 1,
+        });
+    };
+    if res_tag != norm_ret {
+        return serde_json::json!({
+            "step": step_idx,
+            "kind": "evaluate",
+            "ok": false,
+            "reason": "cte.result-type-mismatch",
+            "detail": format!("{res_tag} != {norm_ret}"),
+            "solve_delta": 1, "exec_delta": 1, "hit_delta": 0, "publish_delta": 0, "sig_hit_delta": if sig_hit { 1 } else { 0 }, "aav_dispatches": 1,
+        });
+    }
+    let result_int = if res_tag == "i32" || res_tag == "i64" {
+        res_raw.parse::<i64>().ok()
+    } else {
+        None
+    };
+
+    // Revocation Checkpoint 2: Post-execution, pre-publish verification!
+    if permit_mode == "revoke-before-publish" {
+        let _ = registry.revoke(permit.permit_id(), "revoked-before-publish");
+    }
+    if let Err(err) = registry.verify_for_publish(&permit, &verify_target) {
+        return serde_json::json!({
+            "step": step_idx,
+            "kind": "evaluate",
+            "ok": false,
+            "checkpoint": "post-exec-pre-publish",
+            "reason": err.code(),
+            "detail": err.to_string(),
+            "abc_sha256": abc_sha256,
+            "steps": aav_steps,
+            "external_calls": aav_ext_calls,
+            "live_allocs": aav_live,
+            "solve_delta": 1,
+            "exec_delta": 1,
+            "hit_delta": 0,
+            "publish_delta": 0,
+            "sig_hit_delta": if sig_hit { 1 } else { 0 },
+            "aav_dispatches": 1,
+        });
+    }
+
+    // Atomic publish to cache (NEVER stores any permit!)
+    let mut publish_delta = 0u64;
+    if !cold {
+        let checksum = cte_entry_checksum_rust(
+            &sig_key,
+            &value_key,
+            res_tag,
+            res_raw,
+            target_name,
+            executor_id,
+            &frontend,
+        );
+        let entry_rec = CteCacheEntry {
+            sig_key: sig_key.clone(),
+            value_key: value_key.clone(),
+            dep_hash: dep_hash.clone(),
+            body_hash: body_hash.clone(),
+            args_hash: args_hash.clone(),
+            result_tag: res_tag.to_string(),
+            result_val: res_raw.to_string(),
+            result_int,
+            target: target_name.to_string(),
+            expected_type: norm_ret.clone(),
+            frontend: frontend.clone(),
+            executor: executor_id.to_string(),
+            sdk_digest: sdk.manifest.sdk_digest.clone(),
+            abc_sha256: abc_sha256.clone(),
+            checksum: checksum.clone(),
+        };
+        if let Some(ref cf) = cache_file {
+            if let Some(parent) = cf.parent() {
+                let _ = fs::create_dir_all(parent);
+            }
+            let seq = WORK_SEQ.fetch_add(1, Ordering::Relaxed);
+            let staged = cf.with_extension(format!("json.stage.{}.{seq}", std::process::id()));
+            let payload = serde_json::json!({
+                "schema": "aac.cte-cache-entry/1",
+                "sig_key": sig_key,
+                "value_key": value_key,
+                "dep_hash": dep_hash,
+                "body_hash": body_hash,
+                "args_hash": args_hash,
+                "result_tag": res_tag,
+                "result_val": res_raw,
+                "result_int": result_int,
+                "target": target_name,
+                "expected_type": norm_ret,
+                "frontend": frontend,
+                "executor": executor_id,
+                "sdk_digest": sdk.manifest.sdk_digest,
+                "abc_sha256": abc_sha256,
+                "checksum": checksum,
+            });
+            let written = serde_json::to_string_pretty(&payload)
+                .ok()
+                .and_then(|s| fs::write(&staged, s).ok())
+                .is_some();
+            if !written || block_publish {
+                let _ = fs::remove_file(&staged);
+                return serde_json::json!({
+                    "step": step_idx,
+                    "kind": "evaluate",
+                    "ok": false,
+                    "reason": "cte.publish-blocked",
+                    "detail": "atomic publish blocked; existing cache preserved verbatim",
+                    "abc_sha256": abc_sha256,
+                    "steps": aav_steps,
+                    "external_calls": aav_ext_calls,
+                    "live_allocs": aav_live,
+                    "solve_delta": 1,
+                    "exec_delta": 1,
+                    "hit_delta": 0,
+                    "publish_delta": 0,
+                    "sig_hit_delta": if sig_hit { 1 } else { 0 },
+                    "aav_dispatches": 1,
+                });
+            }
+            if fs::rename(&staged, cf).is_err() {
+                let _ = fs::remove_file(&staged);
+                return serde_json::json!({
+                    "step": step_idx,
+                    "kind": "evaluate",
+                    "ok": false,
+                    "reason": "cte.publish-rename-failed",
+                    "solve_delta": 1, "exec_delta": 1, "hit_delta": 0, "publish_delta": 0, "sig_hit_delta": if sig_hit { 1 } else { 0 }, "aav_dispatches": 1,
+                });
+            }
+            publish_delta = 1;
+        } else {
+            publish_delta = 1;
+        }
+        mem_val_cache.insert(value_key.clone(), entry_rec);
+    }
+
+    serde_json::json!({
+        "step": step_idx,
+        "kind": "evaluate",
+        "ok": true,
+        "reused": false,
+        "reads": reads,
+        "module": module,
+        "site": [span_lo, span_hi],
+        "instance": akv.get("INSTANCE").cloned().unwrap_or_default(),
+        "concrete": concrete,
+        "subst": akv.get("SUBST").cloned().unwrap_or_default(),
+        "sig_key": sig_key,
+        "value_key": value_key,
+        "dep_hash": dep_hash,
+        "body_hash": body_hash,
+        "args_hash": args_hash,
+        "result_tag": res_tag,
+        "result_val": res_raw,
+        "value": result_int,
+        "entry_fn": "__aac_ct_eval",
+        "target": target_name,
+        "frontend": frontend,
+        "executor": executor_id,
+        "source_sha256": source_sha256,
+        "facts_digest": facts_digest,
+        "abc_sha256": abc_sha256,
+        "abc_bytes": abc_bytes.len(),
+        "aav_tool_sha256": sdk.manifest.tools.aav.sha256,
+        "steps": aav_steps,
+        "external_calls": aav_ext_calls,
+        "live_allocs": aav_live,
+        "solve_delta": 1,
+        "exec_delta": 1,
+        "hit_delta": 0,
+        "publish_delta": publish_delta,
+        "sig_hit_delta": if sig_hit { 1 } else { 0 },
+        "aav_dispatches": 1,
+    })
+}
+
+fn run_aace_cte_query(origin: AceImplOrigin, opts: CliOpts, started: Instant) -> i32 {
+    let mut rec = CliReceipt::base(
+        Some(AceImplChoice::Auto),
+        Some(origin),
+        Some("cte-query".to_string()),
+        started,
+    );
+    rec.race_invocations = 0;
+    rec.project_rs_invocations = 0;
+
+    let Some(sdk_root) = opts.sdk_root.as_deref() else {
+        rec.error = Some(ErrorRecord {
+            code: "aace.cli/missing-sdk-root".to_string(),
+            message: "`--ace-impl=auto cte-query` requires `--sdk-root <dir>`".to_string(),
+        });
+        return rec.emit(started, EXIT_REJECTED);
+    };
+    let Some(req_path) = opts.request_json.as_deref() else {
+        rec.error = Some(ErrorRecord {
+            code: "aace.cli/missing-request".to_string(),
+            message: "`cte-query` requires `--request-json <file>`".to_string(),
+        });
+        return rec.emit(started, EXIT_REJECTED);
+    };
+
+    rec.sdk_probed = true;
+    let sdk = match validate_sdk_manifest(sdk_root) {
+        Ok(s) => s,
+        Err(e) => {
+            rec.error = Some(ErrorRecord {
+                code: e.code,
+                message: e.message,
+            });
+            return rec.emit(started, EXIT_REJECTED);
+        }
+    };
+    let cache_root = opts
+        .cache_dir
+        .clone()
+        .unwrap_or_else(|| env::temp_dir().join("m8-aace-cli-cache"));
+    let cache_ns = match AaceCacheNamespace::derive(
+        &cache_root,
+        opts.race_cache_dir.as_deref(),
+        &sdk.manifest,
+    ) {
+        Ok(ns) => ns,
+        Err(e) => {
+            rec.error = Some(ErrorRecord {
+                code: e.code,
+                message: e.message,
+            });
+            return rec.emit(started, EXIT_REJECTED);
+        }
+    };
+    let _ = fs::create_dir_all(&cache_ns.cache_dir);
+    rec.target_triple = Some(sdk.manifest.target_triple.clone());
+    rec.sdk_version = Some(sdk.manifest.sdk_version.clone());
+    rec.sdk_digest = Some(sdk.manifest.sdk_digest.clone());
+    rec.cache_key = Some(cache_ns.cache_key.clone());
+    rec.cache_dir = Some(cache_ns.cache_dir.display().to_string());
+    let mut tools_map = BTreeMap::new();
+    tools_map.insert("aac".to_string(), sdk.manifest.tools.aac.sha256.clone());
+    tools_map.insert(
+        "ace_aac_bridge".to_string(),
+        sdk.manifest.tools.ace_aac_bridge.sha256.clone(),
+    );
+    tools_map.insert("aav".to_string(), sdk.manifest.tools.aav.sha256.clone());
+    tools_map.insert("aa2r".to_string(), sdk.manifest.tools.aa2r.sha256.clone());
+    tools_map.insert(
+        "auto_parser_auto".to_string(),
+        sdk.manifest.tools.auto_parser_auto.sha256.clone(),
+    );
+    rec.tool_sha256 = Some(tools_map);
+
+    let req_text = match fs::read_to_string(req_path) {
+        Ok(t) => t,
+        Err(e) => {
+            rec.error = Some(ErrorRecord {
+                code: "aace.cte/request-io".to_string(),
+                message: format!("read request {}: {e}", req_path.display()),
+            });
+            return rec.emit(started, EXIT_REJECTED);
+        }
+    };
+    let req_json: serde_json::Value = match serde_json::from_str(&req_text) {
+        Ok(v) => v,
+        Err(e) => {
+            rec.error = Some(ErrorRecord {
+                code: "aace.cte/request-parse".to_string(),
+                message: e.to_string(),
+            });
+            return rec.emit(started, EXIT_REJECTED);
+        }
+    };
+    let ops: Vec<serde_json::Value> =
+        if let Some(arr) = req_json.get("ops").and_then(|v| v.as_array()) {
+            arr.clone()
+        } else if let Some(arr) = req_json.as_array() {
+            arr.clone()
+        } else {
+            vec![req_json]
+        };
+
+    let work = match new_scratch_dir(&cache_ns.cache_dir, "cte_query") {
+        Ok(w) => w,
+        Err(e) => {
+            rec.error = Some(ErrorRecord {
+                code: e.code,
+                message: e.message,
+            });
+            return rec.emit(started, EXIT_FAILED);
+        }
+    };
+
+    let registry = HostAuthorityRegistry::new();
+    let mut mem_sig_cache = BTreeMap::new();
+    let mut mem_val_cache = BTreeMap::new();
+    let mut results = Vec::with_capacity(ops.len());
+    let mut all_ok = true;
+    for (idx, op) in ops.iter().enumerate() {
+        let res = execute_one_cte_query_op(
+            &sdk,
+            &work,
+            opts.project_dir.as_deref(),
+            &opts.package,
+            &opts.entry,
+            opts.fuel,
+            opts.cte_cache_dir.as_deref(),
+            &registry,
+            &mut mem_sig_cache,
+            &mut mem_val_cache,
+            op,
+            idx,
+            &mut rec.aace_invocations,
+        );
+        if !res.get("ok").and_then(|v| v.as_bool()).unwrap_or(false) {
+            all_ok = false;
+        }
+        results.push(res);
+    }
+    let stats = registry.stats();
+    rec.ok = all_ok;
+    rec.verdict = Some(if all_ok { "ok" } else { "rejected" }.to_string());
+    rec.cte_query = Some(serde_json::json!({
+        "schema": "aac.cte-host-session/1",
+        "authority_stats": {
+            "issued": stats.issued,
+            "revoked": stats.revoked,
+            "verified_ok": stats.verified_ok,
+            "consumed_ok": stats.consumed_ok,
+            "publish_verified_ok": stats.publish_verified_ok,
+            "denied": stats.denied,
+        },
+        "results": results,
+    }));
+    rec.emit(started, if all_ok { EXIT_OK } else { EXIT_DIAGNOSTICS })
 }
 
 fn run_aace_clean(
@@ -3063,6 +4312,8 @@ fn main() {
         grammar: None,
         overlay: None,
         experimental_codegen: None,
+        request_json: None,
+        cte_cache_dir: None,
     };
 
     let mut exp_opt: Option<String> = None;
@@ -3159,6 +4410,14 @@ fn main() {
                 exp_fault_inject = rest.get(i + 1).cloned();
                 i += 2;
             }
+            "--request-json" => {
+                opts.request_json = rest.get(i + 1).map(PathBuf::from);
+                i += 2;
+            }
+            "--cte-cache-dir" => {
+                opts.cte_cache_dir = rest.get(i + 1).map(PathBuf::from);
+                i += 2;
+            }
             other if !other.starts_with("--") && command_str.is_none() => {
                 command_str = Some(other.to_string());
                 i += 1;
@@ -3193,6 +4452,40 @@ fn main() {
         });
         std::process::exit(rec.emit(started, EXIT_REJECTED));
     };
+
+    if cmd_raw == "cte-query" {
+        if selection.choice != AceImplChoice::Auto {
+            let mut rec = CliReceipt::base(
+                Some(selection.choice),
+                Some(selection.origin),
+                Some(cmd_raw),
+                started,
+            );
+            rec.sdk_probed = false;
+            rec.aace_invocations = 0;
+            rec.error = Some(ErrorRecord {
+                code: "race.cli/unsupported-subcommand".to_string(),
+                message: "internal `cte-query` requires explicit `--ace-impl=auto`".to_string(),
+            });
+            std::process::exit(rec.emit(started, EXIT_REJECTED));
+        }
+        for path in [
+            &mut opts.sdk_root,
+            &mut opts.cache_dir,
+            &mut opts.race_cache_dir,
+            &mut opts.project_dir,
+            &mut opts.request_json,
+            &mut opts.cte_cache_dir,
+        ]
+        .into_iter()
+        .flatten()
+        {
+            if let Ok(full) = std::path::absolute(&*path) {
+                *path = full;
+            }
+        }
+        std::process::exit(run_aace_cte_query(selection.origin, opts, started));
+    }
 
     let cmd = match AaceCliCommand::parse(&cmd_raw) {
         Ok(c) => c,

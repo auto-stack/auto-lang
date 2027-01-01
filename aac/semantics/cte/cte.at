@@ -17,14 +17,23 @@ use app.paged.paged_new
 use app.paged.paged_push
 use app.binding.direct_callee
 use app.binding.take_step
+use app.digest.blake3_hex
+use app.query.instance_sig_key
+use app.query.instance_value_key
 use app.semantic_tree.child_with_role
 use app.semantic_tree.end_of
 use app.semantic_tree.first_child
 use app.semantic_tree.kind
 use app.semantic_tree.next_sibling
+use app.semantic_tree.parent
 use app.semantic_tree.row_count
+use app.semantic_tree.source_id
+use app.semantic_tree.span_text
 use app.semantic_tree.spelling
 use app.semantic_tree.start_of
+use std.conv.from_int
+use std.conv.to_int
+use std.text.split
 
 // Collect the name tokens of all module constants.
 fn collect_const_names(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, out List<List<int>>, fuel List<int>, deadline i64) int {
@@ -79,4 +88,522 @@ pub fn ct_read_tokens(pg List<int>, ast List<List<int>>, links List<List<int>>, 
         row = row + 1
     }
     return 0
+}
+
+// ---------------------------------------------------------------------------
+// PLAN-1539: Checked CTE evaluation admission & zero-arg wrapper synthesis.
+// Consumes 1538 checked facts; never trusts unverified pages or permits.
+// ---------------------------------------------------------------------------
+
+fn cte_starts_with(hay Str, prefix Str) bool {
+    if (hay.len() < prefix.len()) { return false }
+    return hay.slice(0, prefix.len()).clone() == prefix
+}
+
+fn cte_index_of(hay Str, needle Str) int {
+    let hlen = hay.len()
+    let nlen = needle.len()
+    if (nlen == 0) { return 0 }
+    if (hlen < nlen) { return -1 }
+    let first_cp = needle.char_at(0).to_codepoint()
+    var i = 0
+    for (i + nlen <= hlen) {
+        if (hay.char_at(i).to_codepoint() == first_cp) {
+            if (hay.slice(i, i + nlen).clone() == needle) { return i }
+        }
+        i = i + 1
+    }
+    return -1
+}
+
+pub fn cte_parse_strict_uint(text Str) int {
+    if (text.len() == 0) { return -1 }
+    var i = 0
+    for (i < text.len()) {
+        let cp = text.char_at(i).to_codepoint()
+        if (cp < 48 || cp > 57) { return -1 }
+        i = i + 1
+    }
+    let parsed = to_int(text)
+    is parsed {
+        Some(v) -> { return v }
+        None -> { return -1 }
+    }
+    return -1
+}
+
+pub fn cte_parse_span(span_str Str, out List<int>) bool {
+    let sep = cte_index_of(span_str.clone(), "..")
+    if (sep <= 0 || sep + 2 >= span_str.len()) { return false }
+    let lo = cte_parse_strict_uint(span_str.slice(0, sep).clone())
+    let hi = cte_parse_strict_uint(span_str.slice(sep + 2, span_str.len()).clone())
+    if (lo < 0 || hi <= lo) { return false }
+    out.push(lo)
+    out.push(hi)
+    return true
+}
+
+fn cte_normalize_type(ty Str) Str {
+    if (ty == "int" || ty == "i32") { return "i32" }
+    return ty
+}
+
+fn cte_reject(code Str, detail Str) Str {
+    return "HEADER aac.cte-admit/1\nSTATUS REJECT\nREASON " + code + "\nDETAIL " + detail + "\n"
+}
+
+fn cte_has_str(xs List<Str>, needle Str) bool {
+    var i = 0
+    for (i < xs.len()) {
+        if (xs.get(i).clone() == needle) { return true }
+        i = i + 1
+    }
+    return false
+}
+
+fn cte_verify_page_envelope(page_text Str, out_payload List<Str>, out_digest List<Str>, out_err List<Str>) bool {
+    if (!cte_starts_with(page_text.clone(), "HEADER aac.checked-instance-facts/1\n")) {
+        out_err.push("cte.bad-facts-header")
+        return false
+    }
+    let dig_pos = cte_index_of(page_text.clone(), "\nPAGE-DIGEST ")
+    if (dig_pos < 0) {
+        out_err.push("cte.missing-facts-digest")
+        return false
+    }
+    let payload = page_text.slice(0, dig_pos + 1).clone()
+    let tail = page_text.slice(dig_pos + 13, page_text.len()).clone()
+    var stated = tail.clone()
+    let nl = cte_index_of(stated.clone(), "\n")
+    if (nl >= 0) {
+        if (nl + 1 < tail.len()) {
+            out_err.push("cte.trailing-bytes")
+            return false
+        }
+        stated = stated.slice(0, nl).clone()
+    }
+    if (stated != blake3_hex(payload.clone())) {
+        out_err.push("cte.facts-digest-mismatch")
+        return false
+    }
+    out_payload.push(payload.move)
+    out_digest.push(stated.move)
+    return true
+}
+
+fn cte_check_effects_and_deps(lines List<Str>, iid Str, out_dep_hash List<Str>, out_err List<Str>) bool {
+    var eff_matches = 0
+    var declared_deps = -1
+    var purity = ""
+    var eff_status = ""
+    var eff_csv = ""
+    var cyc = -1
+    var unk = -1
+    var bud = -1
+    var i = 0
+    for (i < lines.len()) {
+        let ln = lines.get(i).clone()
+        if (cte_starts_with(ln.clone(), "EFFECT " + iid + " ")) {
+            let f = split(ln.clone(), " ")
+            if (f.len() >= 12) {
+                eff_matches = eff_matches + 1
+                if (eff_matches == 1) {
+                    purity = f.get(5).clone()
+                    eff_status = f.get(6).clone()
+                    eff_csv = f.get(7).clone()
+                    cyc = cte_parse_strict_uint(f.get(8).clone())
+                    unk = cte_parse_strict_uint(f.get(9).clone())
+                    bud = cte_parse_strict_uint(f.get(10).clone())
+                    declared_deps = cte_parse_strict_uint(f.get(11).clone())
+                }
+            }
+        }
+        i = i + 1
+    }
+    if (eff_matches == 0) {
+        out_err.push("cte.missing-effect")
+        return false
+    }
+    if (eff_matches > 1) {
+        out_err.push("cte.duplicate-owner")
+        return false
+    }
+    if (purity != "pure" || eff_status != "resolved" || eff_csv != "none" || cyc != 0 || unk != 0 || bud != 0) {
+        out_err.push("cte.effect-not-pure")
+        return false
+    }
+    var actual_pos = 0
+    var actual_neg = 0
+    var dep_acc = ""
+    i = 0
+    for (i < lines.len()) {
+        let ln = lines.get(i).clone()
+        if (cte_starts_with(ln.clone(), "POS-DEP " + iid.clone() + " ")) {
+            actual_pos = actual_pos + 1
+            dep_acc = dep_acc + ln.clone() + "\n"
+        }
+        if (cte_starts_with(ln.clone(), "NEG-DEP " + iid.clone() + " ")) {
+            actual_neg = actual_neg + 1
+        }
+        i = i + 1
+    }
+    if (actual_neg > 0) {
+        out_err.push("cte.unresolved-neg-dep")
+        return false
+    }
+    if (actual_pos != declared_deps || actual_pos <= 0) {
+        out_err.push("cte.missing-dependency")
+        return false
+    }
+    out_dep_hash.push(blake3_hex(dep_acc))
+    return true
+}
+
+fn cte_check_borrows_and_suspend(lines List<Str>, out_err List<Str>) bool {
+    var i = 0
+    for (i < lines.len()) {
+        let ln = lines.get(i).clone()
+        if (cte_starts_with(ln.clone(), "RESOURCE-CONFLICT ")) {
+            out_err.push("cte.borrow-conflict")
+            return false
+        }
+        if (cte_starts_with(ln.clone(), "RESOURCE-ACCESS ")) {
+            let f = split(ln.clone(), " ")
+            if (f.len() < 14 || f.get(12).clone() != "resolved") {
+                out_err.push("cte.borrow-unresolved")
+                return false
+            }
+        }
+        if (cte_starts_with(ln.clone(), "SUSPEND-STATUS ")) {
+            let f = split(ln.clone(), " ")
+            if (f.len() < 3 || (f.get(1).clone() != "none" && f.get(1).clone() != "resolved")) {
+                out_err.push("cte.suspend-unresolved")
+                return false
+            }
+        }
+        i = i + 1
+    }
+    return true
+}
+
+fn cte_find_header_and_source(lines List<Str>, query_mod Str, out_hdr List<Str>, out_err List<Str>) bool {
+    var cls = ""
+    var pub_s = ""
+    var ref_st = ""
+    var pkg = ""
+    var tgt = ""
+    var frontend = ""
+    var mod_id_s = ""
+    var mod_sha = ""
+    var i = 0
+    for (i < lines.len()) {
+        let ln = lines.get(i).clone()
+        if (cte_starts_with(ln.clone(), "CLASS ")) { cls = ln.slice(6, ln.len()).clone() }
+        if (cte_starts_with(ln.clone(), "PUBLISHABLE ")) { pub_s = ln.slice(12, ln.len()).clone() }
+        if (cte_starts_with(ln.clone(), "REFUSAL-STAGE ")) { ref_st = ln.slice(14, ln.len()).clone() }
+        if (cte_starts_with(ln.clone(), "PACKAGE ")) { pkg = ln.slice(8, ln.len()).clone() }
+        if (cte_starts_with(ln.clone(), "TARGET ")) { tgt = ln.slice(7, ln.len()).clone() }
+        if (cte_starts_with(ln.clone(), "FRONTEND ")) { frontend = ln.slice(9, ln.len()).clone() }
+        if (cte_starts_with(ln.clone(), "SOURCE ")) {
+            let f = split(ln.clone(), " ")
+            if (f.len() >= 6 && f.get(2).clone() == query_mod) {
+                mod_id_s = f.get(1).clone()
+                mod_sha = f.get(4).clone()
+            }
+        }
+        i = i + 1
+    }
+    if (cls != "published" || pub_s != "true" || ref_st != "none") {
+        out_err.push("cte.diagnostic-only")
+        return false
+    }
+    if (mod_id_s.len() == 0) {
+        out_err.push("cte.wrong-module")
+        return false
+    }
+    out_hdr.push(pkg.move)
+    out_hdr.push(tgt.move)
+    out_hdr.push(frontend.move)
+    out_hdr.push(mod_id_s.move)
+    out_hdr.push(mod_sha.move)
+    return true
+}
+
+fn cte_find_site_and_inst(lines List<Str>, mod_id_s Str, query_span Str, out_info List<Str>, out_err List<Str>) bool {
+    var s_matches = 0
+    var sid = ""
+    var iid = ""
+    var cstatus = ""
+    var chosen = ""
+    var i = 0
+    for (i < lines.len()) {
+        let ln = lines.get(i).clone()
+        if (cte_starts_with(ln.clone(), "CALLSITE ")) {
+            let f = split(ln.clone(), " ")
+            if (f.len() >= 13 && f.get(3).clone() == mod_id_s && f.get(4).clone() == query_span) {
+                s_matches = s_matches + 1
+                if (s_matches == 1) {
+                    sid = f.get(1).clone()
+                    iid = f.get(6).clone()
+                    chosen = f.get(10).clone()
+                    cstatus = f.get(12).clone()
+                }
+            }
+        }
+        i = i + 1
+    }
+    if (s_matches == 0) { out_err.push("cte.callsite-not-found"); return false }
+    if (s_matches > 1) { out_err.push("cte.duplicate-owner"); return false }
+    if (cstatus != "resolved" || chosen == "unverified") { out_err.push("cte.callsite-unresolved"); return false }
+    i = 0
+    for (i < lines.len()) {
+        let ln = lines.get(i).clone()
+        if (cte_starts_with(ln.clone(), "SLOT " + sid + " ")) {
+            let f = split(ln.clone(), " ")
+            if (f.len() < 13 || f.get(9).clone() != "resolved") {
+                out_err.push("cte.constraint-unsatisfied")
+                return false
+            }
+        }
+        i = i + 1
+    }
+    var i_matches = 0
+    var tpl_mod = ""
+    var tpl_name = ""
+    var ordered_args = ""
+    var concrete = ""
+    var sig_hex = ""
+    var body_hex = ""
+    var hdef = ""
+    var hver = ""
+    var dep_ver = ""
+    i = 0
+    for (i < lines.len()) {
+        let ln = lines.get(i).clone()
+        if (cte_starts_with(ln.clone(), "INSTANCE " + iid + " ")) {
+            let f = split(ln.clone(), " ")
+            if (f.len() >= 15) {
+                i_matches = i_matches + 1
+                if (i_matches == 1) {
+                    tpl_mod = f.get(3).clone()
+                    tpl_name = f.get(4).clone()
+                    ordered_args = f.get(5).clone()
+                    concrete = f.get(6).clone()
+                    sig_hex = f.get(8).clone()
+                    body_hex = f.get(9).clone()
+                    hdef = f.get(12).clone()
+                    hver = f.get(13).clone()
+                    dep_ver = f.get(14).clone()
+                }
+            }
+        }
+        i = i + 1
+    }
+    if (i_matches == 0) { out_err.push("cte.missing-instance"); return false }
+    if (i_matches > 1) { out_err.push("cte.duplicate-owner"); return false }
+    if (hver != "true" || hdef == "unverified") { out_err.push("cte.unverified-hir"); return false }
+    if (sig_hex.len() == 0 || sig_hex == "0") { out_err.push("cte.missing-signature"); return false }
+    if (body_hex.len() == 0 || body_hex == "0" || dep_ver.len() == 0 || dep_ver == "0") { out_err.push("cte.missing-body"); return false }
+    var has_tpl = false
+    i = 0
+    for (i < lines.len()) {
+        let ln = lines.get(i).clone()
+        if (cte_starts_with(ln.clone(), "TEMPLATE ")) {
+            let f = split(ln.clone(), " ")
+            if (f.len() >= 10 && f.get(3).clone() == tpl_mod && f.get(4).clone() == tpl_name) {
+                has_tpl = true
+                break
+            }
+        }
+        i = i + 1
+    }
+    if (!has_tpl) { out_err.push("cte.missing-signature"); return false }
+    out_info.push(sid.move)
+    out_info.push(iid.move)
+    out_info.push(tpl_mod.move)
+    out_info.push(tpl_name.move)
+    out_info.push(ordered_args.move)
+    out_info.push(concrete.move)
+    out_info.push(sig_hex.move)
+    out_info.push(body_hex.move)
+    return true
+}
+
+// Checked CTE evaluation admission consuming 1538 checked facts.
+pub fn admit_checked_cte_eval(page_text Str, query_mod Str, query_span Str, expected_type Str, expected_target Str, budget_raw Str, ret_type Str, args_hash Str, executor_id Str) Str {
+    let budget = cte_parse_strict_uint(budget_raw.clone())
+    if (budget < 1) { return cte_reject("cte.budget-exhausted", budget_raw) }
+    var sp = List<int>.new()
+    if (!cte_parse_span(query_span.clone(), sp)) { return cte_reject("cte.invalid-site", query_span) }
+    if (expected_target.len() == 0) { return cte_reject("cte.target-mismatch", "empty-target") }
+    if (args_hash.len() == 0) { return cte_reject("cte.missing-arg-deps", "empty-args") }
+    var payload_out = List<Str>.new()
+    var digest_out = List<Str>.new()
+    var env_err = List<Str>.new()
+    if (!cte_verify_page_envelope(page_text, payload_out, digest_out, env_err)) {
+        return cte_reject(env_err.get(0).clone(), "facts-envelope")
+    }
+    let lines = split(payload_out.get(0).clone(), "\n")
+    var hdr = List<Str>.new()
+    var hdr_err = List<Str>.new()
+    if (!cte_find_header_and_source(lines, query_mod.clone(), hdr, hdr_err)) {
+        return cte_reject(hdr_err.get(0).clone(), query_mod)
+    }
+    let pkg = hdr.get(0).clone()
+    let page_tgt = hdr.get(1).clone()
+    let frontend = hdr.get(2).clone()
+    let mod_id_s = hdr.get(3).clone()
+    let mod_sha = hdr.get(4).clone()
+    if (page_tgt != expected_target) {
+        return cte_reject("cte.target-mismatch", page_tgt + "!=" + expected_target)
+    }
+    var info = List<Str>.new()
+    var info_err = List<Str>.new()
+    if (!cte_find_site_and_inst(lines, mod_id_s, query_span.clone(), info, info_err)) {
+        return cte_reject(info_err.get(0).clone(), query_span)
+    }
+    let sid = info.get(0).clone()
+    let iid = info.get(1).clone()
+    let tpl_mod = info.get(2).clone()
+    let tpl_name = info.get(3).clone()
+    let ordered_args = info.get(4).clone()
+    let concrete = info.get(5).clone()
+    let sig_hex = info.get(6).clone()
+    let body_hex = info.get(7).clone()
+    var dep_hash_out = List<Str>.new()
+    var eff_err = List<Str>.new()
+    if (!cte_check_effects_and_deps(lines, iid.clone(), dep_hash_out, eff_err)) {
+        return cte_reject(eff_err.get(0).clone(), iid)
+    }
+    var brw_err = List<Str>.new()
+    if (!cte_check_borrows_and_suspend(lines, brw_err)) {
+        return cte_reject(brw_err.get(0).clone(), iid)
+    }
+    let norm_exp = cte_normalize_type(expected_type.clone())
+    let norm_ret = cte_normalize_type(ret_type.clone())
+    if (norm_exp.len() == 0 || norm_ret != norm_exp) {
+        return cte_reject("cte.expected-type-mismatch", norm_ret + "!=" + norm_exp)
+    }
+    let sig_key = instance_sig_key(pkg.clone(), tpl_mod.clone(), tpl_name.clone(), ordered_args.clone(), sig_hex.clone(), "visible", frontend.clone())
+    let val_key = instance_value_key(sig_key.clone(), body_hex.clone(), dep_hash_out.get(0).clone(), args_hash.clone(), expected_target.clone(), norm_exp.clone(), frontend.clone(), executor_id.clone())
+    if (sig_key.len() == 0 || val_key.len() == 0) {
+        return cte_reject("cte.invalid-key", "empty-key")
+    }
+    var rep = "HEADER aac.cte-admit/1\n"
+    rep = rep + "STATUS ADMITTED\n"
+    rep = rep + "READS site,visibility,signature,bounds,body,effect,borrow,target,expected_type,budget\n"
+    rep = rep + "PACKAGE " + pkg + "\n"
+    rep = rep + "MODULE " + query_mod + "\n"
+    rep = rep + "SITE " + query_span + "\n"
+    rep = rep + "CALLSITE " + sid + "\n"
+    rep = rep + "DECL " + tpl_name + "\n"
+    rep = rep + "INSTANCE " + iid + "\n"
+    rep = rep + "CONCRETE " + concrete + "\n"
+    rep = rep + "SUBST " + ordered_args + "\n"
+    rep = rep + "RETURN_TYPE " + norm_exp + "\n"
+    rep = rep + "TARGET " + expected_target + "\n"
+    rep = rep + "FRONTEND " + frontend + "\n"
+    rep = rep + "EXECUTOR " + executor_id + "\n"
+    rep = rep + "SIG_KEY " + sig_key + "\n"
+    rep = rep + "VALUE_KEY " + val_key + "\n"
+    rep = rep + "BODY_HASH " + body_hex + "\n"
+    rep = rep + "DEP_HASH " + dep_hash_out.get(0).clone() + "\n"
+    rep = rep + "ARGS_HASH " + args_hash + "\n"
+    rep = rep + "SOURCE_SHA256 " + mod_sha + "\n"
+    rep = rep + "FACTS_DIGEST " + digest_out.get(0).clone() + "\n"
+    return rep
+}
+
+fn cte_enclosing_block(pg List<int>, ast List<List<int>>, row int) int {
+    var cur = parent(ast, row)
+    for (cur >= 0) {
+        if (kind(pg, ast, cur) == "block") { return cur }
+        cur = parent(ast, cur)
+    }
+    return -1
+}
+
+fn cte_collect_idents_in_range(pg List<int>, ast List<List<int>>, src List<List<int>>, lo int, hi int, out List<Str>) int {
+    var r = 0
+    for (r < row_count(ast)) {
+        let rs = start_of(ast, r)
+        if (rs >= lo && end_of(ast, r) <= hi && kind(pg, ast, r) == "ident") {
+            let sp = spelling(src, ast, r)
+            if (!cte_has_str(out, sp.clone())) { out.push(sp.move) }
+        }
+        r = r + 1
+    }
+    return 0
+}
+
+// Synthesize a checked zero-arg wrapper `fn __aac_ct_eval() <ret_ty>` for a
+// callsite at `(mod_id, span_lo..span_hi)` by transitively collecting only
+// the preceding local bindings in the enclosing block needed to construct the
+// call's arguments (including record literals), and compute a position-
+// independent `args_hash` over those bindings + call expression.
+pub fn extract_site_wrapper_and_args_hash(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, bases List<List<int>>, mod_id int, span_lo int, span_hi int, expected_type Str, out_wrapper List<Str>, out_args_hash List<Str>) bool {
+    let base = paged_get(bases, mod_id)
+    let want_lo = base + span_lo
+    let want_hi = base + span_hi
+    var call_row = -1
+    var r = 0
+    for (r < row_count(ast)) {
+        if (source_id(ast, r) == mod_id && kind(pg, ast, r) == "call" && start_of(ast, r) == want_lo && end_of(ast, r) == want_hi) {
+            call_row = r
+            break
+        }
+        r = r + 1
+    }
+    if (call_row < 0) { return false }
+    let blk = cte_enclosing_block(pg, ast, call_row)
+    if (blk < 0) { return false }
+    let blk_lo = start_of(ast, blk)
+    var prev_rows = List<int>.new()
+    var prev_names = List<Str>.new()
+    var prev_keep = List<int>.new()
+    r = 0
+    for (r < row_count(ast)) {
+        if (source_id(ast, r) == mod_id && start_of(ast, r) >= blk_lo && end_of(ast, r) <= want_lo) {
+            let rk = kind(pg, ast, r)
+            if ((rk == "let-stmt" || rk == "var-stmt") && cte_enclosing_block(pg, ast, r) == blk) {
+                let nm = child_with_role(pg, ast, links, r, "name")
+                if (nm >= 0) {
+                    prev_rows.push(r)
+                    prev_names.push(spelling(src, ast, nm))
+                    prev_keep.push(0)
+                }
+            }
+        }
+        r = r + 1
+    }
+    var needed = List<Str>.new()
+    cte_collect_idents_in_range(pg, ast, src, want_lo, want_hi, needed)
+    var idx = prev_rows.len() - 1
+    for (idx >= 0) {
+        if (cte_has_str(needed, prev_names.get(idx).clone())) {
+            prev_keep.set(idx, 1)
+            let pr = prev_rows.get(idx)
+            cte_collect_idents_in_range(pg, ast, src, start_of(ast, pr), end_of(ast, pr), needed)
+        }
+        idx = idx - 1
+    }
+    let call_text = span_text(src, want_lo, want_hi)
+    var ret_word = expected_type.clone()
+    if (ret_word == "i32") { ret_word = "int" }
+    var body_lines = ""
+    var hash_acc = ""
+    idx = 0
+    for (idx < prev_rows.len()) {
+        if (prev_keep.get(idx) == 1) {
+            let pr = prev_rows.get(idx)
+            let st_txt = span_text(src, start_of(ast, pr), end_of(ast, pr))
+            body_lines = body_lines + "    " + st_txt.clone() + "\n"
+            hash_acc = hash_acc + st_txt + "\n"
+        }
+        idx = idx + 1
+    }
+    let wrapper = "\nfn __aac_ct_eval() " + ret_word + " {\n" + body_lines + "    return " + call_text.clone() + "\n}\n"
+    out_wrapper.push(wrapper.move)
+    out_args_hash.push(blake3_hex(hash_acc + "CALL:" + call_text))
+    return true
 }

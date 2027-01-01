@@ -172,6 +172,8 @@ const AAC_COMPILER_MODULES: &[(&str, &str)] = &[
         "checked_facts.at",
         "aac/semantics/instances/checked_facts.at",
     ),
+    ("query.at", "aac/driver/query.at"),
+    ("store.at", "aac/store/store.at"),
     ("meta.at", "aac/semantics/meta/meta.at"),
     ("cte.at", "aac/semantics/cte/cte.at"),
     ("control.at", "aac/semantics/control/control.at"),

@@ -145,10 +145,15 @@ use app.checked_facts.facts_stale_generation
 use app.checked_facts.publish_checked_facts_atomic
 use app.checked_facts.snapshot_sources
 use std.bytes.decode_utf8
+use app.meta.find_fn_return_type_by_name
 use app.meta.fn_signature_line
+use app.meta.query_checked_signature
 use app.meta.record_shape_line
 use app.meta.required_line
+use app.cte.admit_checked_cte_eval
 use app.cte.ct_read_tokens
+use app.cte.cte_parse_span
+use app.cte.extract_site_wrapper_and_args_hash
 use app.control.lazy_report_line
 use app.resources.use_after_move
 use app.resources.checked_accesses
@@ -701,7 +706,109 @@ fn writeback_intervals(ast List<List<int>>, declarations List<List<int>>, bases 
 }
 
 fn facts_active() bool {
-    return get("AAC1538_FACTS_OUT").len() > 0 || get("AAC1538_DIAG_OUT").len() > 0 || get("AAC1047_HIR") == "admit-checked-facts"
+    let h = get("AAC1047_HIR")
+    return get("AAC1538_FACTS_OUT").len() > 0 || get("AAC1538_DIAG_OUT").len() > 0 || h == "admit-checked-facts" || h == "checked-meta" || h == "checked-cte-admit"
+}
+
+fn find_pargs_hash(inst_prov List<Str>) Str {
+    var i = 0
+    for (i < inst_prov.len()) {
+        let rec = inst_prov.get(i).clone()
+        if (rec.len() > 6 && rec.slice(0, 6).clone() == "PARGS|") {
+            return rec.slice(6, rec.len()).clone()
+        }
+        i = i + 1
+    }
+    return ""
+}
+
+fn run_checked_meta_reader(live_page Str, pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>) Str {
+    var use_page = live_page
+    let in_path = get("AAC1539_FACTS_IN")
+    if (in_path.len() > 0) {
+        var in_text = List<Str>.new()
+        if (!read_facts_input_file(in_path, in_text)) {
+            return "HEADER aac.meta-signature/1\nSTATUS REJECT\nGRANTS_EXECUTION_PERMIT false\nCT_EXECUTED false\nREASON meta.read-failed\nDETAIL os.read\n"
+        }
+        use_page = in_text.get(0).clone()
+    }
+    return query_checked_signature(use_page, pg, ast, links, src, get("AAC1539_MOD"), get("AAC1539_SPAN"))
+}
+
+fn run_checked_cte_reader(live_page Str, pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, inst_prov List<Str>) Str {
+    var use_page = live_page.clone()
+    let in_path = get("AAC1539_FACTS_IN")
+    if (in_path.len() > 0) {
+        var in_text = List<Str>.new()
+        if (!read_facts_input_file(in_path, in_text)) {
+            return "HEADER aac.cte-admit/1\nSTATUS REJECT\nREASON cte.read-failed\nDETAIL os.read\n"
+        }
+        use_page = in_text.get(0).clone()
+        if (get("AAC1539_SKIP_LIVE_DIFF") != "1") {
+            var reason = List<Str>.new()
+            let arc = admit_checked_facts_page(use_page.clone(), live_page, facts_min_gen(), reason)
+            if (arc != 0) {
+                var why = "consumer.rejected"
+                if (reason.len() > 0) { why = reason.get(0).clone() }
+                return "HEADER aac.cte-admit/1\nSTATUS REJECT\nREASON " + why + "\nDETAIL live-admit-failed\n"
+            }
+        }
+    }
+    var tgt = get("AAC1539_TARGET")
+    if (tgt.len() == 0) { tgt = get("AAC1047_SYS_TARGET") }
+    if (tgt.len() == 0) { tgt = "default" }
+    var exec_id = get("AAC1539_EXECUTOR")
+    if (exec_id.len() == 0) { exec_id = "aav-cte-strict/1" }
+    var args_hash = get("AAC1539_ARGS_HASH")
+    if (args_hash.len() == 0) { args_hash = find_pargs_hash(inst_prov) }
+    var ret_ty = get("AAC1539_RET_TYPE_OVERRIDE")
+    if (ret_ty.len() == 0) {
+        let meta_rep = query_checked_signature(use_page.clone(), pg, ast, links, src, get("AAC1539_MOD"), get("AAC1539_SPAN"))
+        let mlines = split(meta_rep, "\n")
+        var mi = 0
+        for (mi < mlines.len()) {
+            let mln = mlines.get(mi).clone()
+            if (mln.len() > 12 && mln.slice(0, 12).clone() == "RETURN_TYPE ") {
+                ret_ty = mln.slice(12, mln.len()).clone()
+                break
+            }
+            mi = mi + 1
+        }
+    }
+    return admit_checked_cte_eval(use_page, get("AAC1539_MOD"), get("AAC1539_SPAN"), get("AAC1539_EXPECTED_TYPE"), tgt, get("AAC1539_BUDGET"), ret_ty, args_hash, exec_id)
+}
+
+fn append_wrapper_to_module(pg List<int>, src List<List<int>>, ast List<List<int>>, bases List<List<int>>, roots List<List<int>>, mod_id int, wrapper Str, new_src List<List<int>>, new_ast List<List<int>>, new_bases List<List<int>>, new_roots List<List<int>>, firsts List<List<int>>, nullable List<List<int>>) Str {
+    let total = paged_len(roots)
+    var m = 0
+    for (m < total) {
+        if (m != mod_id) {
+            if (!copy_unchanged_module(src, ast, bases, roots, m, new_src, new_ast, new_bases, new_roots)) { return "ERROR resource.source\n" }
+            m = m + 1
+            continue
+        }
+        let lo = paged_get(bases, m)
+        var hi = paged_len(src)
+        if (m + 1 < total) { hi = paged_get(bases, m + 1) }
+        var bytes = paged_new()
+        var i = lo
+        for (i < hi) {
+            paged_push(bytes, paged_get(src, i))
+            i = i + 1
+        }
+        let wbytes = str_to_bytes(wrapper.clone())
+        var wi = 0
+        for (wi < wbytes.len()) {
+            paged_push(bytes, wbytes.get(wi))
+            wi = wi + 1
+        }
+        var rows = paged_new()
+        let perr = source_rows(pg, bytes, m, rows, firsts, nullable)
+        if (perr.len() > 0) { return perr }
+        if (!append_source(bytes, rows, new_src, new_ast, new_bases, new_roots)) { return "ERROR resource.source\n" }
+        m = m + 1
+    }
+    return ""
 }
 
 fn facts_requested_gen() int {
@@ -780,6 +887,161 @@ fn observe(source_trace List<Str>, pg List<int>, src List<List<int>>, ast List<L
 
 // Before mutable writeback rewrites the module, use the original syntax
 // to check transfers. Only a resource failure is definitive at this point:
+fn resolve_mir_entry_name(hir_mode Str, ct_deadline i64, modules List<List<int>>) Str {
+    if (hir_mode == "checked-cte-emit") {
+        let qm = get("AAC1539_MOD")
+        let qm_id = find_module_name(modules, qm.clone())
+        if (qm_id > 0) { return qm + ".__aac_ct_eval" }
+        return "__aac_ct_eval"
+    }
+    if (ct_deadline > 0i64 && get("AAC1055_CT_TARGET").len() > 0) { return ct_entry_name() }
+    return "main"
+}
+
+fn handle_checked_facts_stage(hir_mode Str, pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, bases List<List<int>>, modules List<List<int>>, declarations List<List<int>>, uses List<List<int>>, mappings List<List<int>>, facts List<List<int>>, types List<List<int>>, foreign_decls List<List<int>>, document Str, package Str, target Str, source_snaps List<Str>, inst_prov List<Str>, full_span_origins List<List<int>>, pre_res_facts List<Str>, susp_facts List<Str>, fuel List<int>, deadline i64) Str {
+    var eff_res = List<Str>.new()
+    if (pre_res_facts.len() > 0) {
+        var ri = 0
+        for (ri < pre_res_facts.len()) {
+            eff_res.push(pre_res_facts.get(ri).clone())
+            ri = ri + 1
+        }
+    } else {
+        var r_st = List<int>.new()
+        var r_es = List<Str>.new()
+        capture_resource_access_facts(pg, ast, links, src, bases, declarations, uses, mappings, facts, types, full_span_origins, false, eff_res, r_st, r_es, fuel, deadline)
+    }
+    var effect_fuel = List<int>.new()
+    var ef_cap = fuel.get(0)
+    let ef_env = get("AAC1538_EFFECT_BUDGET")
+    if (ef_env.len() > 0) {
+        let parsed_ef = to_int(ef_env.move)
+        is parsed_ef {
+            Some(v) -> { if (v < ef_cap) { ef_cap = v } }
+            None -> {}
+        }
+    }
+    effect_fuel.push(ef_cap)
+    var page_out = List<Str>.new()
+    var refusal_out = List<Str>.new()
+    let is_cancelled = get("AAC1538_CANCEL") == "1"
+    let gen = facts_requested_gen()
+    let strict_gen = get("AAC1538_GEN").len() > 0
+    let build_rc = build_checked_facts_page(pg, ast, links, src, bases, modules, declarations, uses, mappings, facts, types, foreign_decls, document.clone(), package.clone(), target.clone(), gen, source_snaps, inst_prov, full_span_origins, eff_res, susp_facts, effect_fuel, deadline, is_cancelled, page_out, refusal_out)
+    var built_page = ""
+    if (page_out.len() > 0) { built_page = page_out.get(0).clone() }
+    if (hir_mode == "admit-checked-facts") {
+        if (build_rc != 0) { return run_consumer_admission("") }
+        return run_consumer_admission(built_page)
+    }
+    if (hir_mode == "checked-meta") {
+        return run_checked_meta_reader(built_page, pg, ast, links, src)
+    }
+    if (hir_mode == "checked-cte-admit") {
+        if (build_rc != 0) {
+            return "HEADER aac.cte-admit/1\nSTATUS REJECT\nREASON cte.facts-build-failed\nDETAIL " + diagnostic_name(build_rc) + "\n"
+        }
+        return run_checked_cte_reader(built_page, pg, ast, links, src, inst_prov)
+    }
+    if (build_rc != 0) {
+        let diag_path = get("AAC1538_DIAG_OUT")
+        if (diag_path.len() > 0 && built_page.len() > 0) { write_text(diag_path, built_page) }
+        var why = "effect-budget"
+        if (refusal_out.len() > 0) { why = refusal_out.get(0).clone() }
+        return "ERROR " + diagnostic_name(build_rc) + " 0 0..0 verify " + why + "\n"
+    }
+    let facts_out = get("AAC1538_FACTS_OUT")
+    if (facts_out.len() > 0) {
+        var staged = get("AAC1538_FACTS_STAGED")
+        if (staged.len() == 0) { staged = facts_out.clone() + ".stage" }
+        var pub_reason = List<Str>.new()
+        let pub_rc = publish_checked_facts_atomic(built_page.clone(), facts_out, staged, gen, strict_gen, pub_reason)
+        if (pub_rc != 0) {
+            var pwhy = "publish-refused"
+            if (pub_reason.len() > 0) { pwhy = pub_reason.get(0).clone() }
+            write_diag_facts_if_requested(package.clone(), target.clone(), "stale-gen", diagnostic_name(pub_rc), pwhy.clone(), source_snaps, inst_prov, eff_res, susp_facts)
+            return "ERROR " + diagnostic_name(pub_rc) + " 0 0..0 verify " + pwhy + "\n"
+        }
+    }
+    return ""
+}
+
+fn run_checked_cte_emit_project(source_trace List<Str>, pg List<int>, src List<List<int>>, ast List<List<int>>, bases List<List<int>>, roots List<List<int>>, names List<List<int>>, package Str, target Str, directory Str, mode Str, steps int, ct_deadline i64, firsts List<List<int>>, nullable List<List<int>>, source_snaps List<Str>, inst_prov List<Str>, full_span_origins List<List<int>>, pre_res_facts List<Str>, susp_facts List<Str>) Str {
+    let qmod = get("AAC1539_MOD")
+    let qspan = get("AAC1539_SPAN")
+    let qmod_id = find_module_name(names, qmod.clone())
+    var sp_bounds = List<int>.new()
+    if (qmod_id < 0 || !cte_parse_span(qspan.clone(), sp_bounds)) {
+        return "ERROR cte.invalid-site 0 0..0 verify invalid-site\n"
+    }
+    var w_links = paged_new()
+    if (!build_child_index(ast, w_links)) { return "ERROR resource.ast\n" }
+    var w_code = List<Str>.new()
+    var w_hash = List<Str>.new()
+    if (!extract_site_wrapper_and_args_hash(pg, ast, w_links, src, bases, qmod_id, sp_bounds.get(0), sp_bounds.get(1), get("AAC1539_EXPECTED_TYPE"), w_code, w_hash)) {
+        return "ERROR cte.callsite-not-found 0 0..0 verify site-extract-failed\n"
+    }
+    var e_src = paged_new()
+    var e_ast = paged_new()
+    var e_bases = paged_new()
+    var e_roots = paged_new()
+    let app_err = append_wrapper_to_module(pg, src, ast, bases, roots, qmod_id, w_code.get(0).clone(), e_src, e_ast, e_bases, e_roots, firsts, nullable)
+    if (app_err.len() > 0) { return app_err }
+    return project_run(source_trace, pg, e_src, e_ast, e_bases, e_roots, names, package, target, directory, mode, steps, ct_deadline, firsts, nullable, source_snaps, inst_prov, full_span_origins, pre_res_facts, susp_facts)
+}
+
+fn capture_cte_pargs_hash(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, bases List<List<int>>, names List<List<int>>, inst_prov List<Str>) int {
+    let qmod = get("AAC1539_MOD")
+    let qspan = get("AAC1539_SPAN")
+    let qmod_id = find_module_name(names, qmod.clone())
+    var sp_bounds = List<int>.new()
+    if (qmod_id >= 0 && cte_parse_span(qspan.clone(), sp_bounds)) {
+        var w_code = List<Str>.new()
+        var w_hash = List<Str>.new()
+        if (extract_site_wrapper_and_args_hash(pg, ast, links, src, bases, qmod_id, sp_bounds.get(0), sp_bounds.get(1), get("AAC1539_EXPECTED_TYPE"), w_code, w_hash)) {
+            inst_prov.push("PARGS|" + w_hash.get(0).clone())
+        }
+    }
+    return 0
+}
+
+fn handle_project_facts_error(out Str, is_admit_facts bool, is_checked_meta bool, is_checked_cte_admit bool, pg List<int>, ast List<List<int>>, src List<List<int>>, package Str, target Str, source_snaps List<Str>, inst_prov List<Str>, pre_res_facts List<Str>, susp_facts List<Str>) Str {
+    if (is_admit_facts) {
+        if (out.len() >= 15 && out.slice(0, 15).clone() == "ERROR consumer.") {
+            return out
+        }
+        return run_consumer_admission("")
+    }
+    if (is_checked_meta) {
+        let first_nl_m = split(out.clone(), "\n").get(0).clone()
+        let diag_m = build_diagnostic_only_page(package, target, facts_requested_gen(), "verify", "semantic.error", first_nl_m, source_snaps, inst_prov, pre_res_facts, susp_facts)
+        var m_links = paged_new()
+        if (build_child_index(ast, m_links)) {
+            return run_checked_meta_reader(diag_m, pg, ast, m_links, src)
+        }
+        return "HEADER aac.meta-signature/1\nSTATUS REJECT\nGRANTS_EXECUTION_PERMIT false\nCT_EXECUTED false\nREASON meta.ast-error\nDETAIL ast\n"
+    }
+    if (is_checked_cte_admit) {
+        let first_nl_c = split(out.clone(), "\n").get(0).clone()
+        return "HEADER aac.cte-admit/1\nSTATUS REJECT\nREASON cte.compile-error\nDETAIL " + first_nl_c + "\n"
+    }
+    var r_stage = "verify"
+    var r_code = "semantic.error"
+    let first_nl = split(out.clone(), "\n").get(0).clone()
+    let fparts = split(first_nl.clone(), " ")
+    if (fparts.len() >= 2) { r_code = fparts.get(1).clone() }
+    if (fparts.len() >= 5) { r_stage = fparts.get(4).clone() }
+    if (r_code == "resource.semantic") { r_stage = "budget" }
+    if (r_code == "facts.cancelled") { r_stage = "cancel" }
+    if (r_code == "facts.stale-generation") { r_stage = "stale-gen" }
+    if (r_code == "verify.closure-borrow-escape") { r_stage = "suspension" }
+    if (r_code == "verify.mut-conflict" || r_code == "verify.ownership-required") { r_stage = "resource" }
+    if (!(r_code == "resource.semantic" && fparts.len() >= 6 && fparts.get(5).clone() == "budget")) {
+        write_diag_facts_if_requested(package, target, r_stage, r_code, first_nl, source_snaps, inst_prov, pre_res_facts, susp_facts)
+    }
+    return out
+}
+
 // constructs requiring expansion must still be checked after reparsing.
 // This pass never publishes a document, globals transcript or executable.
 fn observe_bound(source_trace List<Str>, pg List<int>, src List<List<int>>, ast List<List<int>>, bases List<List<int>>, roots List<List<int>>, modules List<List<int>>, links List<List<int>>, package_source bool, ct_deadline i64, fuel List<int>, deadline i64, pre_mode int, rejected List<int>, origins List<List<int>>, package Str, target Str, source_snaps List<Str>, inst_prov List<Str>, full_span_origins List<List<int>>, pre_res_facts List<Str>, susp_facts List<Str>) Str {
@@ -899,13 +1161,14 @@ fn observe_bound(source_trace List<Str>, pg List<int>, src List<List<int>>, ast 
             // Assignments can implicitly transfer an owned value. Verify
             // the same body slots as MIR even without an explicit move.
             // Control 14 keeps the HIR report and never emits ABC.
-            if (hir_mode == "verify" || hir_mode == "admit-checked-facts" || trace) { control = 14 }
+            if (hir_mode == "verify" || hir_mode == "admit-checked-facts" || hir_mode == "checked-meta" || hir_mode == "checked-cte-admit" || trace) { control = 14 }
             if (pre_mode > 0) { control = 15 }
             if (hir_mode == "owner") { control = 1 }
             if (hir_mode == "defref") { control = 2 }
             if (hir_mode == "immutable-global") { control = 3 }
             if (hir_mode == "mir") { control = 4 }
             if (hir_mode == "ct-mir") { control = 4 }
+            if (hir_mode == "checked-cte-emit") { control = 4 }
             if (hir_mode == "mir-defref") { control = 5 }
             if (hir_mode == "mir-type") { control = 6 }
             if (hir_mode == "mir-cfg") { control = 7 }
@@ -916,8 +1179,7 @@ fn observe_bound(source_trace List<Str>, pg List<int>, src List<List<int>>, ast 
             if (hir_mode == "mir-raw") { control = 12 }
             if (hir_mode == "hir-raw") { control = 13 }
             var abc = paged_new()
-            var entry_name = "main"
-            if (ct_deadline > 0i64 && get("AAC1055_CT_TARGET").len() > 0) { entry_name = ct_entry_name() }
+            let entry_name = resolve_mir_entry_name(hir_mode.clone(), ct_deadline, modules)
             var globals_out = List<Str>.new()
             var intervals = paged_new()
             if (!writeback_intervals(ast, declarations, bases, origins, intervals, fuel, deadline)) { return "ERROR resource.semantic\n" }
@@ -930,61 +1192,8 @@ fn observe_bound(source_trace List<Str>, pg List<int>, src List<List<int>>, ast 
             }
             if (pre_mode == 1) { return "" }
             if (pre_mode == 0 && facts_active()) {
-                var eff_res = List<Str>.new()
-                if (pre_res_facts.len() > 0) {
-                    var ri = 0
-                    for (ri < pre_res_facts.len()) {
-                        eff_res.push(pre_res_facts.get(ri).clone())
-                        ri = ri + 1
-                    }
-                } else {
-                    var r_st = List<int>.new()
-                    var r_es = List<Str>.new()
-                    capture_resource_access_facts(pg, ast, links, src, bases, declarations, uses, mappings, facts, types, full_span_origins, false, eff_res, r_st, r_es, fuel, deadline)
-                }
-                var effect_fuel = List<int>.new()
-                var ef_cap = fuel.get(0)
-                let ef_env = get("AAC1538_EFFECT_BUDGET")
-                if (ef_env.len() > 0) {
-                    let parsed_ef = to_int(ef_env.move)
-                    is parsed_ef {
-                        Some(v) -> { if (v < ef_cap) { ef_cap = v } }
-                        None -> {}
-                    }
-                }
-                effect_fuel.push(ef_cap)
-                var page_out = List<Str>.new()
-                var refusal_out = List<Str>.new()
-                let is_cancelled = get("AAC1538_CANCEL") == "1"
-                let gen = facts_requested_gen()
-                let strict_gen = get("AAC1538_GEN").len() > 0
-                let build_rc = build_checked_facts_page(pg, ast, links, src, bases, modules, declarations, uses, mappings, facts, types, foreign_decls, document.clone(), package.clone(), target.clone(), gen, source_snaps, inst_prov, full_span_origins, eff_res, susp_facts, effect_fuel, deadline, is_cancelled, page_out, refusal_out)
-                var built_page = ""
-                if (page_out.len() > 0) { built_page = page_out.get(0).clone() }
-                if (hir_mode == "admit-checked-facts") {
-                    if (build_rc != 0) { return run_consumer_admission("") }
-                    return run_consumer_admission(built_page)
-                }
-                if (build_rc != 0) {
-                    let diag_path = get("AAC1538_DIAG_OUT")
-                    if (diag_path.len() > 0 && built_page.len() > 0) { write_text(diag_path, built_page) }
-                    var why = "effect-budget"
-                    if (refusal_out.len() > 0) { why = refusal_out.get(0).clone() }
-                    return "ERROR " + diagnostic_name(build_rc) + " 0 0..0 verify " + why + "\n"
-                }
-                let facts_out = get("AAC1538_FACTS_OUT")
-                if (facts_out.len() > 0) {
-                    var staged = get("AAC1538_FACTS_STAGED")
-                    if (staged.len() == 0) { staged = facts_out.clone() + ".stage" }
-                    var pub_reason = List<Str>.new()
-                    let pub_rc = publish_checked_facts_atomic(built_page.clone(), facts_out, staged, gen, strict_gen, pub_reason)
-                    if (pub_rc != 0) {
-                        var pwhy = "publish-refused"
-                        if (pub_reason.len() > 0) { pwhy = pub_reason.get(0).clone() }
-                        write_diag_facts_if_requested(package.clone(), target.clone(), "stale-gen", diagnostic_name(pub_rc), pwhy.clone(), source_snaps, inst_prov, eff_res, susp_facts)
-                        return "ERROR " + diagnostic_name(pub_rc) + " 0 0..0 verify " + pwhy + "\n"
-                    }
-                }
+                let f_res = handle_checked_facts_stage(hir_mode.clone(), pg, ast, links, src, bases, modules, declarations, uses, mappings, facts, types, foreign_decls, document.clone(), package.clone(), target.clone(), source_snaps, inst_prov, full_span_origins, pre_res_facts, susp_facts, fuel, deadline)
+                if (f_res.len() > 0) { return f_res }
             }
             if (caps_stated()) {
                 var r = 0
@@ -1881,12 +2090,19 @@ fn project(steps int) Str {
     var pre_res_facts = List<Str>.new()
     var susp_facts = List<Str>.new()
     let is_admit_facts = mode == "admit-checked-facts"
-    if (is_admit_facts) { mode = "mir" }
+    let is_checked_meta = mode == "checked-meta"
+    let is_checked_cte_admit = mode == "checked-cte-admit"
+    let is_checked_cte_emit = mode == "checked-cte-emit"
+    if (is_admit_facts || is_checked_meta || is_checked_cte_admit || is_checked_cte_emit) { mode = "mir" }
+    if (is_checked_cte_emit && paged_len(roots) > 0) {
+        return run_checked_cte_emit_project(source_trace, pg, src, ast, bases, roots, names, package.clone(), target.clone(), directory.clone(), mode.clone(), steps, ct_deadline, firsts, nullable, source_snaps, inst_prov, full_span_origins, pre_res_facts, susp_facts)
+    }
     if (facts_active() && paged_len(roots) > 0) {
         snapshot_sources(src, bases, names, source_snaps)
         if (get("AAC1538_CANCEL") == "1") {
             write_diag_facts_if_requested(package.clone(), target.clone(), "cancel", "facts.cancelled", "cancelled-before-check", source_snaps, inst_prov, pre_res_facts, susp_facts)
             if (is_admit_facts) { return run_consumer_admission("") }
+            if (is_checked_cte_admit) { return "HEADER aac.cte-admit/1\nSTATUS REJECT\nREASON cte.cancelled\nDETAIL cancelled-before-check\n" }
             return "ERROR facts.cancelled 0 0..0 verify cancelled\n"
         }
         var susp_links = paged_new()
@@ -1898,30 +2114,14 @@ fn project(steps int) Str {
             var susp_err = List<Str>.new()
             capture_suspension_facts(pg, ast, susp_links, src, bases, susp_facts, susp_st, susp_err, susp_fuel, susp_deadline)
             capture_pre_rewrite_mut_facts(pg, ast, susp_links, src, names, inst_prov)
+            if (is_checked_cte_admit) {
+                capture_cte_pargs_hash(pg, ast, susp_links, src, bases, names, inst_prov)
+            }
         }
     }
     let out = project_run(source_trace, pg, src, ast, bases, roots, names, package.clone(), target.clone(), directory.clone(), mode.clone(), steps, ct_deadline, firsts, nullable, source_snaps, inst_prov, full_span_origins, pre_res_facts, susp_facts)
     if (facts_active() && out.len() >= 6 && out.slice(0, 6).clone() == "ERROR ") {
-        if (is_admit_facts) {
-            if (out.len() >= 15 && out.slice(0, 15).clone() == "ERROR consumer.") {
-                return out
-            }
-            return run_consumer_admission("")
-        }
-        var r_stage = "verify"
-        var r_code = "semantic.error"
-        let first_nl = split(out.clone(), "\n").get(0).clone()
-        let fparts = split(first_nl.clone(), " ")
-        if (fparts.len() >= 2) { r_code = fparts.get(1).clone() }
-        if (fparts.len() >= 5) { r_stage = fparts.get(4).clone() }
-        if (r_code == "resource.semantic") { r_stage = "budget" }
-        if (r_code == "facts.cancelled") { r_stage = "cancel" }
-        if (r_code == "facts.stale-generation") { r_stage = "stale-gen" }
-        if (r_code == "verify.closure-borrow-escape") { r_stage = "suspension" }
-        if (r_code == "verify.mut-conflict" || r_code == "verify.ownership-required") { r_stage = "resource" }
-        if (!(r_code == "resource.semantic" && fparts.len() >= 6 && fparts.get(5).clone() == "budget")) {
-            write_diag_facts_if_requested(package.clone(), target.clone(), r_stage, r_code, first_nl, source_snaps, inst_prov, pre_res_facts, susp_facts)
-        }
+        return handle_project_facts_error(out, is_admit_facts, is_checked_meta, is_checked_cte_admit, pg, ast, src, package.clone(), target.clone(), source_snaps, inst_prov, pre_res_facts, susp_facts)
     }
     return out
 }
@@ -1932,7 +2132,8 @@ fn project_after_resource(source_trace List<Str>, pg List<int>, src List<List<in
     let pre_bases = paged_new()
     let pre_roots = paged_new()
     let no_desugar = get("AAC1047_NO_DESUGAR") == "1"
-    if (paged_len(roots) > 0 && mode == "mir" && !no_desugar && get("AAC1048_INSTANCES").len() == 0) {
+    let is_mir_like = mode == "mir" || mode == "ct-mir"
+    if (paged_len(roots) > 0 && is_mir_like && !no_desugar && get("AAC1048_INSTANCES").len() == 0) {
         let pre = pre_desugar_sources(pg, src, ast, bases, roots, pre_src, pre_ast, pre_bases, pre_roots, steps, firsts, nullable, origins)
         if (pre.len() > 0 && pre != "none") { return pre }
         if (pre.len() == 0) {
@@ -1972,7 +2173,7 @@ fn project_run(source_trace List<Str>, pg List<int>, src List<List<int>>, ast Li
     var origins = paged_new()
     let no_desugar = get("AAC1047_NO_DESUGAR") == "1"
     var resource_checked = false
-    if (paged_len(roots) > 0 && (mode == "mir" || mode == "verify" || mode == "resources") && !no_desugar && get("AAC1048_INSTANCES").len() == 0) {
+    if (paged_len(roots) > 0 && (mode == "mir" || mode == "ct-mir" || mode == "verify" || mode == "resources") && !no_desugar && get("AAC1048_INSTANCES").len() == 0) {
         let has_templates = contains_instance_template(pg, ast)
         // PLAN-1534: verify (check / emit-rust) runs the same template
         // expansion and bound-checking pipeline as mir on supported templates
@@ -1984,7 +2185,7 @@ fn project_run(source_trace List<Str>, pg List<int>, src List<List<int>>, ast Li
         if (mode == "verify" && has_templates && !has_unresolved_verify_pending(pg, ast)) {
             mode = "mir"
         }
-        if (!(mode == "mir" && has_templates)) {
+        if (!((mode == "mir" || mode == "ct-mir") && has_templates)) {
             var r_flags = List<int>.new()
             r_flags.push(0)
             r_flags.push(0)
@@ -2295,7 +2496,8 @@ fn desugar_and_observe(source_trace List<Str>, pg List<int>, src List<List<int>>
 fn project_tail(source_trace List<Str>, pg List<int>, src List<List<int>>, ast List<List<int>>, bases List<List<int>>, roots List<List<int>>, names List<List<int>>, package Str, target Str, directory Str, mode Str, steps int, ct_deadline i64, firsts List<List<int>>, nullable List<List<int>>, round int, origins List<List<int>>, resource_checked bool, source_snaps List<Str>, inst_prov List<Str>, full_span_origins List<List<int>>, pre_res_facts List<Str>, susp_facts List<Str>) Str {
     let instances_on = get("AAC1048_INSTANCES")
     let no_desugar = get("AAC1047_NO_DESUGAR") == "1"
-    if (paged_len(roots) > 0 && (instances_on.len() > 0 || (mode == "mir" && !no_desugar && contains_instance_template(pg, ast)))) {
+    let is_mir_like = mode == "mir" || mode == "ct-mir"
+    if (paged_len(roots) > 0 && (instances_on.len() > 0 || (is_mir_like && !no_desugar && contains_instance_template(pg, ast)))) {
         var new_src = paged_new()
         var new_ast = paged_new()
         var new_bases = paged_new()
@@ -2303,7 +2505,7 @@ fn project_tail(source_trace List<Str>, pg List<int>, src List<List<int>>, ast L
         var next_span_origins = paged_new()
         let expanded = expand_instances(pg, src, ast, bases, roots, names, package.clone(), directory.len() > 0, new_src, new_ast, new_bases, new_roots, steps, firsts, nullable, origins, next_span_origins, round, inst_prov)
         if (expanded == "none") {
-            if (mode == "mir" && instances_on.len() == 0) {
+            if (is_mir_like && instances_on.len() == 0) {
                 return desugar_and_observe(source_trace, pg, src, ast, bases, roots, names, directory.len() > 0, steps, ct_deadline, firsts, nullable, origins, resource_checked, package, target, source_snaps, inst_prov, full_span_origins, pre_res_facts, susp_facts)
             }
             return observe(source_trace, pg, src, ast, bases, roots, names, directory.len() > 0, steps, ct_deadline, firsts, nullable, origins, package, target, source_snaps, inst_prov, full_span_origins, pre_res_facts, susp_facts)
@@ -2315,12 +2517,12 @@ fn project_tail(source_trace List<Str>, pg List<int>, src List<List<int>>, ast L
         // checked-facts correlation retains `next_span_origins` as
         // `full_span_origins` all the way into `observe_bound`.
         var expanded_origins = paged_new()
-        if (mode == "mir" && instances_on.len() == 0 && round < 5 && contains_instance_template(pg, new_ast)) {
+        if (is_mir_like && instances_on.len() == 0 && round < 5 && contains_instance_template(pg, new_ast)) {
             var next_full_origins = paged_new()
             copy_paged_rows(next_full_origins, next_span_origins)
             return project_tail(source_trace, pg, new_src, new_ast, new_bases, new_roots, names, package.clone(), target.clone(), directory.clone(), mode.clone(), steps, ct_deadline, firsts, nullable, round + 1, next_span_origins, false, source_snaps, inst_prov, next_full_origins, pre_res_facts, susp_facts)
         }
-        if (mode == "mir" && instances_on.len() == 0 && caps_stated() && cap_granted("ac.source.cte.scalar/v1") && contains_hash_expr(pg, new_ast)) {
+        if (is_mir_like && instances_on.len() == 0 && caps_stated() && cap_granted("ac.source.cte.scalar/v1") && contains_hash_expr(pg, new_ast)) {
             var ct2_src = paged_new()
             var ct2_ast = paged_new()
             var ct2_bases = paged_new()
@@ -2331,12 +2533,12 @@ fn project_tail(source_trace List<Str>, pg List<int>, src List<List<int>>, ast L
                 return desugar_and_observe(source_trace, pg, ct2_src, ct2_ast, ct2_bases, ct2_roots, names, directory.len() > 0, steps, ct_deadline, firsts, nullable, expanded_origins, false, package, target, source_snaps, inst_prov, next_span_origins, pre_res_facts, susp_facts)
             }
         }
-        if (mode == "mir" && instances_on.len() == 0) {
+        if (is_mir_like && instances_on.len() == 0) {
             return desugar_and_observe(source_trace, pg, new_src, new_ast, new_bases, new_roots, names, directory.len() > 0, steps, ct_deadline, firsts, nullable, expanded_origins, false, package, target, source_snaps, inst_prov, next_span_origins, pre_res_facts, susp_facts)
         }
         return observe(source_trace, pg, new_src, new_ast, new_bases, new_roots, names, directory.len() > 0, steps, ct_deadline, firsts, nullable, expanded_origins, package, target, source_snaps, inst_prov, next_span_origins, pre_res_facts, susp_facts)
     }
-    if (paged_len(roots) > 0 && mode == "mir" && !no_desugar && instances_on.len() == 0) {
+    if (paged_len(roots) > 0 && is_mir_like && !no_desugar && instances_on.len() == 0) {
         return desugar_and_observe(source_trace, pg, src, ast, bases, roots, names, directory.len() > 0, steps, ct_deadline, firsts, nullable, origins, resource_checked, package, target, source_snaps, inst_prov, full_span_origins, pre_res_facts, susp_facts)
     }
     return observe(source_trace, pg, src, ast, bases, roots, names, directory.len() > 0, steps, ct_deadline, firsts, nullable, origins, package, target, source_snaps, inst_prov, full_span_origins, pre_res_facts, susp_facts)

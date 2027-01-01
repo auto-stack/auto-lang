@@ -248,3 +248,46 @@ pub fn frontend_query_codes() Str {
     cs.push(frontend_reuse_decision(1, 1, 1, 1, 1, 1))
     return hex_bytes(cs)
 }
+
+/// PLAN-1539: position-independent signature key for one checked generic
+/// instance. Binds package, module, resolved decl, ordered type substitution,
+/// canonical signature hash, visibility, and generated-frontend identity.
+/// Never includes callsite span, body hash, or execution permit; any empty
+/// required axis fails closed to "".
+pub fn instance_sig_key(pkg Str, mod_name Str, decl_name Str, subst Str, canonical_sig Str, visibility Str, frontend Str) Str {
+    if (pkg == "" || mod_name == "" || decl_name == "" || subst == "" || canonical_sig == "" || visibility == "" || frontend == "") { return "" }
+    let owner = axis2("ac1539/inst-owner/v1", axis2("ac1539/pkg-mod/v1", pkg, mod_name), axis2("ac1539/decl-subst/v1", decl_name, subst))
+    let sig = axis2("ac1539/inst-sig/v1", axis2("ac1539/sig-vis/v1", canonical_sig, visibility), frontend)
+    return axis2("ac1539/sig-key/v1", owner, sig)
+}
+
+/// PLAN-1539: position-independent value key for one checked CTE instance
+/// evaluation. Binds signature key, body hash, transitive positive/negative
+/// closure deps, typed argument construction hash, target, expected result
+/// type, frontend identity, and executor identity. Never includes callsite
+/// span or execution permit; any empty required axis fails closed to "".
+pub fn instance_value_key(sig_key Str, body_hash Str, dep_hash Str, args_hash Str, target Str, expected_ty Str, frontend Str, executor_id Str) Str {
+    if (sig_key == "" || body_hash == "" || dep_hash == "" || args_hash == "" || target == "" || expected_ty == "" || frontend == "" || executor_id == "") { return "" }
+    let body_dep = axis2("ac1539/body-dep/v1", body_hash, dep_hash)
+    let args_tgt = axis2("ac1539/args-tgt/v1", args_hash, axis2("ac1539/tgt-ty/v1", target, expected_ty))
+    let exec_fe = axis2("ac1539/exec-fe/v1", frontend, executor_id)
+    return axis2("ac1539/val-key/v1", axis2("ac1539/sig-body/v1", sig_key, body_dep), axis2("ac1539/args-exec/v1", args_tgt, exec_fe))
+}
+
+/// PLAN-1539: checked instance reuse decision separating signature reuse from
+/// value reuse and gating warm hits on current-source rebinding and live host
+/// execution authority (never cached):
+///   0 value-reuse (warm hit; exec_delta == 0)
+///   1 sig-reuse-recompute-value (signature unchanged; body/args/deps changed)
+///   2 full-recompute (signature or negative dep changed)
+///   3 rejected-unbound (site/visibility/target/expected_ty mismatch)
+///   4 rejected-permit (missing/revoked/wrong-gen/exhausted permit)
+///   5 rejected-cancelled
+pub fn instance_reuse_decision(sig_same int, val_same int, deps_same int, neg_same int, site_rebound int, target_same int, ty_same int, permit_ok int, cancelled int) int {
+    if (cancelled != 0) { return 5 }
+    if (site_rebound == 0 || target_same == 0 || ty_same == 0) { return 3 }
+    if (permit_ok == 0) { return 4 }
+    if (sig_same == 0 || neg_same == 0) { return 2 }
+    if (val_same == 0 || deps_same == 0) { return 1 }
+    return 0
+}

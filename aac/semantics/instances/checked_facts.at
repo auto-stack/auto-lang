@@ -1782,7 +1782,13 @@ pub fn admit_checked_facts_page(page_text Str, live_page_text Str, expected_min_
     let tail = page_text.slice(dig_pos + 13, page_text.len()).clone()
     var stated_digest = tail.clone()
     let nl = str_index_of(stated_digest.clone(), "\n")
-    if (nl >= 0) { stated_digest = stated_digest.slice(0, nl).clone() }
+    if (nl >= 0) {
+        if (nl + 1 < tail.len()) {
+            out_reason.push("consumer.trailing-bytes")
+            return facts_consumer_rejected()
+        }
+        stated_digest = stated_digest.slice(0, nl).clone()
+    }
     if (stated_digest != blake3_hex(payload.clone())) {
         out_reason.push("consumer.digest-mismatch")
         return facts_consumer_rejected()

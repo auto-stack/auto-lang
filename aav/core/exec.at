@@ -1201,6 +1201,7 @@ pub fn exec_core_with_state(
     var timer_ip = -1
     var clock_ms = 0i64
     var deadline = 0i64
+    var ext_calls = 0
     let trace = ct_mode == 2
     let max_frames = 1024
     var frames = List<int>.new()
@@ -1951,12 +1952,14 @@ pub fn exec_core_with_state(
         run_out.push(trapped)
         run_out.push(steps)
         run_out.push(heap_live(h_stats))
+        run_out.push(ext_calls)
         return ""
     }
     run_out.push(0)
     run_out.push(0)
     run_out.push(steps)
     run_out.push(heap_live(h_stats))
+    run_out.push(ext_calls)
     return ret_str
 }
 
@@ -2013,6 +2016,7 @@ pub fn exec_module_mode(
     run_out.push(inner_out.get(1))
     run_out.push(inner_out.get(2))
     run_out.push(heap_live(h_stats))
+    run_out.push(inner_out.get(4))
     return ret
 }
 

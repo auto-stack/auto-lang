@@ -312,3 +312,61 @@ pub fn frontend_store_codes() Str {
     cs.push(publish_guarded_code(1, 1, 1, 0, 0, 0))
     return hex_bytes(cs)
 }
+
+/// PLAN-1539: domain-separated checksum over a persisted CTE value cache
+/// entry (signature key, value key, result tag/value, target, executor, and
+/// frontend). Execution permits NEVER enter the persisted record or checksum.
+pub fn cte_entry_checksum(sig_key Str, val_key Str, result_tag Str, result_val Str, target Str, executor_id Str, frontend Str) Str {
+    if (sig_key == "" || val_key == "" || result_tag == "" || result_val == "" || target == "" || executor_id == "" || frontend == "") { return "" }
+    let keys = axis2("ac1539/cte-keys/v1", sig_key, val_key)
+    let res = axis2("ac1539/cte-res/v1", result_tag, result_val)
+    let env = axis2("ac1539/cte-env/v1", target, axis2("ac1539/cte-exec/v1", executor_id, frontend))
+    return axis2("ac1539/cte-entry/v1", axis2("ac1539/cte-kr/v1", keys, res), env)
+}
+
+/// PLAN-1539: warm/reopen CTE cache admission guard. Never trusts a cached
+/// "ok" flag and never bypasses live permit verification on cache hit:
+///   0 admit-hit
+///   1 bad-envelope
+///   2 corrupt-checksum
+///   3 stale-value-key
+///   4 dep-mismatch
+///   5 site-or-visibility-unbound
+///   6 target-mismatch
+///   7 expected-type-mismatch
+///   8 permit-denied
+///   9 cancelled
+pub fn cte_store_admit(envelope_ok int, checksum_ok int, val_key_same int, deps_ok int, site_ok int, target_ok int, ty_ok int, permit_ok int, cancelled int) int {
+    if (cancelled != 0) { return 9 }
+    if (envelope_ok == 0) { return 1 }
+    if (checksum_ok == 0) { return 2 }
+    if (target_ok == 0) { return 6 }
+    if (ty_ok == 0) { return 7 }
+    if (site_ok == 0) { return 5 }
+    if (deps_ok == 0) { return 4 }
+    if (val_key_same == 0) { return 3 }
+    if (permit_ok == 0) { return 8 }
+    return 0
+}
+
+/// PLAN-1539: fail-closed CTE publication guard. Any refusal, cancellation,
+/// stale generation, revocation after execution, or failed atomic replace
+/// MUST preserve the previously committed valid page verbatim:
+///   0 commit-ok
+///   1 admit-refused-keep-old
+///   2 exec-failed-keep-old
+///   3 permit-revoked-keep-old
+///   4 stage-failed-keep-old
+///   5 commit-failed-keep-old
+///   6 cancelled-keep-old
+///   7 stale-gen-keep-old
+pub fn cte_publish_guard(admit_ok int, exec_ok int, permit_ok int, stage_ok int, commit_ok int, cancelled int, stale_gen int) int {
+    if (cancelled != 0) { return 6 }
+    if (stale_gen != 0) { return 7 }
+    if (admit_ok == 0) { return 1 }
+    if (exec_ok == 0) { return 2 }
+    if (permit_ok == 0) { return 3 }
+    if (stage_ok == 0) { return 4 }
+    if (commit_ok == 0) { return 5 }
+    return 0
+}

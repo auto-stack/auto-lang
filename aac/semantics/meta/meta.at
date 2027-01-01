@@ -14,6 +14,8 @@ use app.paged.paged_len
 use app.paged.paged_push
 use app.paged.paged_set
 use app.binding.take_step
+use app.digest.blake3_hex
+use app.query.instance_sig_key
 use app.semantic_tree.child_with_kind
 use app.semantic_tree.child_with_role
 use app.semantic_tree.end_of
@@ -26,6 +28,9 @@ use app.semantic_tree.source_id
 use app.semantic_tree.spelling
 use app.semantic_tree.start_of
 use app.semantic_tree.span_text
+use std.conv.from_int
+use std.conv.to_int
+use std.text.split
 
 pub fn meta_unsupported() int { return -74 }
 
@@ -238,4 +243,322 @@ pub fn required_line(pg List<int>, ast List<List<int>>, links List<List<int>>, s
         }
     }
     return line
+}
+
+// ---------------------------------------------------------------------------
+// PLAN-1539: Read-only checked instance signature query (consumes 1538 facts).
+// NEVER requests an execution permit, NEVER executes CT (`ct_executed=false`).
+// ---------------------------------------------------------------------------
+
+fn meta_starts_with(hay Str, prefix Str) bool {
+    if (hay.len() < prefix.len()) { return false }
+    return hay.slice(0, prefix.len()).clone() == prefix
+}
+
+fn meta_index_of(hay Str, needle Str) int {
+    let hlen = hay.len()
+    let nlen = needle.len()
+    if (nlen == 0) { return 0 }
+    if (hlen < nlen) { return -1 }
+    let first_cp = needle.char_at(0).to_codepoint()
+    var i = 0
+    for (i + nlen <= hlen) {
+        if (hay.char_at(i).to_codepoint() == first_cp) {
+            if (hay.slice(i, i + nlen).clone() == needle) { return i }
+        }
+        i = i + 1
+    }
+    return -1
+}
+
+fn meta_parse_strict_uint(text Str) int {
+    if (text.len() == 0) { return -1 }
+    var i = 0
+    for (i < text.len()) {
+        let cp = text.char_at(i).to_codepoint()
+        if (cp < 48 || cp > 57) { return -1 }
+        i = i + 1
+    }
+    let parsed = to_int(text)
+    is parsed {
+        Some(v) -> { return v }
+        None -> { return -1 }
+    }
+    return -1
+}
+
+fn meta_valid_span(span_str Str) bool {
+    let sep = meta_index_of(span_str.clone(), "..")
+    if (sep <= 0 || sep + 2 >= span_str.len()) { return false }
+    let lo = meta_parse_strict_uint(span_str.slice(0, sep).clone())
+    let hi = meta_parse_strict_uint(span_str.slice(sep + 2, span_str.len()).clone())
+    return lo >= 0 && hi > lo
+}
+
+fn meta_verify_page(page_text Str, out_payload List<Str>, out_digest List<Str>, out_err List<Str>) bool {
+    if (!meta_starts_with(page_text.clone(), "HEADER aac.checked-instance-facts/1\n")) {
+        out_err.push("meta.bad-facts-header")
+        return false
+    }
+    let dig_pos = meta_index_of(page_text.clone(), "\nPAGE-DIGEST ")
+    if (dig_pos < 0) {
+        out_err.push("meta.missing-facts-digest")
+        return false
+    }
+    let payload = page_text.slice(0, dig_pos + 1).clone()
+    let tail = page_text.slice(dig_pos + 13, page_text.len()).clone()
+    var stated = tail.clone()
+    let nl = meta_index_of(stated.clone(), "\n")
+    if (nl >= 0) {
+        if (nl + 1 < tail.len()) {
+            out_err.push("meta.trailing-bytes")
+            return false
+        }
+        stated = stated.slice(0, nl).clone()
+    }
+    if (stated != blake3_hex(payload.clone())) {
+        out_err.push("meta.facts-digest-mismatch")
+        return false
+    }
+    out_payload.push(payload.move)
+    out_digest.push(stated.move)
+    return true
+}
+
+pub fn find_fn_return_type_by_name(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, mod_id int, fn_name Str) Str {
+    var row = 0
+    for (row < row_count(ast)) {
+        if (kind(pg, ast, row) == "fn-item" && source_id(ast, row) == mod_id) {
+            var sig = row
+            let tail = child_with_kind(pg, ast, links, row, "fn-tail")
+            if (tail >= 0) { sig = tail }
+            var name = child_with_role(pg, ast, links, sig, "name")
+            if (name < 0) { name = child_with_role(pg, ast, links, row, "name") }
+            if (name >= 0 && spelling(src, ast, name) == fn_name) {
+                var ret = child_with_role(pg, ast, links, sig, "ty")
+                if (ret < 0) { ret = child_with_role(pg, ast, links, row, "ty") }
+                if (ret >= 0) {
+                    let word = child_with_role(pg, ast, links, ret, "word")
+                    if (word >= 0) { return spelling(src, ast, word) }
+                    return spelling(src, ast, ret)
+                }
+                return "void"
+            }
+        }
+        row = row + 1
+    }
+    return ""
+}
+
+fn meta_reject(code Str, detail Str) Str {
+    return "HEADER aac.meta-signature/1\nSTATUS REJECT\nGRANTS_EXECUTION_PERMIT false\nCT_EXECUTED false\nREASON " + code + "\nDETAIL " + detail + "\n"
+}
+
+fn meta_find_source_mod(lines List<Str>, query_mod Str, out_info List<Str>) bool {
+    var i = 0
+    for (i < lines.len()) {
+        let ln = lines.get(i).clone()
+        if (meta_starts_with(ln.clone(), "SOURCE ")) {
+            let f = split(ln.clone(), " ")
+            if (f.len() >= 6 && f.get(2).clone() == query_mod) {
+                out_info.push(f.get(1).clone())
+                out_info.push(f.get(4).clone())
+                return true
+            }
+        }
+        i = i + 1
+    }
+    return false
+}
+
+fn meta_find_callsite(lines List<Str>, mod_id_s Str, query_span Str, out_site List<Str>, out_err List<Str>) bool {
+    var matches = 0
+    var i = 0
+    for (i < lines.len()) {
+        let ln = lines.get(i).clone()
+        if (meta_starts_with(ln.clone(), "CALLSITE ")) {
+            let f = split(ln.clone(), " ")
+            if (f.len() >= 13 && f.get(3).clone() == mod_id_s && f.get(4).clone() == query_span) {
+                matches = matches + 1
+                if (matches == 1) {
+                    out_site.push(f.get(1).clone())
+                    out_site.push(f.get(6).clone())
+                    out_site.push(f.get(8).clone())
+                    out_site.push(f.get(9).clone())
+                    out_site.push(f.get(12).clone())
+                }
+            }
+        }
+        i = i + 1
+    }
+    if (matches == 0) {
+        out_err.push("meta.callsite-not-found")
+        return false
+    }
+    if (matches > 1) {
+        out_err.push("meta.duplicate-callsite")
+        return false
+    }
+    return true
+}
+
+fn meta_check_slots_resolved(lines List<Str>, sid Str) bool {
+    var i = 0
+    for (i < lines.len()) {
+        let ln = lines.get(i).clone()
+        if (meta_starts_with(ln.clone(), "SLOT " + sid + " ")) {
+            let f = split(ln.clone(), " ")
+            if (f.len() < 13 || f.get(9).clone() != "resolved") { return false }
+        }
+        i = i + 1
+    }
+    return true
+}
+
+fn meta_find_instance_and_tpl(lines List<Str>, iid Str, out_inst List<Str>, out_err List<Str>) bool {
+    var matches = 0
+    var tpl_mod = ""
+    var tpl_name = ""
+    var i = 0
+    for (i < lines.len()) {
+        let ln = lines.get(i).clone()
+        if (meta_starts_with(ln.clone(), "INSTANCE " + iid + " ")) {
+            let f = split(ln.clone(), " ")
+            if (f.len() >= 14) {
+                matches = matches + 1
+                if (matches == 1) {
+                    tpl_mod = f.get(3).clone()
+                    tpl_name = f.get(4).clone()
+                    out_inst.push(f.get(2).clone())
+                    out_inst.push(tpl_mod.clone())
+                    out_inst.push(tpl_name.clone())
+                    out_inst.push(f.get(5).clone())
+                    out_inst.push(f.get(6).clone())
+                    out_inst.push(f.get(8).clone())
+                    out_inst.push(f.get(11).clone())
+                }
+            }
+        }
+        i = i + 1
+    }
+    if (matches == 0) {
+        out_err.push("meta.missing-instance")
+        return false
+    }
+    if (matches > 1) {
+        out_err.push("meta.duplicate-owner")
+        return false
+    }
+    let sig_hex = out_inst.get(5).clone()
+    if (sig_hex.len() == 0 || sig_hex == "0") {
+        out_err.push("meta.missing-signature")
+        return false
+    }
+    var has_tpl = false
+    i = 0
+    for (i < lines.len()) {
+        let ln = lines.get(i).clone()
+        if (meta_starts_with(ln.clone(), "TEMPLATE ")) {
+            let f = split(ln.clone(), " ")
+            if (f.len() >= 10 && f.get(3).clone() == tpl_mod && f.get(4).clone() == tpl_name) {
+                has_tpl = true
+                break
+            }
+        }
+        i = i + 1
+    }
+    if (!has_tpl) {
+        out_err.push("meta.missing-signature")
+        return false
+    }
+    return true
+}
+
+// Read-only checked signature query consuming 1538 checked facts.
+// Does NOT require evaluable body or pure effects, so deleted/broken bodies
+// or impure callees still answer the resolved signature while refusing
+// missing signatures, hidden/forged callsites, wrong modules, or conflicts.
+pub fn query_checked_signature(page_text Str, pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, query_mod Str, query_span Str) Str {
+    if (query_mod.len() == 0) { return meta_reject("meta.wrong-module", "empty-module") }
+    if (!meta_valid_span(query_span.clone())) { return meta_reject("meta.invalid-site", query_span) }
+    var payload_out = List<Str>.new()
+    var digest_out = List<Str>.new()
+    var err_out = List<Str>.new()
+    if (!meta_verify_page(page_text, payload_out, digest_out, err_out)) {
+        return meta_reject(err_out.get(0).clone(), "facts-envelope")
+    }
+    let lines = split(payload_out.get(0).clone(), "\n")
+    var pkg = ""
+    var frontend = ""
+    var i = 0
+    for (i < lines.len()) {
+        let ln = lines.get(i).clone()
+        if (meta_starts_with(ln.clone(), "PACKAGE ")) { pkg = ln.slice(8, ln.len()).clone() }
+        if (meta_starts_with(ln.clone(), "FRONTEND ")) { frontend = ln.slice(9, ln.len()).clone() }
+        i = i + 1
+    }
+    var src_info = List<Str>.new()
+    if (!meta_find_source_mod(lines, query_mod.clone(), src_info)) {
+        return meta_reject("meta.wrong-module", query_mod)
+    }
+    let mod_id_s = src_info.get(0).clone()
+    let mod_sha = src_info.get(1).clone()
+    var site_info = List<Str>.new()
+    var site_err = List<Str>.new()
+    if (!meta_find_callsite(lines, mod_id_s, query_span.clone(), site_info, site_err)) {
+        return meta_reject(site_err.get(0).clone(), query_mod + ":" + query_span)
+    }
+    let sid = site_info.get(0).clone()
+    let iid = site_info.get(1).clone()
+    let cstatus = site_info.get(4).clone()
+    if (cstatus != "resolved") {
+        return meta_reject("meta.callsite-unresolved", sid)
+    }
+    if (!meta_check_slots_resolved(lines, sid.clone())) {
+        return meta_reject("meta.constraint-unsatisfied", sid)
+    }
+    var inst_info = List<Str>.new()
+    var inst_err = List<Str>.new()
+    if (!meta_find_instance_and_tpl(lines, iid.clone(), inst_info, inst_err)) {
+        return meta_reject(inst_err.get(0).clone(), iid)
+    }
+    let ipkg = inst_info.get(0).clone()
+    let tpl_mod = inst_info.get(1).clone()
+    let tpl_name = inst_info.get(2).clone()
+    let ordered_args = inst_info.get(3).clone()
+    let concrete = inst_info.get(4).clone()
+    let sig_hex = inst_info.get(5).clone()
+    let decl_mod = meta_parse_strict_uint(inst_info.get(6).clone())
+    if (pkg.len() == 0) { pkg = ipkg }
+    let sig_key = instance_sig_key(pkg.clone(), tpl_mod.clone(), tpl_name.clone(), ordered_args.clone(), sig_hex.clone(), "visible", frontend.clone())
+    if (sig_key.len() == 0) { return meta_reject("meta.missing-signature", "empty-sig-key") }
+    var ret_ty = ""
+    if (decl_mod >= 0) {
+        ret_ty = find_fn_return_type_by_name(pg, ast, links, src, decl_mod, concrete.clone())
+        if (ret_ty.len() == 0) {
+            ret_ty = find_fn_return_type_by_name(pg, ast, links, src, decl_mod, tpl_name.clone())
+        }
+    }
+    if (ret_ty.len() == 0) { ret_ty = "unknown" }
+    var rep = "HEADER aac.meta-signature/1\n"
+    rep = rep + "STATUS ANSWERED\n"
+    rep = rep + "GRANTS_EXECUTION_PERMIT false\n"
+    rep = rep + "CT_EXECUTED false\n"
+    rep = rep + "READS site,visibility,signature\n"
+    rep = rep + "PACKAGE " + pkg + "\n"
+    rep = rep + "MODULE " + query_mod + "\n"
+    rep = rep + "SITE " + query_span + "\n"
+    rep = rep + "CALLSITE " + sid + "\n"
+    rep = rep + "DECL " + tpl_name + "\n"
+    rep = rep + "INSTANCE " + iid + "\n"
+    rep = rep + "CONCRETE " + concrete + "\n"
+    rep = rep + "SUBST " + ordered_args + "\n"
+    rep = rep + "VISIBILITY visible\n"
+    rep = rep + "RETURN_TYPE " + ret_ty + "\n"
+    rep = rep + "SIGNATURE " + sig_hex + "\n"
+    rep = rep + "SIG_KEY " + sig_key + "\n"
+    rep = rep + "FRONTEND " + frontend + "\n"
+    rep = rep + "SOURCE_SHA256 " + mod_sha + "\n"
+    rep = rep + "FACTS_DIGEST " + digest_out.get(0).clone() + "\n"
+    return rep
 }
