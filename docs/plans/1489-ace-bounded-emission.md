@@ -1,10 +1,10 @@
 ---
 plan_id: PLAN-1489
-status: drafting
+status: executing
 feature_name: ace-bounded-emission
 author: [Codex]
 created_at: 2026-12-26
-updated_at: 2026-12-28
+updated_at: 2027-01-02
 plan_revision: 2
 priority: P2
 depends_on: [PLAN-1488]
@@ -12,7 +12,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-ac/aac-service-boundary]
-current_step: 0
+current_step: 1
 total_steps: 6
 ---
 
@@ -101,6 +101,8 @@ r2 获确认并接 1488 结论后，从最新已验 master 建 `~/autostack/.wt/
 `stage: new` · `PLAN-1489 r1` · `outcome: pass`（草案编制） · `next: work`（用户确认及前置满足后）。未执行、未复审，无性能结论。work 在 §7 追加命令、样本、首败、重试与排除，独立复审在此绑定提交、反例与处置。
 
 `00e2119348` 为已确认的 r1 基线，直接 AC 方案由本版取代。`stage: new` · `PLAN-1489 r2` · `outcome: pass`（仅编制） · `next: 用户确认 r2 并接 1488 结论`。用户已限定后续只优化 AACE。本版未执行、未复审。
+
+- 2027-01-02 · `stage: work` · `PLAN-1489 r2` · `executing` · T-01。承接 PLAN-1488 归档结论（`master@9d7e84c3d4`，单线程峰值 `94.08 MiB`，`K=16, W=16 MiB, N=2/4` 余量 `359.92 MiB`，`approved_for_parallel = true`）；从 `master` 建立专树 `/home/zpm/autostack/.wt/lang-1489/auto-lang`（分支 `plan-1489-dev`）与唯一材料根 `P=/home/zpm/autostack/plan-artifacts/plan-1489`。
 
 ## 10. 待澄清事项
 
