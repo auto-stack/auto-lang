@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1489
-status: execution_done
+status: done
 feature_name: ace-bounded-emission
 author: [Codex]
 created_at: 2026-12-26
@@ -12,7 +12,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-ac/aac-service-boundary]
-current_step: 4
+current_step: 6
 total_steps: 6
 ---
 
@@ -93,8 +93,8 @@ r2 获确认并接 1488 结论后，从最新已验 master 建 `~/autostack/.wt/
 - [x] T-02 · work · 接 T-01，仅对通过档在 §5 入口实现有界派发与按序提交，或复核串行否决（V-01/02，AC-01/02）。
 - [x] T-03 · work · 接 T-02，在调度模块与 conformance 核双错、限额、取消和回收，未实施时复核原路（V-02/03，AC-02）。
 - [x] T-04 · work · 接 T-03，跑 §6 适用并集和 V-04，复验保留或撤回，交 1492（AC-01～03）。
-- [ ] T-05 · review · T-04 后同树独立复核冻结提交与 AC-01～03，退修回原树（AC-04）。
-- [ ] T-06 · merge · T-05 通过后核冻结并集和批量到期，合回 master，更新路线与报告、归档，按守卫清理专树、分支和材料并对账（AC-05）。
+- [x] T-05 · review · T-04 后同树独立复核冻结提交与 AC-01～03，退修回原树（AC-04）。
+- [x] T-06 · merge · T-05 通过后核冻结并集和批量到期，合回 master，更新路线与报告、归档，按守卫清理专树、分支和材料并对账（AC-05）。
 
 ## 9. 复审记录
 
@@ -110,6 +110,8 @@ r2 获确认并接 1488 结论后，从最新已验 master 建 `~/autostack/.wt/
     - 4,137 单元 `compiler-1` 真实 Bridge 线帧交错对比（A/A 墙钟噪声 `0.198%`）：直接串行 `66,745.56 ms`（`133.25 MiB`）→ 同调度 `N=1` `66,610.13 ms`（`-0.20%`，零调度开销）→ `N=2` **`36,530.07 ms`（-45.27% / 1.83×，`136.40 MiB` +2.37%，`observed_max_concurrency=2`）** → `N=4` **`24,536.11 ms`（-63.24% / 2.72×，319× A/A 噪声，省 42.21 s，`observed_max_concurrency=4`，`peak_in_flight_units=16`，`peak_in_flight_bytes=424,752 B`）**；`N=4` 并行增量 `+38.84 MiB`（`172.09 - 133.25 MiB`，低于 PLAN-1488 预留 `+58 MiB`，距 512 MiB 上限余量 `339.91 MiB`）；`N=4 + fn_cache` 冷填 `26.61 s`（2.5× 加速）、热命中 `7.41 s`（`0` 派发、`4,137` 跳过）；全部 9 轮 AR01 线帧 100% 逐字节一致。
     - 端到端 `gen-next --no-cache`：`compiler-1` `381.51 s → 346.71 s`（`-9.12%`，`bridge_ms 66,382 → 30,907 ms`，进程树峰值 `278.34 → 278.36 MiB` `+0.007%`，`compiler.elf` 与 `compiler-smoke` 100% 一致；与纯线帧 `24.54 s` 的 `~6.4 s` 差额源自 `--worker-experiment` 两次 125 MiB 二进制自哈希与 4,137 单元 JSON 见证）；`boot-1` `boot.elf` 逐字节一致（`boot-exit=1128033384`，小闭包不建议开实验并行）；V-04 2 模块标量与宿主集合 CLI 全通（零 RACE/project.rs 调用）。
     - 验证并集全绿：`rustfmt --check`、`cargo test -p ace-native --lib gen1_codegen`、`cargo test -p ace-aac-bridge --lib`、`cargo test -p ace-aac-bridge --test conformance`、`cargo test -p ace-aac-gen1-conformance --lib`（48 passed）、`test_aace_parallel_measure.py`、`aace-module-dependencies.py --check --check-m8-isolation`（violations=0）。转独立终审 T-05。
+- 2027-01-02 · `stage: review` · `PLAN-1489 r2` · Round 1 `needs_fix`（发现 F-01 超窗单元死锁与 F-02 缺并行程取消/超时覆盖）→ 同树修复提交 `351c09fe9b`（20× V-02 压测全通 + `Client::run_experiment_cancellable` 实测）→ Round 2 `verdict: pass`（[`docs/reviews/plan-1489.md`](../reviews/plan-1489.md)，评审提交 `7c27057112`，独立重放 `N=4` `24.53 s` `-63.17%` / `2.72×`，AR01 逐字节一致）。
+- 2027-01-02 · `stage: merge` · `PLAN-1489 r2` · `done` · 已变基快进合入 `master`（实现 `49b0547972` + `2abec47507`，复审 `e7c7c0af09`），发布报告 [`docs/reports/plan-1489.md`](../reports/plan-1489.md)，更新专项路线，归档至 `docs/plans/archive/1489-ace-bounded-emission.md`，并按守卫清理 `.wt/lang-1489`、`plan-1489-dev` 与 `plan-artifacts/plan-1489`。
 
 ## 10. 待澄清事项
 
