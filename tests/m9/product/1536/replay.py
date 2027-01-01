@@ -669,6 +669,22 @@ def round1_regression_specs():
         ("r3-f08-b7-1363-generic",
          b'fn id<T>(x T) T { return x }\nfn apply(f fn()int) int { return f() }\nfn main() int {\n    let s Str = "abcdef"\n    let size = () => { return s.len() }\n    return apply(size)\n}\n',
          "reject-1363", b"size"),
+        # Round-4 review regressions (F-09 ~T / #[async] body closure deferral with templates):
+        ("r4-f09-b17-tilde-tpl",
+         b'fn id<T>(x T) T { return x }\nfn work() ~int {\n    let s Str = "abcdef"\n    let size = () => { return s.len() }\n    sleep(25)\n    return size()\n}\nfn main() int { return work().wait }\n',
+         "reject-generic", b"size()"),
+        ("r4-f09-b18-attr-async-tpl",
+         b'fn id<T>(x T) T { return x }\n#[async]\nfn work() int {\n    let s Str = "abcdef"\n    let size = () => { return s.len() }\n    sleep(25)\n    return size()\n}\nfn main() int { return work().wait }\n',
+         "reject-generic", b"size()"),
+        ("r4-f09-c3-sync-then-sleep-tpl",
+         b'fn id<T>(x T) T { return x }\nfn work() ~int {\n    let s Str = "abcdef"\n    let size = () => { return s.len() }\n    let a = size()\n    sleep(25)\n    return a + size()\n}\nfn main() int { return work().wait }\n',
+         "reject-generic", b"size()"),
+        ("r4-f09-c13-tilde-1534-spec",
+         b'spec Meter {\n    fn measure() int\n}\ntype Box as Meter {\n    x int\n    fn measure() int { return .x }\n}\nfn get_m<T has Meter>(v T) int { return v.measure() }\nfn work() ~int {\n    let b = Box { x: 1 }\n    let m = get_m(b)\n    let s Str = "abcdef"\n    let size = () => { return s.len() }\n    sleep(25)\n    return size() + m\n}\nfn main() int { return work().wait }\n',
+         "reject-generic", b"size()"),
+        ("r4-f09-b16-tilde-sync-ctrl",
+         b'fn id<T>(x T) T { return x }\nfn work() ~int {\n    let s Str = "abcdef"\n    let size = () => { return s.len() }\n    let n = size()\n    sleep(25)\n    return n + 36\n}\nfn main() int { return work().wait }\n',
+         "check", ("SYNC-CALL", "BORROW-END")),
     ]
 
 

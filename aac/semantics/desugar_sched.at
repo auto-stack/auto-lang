@@ -1351,7 +1351,7 @@ pub fn ds_closure_direct_sync_only(pg List<int>, ast List<List<int>>, links List
     var in_async_block = false
     var p_decl = parent(ast, decl_row)
     for (p_decl >= 0 && p_decl != fn_row) {
-        if (kind_is(pg, ast, p_decl, "async-block")) {
+        if (kind_is(pg, ast, p_decl, "async-block") || (kind_is(pg, ast, p_decl, "block") && ds_async_body(pg, ast, links, src, p_decl))) {
             in_async_block = true
             break
         }
