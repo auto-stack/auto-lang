@@ -50,8 +50,11 @@ fn main() {
     let parent = out.parent().unwrap().canonicalize().unwrap();
     let base_name = base.file_name().and_then(|s| s.to_str());
     assert!(
-        matches!(base_name, Some("plan-1520" | "plan-1521")) && parent.starts_with(&base),
-        "AUTO_PLAN_ARTIFACTS must be plan-1520 or plan-1521"
+        matches!(
+            base_name,
+            Some("plan-1520" | "plan-1521" | "plan-1561" | "plan-1562")
+        ) && parent.starts_with(&base),
+        "AUTO_PLAN_ARTIFACTS must be plan-1520, plan-1521, plan-1561, or plan-1562"
     );
     assert_eq!(parent.join("aa2r"), out);
     let lib = PathBuf::from(env::var_os("ACE_AAC_COLLECTIONS_LIB").unwrap());

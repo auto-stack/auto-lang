@@ -2855,10 +2855,28 @@ fn encode_static_obj_key(pg List<int>, ast List<List<int>>, links List<List<int>
     return ""
 }
 
-fn module_has_dynamic_map_key(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, sid int) bool {
-    var known_keys = "|"
+fn collect_module_row_bounds(ast List<List<int>>, mod_start List<int>, mod_end List<int>) int {
+    let n = row_count(ast)
     var r = 0
-    for (r < row_count(ast)) {
+    for (r < n) {
+        let s = source_id(ast, r)
+        if (s >= 0) {
+            for (mod_start.len() <= s) {
+                mod_start.push(-1)
+                mod_end.push(0)
+            }
+            if (mod_start.get(s) < 0) { mod_start.set(s, r) }
+            mod_end.set(s, r + 1)
+        }
+        r = r + 1
+    }
+    return mod_start.len() - 1
+}
+
+fn module_has_dynamic_map_key(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, sid int, row_lo int, row_hi int) bool {
+    var known_keys = "|"
+    var r = row_lo
+    for (r < row_hi) {
         if (source_id(ast, r) == sid && kind_is(pg, ast, r, "object-field")) {
             let kn = child_with_role(pg, ast, links, r, "key")
             if (kn >= 0) {
@@ -2868,8 +2886,8 @@ fn module_has_dynamic_map_key(pg List<int>, ast List<List<int>>, links List<List
         }
         r = r + 1
     }
-    r = 0
-    for (r < row_count(ast)) {
+    r = row_lo
+    for (r < row_hi) {
         if (source_id(ast, r) == sid) {
             let rk = kind(pg, ast, r)
             if (rk == "place-assign-stmt" || rk == "index-assign-stmt") {
@@ -2902,8 +2920,8 @@ fn module_has_dynamic_map_key(pg List<int>, ast List<List<int>>, links List<List
                             let nm = child_with_role(pg, ast, links, r, "name")
                             if (nm >= 0 && known_keys.len() > 1) {
                                 let tnm = spelling(src, ast, nm)
-                                var dr = 0
-                                for (dr < row_count(ast)) {
+                                var dr = row_lo
+                                for (dr < row_hi) {
                                     if (source_id(ast, dr) == sid && (kind_is(pg, ast, dr, "var-stmt") || kind_is(pg, ast, dr, "let-stmt") || kind_is(pg, ast, dr, "var-item") || kind_is(pg, ast, dr, "auto-var-item"))) {
                                         let dnm = child_with_role(pg, ast, links, dr, "name")
                                         let dval = child_with_role(pg, ast, links, dr, "value")
@@ -3111,7 +3129,7 @@ fn desugar_static_objects(pg List<int>, ast List<List<int>>, links List<List<int
         if (!take_step(fuel, deadline)) { return bind_budget() }
         if (kind_is(pg, ast, row, "object-lit")) {
             let sid = source_id(ast, row)
-            if (!has_nested_object_lit(pg, ast, row) && !is_bare_top_object_lit(pg, ast, links, row) && !module_has_dynamic_map_key(pg, ast, links, src, sid)) {
+            if (!has_nested_object_lit(pg, ast, row) && !is_bare_top_object_lit(pg, ast, links, row) && !module_has_dynamic_map_key(pg, ast, links, src, sid, 0, row_count(ast))) {
                 let fields_node = child_with_kind(pg, ast, links, row, "object-fields")
                 if (fields_node >= 0) {
                     var f_keys = List<int>.new()
@@ -3326,15 +3344,15 @@ fn decl_ty_child(pg List<int>, ast List<List<int>>, links List<List<int>>, r int
     return child_with_role(pg, ast, links, r, "ty")
 }
 
-fn module_has_fixed_arr_violation(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, sid int) bool {
+fn module_has_fixed_arr_violation(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, sid int, row_lo int, row_hi int) bool {
     // Track fixed locals (`|name|` -> fixed_len), dyn-of-fixed locals (`|name|` -> inner_fixed_len), dyn locals (`|name|`).
     var fixed_vars = "|"
     var dyn_vars = "|"
     var dof_names = List<int>.new()
     var dof_lens = List<int>.new()
     var str_blob = paged_new()
-    var r = 0
-    for (r < row_count(ast)) {
+    var r = row_lo
+    for (r < row_hi) {
         if (source_id(ast, r) == sid) {
             let rk = kind(pg, ast, r)
             if (rk == "let-stmt" || rk == "var-stmt" || rk == "var-item" || rk == "auto-var-item" || rk == "age-let-item") {
@@ -3369,8 +3387,8 @@ fn module_has_fixed_arr_violation(pg List<int>, ast List<List<int>>, links List<
         r = r + 1
     }
     if (fixed_vars.len() <= 1 && dof_lens.len() == 0) { return false }
-    r = 0
-    for (r < row_count(ast)) {
+    r = row_lo
+    for (r < row_hi) {
         if (source_id(ast, r) == sid && kind_is(pg, ast, r, "call")) {
             let pf = call_postfix(pg, ast, links, r)
             if (pf >= 0) {
@@ -3514,9 +3532,9 @@ fn enclosing_stmt_in_block(pg List<int>, ast List<List<int>>, row int) int {
     return -1
 }
 
-fn desugar_arr_move_parens(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, edits List<List<int>>, sid int, fuel List<int>, deadline i64) int {
-    var r = 0
-    for (r < row_count(ast)) {
+fn desugar_arr_move_parens(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, edits List<List<int>>, sid int, row_lo int, row_hi int, fuel List<int>, deadline i64) int {
+    var r = row_lo
+    for (r < row_hi) {
         if (!take_step(fuel, deadline)) { return bind_budget() }
         if (source_id(ast, r) == sid && kind_is(pg, ast, r, "call")) {
             let pf = call_postfix(pg, ast, links, r)
@@ -3575,9 +3593,9 @@ fn desugar_arr_nested_decl(pg List<int>, ast List<List<int>>, links List<List<in
     return 0
 }
 
-fn desugar_arr_lits_and_types(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, edits List<List<int>>, arena List<List<int>>, sid int, skip_fixed bool, seq_box List<int>, fuel List<int>, deadline i64) int {
-    var r = 0
-    for (r < row_count(ast)) {
+fn desugar_arr_lits_and_types(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, edits List<List<int>>, arena List<List<int>>, sid int, row_lo int, row_hi int, skip_fixed bool, seq_box List<int>, fuel List<int>, deadline i64) int {
+    var r = row_lo
+    for (r < row_hi) {
         if (!take_step(fuel, deadline)) { return bind_budget() }
         if (source_id(ast, r) == sid) {
             let rk = kind(pg, ast, r)
@@ -3638,8 +3656,8 @@ fn desugar_arr_lits_and_types(pg List<int>, ast List<List<int>>, links List<List
         }
         r = r + 1
     }
-    r = 0
-    for (r < row_count(ast)) {
+    r = row_lo
+    for (r < row_hi) {
         if (!take_step(fuel, deadline)) { return bind_budget() }
         if (source_id(ast, r) == sid) {
             let rk = kind(pg, ast, r)
@@ -3679,12 +3697,12 @@ fn nth_call_arg_node(pg List<int>, ast List<List<int>>, links List<List<int>>, c
     return -1
 }
 
-fn collect_slice_info(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, sid int, sblob List<List<int>>, slice_fn_names List<int>, slice_fn_pidx List<int>, sl_decls List<List<int>>, sl_names List<int>, sl_owners List<int>, meta List<Str>, flags List<int>) int {
+fn collect_slice_info(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, sid int, row_lo int, row_hi int, sblob List<List<int>>, slice_fn_names List<int>, slice_fn_pidx List<int>, sl_decls List<List<int>>, sl_names List<int>, sl_owners List<int>, meta List<Str>, flags List<int>) int {
     var list_vars = "|"
     var slice_fns = "|"
     var sl_var_set = "|"
-    var r = 0
-    for (r < row_count(ast)) {
+    var r = row_lo
+    for (r < row_hi) {
         if (source_id(ast, r) == sid) {
             let rk = kind(pg, ast, r)
             if (rk == "generic-ty" && is_slice_generic_ty(pg, ast, links, src, r)) {
@@ -3775,9 +3793,9 @@ fn collect_slice_info(pg List<int>, ast List<List<int>>, links List<List<int>>, 
     return 0
 }
 
-fn validate_slices_in_mod(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, sid int, sblob List<List<int>>, slice_fn_names List<int>, slice_fn_pidx List<int>, sl_decls List<List<int>>, sl_owners List<int>, list_vars Str, slice_fns Str, sl_var_set Str) bool {
-    var r = 0
-    for (r < row_count(ast)) {
+fn validate_slices_in_mod(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, sid int, row_lo int, row_hi int, sblob List<List<int>>, slice_fn_names List<int>, slice_fn_pidx List<int>, sl_decls List<List<int>>, sl_owners List<int>, list_vars Str, slice_fns Str, sl_var_set Str) bool {
+    var r = row_lo
+    for (r < row_hi) {
         if (source_id(ast, r) == sid) {
             let rk = kind(pg, ast, r)
             if (rk == "index-assign-stmt" || rk == "place-assign-stmt" || rk == "assign-stmt") {
@@ -3927,10 +3945,10 @@ fn rewrite_slice_call_arg(pg List<int>, ast List<List<int>>, links List<List<int
     return false
 }
 
-fn rewrite_slice_uses(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, edits List<List<int>>, arena List<List<int>>, sid int, sblob List<List<int>>, slice_fn_names List<int>, slice_fn_pidx List<int>, sl_decls List<List<int>>, sl_names List<int>, sl_owners List<int>, list_vars Str, slice_fns Str, sl_var_set Str, seq_box List<int>, fuel List<int>, deadline i64) bool {
+fn rewrite_slice_uses(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, edits List<List<int>>, arena List<List<int>>, sid int, row_lo int, row_hi int, sblob List<List<int>>, slice_fn_names List<int>, slice_fn_pidx List<int>, sl_decls List<List<int>>, sl_names List<int>, sl_owners List<int>, list_vars Str, slice_fns Str, sl_var_set Str, seq_box List<int>, fuel List<int>, deadline i64) bool {
     var emitted = false
-    var r = 0
-    for (r < row_count(ast)) {
+    var r = row_lo
+    for (r < row_hi) {
         if (source_id(ast, r) == sid && !has_edit_covering(edits, start_of(ast, r), end_of(ast, r))) {
             let rk = kind(pg, ast, r)
             if (rk == "call") {
@@ -3995,8 +4013,8 @@ fn rewrite_slice_uses(pg List<int>, ast List<List<int>>, links List<List<int>>, 
     return emitted
 }
 
-fn desugar_array_and_slice_mod(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, edits List<List<int>>, arena List<List<int>>, mod_extras List<List<int>>, extras_arena List<List<int>>, sid int, seq_box List<int>, fuel List<int>, deadline i64) int {
-    let skip_fixed = module_has_fixed_arr_violation(pg, ast, links, src, sid)
+fn desugar_array_and_slice_mod(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, edits List<List<int>>, arena List<List<int>>, mod_extras List<List<int>>, extras_arena List<List<int>>, sid int, row_lo int, row_hi int, seq_box List<int>, fuel List<int>, deadline i64) int {
+    let skip_fixed = module_has_fixed_arr_violation(pg, ast, links, src, sid, row_lo, row_hi)
     if (skip_fixed) { return 1 }
     var sblob = paged_new()
     var slice_fn_names = List<int>.new()
@@ -4007,22 +4025,22 @@ fn desugar_array_and_slice_mod(pg List<int>, ast List<List<int>>, links List<Lis
     var meta = List<Str>.new()
     var flags = List<int>.new()
     flags.push(0)
-    collect_slice_info(pg, ast, links, src, sid, sblob, slice_fn_names, slice_fn_pidx, sl_decls, sl_names, sl_owners, meta, flags)
+    collect_slice_info(pg, ast, links, src, sid, row_lo, row_hi, sblob, slice_fn_names, slice_fn_pidx, sl_decls, sl_names, sl_owners, meta, flags)
     let list_vars = meta.remove(0)
     let slice_fns = meta.remove(0)
     let sl_var_set = meta.remove(0)
     let has_slices = paged_len(sl_decls) > 0 || slice_fns.len() > 1
     var slice_ok = false
     if (has_slices && flags.get(0) == 0) {
-        slice_ok = validate_slices_in_mod(pg, ast, links, src, sid, sblob, slice_fn_names, slice_fn_pidx, sl_decls, sl_owners, list_vars.clone(), slice_fns.clone(), sl_var_set.clone())
+        slice_ok = validate_slices_in_mod(pg, ast, links, src, sid, row_lo, row_hi, sblob, slice_fn_names, slice_fn_pidx, sl_decls, sl_owners, list_vars.clone(), slice_fns.clone(), sl_var_set.clone())
     }
-    let st1 = desugar_arr_move_parens(pg, ast, links, src, edits, sid, fuel, deadline)
+    let st1 = desugar_arr_move_parens(pg, ast, links, src, edits, sid, row_lo, row_hi, fuel, deadline)
     if (st1 != 0) { return st1 }
-    let st2 = desugar_arr_lits_and_types(pg, ast, links, src, edits, arena, sid, skip_fixed, seq_box, fuel, deadline)
+    let st2 = desugar_arr_lits_and_types(pg, ast, links, src, edits, arena, sid, row_lo, row_hi, skip_fixed, seq_box, fuel, deadline)
     if (st2 != 0) { return st2 }
     if (slice_ok) {
         let e1 = rewrite_slice_decls(pg, ast, links, src, edits, arena, sblob, sl_decls, sl_names, sl_owners, fuel, deadline)
-        let e2 = rewrite_slice_uses(pg, ast, links, src, edits, arena, sid, sblob, slice_fn_names, slice_fn_pidx, sl_decls, sl_names, sl_owners, list_vars, slice_fns, sl_var_set, seq_box, fuel, deadline)
+        let e2 = rewrite_slice_uses(pg, ast, links, src, edits, arena, sid, row_lo, row_hi, sblob, slice_fn_names, slice_fn_pidx, sl_decls, sl_names, sl_owners, list_vars, slice_fns, sl_var_set, seq_box, fuel, deadline)
         if (e1 || e2) {
             let helper = "fn __aac_slice_check(lo int, hi int, cap int) int {\n    if (lo < 0 || hi < lo || hi > cap) { var __z = [0]; return __z[-1] }\n    return hi - lo\n}\nfn __aac_slice_idx(lo int, len int, idx int) int {\n    if (idx < 0 || idx >= len) { return -1 }\n    return lo + idx\n}\n"
             append_to_module(mod_extras, extras_arena, sid, helper)
@@ -4031,20 +4049,16 @@ fn desugar_array_and_slice_mod(pg List<int>, ast List<List<int>>, links List<Lis
     return 0
 }
 
-fn desugar_array_and_slice(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, edits List<List<int>>, arena List<List<int>>, mod_extras List<List<int>>, extras_arena List<List<int>>, fuel List<int>, deadline i64) int {
-    var max_sid = -1
-    var r = 0
-    for (r < row_count(ast)) {
-        let s = source_id(ast, r)
-        if (s > max_sid) { max_sid = s }
-        r = r + 1
-    }
+fn desugar_array_and_slice(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, edits List<List<int>>, arena List<List<int>>, mod_extras List<List<int>>, extras_arena List<List<int>>, mod_start List<int>, mod_end List<int>, max_sid int, fuel List<int>, deadline i64) int {
     var seq_box = List<int>.new()
     seq_box.push(0)
     var sid = 0
     for (sid <= max_sid) {
-        let st = desugar_array_and_slice_mod(pg, ast, links, src, edits, arena, mod_extras, extras_arena, sid, seq_box, fuel, deadline)
-        if (st != 0) { return st }
+        let row_lo = mod_start.get(sid)
+        if (row_lo >= 0) {
+            let st = desugar_array_and_slice_mod(pg, ast, links, src, edits, arena, mod_extras, extras_arena, sid, row_lo, mod_end.get(sid), seq_box, fuel, deadline)
+            if (st != 0) { return st }
+        }
         sid = sid + 1
     }
     return 0
@@ -4113,12 +4127,12 @@ fn imap_field_key_str(pg List<int>, ast List<List<int>>, links List<List<int>>, 
     return ""
 }
 
-fn desugar_int_maps_mod(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, edits List<List<int>>, arena List<List<int>>, mod_extras List<List<int>>, extras_arena List<List<int>>, sid int, fuel List<int>, deadline i64) int {
-    if (!module_has_dynamic_map_key(pg, ast, links, src, sid)) { return 0 }
+fn desugar_int_maps_mod(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, edits List<List<int>>, arena List<List<int>>, mod_extras List<List<int>>, extras_arena List<List<int>>, sid int, row_lo int, row_hi int, fuel List<int>, deadline i64) int {
+    if (!module_has_dynamic_map_key(pg, ast, links, src, sid, row_lo, row_hi)) { return 0 }
     var str_vars = "|"
     var map_vars = "|"
-    var r = 0
-    for (r < row_count(ast)) {
+    var r = row_lo
+    for (r < row_hi) {
         if (source_id(ast, r) == sid) {
             let rk = kind(pg, ast, r)
             if (rk == "let-stmt" || rk == "var-stmt" || rk == "var-item" || rk == "auto-var-item") {
@@ -4161,8 +4175,8 @@ fn desugar_int_maps_mod(pg List<int>, ast List<List<int>>, links List<List<int>>
         r = r + 1
     }
     if (map_vars.len() <= 1) { return 0 }
-    r = 0
-    for (r < row_count(ast)) {
+    r = row_lo
+    for (r < row_hi) {
         if (source_id(ast, r) == sid && !has_edit_covering(edits, start_of(ast, r), end_of(ast, r))) {
             let rk = kind(pg, ast, r)
             if (rk == "place-assign-stmt" || rk == "index-assign-stmt") {
@@ -4217,18 +4231,14 @@ fn desugar_int_maps_mod(pg List<int>, ast List<List<int>>, links List<List<int>>
     return 0
 }
 
-fn desugar_int_maps(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, edits List<List<int>>, arena List<List<int>>, mod_extras List<List<int>>, extras_arena List<List<int>>, fuel List<int>, deadline i64) int {
-    var max_sid = -1
-    var r = 0
-    for (r < row_count(ast)) {
-        let s = source_id(ast, r)
-        if (s > max_sid) { max_sid = s }
-        r = r + 1
-    }
+fn desugar_int_maps(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, edits List<List<int>>, arena List<List<int>>, mod_extras List<List<int>>, extras_arena List<List<int>>, mod_start List<int>, mod_end List<int>, max_sid int, fuel List<int>, deadline i64) int {
     var sid = 0
     for (sid <= max_sid) {
-        let st = desugar_int_maps_mod(pg, ast, links, src, edits, arena, mod_extras, extras_arena, sid, fuel, deadline)
-        if (st != 0) { return st }
+        let row_lo = mod_start.get(sid)
+        if (row_lo >= 0) {
+            let st = desugar_int_maps_mod(pg, ast, links, src, edits, arena, mod_extras, extras_arena, sid, row_lo, mod_end.get(sid), fuel, deadline)
+            if (st != 0) { return st }
+        }
         sid = sid + 1
     }
     return 0
@@ -4258,14 +4268,14 @@ fn is_opt_or_nil_expr(pg List<int>, ast List<List<int>>, links List<List<int>>, 
     return false
 }
 
-fn collect_null_context(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, sid int, out_str List<Str>, out_flags List<int>) int {
+fn collect_null_context(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, sid int, row_lo int, row_hi int, out_str List<Str>, out_flags List<int>) int {
     var has_nil = false
     var has_try = false
     var nil_vars = "|"
     var opt_vars = "|"
     var nil_fields = "|"
-    var r = 0
-    for (r < row_count(ast)) {
+    var r = row_lo
+    for (r < row_hi) {
         if (source_id(ast, r) == sid) {
             let rk = kind(pg, ast, r)
             if (rk == "r-null" || rk == "r-nil" || rk == "nil-lit") { has_nil = true }
@@ -4333,9 +4343,9 @@ fn collect_null_context(pg List<int>, ast List<List<int>>, links List<List<int>>
     return 0
 }
 
-fn rewrite_null_exprs_mod(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, edits List<List<int>>, arena List<List<int>>, sid int, has_try bool, nil_vars Str, opt_vars Str, nil_fields Str, flags List<int>, fuel List<int>, deadline i64) int {
-    var r = 0
-    for (r < row_count(ast)) {
+fn rewrite_null_exprs_mod(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, edits List<List<int>>, arena List<List<int>>, sid int, row_lo int, row_hi int, has_try bool, nil_vars Str, opt_vars Str, nil_fields Str, flags List<int>, fuel List<int>, deadline i64) int {
+    var r = row_lo
+    for (r < row_hi) {
         if (!take_step(fuel, deadline)) { return bind_budget() }
         if (source_id(ast, r) == sid && !has_edit_covering(edits, start_of(ast, r), end_of(ast, r))) {
             let rk = kind(pg, ast, r)
@@ -4476,37 +4486,34 @@ fn rewrite_null_exprs_mod(pg List<int>, ast List<List<int>>, links List<List<int
     return 0
 }
 
-fn desugar_null_sugar(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, edits List<List<int>>, arena List<List<int>>, mod_extras List<List<int>>, extras_arena List<List<int>>, fuel List<int>, deadline i64) int {
-    var max_sid = -1
-    var r = 0
-    for (r < row_count(ast)) {
-        let s = source_id(ast, r)
-        if (s > max_sid) { max_sid = s }
-        r = r + 1
-    }
+fn desugar_null_sugar(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, edits List<List<int>>, arena List<List<int>>, mod_extras List<List<int>>, extras_arena List<List<int>>, mod_start List<int>, mod_end List<int>, max_sid int, fuel List<int>, deadline i64) int {
     var sid = 0
     for (sid <= max_sid) {
-        var out_s = List<Str>.new()
-        var out_f = List<int>.new()
-        collect_null_context(pg, ast, links, src, sid, out_s, out_f)
-        let has_nil = out_f.get(0) != 0
-        let has_try = out_f.get(1) != 0
-        let nil_vars = out_s.remove(0)
-        let opt_vars = out_s.remove(0)
-        let nil_fields = out_s.remove(0)
-        if (has_nil) {
-            var hflags = List<int>.new()
-            hflags.push(0)
-            hflags.push(0)
-            let st = rewrite_null_exprs_mod(pg, ast, links, src, edits, arena, sid, has_try, nil_vars, opt_vars, nil_fields, hflags, fuel, deadline)
-            if (st != 0) { return st }
-            if (hflags.get(0) != 0) {
-                let nh = "fn __aac_is_nil(v Option<int>) bool {\n    is v {\n        None -> { return true }\n        Some(_) -> { return false }\n    }\n}\nfn __aac_not_nil(v Option<int>) bool {\n    return !__aac_is_nil(v)\n}\n"
-                append_to_module(mod_extras, extras_arena, sid, nh)
-            }
-            if (hflags.get(1) != 0) {
-                let ah = "fn __aac_nil_add() int {\n    fail(\"TypeError: unsupported operand type(s) for +: 'NoneType' and 'int'\")\n}\n"
-                append_to_module(mod_extras, extras_arena, sid, ah)
+        let row_lo = mod_start.get(sid)
+        if (row_lo >= 0) {
+            let row_hi = mod_end.get(sid)
+            var out_s = List<Str>.new()
+            var out_f = List<int>.new()
+            collect_null_context(pg, ast, links, src, sid, row_lo, row_hi, out_s, out_f)
+            let has_nil = out_f.get(0) != 0
+            let has_try = out_f.get(1) != 0
+            let nil_vars = out_s.remove(0)
+            let opt_vars = out_s.remove(0)
+            let nil_fields = out_s.remove(0)
+            if (has_nil) {
+                var hflags = List<int>.new()
+                hflags.push(0)
+                hflags.push(0)
+                let st = rewrite_null_exprs_mod(pg, ast, links, src, edits, arena, sid, row_lo, row_hi, has_try, nil_vars, opt_vars, nil_fields, hflags, fuel, deadline)
+                if (st != 0) { return st }
+                if (hflags.get(0) != 0) {
+                    let nh = "fn __aac_is_nil(v Option<int>) bool {\n    is v {\n        None -> { return true }\n        Some(_) -> { return false }\n    }\n}\nfn __aac_not_nil(v Option<int>) bool {\n    return !__aac_is_nil(v)\n}\n"
+                    append_to_module(mod_extras, extras_arena, sid, nh)
+                }
+                if (hflags.get(1) != 0) {
+                    let ah = "fn __aac_nil_add() int {\n    fail(\"TypeError: unsupported operand type(s) for +: 'NoneType' and 'int'\")\n}\n"
+                    append_to_module(mod_extras, extras_arena, sid, ah)
+                }
             }
         }
         sid = sid + 1
@@ -4514,12 +4521,12 @@ fn desugar_null_sugar(pg List<int>, ast List<List<int>>, links List<List<int>>, 
     return 0
 }
 
-fn desugar_default_args_mod(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, edits List<List<int>>, arena List<List<int>>, sid int, fuel List<int>, deadline i64) int {
+fn desugar_default_args_mod(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, edits List<List<int>>, arena List<List<int>>, sid int, row_lo int, row_hi int, fuel List<int>, deadline i64) int {
     // Collect functions in this module with default param expressions that do NOT reference earlier param names.
     var fn_rows = paged_new()
     var fn_names = "|"
-    var r = 0
-    for (r < row_count(ast)) {
+    var r = row_lo
+    for (r < row_hi) {
         if (source_id(ast, r) == sid && kind_is(pg, ast, r, "fn-item")) {
             var sig = r
             let tail = child_with_kind(pg, ast, links, r, "fn-tail")
@@ -4566,8 +4573,8 @@ fn desugar_default_args_mod(pg List<int>, ast List<List<int>>, links List<List<i
         paged_push(ok_fns, 1)
         fi = fi + 1
     }
-    r = 0
-    for (r < row_count(ast)) {
+    r = row_lo
+    for (r < row_hi) {
         if (!take_step(fuel, deadline)) { return bind_budget() }
         if (source_id(ast, r) == sid && kind_is(pg, ast, r, "call")) {
             let pf = call_postfix(pg, ast, links, r)
@@ -4695,18 +4702,14 @@ fn rewrite_default_call(pg List<int>, ast List<List<int>>, links List<List<int>>
     return 0
 }
 
-fn desugar_default_args(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, edits List<List<int>>, arena List<List<int>>, fuel List<int>, deadline i64) int {
-    var max_sid = -1
-    var r = 0
-    for (r < row_count(ast)) {
-        let s = source_id(ast, r)
-        if (s > max_sid) { max_sid = s }
-        r = r + 1
-    }
+fn desugar_default_args(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, edits List<List<int>>, arena List<List<int>>, mod_start List<int>, mod_end List<int>, max_sid int, fuel List<int>, deadline i64) int {
     var sid = 0
     for (sid <= max_sid) {
-        let st = desugar_default_args_mod(pg, ast, links, src, edits, arena, sid, fuel, deadline)
-        if (st != 0) { return st }
+        let row_lo = mod_start.get(sid)
+        if (row_lo >= 0) {
+            let st = desugar_default_args_mod(pg, ast, links, src, edits, arena, sid, row_lo, mod_end.get(sid), fuel, deadline)
+            if (st != 0) { return st }
+        }
         sid = sid + 1
     }
     return 0
@@ -5041,11 +5044,14 @@ pub fn run_pre_desugar_pass(pg List<int>, ast List<List<int>>, links List<List<i
     let fg = desugar_forward_globals(pg, ast, links, src, edits, arena, fuel, deadline)
     if (fg != 0) { return fg }
     if (paged_len(edits) > 0) { return 0 }
-    let arr_s = desugar_array_and_slice(pg, ast, links, src, edits, arena, mod_extras, extras_arena, fuel, deadline)
+    var mod_start = List<int>.new()
+    var mod_end = List<int>.new()
+    let max_sid = collect_module_row_bounds(ast, mod_start, mod_end)
+    let arr_s = desugar_array_and_slice(pg, ast, links, src, edits, arena, mod_extras, extras_arena, mod_start, mod_end, max_sid, fuel, deadline)
     if (arr_s == 1) { return 0 }
     if (arr_s != 0) { return arr_s }
     if (paged_len(edits) > 0 || paged_len(mod_extras) > 0) { return 0 }
-    let da = desugar_default_args(pg, ast, links, src, edits, arena, fuel, deadline)
+    let da = desugar_default_args(pg, ast, links, src, edits, arena, mod_start, mod_end, max_sid, fuel, deadline)
     if (da != 0) { return da }
     if (paged_len(edits) > 0) { return 0 }
     let s = desugar_spec_defaults(pg, ast, links, src, edits, arena, mod_extras, extras_arena, fuel, deadline)
@@ -5071,12 +5077,12 @@ pub fn run_pre_desugar_pass(pg List<int>, ast List<List<int>>, links List<List<i
     if (so != 0) { return so }
     let ed_ns = paged_len(edits)
     let ex_ns = paged_len(mod_extras)
-    let ns = desugar_null_sugar(pg, ast, links, src, edits, arena, mod_extras, extras_arena, fuel, deadline)
+    let ns = desugar_null_sugar(pg, ast, links, src, edits, arena, mod_extras, extras_arena, mod_start, mod_end, max_sid, fuel, deadline)
     if (ns != 0) { return ns }
     if (paged_len(edits) > ed_ns || paged_len(mod_extras) > ex_ns) { return 0 }
     let ed_im = paged_len(edits)
     let ex_im = paged_len(mod_extras)
-    let im = desugar_int_maps(pg, ast, links, src, edits, arena, mod_extras, extras_arena, fuel, deadline)
+    let im = desugar_int_maps(pg, ast, links, src, edits, arena, mod_extras, extras_arena, mod_start, mod_end, max_sid, fuel, deadline)
     if (im != 0) { return im }
     if (paged_len(edits) > ed_im || paged_len(mod_extras) > ex_im) { return 0 }
     let or_s = desugar_option_result_sugar(pg, ast, links, src, edits, arena, fuel, deadline)

@@ -382,8 +382,11 @@ impl Chain {
             .ok_or_else(|| err("no experiment root"))?
             .to_owned();
         let scope = variable("AUTO_PLAN_ARTIFACTS")?;
-        if !(scope.ends_with("plan-1520") || scope.ends_with("plan-1521"))
-            || !root.starts_with(&scope)
+        let scope_name = scope.file_name().and_then(|s| s.to_str());
+        if !matches!(
+            scope_name,
+            Some("plan-1520" | "plan-1521" | "plan-1561" | "plan-1562")
+        ) || !root.starts_with(&scope)
             || root == scope
         {
             return Err(err("outside experiment scope"));

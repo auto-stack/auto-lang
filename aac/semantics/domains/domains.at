@@ -33,7 +33,12 @@ use std.conv.from_int
 fn take_step(fuel List<int>, deadline i64) bool {
     let remaining = fuel.get(0)
     if (remaining <= 0) { return false }
-    if (mono_ms() >= deadline) { return false }
+    if (fuel.len() == 1) {
+        fuel.push(1)
+        if (mono_ms() >= deadline) { return false }
+    } else {
+        if ((remaining % 1024) == 0 && mono_ms() >= deadline) { return false }
+    }
     fuel.set(0, remaining - 1)
     return true
 }

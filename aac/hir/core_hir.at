@@ -110,6 +110,9 @@ use app.core_ops.enum_pack_form
 use app.core_ops.enum_guard_form
 use app.core_ops.enum_project_form
 use app.core_ops.enum_arm_of
+use app.core_records.collect_enum_item_rows
+use app.core_records.enum_item_named
+use app.core_records.enum_item_named_in
 use app.core_records.is_enum
 use app.core_records.enum_arm_count
 use app.core_records.enum_arm_payload
@@ -2061,7 +2064,7 @@ fn lower_call_mapped_arguments(pg List<int>, ast List<List<int>>, links List<Lis
     return 0
 }
 
-fn lower_call_expression(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, declarations List<List<int>>, uses List<List<int>>, mappings List<List<int>>, map_index List<List<int>>, facts List<List<int>>, types List<List<int>>, records List<List<int>>, spec_dispatches List<List<int>>, exprs List<List<int>>, expr_pos List<List<int>>, args List<List<int>>, expressions List<List<int>>, exact List<List<int>>, texts List<List<int>>, foreign_signatures List<List<int>>, fuel List<int>, deadline i64, errors List<int>, count int, owner int, t int, at int) int {
+fn lower_call_expression(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, declarations List<List<int>>, uses List<List<int>>, mappings List<List<int>>, map_index List<List<int>>, facts List<List<int>>, types List<List<int>>, records List<List<int>>, spec_dispatches List<List<int>>, exprs List<List<int>>, expr_pos List<List<int>>, args List<List<int>>, expressions List<List<int>>, exact List<List<int>>, texts List<List<int>>, foreign_signatures List<List<int>>, erows List<int>, fuel List<int>, deadline i64, errors List<int>, count int, owner int, t int, at int) int {
     var row = at
                 let head = first_child(links, row)
                 var result = row
@@ -2415,7 +2418,7 @@ fn lower_call_expression(pg List<int>, ast List<List<int>>, links List<List<int>
                     let step = next_sibling(links, atom)
                     if (prefix < 0 || !kind_is(pg, ast, prefix, "ident") || step < 0 || next_sibling(links, step) >= 0) { return failed(errors, row, hir_unsupported()) }
                     var item = paged_get(uses, prefix)
-                    if (item < 0 || !kind_is(pg, ast, item, "enum-item")) { item = enum_item_named(pg, ast, links, src, spelling(src, ast, prefix)) }
+                    if (item < 0 || !kind_is(pg, ast, item, "enum-item")) { item = enum_item_named_in(pg, ast, links, src, erows, spelling(src, ast, prefix)) }
                     let part = postfix_step(pg, ast, links, step)
                     let member = last_child(links, part)
                     if (item < 0 || part < 0 || child_with_kind(pg, ast, links, part, "dot") < 0 || member < 0 || !kind_is(pg, ast, member, "ident")) { return failed(errors, row, hir_unsupported()) }
@@ -2720,7 +2723,7 @@ fn lower_take_atom_expression(pg List<int>, ast List<List<int>>, links List<List
     return 0
 }
 
-fn lower_expressions(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, declarations List<List<int>>, uses List<List<int>>, mappings List<List<int>>, facts List<List<int>>, types List<List<int>>, records List<List<int>>, spec_dispatches List<List<int>>, exprs List<List<int>>, expr_pos List<List<int>>, args List<List<int>>, expressions List<List<int>>, exact List<List<int>>, texts List<List<int>>, foreign_signatures List<List<int>>, fuel List<int>, deadline i64, errors List<int>, script int, script_value int) int {
+fn lower_expressions(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, declarations List<List<int>>, uses List<List<int>>, mappings List<List<int>>, facts List<List<int>>, types List<List<int>>, records List<List<int>>, spec_dispatches List<List<int>>, exprs List<List<int>>, expr_pos List<List<int>>, args List<List<int>>, expressions List<List<int>>, exact List<List<int>>, texts List<List<int>>, foreign_signatures List<List<int>>, erows List<int>, fuel List<int>, deadline i64, errors List<int>, script int, script_value int) int {
     var owners = paged_new()
     var scalar = paged_new()
     paged_push(scalar, 0)
@@ -2775,7 +2778,7 @@ fn lower_expressions(pg List<int>, ast List<List<int>>, links List<List<int>>, s
                     let step = next_sibling(links, atom)
                     if (atom >= 0 && prefix >= 0 && kind_is(pg, ast, prefix, "ident") && step >= 0 && next_sibling(links, step) < 0) {
                         var item = paged_get(uses, prefix)
-                        if (item < 0 || !kind_is(pg, ast, item, "enum-item")) { item = enum_item_named(pg, ast, links, src, spelling(src, ast, prefix)) }
+                        if (item < 0 || !kind_is(pg, ast, item, "enum-item")) { item = enum_item_named_in(pg, ast, links, src, erows, spelling(src, ast, prefix)) }
                         let part = postfix_step(pg, ast, links, step)
                         let member = last_child(links, part)
                         if (item >= 0 && part >= 0 && child_with_kind(pg, ast, links, part, "dot") >= 0 && member >= 0 && kind_is(pg, ast, member, "ident")) {
@@ -2788,7 +2791,7 @@ fn lower_expressions(pg List<int>, ast List<List<int>>, links List<List<int>>, s
                         }
                     }
                 }
-                let discriminant = enum_value(pg, ast, links, src, declarations, uses, row, fuel, deadline)
+                let discriminant = enum_value(pg, ast, links, src, declarations, uses, erows, row, fuel, deadline)
                 if (discriminant >= 0) {
                     add_expression(exprs, expr_pos, expressions, row, owner, constant_op(), integer_type(), discriminant)
                     row = row - 1
@@ -3021,7 +3024,7 @@ fn lower_expressions(pg List<int>, ast List<List<int>>, links List<List<int>>, s
                 continue
             }
             if (node_kind == "call") {
-                let lowered_call = lower_call_expression(pg, ast, links, src, declarations, uses, mappings, map_index, facts, types, records, spec_dispatches, exprs, expr_pos, args, expressions, exact, texts, foreign_signatures, fuel, deadline, errors, count, owner, t, row)
+                let lowered_call = lower_call_expression(pg, ast, links, src, declarations, uses, mappings, map_index, facts, types, records, spec_dispatches, exprs, expr_pos, args, expressions, exact, texts, foreign_signatures, erows, fuel, deadline, errors, count, owner, t, row)
                 if (lowered_call == 1) {
                     row = row - 1
                     continue
@@ -5072,24 +5075,11 @@ fn enum_discriminant(pg List<int>, ast List<List<int>>, links List<List<int>>, s
     return -1
 }
 
-// The enum item declared with this name, or -1.
-fn enum_item_named(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, wanted Str) int {
-    var row = 0
-    for (row < row_count(ast)) {
-        if (kind_is(pg, ast, row, "enum-item")) {
-            let named = child_with_role(pg, ast, links, row, "name")
-            if (named >= 0 && spelling(src, ast, named) == wanted) { return row }
-        }
-        row = row + 1
-    }
-    return -1
-}
-
 // `Enum.Member` in value position: its discriminant, or -1.
 // The unresolved-name path of `enum_value` (an `is` scrutinee names its enum
 // without a use fact): the enum is found by name, then the member is read.
-fn enum_member_named(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, prefix int, row int, fuel List<int>, deadline i64) int {
-    let item = enum_item_named(pg, ast, links, src, spelling(src, ast, prefix))
+fn enum_member_named(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, erows List<int>, prefix int, row int, fuel List<int>, deadline i64) int {
+    let item = enum_item_named_in(pg, ast, links, src, erows, spelling(src, ast, prefix))
     if (item < 0) { return -1 }
     return enum_member_value(pg, ast, links, src, item, row, fuel, deadline)
 }
@@ -5106,7 +5096,7 @@ fn enum_member_value(pg List<int>, ast List<List<int>>, links List<List<int>>, s
     return enum_discriminant(pg, ast, links, src, item, member, fuel, deadline)
 }
 
-fn enum_value(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, declarations List<List<int>>, uses List<List<int>>, row int, fuel List<int>, deadline i64) int {
+fn enum_value(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, declarations List<List<int>>, uses List<List<int>>, erows List<int>, row int, fuel List<int>, deadline i64) int {
     let atom = first_child(links, row)
     if (atom < 0) { return -1 }
     let atom_form = kind(pg, ast, atom)
@@ -5118,7 +5108,7 @@ fn enum_value(pg List<int>, ast List<List<int>>, links List<List<int>>, src List
     // Only an unresolved name is searched by name: a resolved local or field
     // is not an enum member, and the search walks every row of the source.
     let item = paged_get(uses, prefix)
-    if (item < 0) { return enum_member_named(pg, ast, links, src, prefix, row, fuel, deadline) }
+    if (item < 0) { return enum_member_named(pg, ast, links, src, erows, prefix, row, fuel, deadline) }
     if (!kind_is(pg, ast, item, "enum-item")) { return -1 }
     // A single `.member` step (its node kind differs between value and
     // condition position, so the step is recognised by its dot and name).
@@ -5993,7 +5983,8 @@ fn lower_core(pg List<int>, ast List<List<int>>, links List<List<int>>, src List
 
     var expressions = paged_new()
     var spec_dispatches = paged_new()
-    let lowered = lower_expressions(pg, ast, links, src, declarations, uses, mappings, facts, types, records, spec_dispatches, exprs, expr_pos, args, expressions, exact, texts, foreign_signatures, fuel, deadline, errors, script, script_value)
+    let erows = collect_enum_item_rows(pg, ast)
+    let lowered = lower_expressions(pg, ast, links, src, declarations, uses, mappings, facts, types, records, spec_dispatches, exprs, expr_pos, args, expressions, exact, texts, foreign_signatures, erows, fuel, deadline, errors, script, script_value)
     if (lowered != 0) { return lowered }
     // A valueless script that also declares `main` is only a container for
     // its module cells; the function is the entry (PLAN-1142 T-04).
