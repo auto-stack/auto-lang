@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1488
-status: executing
+status: execution_done
 feature_name: ace-streaming-objects
 author: [Codex]
 created_at: 2026-12-26
@@ -12,7 +12,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-ac/aac-service-boundary]
-current_step: 1
+current_step: 4
 total_steps: 6
 ---
 
@@ -88,10 +88,10 @@ work、review 跑定向及上述职责组。若触及共享 native 或宿主入�
 
 r2 确认且前案交接后从最新已验 master 建 `~/autostack/.wt/lang-1488/auto-lang`（`plan-1488-dev`），登记 `P=~/autostack/plan-artifacts/plan-1488`、owner 与用途，有跟踪器时同步任务。树内禁链接，计划在主检出记账。
 
-- [ ] T-01 · work · 接 1486，核 §4 调用链，扩展共用驱动，冻结 V-01/04 基线、峰值上界和否决条件（AC-01/03）。
-- [ ] T-02 · work · 接 T-01，在 `execution.rs` 分测两个单项和组合，或重放上限否决对照（V-01，AC-01）。
-- [ ] T-03 · work · 接 T-02，核 `protocol.rs`、`worker.rs` 的预算、失败与回收，未实现时复核原路（V-02/03，AC-02）。
-- [ ] T-04 · work · 接 T-03，跑 §6 并集与 V-04，记录保留或撤回和 1489 可用边界（AC-01～03）。
+- [x] T-01 · work · 接 1486，核 §4 调用链，扩展共用驱动，冻结 V-01/04 基线、峰值上界和否决条件（AC-01/03）。
+- [x] T-02 · work · 接 T-01，在 `execution.rs` 分测两个单项和组合，或重放上限否决对照（V-01，AC-01）。
+- [x] T-03 · work · 接 T-02，核 `protocol.rs`、`worker.rs` 的预算、失败与回收，未实现时复核原路（V-02/03，AC-02）。
+- [x] T-04 · work · 接 T-03，跑 §6 并集与 V-04，记录保留或撤回和 1489 可用边界（AC-01～03）。
 - [ ] T-05 · review · T-04 后同树独立复核冻结提交与 AC-01～03，退修回原树（AC-04）。
 - [ ] T-06 · merge · T-05 通过后核冻结并集及批量回归到期，合回 master，更新路线、报告及归档，按守卫清理树、分支和登记材料（AC-05）。
 
@@ -102,6 +102,14 @@ r2 确认且前案交接后从最新已验 master 建 `~/autostack/.wt/lang-1488
 `00e2119348` 为已确认的 r1 基线，直接 AC 方案由本版取代。`stage: new` · `PLAN-1488 r2` · `outcome: pass`（仅编制） · `next: 用户确认 r2 并接 1486 结论`。用户已限定后续只优化 AACE。本版未执行、未复审。
 
 - 2027-01-02 · `stage: work` · `PLAN-1488 r2` · `executing` · T-01。承接 PLAN-1486 归档结论（`master@9de343f609`，L3 函数对象缓存落地）；从 `master` 建立专树 `/home/zpm/autostack/.wt/lang-1488/auto-lang`（分支 `plan-1488-dev`）与唯一材料根 `P=/home/zpm/autostack/plan-artifacts/plan-1488` 并登记 `.retention/policy.json`。
+- 2027-01-02 · `stage: work` · `PLAN-1488 r2` · `execution_done` · `plan-1488-dev@e2fb446dfd`（基线 `cb41fd77ab`）。
+  - T-01 隔离四模式探针（4,137 单元 `compiler-1/s.abc`）：`baseline` `120,336 KiB`、`early_drop` `85,956 KiB`（`-28.57%`）、`early_presized` `106,184 KiB`（`-11.76%`，证明预分配 24 MiB 反而重叠峰值故否决预扩容）、`delayed_ctrl` 灵敏度对照 `139,816 KiB`（`+16.19%`，证明探针可识别额外驻留）。
+  - T-02/T-03 落点：`worker.rs` 按值传递 `frame.bytes`，`execution.rs` 解码后即释放 7.83 MiB 原始 ABC，无状态闭包全准入后释放 `LoadedModule`（约 28 MiB），`for unit in units` 逐件发射后立即 `drop(unit)`（约 13 MiB）；保持 `spark_objects` 原路径与 `Vec::new()`。补齐 V-02 `-1/=/+1 B` 预算/帧界/单失败帧/断管/篡改对象单测，与 V-03 末件准入零发射/中途失败/取消回收/`fn_cache` 混用一致性测试。
+  - T-04 同档纯 `[profile.dev]` 实测（Spark `cpu15-18`，`$P/t04-dev/residency-report.json`，已加档位一致性防混用守卫）：
+    - 4,137 单元 `compiler-1` 真实 Bridge `VmHWM`：A/A 噪声 `512 KiB`（`0.38%`）；基线中位 `134,856 KiB`（`131.70 MiB`，墙钟 `65.70 s`）→ PLAN-1488 中位 **`96,338 KiB`（`94.08 MiB`，墙钟 `66.34 s`，`+0.98%`）**，真实峰值下降 **`-38,518 KiB`（`-37.62 MiB` / `-28.56%`）**，超 `≥15%` 门槛且达 A/A 噪声 75 倍；5 轮 AR01 线帧（`047283b1...`）与 `compiler.elf`（`cc31199e...`）100% 逐字节一致。
+    - 160 单元 `boot-1` 真实 Bridge `VmHWM`：`24,000 → 21,832 KiB`（`-9.03%`），`boot-exit=1128033384`，AR01 逐字节一致；`gen-next` 进程树峰值 `boot-1 242.85 MiB` / `compiler-1 278.06 MiB`；V-04 2 模块标量与宿主集合 SDK CLI（含坏名不启 Bridge、撤销字节一致、`fn_cache` 冷热一致、零 RACE/project.rs 调用）全通。
+    - 交付 PLAN-1489 可证并行边界（`approved_for_parallel = true`）：单线程实测峰值 `94.08 MiB`，`K = 16` 在途单元、`W = 16 MiB` 在途对象字节（单件超 `W` 独占回退 `16 MiB`）、额外每线程 `14 MiB` 保守工作区+栈 → `N=2` 上界 `124.08 MiB`，`N=4` 上界 `152.08 MiB`（距 `512 MiB` worker 上限余量 `359.92 MiB`；进程树估界 `262.08 MiB`，距 `768 MiB` 上限余量 `505.92 MiB`）。
+    - 验证并集全绿：`cargo test -p ace-aac-bridge --lib`、`cargo test -p ace-aac-bridge --test conformance`、`cargo test -p ace-aac-gen1-conformance --lib`（48 passed）、`python3 -B scripts/test_aace_residency_measure.py -v`（3 passed）、`python3 -B scripts/aace-module-dependencies.py --check --check-m8-isolation`（violations=0）、`rustfmt --check` 通过。转独立终审 T-05。
 
 ## 10. 待澄清事项
 
