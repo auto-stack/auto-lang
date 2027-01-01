@@ -154,7 +154,9 @@ r1 确认且前置交付后，从含两案的已核主线建 `~/autostack/.wt/la
 
 ### 2027-01-01 · T-07 合入、规范沉淀与归档回执（`master@3409573af8`）
 
-`stage: merge` · `outcome: pass`。`plan-1538-dev`（8/8 `git range-diff` 全 `=`，`git diff --check` 零告警，`aace-module-dependencies` 0 违例）变基至最新 `master@2e0343e53e` 并复跑 Gen2 SDK `1538/replay.py` 全通（`4.213s`）后快进合入 `master@3409573af8`。已发布规范增量 SD-01（`aac-instantiation-and-cte.md` §8）、SD-02（`aac-complete-semantics.md` §9）、SD-03（`aac-semantic-authority.md` 末节）、正式报告 [plan-1538.md](../../reports/plan-1538.md)、路线与 `1539` 归档链接并归档至 `docs/plans/archive/1538-m9-checked-instance-facts.md`。守卫清理记录紧随其后补记。
+`stage: merge` · `outcome: pass`。`plan-1538-dev`（8/8 `git range-diff` 全 `=`，`git diff --check` 零告警，`aace-module-dependencies` 0 违例）变基至最新 `master@2e0343e53e` 并复跑 Gen2 SDK `1538/replay.py` 全通（`4.213s`）后快进合入 `master@3409573af8`。已发布规范增量 SD-01（`aac-instantiation-and-cte.md` §8）、SD-02（`aac-complete-semantics.md` §9）、SD-03（`aac-semantic-authority.md` 末节）、正式报告 [plan-1538.md](../../reports/plan-1538.md)、路线与 `1539` 归档链接并归档至 `docs/plans/archive/1538-m9-checked-instance-facts.md`（`13ab9df86d`）。
+
+- **守卫清理回执（2027-01-01）**：核对 `plan-1538-dev` 为 `master` 祖先且工作树干净后，移除 `/home/zpm/autostack/.wt/lang-1538/{auto-lang,auto-parser,auto-down}`（`auto-lang` 5.337s / `auto-parser` 0.014s / `auto-down` 0.035s，删除分支 `plan-1538-dev`）与 `/home/zpm/autostack/plan-artifacts/plan-1538`（1.742s），共回收 `105,220` 个文件 / `40,315,469,487 B`（约 37.55 GiB，0 符号链接；产物 `30,488` 文件 `5,213,057,285 B` + 工作树 `74,732` 文件 `35,102,412,202 B`），已更新 `plan-artifacts/.retention/policy.json` 状态为 `deleted`（报告 SHA-256 `84cdab49355d…`、复审 SHA-256 `91f5b0f3a1c0…`）。
 
 ## 10. 待澄清事项
 
