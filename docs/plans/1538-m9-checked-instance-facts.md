@@ -1,10 +1,10 @@
 ---
 plan_id: PLAN-1538
-status: drafting
+status: executing
 feature_name: m9-checked-instance-facts
 author: [Codex]
 created_at: 2026-12-30
-updated_at: 2026-12-31
+updated_at: 2027-01-01
 plan_revision: 1
 priority: P1
 milestone: v0.6-M9
