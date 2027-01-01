@@ -13,6 +13,8 @@ use app.binding.bind_budget
 use app.binding.call_parameter_slots
 use app.binding.direct_callee
 use app.binding.take_step
+use app.checked_facts.remap_coords_full
+use app.digest.hex_bytes as digest_hex_bytes
 use app.digest.utf8_bytes
 use app.instances_core.append_bound_origins
 use app.instances_core.args_text
@@ -26,7 +28,9 @@ use app.instances_core.decl_kind
 use app.instances_core.decl_name_token
 use app.instances_core.hex_text
 use app.instances_core.instance_arity
+use app.instances_core.instance_unresolved_type
 use app.instances_core.key_parts_for
+use app.specs.instances_bound
 use app.instances_core.sq_hash_bytes
 use app.instances_core.suffix_of
 use app.instances_core.template_identities
@@ -666,12 +670,172 @@ pub fn run_instance_pass_with_origins(pg List<int>, ast List<List<int>>, links L
 pub fn run_instance_pass_with_sites(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, modules List<List<int>>, package Str, targets List<List<int>>, constant_uses List<List<int>>, edits List<List<int>>, arena List<List<int>>, inst_texts List<List<int>>, inst_meta List<List<int>>, mod_insts List<List<int>>, lines List<Str>, module_total int, origins List<List<int>>, inst_call_sites List<List<int>>, fuel List<int>, deadline i64) int {
     // Internal search helpers use -100 for exhaustion. At the semantic
     // boundary that number would otherwise name an unrelated MIR error.
-    let status = expand_demands(pg, ast, links, src, modules, package, targets, constant_uses, edits, arena, inst_texts, inst_meta, mod_insts, lines, module_total, origins, inst_call_sites, fuel, deadline)
+    let status = expand_demands_with_prov(pg, ast, links, src, paged_new(), modules, package, targets, constant_uses, edits, arena, inst_texts, inst_meta, mod_insts, lines, module_total, origins, inst_call_sites, paged_new(), 0, List<Str>.new(), false, fuel, deadline)
     if (status == -100) { return bind_budget() }
     return status
 }
 
-fn expand_demands(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, modules List<List<int>>, package Str, targets List<List<int>>, constant_uses List<List<int>>, edits List<List<int>>, arena List<List<int>>, inst_texts List<List<int>>, inst_meta List<List<int>>, mod_insts List<List<int>>, lines List<Str>, module_total int, origins List<List<int>>, inst_call_sites List<List<int>>, fuel List<int>, deadline i64) int {
+// PLAN-1538: run the same instance pass while emitting structured provenance
+// records (templates, logical instances, per-callsite original UTF-8 spans,
+// and per-slot constraint evidence — including diagnostic-only partial facts
+// across all callsites when one callsite fails). Preserves exact 1534
+// `origins`, `lines`, and return status semantics.
+pub fn run_instance_pass_with_provenance(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, bases List<List<int>>, modules List<List<int>>, package Str, targets List<List<int>>, constant_uses List<List<int>>, edits List<List<int>>, arena List<List<int>>, inst_texts List<List<int>>, inst_meta List<List<int>>, mod_insts List<List<int>>, lines List<Str>, module_total int, origins List<List<int>>, inst_call_sites List<List<int>>, span_origins List<List<int>>, round int, prov_records List<Str>, fuel List<int>, deadline i64) int {
+    let status = expand_demands_with_prov(pg, ast, links, src, bases, modules, package, targets, constant_uses, edits, arena, inst_texts, inst_meta, mod_insts, lines, module_total, origins, inst_call_sites, span_origins, round, prov_records, true, fuel, deadline)
+    if (status == -100) { return bind_budget() }
+    return status
+}
+
+fn prov_status_word(code int) Str {
+    if (code == 0) { return "resolved" }
+    if (code == bind_budget() || code == -100) { return "budget" }
+    if (code == instance_unresolved_type()) { return "unknown" }
+    return "conflict"
+}
+
+fn prov_enclosing_fn(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, row int) Str {
+    var cur = parent(ast, row)
+    for (cur >= 0) {
+        let k = kind(pg, ast, cur)
+        if (k == "fn-tail") {
+            let nm = child_with_role(pg, ast, links, cur, "name")
+            if (nm >= 0) { return spelling(src, ast, nm) }
+        }
+        if (k == "fn-item") {
+            let tail = child_with_kind(pg, ast, links, cur, "fn-tail")
+            if (tail >= 0) {
+                let nm = child_with_role(pg, ast, links, tail, "name")
+                if (nm >= 0) { return spelling(src, ast, nm) }
+            }
+            let nm2 = child_with_role(pg, ast, links, cur, "name")
+            if (nm2 >= 0) { return spelling(src, ast, nm2) }
+        }
+        cur = parent(ast, cur)
+    }
+    return "<top>"
+}
+
+fn prov_slot_bound_name(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, tp_node int, slot_zero int) Str {
+    if (tp_node < 0) { return "-" }
+    var pos = 0
+    var child = first_child(links, tp_node)
+    for (child >= 0) {
+        var param = child
+        if (kind(pg, ast, child) == "type-param-tail") {
+            param = child_with_kind(pg, ast, links, child, "type-param")
+        }
+        if (param >= 0 && kind(pg, ast, param) == "type-param") {
+            if (pos == slot_zero) {
+                let constraint = child_with_role(pg, ast, links, param, "constraint")
+                if (constraint >= 0) {
+                    let bound = child_with_role(pg, ast, links, constraint, "bound")
+                    if (bound >= 0) { return spelling(src, ast, bound) }
+                }
+                return "-"
+            }
+            pos = pos + 1
+        }
+        child = next_sibling(links, child)
+    }
+    return "-"
+}
+
+fn record_demand_provenance(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, bases List<List<int>>, modules List<List<int>>, tpls List<List<int>>, decl_order List<List<int>>, decl_names List<List<int>>, hex_bytes List<List<int>>, rec_dir List<List<int>>, rec_arena List<List<int>>, span_origins List<List<int>>, round int, di int, dtpl int, dtp int, site int, dvals List<List<int>>, arg_rows List<List<int>>, evidence List<List<int>>, bstatus int, prov_records List<Str>) int {
+    let tpl_mod = template_module(ast, tpls, dtpl)
+    let tpl_mod_name = module_name_at(modules, tpl_mod)
+    let tpl_name = template_spelling(src, ast, tpls, dtpl)
+    let ordered = args_text(src, ast, tpls, decl_order, decl_names, dtpl, dvals, rec_dir, rec_arena)
+    let concrete = concrete_name(src, ast, tpls, decl_order, decl_names, dtpl, dvals, rec_dir, rec_arena)
+    let log_hex = hex_text(hex_bytes, dtpl, 0)
+    let sig_hex = hex_text(hex_bytes, dtpl, 1)
+    let body_hex = hex_text(hex_bytes, dtpl, 2)
+    let key_raw = sq_hash_bytes("ac935/instance-key/v1", key_parts_for(hex_bytes, tpls, decl_order, decl_names, src, ast, dtpl, dvals, rec_dir, rec_arena))
+    let k_hex = digest_hex_bytes(key_raw)
+    let cstatus = prov_status_word(bstatus)
+    prov_records.push("PINST|" + from_int(round) + "|" + from_int(tpl_mod) + "|" + tpl_mod_name + "|" + tpl_name + "|" + ordered + "|" + concrete + "|" + log_hex + "|" + sig_hex + "|" + body_hex + "|" + k_hex + "|" + cstatus)
+    let smod = source_id(ast, site)
+    var sbase = 0
+    if (smod >= 0 && smod < paged_len(bases)) { sbase = paged_get(bases, smod) }
+    var cmapped = List<int>.new()
+    remap_coords_full(smod, start_of(ast, site) - sbase, end_of(ast, site) - sbase, span_origins, cmapped)
+    let orig_cmod = cmapped.get(0)
+    let orig_cspan = from_int(cmapped.get(1)) + ".." + from_int(cmapped.get(2))
+    var fwd = "-"
+    if (cmapped.get(3) != 0) {
+        fwd = from_int(orig_cmod) + ":" + orig_cspan.clone()
+    }
+    var arg_csv = ""
+    let dcnt = paged_get(tpls, dtpl * tpl_stride() + 2)
+    var p = 0
+    for (p < dcnt) {
+        if (p > 0) { arg_csv = arg_csv + "," }
+        let arow = paged_get(arg_rows, p)
+        if (arow >= 0) {
+            let amod = source_id(ast, arow)
+            var abase = 0
+            if (amod >= 0 && amod < paged_len(bases)) { abase = paged_get(bases, amod) }
+            var amapped = List<int>.new()
+            remap_coords_full(amod, start_of(ast, arow) - abase, end_of(ast, arow) - abase, span_origins, amapped)
+            arg_csv = arg_csv + from_int(amapped.get(0)) + ":" + from_int(amapped.get(1)) + ".." + from_int(amapped.get(2))
+        } else {
+            arg_csv = arg_csv + "-1:0..0"
+        }
+        p = p + 1
+    }
+    if (arg_csv.len() == 0) { arg_csv = "-" }
+    let enc_fn = prov_enclosing_fn(pg, ast, links, src, site)
+    prov_records.push("PSITE|" + from_int(round) + "|" + from_int(di) + "|" + from_int(orig_cmod) + "|" + orig_cspan + "|" + arg_csv + "|" + from_int(tpl_mod) + "|" + k_hex + "|" + concrete + "|" + enc_fn + "|" + fwd + "|" + cstatus)
+    p = 0
+    for (p < dcnt) {
+        let slot_1 = p + 1
+        let pname = spelling(src, ast, decl_name_token(decl_names, dtpl, p))
+        var pkind = "type"
+        var carg = ""
+        if (decl_kind(decl_order, dtpl, p) == tp_const()) {
+            pkind = "const"
+            carg = "u32=" + from_int(paged_get(dvals, p))
+        } else {
+            carg = concrete_type_spelling(rec_dir, rec_arena, paged_get(dvals, p))
+        }
+        let arow = paged_get(arg_rows, p)
+        var orig_amod = -1
+        var orig_aspan = "0..0"
+        if (arow >= 0) {
+            let amod = source_id(ast, arow)
+            var abase = 0
+            if (amod >= 0 && amod < paged_len(bases)) { abase = paged_get(bases, amod) }
+            var amapped = List<int>.new()
+            remap_coords_full(amod, start_of(ast, arow) - abase, end_of(ast, arow) - abase, span_origins, amapped)
+            orig_amod = amapped.get(0)
+            orig_aspan = from_int(amapped.get(1)) + ".." + from_int(amapped.get(2))
+        }
+        var bspec = prov_slot_bound_name(pg, ast, links, src, dtp, p)
+        var s_status = "resolved"
+        var s_decl = -1
+        var s_spec = -1
+        var s_edges = 0
+        if (bspec != "-") {
+            s_status = "unchecked-after-conflict"
+            var eat = 0
+            for (eat + 6 < paged_len(evidence)) {
+                let ecnt = paged_get(evidence, eat + 6)
+                if (paged_get(evidence, eat) == slot_1) {
+                    s_decl = paged_get(evidence, eat + 3)
+                    s_spec = paged_get(evidence, eat + 4)
+                    s_status = prov_status_word(paged_get(evidence, eat + 5))
+                    s_edges = ecnt / 3
+                    break
+                }
+                eat = eat + 7 + ecnt
+            }
+        }
+        prov_records.push("PSLOT|" + from_int(round) + "|" + from_int(di) + "|" + from_int(slot_1) + "|" + pname + "|" + pkind + "|" + carg + "|" + from_int(orig_amod) + "|" + orig_aspan + "|" + bspec + "|" + s_status + "|" + from_int(s_decl) + "|" + from_int(s_spec) + "|" + from_int(s_edges))
+        p = p + 1
+    }
+    return 0
+}
+
+fn expand_demands_with_prov(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, bases List<List<int>>, modules List<List<int>>, package Str, targets List<List<int>>, constant_uses List<List<int>>, edits List<List<int>>, arena List<List<int>>, inst_texts List<List<int>>, inst_meta List<List<int>>, mod_insts List<List<int>>, lines List<Str>, module_total int, origins List<List<int>>, inst_call_sites List<List<int>>, span_origins List<List<int>>, round int, prov_records List<Str>, collect_partial bool, fuel List<int>, deadline i64) int {
     var tpls = paged_new()
     var decl_order = paged_new()
     var decl_names = paged_new()
@@ -708,10 +872,25 @@ fn expand_demands(pg List<int>, ast List<List<int>>, links List<List<int>>, src 
     }
     let identified = template_identities(pg, ast, links, src, modules, tpls, hex_bytes, fuel, deadline)
     if (identified != 0) { return identified }
+    if (collect_partial) {
+        var pt = 0
+        for (pt < count) {
+            let tmod = template_module(ast, tpls, pt)
+            var tbase = 0
+            if (tmod >= 0 && tmod < paged_len(bases)) { tbase = paged_get(bases, tmod) }
+            let slo = paged_get(tpls, pt * tpl_stride() + 3) - tbase
+            let shi = paged_get(tpls, pt * tpl_stride() + 4) - tbase
+            let bhi = paged_get(tpls, pt * tpl_stride() + 5) - tbase
+            prov_records.push("PTPL|" + from_int(pt) + "|" + from_int(tmod) + "|" + module_name_at(modules, tmod) + "|" + template_spelling(src, ast, tpls, pt) + "|" + hex_text(hex_bytes, pt, 0) + "|" + hex_text(hex_bytes, pt, 1) + "|" + hex_text(hex_bytes, pt, 2) + "|" + from_int(slo) + ".." + from_int(shi) + "|" + from_int(shi) + ".." + from_int(bhi))
+            pt = pt + 1
+        }
+    }
     var demands = paged_new()
     let discovered = discover_demands(pg, ast, links, src, tpls, decl_order, decl_names, targets, demands, rec_dir, rec_args, rec_arena, fuel, deadline)
     if (discovered != 0) { return discovered }
     var d_chk = 0
+    var d_idx = 0
+    var first_err_status = 0
     for (d_chk < paged_len(demands)) {
         if (!take_step(fuel, deadline)) { return -100 }
         let dtpl = demand_tpl(demands, d_chk)
@@ -733,14 +912,27 @@ fn expand_demands(pg List<int>, ast List<List<int>>, links List<List<int>>, src 
         }
         let site = demand_call(demands, d_chk)
         var evidence = paged_new()
-        let bstatus = check_type_param_bounds(pg, ast, links, src, modules, tdecls, dtp, dvals, rec_dir, rec_arena, source_id(ast, site), arg_mods, lines, evidence, fuel, deadline)
-        if (paged_len(evidence) > 0) {
-            let saved = append_bound_origins(ast, source_id(ast, site), start_of(ast, site), end_of(ast, site), arg_rows, evidence, origins, fuel, deadline)
-            if (saved != 0) { return saved }
+        var tmp_lines = List<Str>.new()
+        let bstatus = check_type_param_bounds(pg, ast, links, src, modules, tdecls, dtp, dvals, rec_dir, rec_arena, source_id(ast, site), arg_mods, tmp_lines, evidence, fuel, deadline)
+        if (first_err_status == 0) {
+            for (tmp_lines.len() > 0) {
+                let err_line = tmp_lines.remove(0)
+                lines.push(err_line.move)
+            }
+            if (paged_len(evidence) > 0) {
+                let saved = append_bound_origins(ast, source_id(ast, site), start_of(ast, site), end_of(ast, site), arg_rows, evidence, origins, fuel, deadline)
+                if (saved != 0) { return saved }
+            }
+            if (bstatus != 0) { first_err_status = bstatus }
         }
-        if (bstatus != 0) { return bstatus }
+        if (collect_partial) {
+            record_demand_provenance(pg, ast, links, src, bases, modules, tpls, decl_order, decl_names, hex_bytes, rec_dir, rec_arena, span_origins, round, d_idx, dtpl, dtp, site, dvals, arg_rows, evidence, bstatus, prov_records)
+        }
+        if (!collect_partial && bstatus != 0) { return bstatus }
         d_chk = d_chk + demand_stride_of(demands, d_chk)
+        d_idx = d_idx + 1
     }
+    if (first_err_status != 0) { return first_err_status }
     var keys = paged_new()
     var inst_tpl = paged_new()
     var demand_instance = paged_new()

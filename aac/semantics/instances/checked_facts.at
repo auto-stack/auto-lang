@@ -1,0 +1,1616 @@
+// AAC checked instance, borrow, and bounded effect facts (PLAN-1538).
+//
+// Consumes 1534 provenance (`expand_instances -> project_tail -> observe`),
+// 1535/1536 verified resource & suspension facts (`resources.at`), and
+// post-expansion bound/typed/HIR-verified definitions (`binding.at`,
+// `typecheck.at`, `core_hir.at`) to build, atomically publish, and admit
+// read-only checked instance fact pages (`aac.checked-instance-facts/1`).
+
+use app.binding.bind_budget
+use app.binding.call_args
+use app.binding.call_postfix
+use app.binding.constant_decl
+use app.binding.decl_category
+use app.binding.decl_name
+use app.binding.direct_callee
+use app.binding.field_decl
+use app.binding.function_decl
+use app.binding.global_var_decl
+use app.binding.local_let_decl
+use app.binding.local_var_decl
+use app.binding.method_decl
+use app.binding.method_has_mut_receiver
+use app.binding.param_is_mut
+use app.binding.parameter_decl
+use app.binding.postfix_step
+use app.binding.prototype_decl
+use app.binding.resolved_function
+use app.binding.take_step
+use app.binding.type_decl
+use app.desugar_sched.sched_edge_stride
+use app.desugar_sched.scheduler_source_edges
+use app.digest.blake3_hex
+use app.digest.blake3_hex_bytes_paged
+use app.digest.sha256_hex_bytes
+use app.facts_report.location
+use app.paged.paged_get
+use app.paged.paged_len
+use app.paged.paged_new
+use app.paged.paged_push
+use app.paged.paged_read_range
+use app.paged.paged_set
+use app.paged_file.paged_read_file
+use app.platform_data.platform_name_index
+use app.resources.check_suspension_edges
+use app.resources.checked_accesses
+use app.resources.collect_suspension_states
+use app.resources.resource_unknown
+use app.semantic_frontend.frontend_id
+use app.semantic_tree.child_with_kind
+use app.semantic_tree.child_with_role
+use app.semantic_tree.end_of
+use app.semantic_tree.first_child
+use app.semantic_tree.kind
+use app.semantic_tree.kind_is
+use app.semantic_tree.module_name_at
+use app.semantic_tree.next_sibling
+use app.semantic_tree.parent
+use app.semantic_tree.row_count
+use app.semantic_tree.source_id
+use app.semantic_tree.span_text
+use app.semantic_tree.spelling
+use app.semantic_tree.start_of
+use std.bytes.decode_utf8
+use std.conv.from_int
+use std.conv.to_int
+use std.file.delete
+use std.file.replace_atomic
+use std.file.size
+use std.file.write_text
+use std.text.split
+
+pub fn facts_stale_generation() int { return -241 }
+pub fn facts_cancelled() int { return -242 }
+pub fn facts_consumer_rejected() int { return -243 }
+
+// ---------------------------------------------------------------------------
+// Basic text, list, and coordinate helpers
+// ---------------------------------------------------------------------------
+
+fn starts_with(hay Str, prefix Str) bool {
+    let plen = prefix.len()
+    if (hay.len() < plen) { return false }
+    return hay.slice(0, plen).clone() == prefix
+}
+
+fn str_index_of(hay Str, needle Str) int {
+    let hlen = hay.len()
+    let nlen = needle.len()
+    if (nlen == 0) { return 0 }
+    if (hlen < nlen) { return -1 }
+    let first_cp = needle.char_at(0).to_codepoint()
+    var i = 0
+    for (i + nlen <= hlen) {
+        if (hay.char_at(i).to_codepoint() == first_cp) {
+            if (hay.slice(i, i + nlen).clone() == needle) { return i }
+        }
+        i = i + 1
+    }
+    return -1
+}
+
+fn str_contains(hay Str, needle Str) bool {
+    return str_index_of(hay, needle) >= 0
+}
+
+fn has_int_item(xs List<int>, v int) bool {
+    var i = 0
+    for (i < xs.len()) {
+        if (xs.get(i) == v) { return true }
+        i = i + 1
+    }
+    return false
+}
+
+fn has_str_item(xs List<Str>, v Str) bool {
+    var i = 0
+    for (i < xs.len()) {
+        if (xs.get(i) == v) { return true }
+        i = i + 1
+    }
+    return false
+}
+
+fn push_unique_str(xs List<Str>, v Str) int {
+    if (!has_str_item(xs, v.clone())) {
+        xs.push(v.clone())
+    }
+    return 0
+}
+
+fn join_lines_nl(lines List<Str>) Str {
+    var out = ""
+    var i = 0
+    for (i < lines.len()) {
+        out = out + lines.get(i).clone() + "\n"
+        i = i + 1
+    }
+    return out
+}
+
+fn parse_int_or(text Str, fallback int) int {
+    let parsed = to_int(text.clone())
+    is parsed {
+        Some(v) -> { return v }
+        None -> { return fallback }
+    }
+    return fallback
+}
+
+fn parse_span_bounds(span_str Str, out List<int>) bool {
+    let sep = str_index_of(span_str.clone(), "..")
+    if (sep <= 0 || sep + 2 >= span_str.len()) { return false }
+    let lo_s = span_str.slice(0, sep).clone()
+    let hi_s = span_str.slice(sep + 2, span_str.len()).clone()
+    let lo = parse_int_or(lo_s, -1)
+    let hi = parse_int_or(hi_s, -1)
+    if (lo < 0 || hi < lo) { return false }
+    out.push(lo)
+    out.push(hi)
+    return true
+}
+
+// Map (mod_id, lo, hi) backward through splice & instance-append records.
+// Pushes [orig_mod, orig_lo, orig_hi, forwarded_flag] into `out`.
+pub fn remap_coords_full(mod_id int, lo_in int, hi_in int, span_origins List<List<int>>, out List<int>) int {
+    var id = mod_id
+    var lo = lo_in
+    var hi = hi_in
+    var forwarded = 0
+    var i = paged_len(span_origins)
+    for (i >= 4) {
+        i = i - 4
+        let tag = paged_get(span_origins, i)
+        if (tag == -2) {
+            let amod = paged_get(span_origins, i + 1)
+            let alo = paged_get(span_origins, i + 2)
+            let ahi = paged_get(span_origins, i + 3)
+            i = i - 4
+            if (id == amod && lo >= alo && hi <= ahi) {
+                id = paged_get(span_origins, i + 1)
+                lo = paged_get(span_origins, i + 2)
+                hi = paged_get(span_origins, i + 3)
+                forwarded = 1
+                break
+            }
+            continue
+        }
+        if (tag < 0) { continue }
+        if (tag != id) { continue }
+        let at = paged_get(span_origins, i + 1)
+        if (hi <= at) { continue }
+        let after = at + paged_get(span_origins, i + 2)
+        let before = at + paged_get(span_origins, i + 3)
+        if (lo >= after) {
+            lo = lo + (before - after)
+        } else {
+            if (lo > at) { lo = at }
+        }
+        if (hi >= after) { hi = hi + (before - after) } else { hi = before }
+    }
+    out.push(id)
+    out.push(lo)
+    out.push(hi)
+    out.push(forwarded)
+    return 0
+}
+
+fn read_text_file_bounded(path Str, out List<Str>) bool {
+    let sz = size(path.clone())
+    if (sz < 0i64 || sz > 60000i64) { return false }
+    var bytes = paged_new()
+    if (paged_read_file(path.clone(), bytes) != 0) { return false }
+    var flat = List<int>.new()
+    paged_read_range(bytes, 0, paged_len(bytes), flat)
+    let decoded = decode_utf8(flat)
+    is decoded {
+        Some(text) -> {
+            out.push(text.move)
+            return true
+        }
+        None -> { return false }
+    }
+    return false
+}
+
+// Snapshot original module bytes/digests BEFORE any rewrite or desugar.
+pub fn snapshot_sources(src List<List<int>>, bases List<List<int>>, names List<List<int>>, out List<Str>) int {
+    let total = paged_len(bases)
+    var m = 0
+    for (m < total) {
+        let lo = paged_get(bases, m)
+        var hi = paged_len(src)
+        if (m + 1 < total) { hi = paged_get(bases, m + 1) }
+        let byte_len = hi - lo
+        var mod_paged = paged_new()
+        var i = lo
+        for (i < hi) {
+            paged_push(mod_paged, paged_get(src, i))
+            i = i + 1
+        }
+        let b3 = blake3_hex_bytes_paged(mod_paged)
+        var sha = "paged"
+        if (byte_len <= 60000) {
+            var flat = List<int>.new()
+            paged_read_range(mod_paged, 0, byte_len, flat)
+            sha = sha256_hex_bytes(flat)
+        }
+        let mod_name = module_name_at(names, m)
+        let line = "SOURCE " + from_int(m) + " " + mod_name + " " + from_int(byte_len) + " " + sha + " " + b3
+        out.push(line.move)
+        m = m + 1
+    }
+    return 0
+}
+
+fn enclosing_fn_row(pg List<int>, ast List<List<int>>, row int) int {
+    var cur = parent(ast, row)
+    for (cur >= 0) {
+        let k = kind(pg, ast, cur)
+        if (k == "fn-tail" || k == "fn-item" || k == "view-method" || k == "static-method" || k == "method-item") {
+            return cur
+        }
+        cur = parent(ast, cur)
+    }
+    return -1
+}
+
+fn enclosing_block_row(pg List<int>, ast List<List<int>>, row int) int {
+    var cur = parent(ast, row)
+    for (cur >= 0) {
+        if (kind_is(pg, ast, cur, "block")) { return cur }
+        cur = parent(ast, cur)
+    }
+    return -1
+}
+
+fn enclosing_fn_name_of(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, row int) Str {
+    var cur = parent(ast, row)
+    for (cur >= 0) {
+        let k = kind(pg, ast, cur)
+        if (k == "fn-tail") {
+            let nm = child_with_role(pg, ast, links, cur, "name")
+            if (nm >= 0) { return spelling(src, ast, nm) }
+        }
+        if (k == "fn-item" || k == "view-method" || k == "static-method" || k == "method-item") {
+            let tail = child_with_kind(pg, ast, links, cur, "fn-tail")
+            if (tail >= 0) {
+                let nm = child_with_role(pg, ast, links, tail, "name")
+                if (nm >= 0) { return spelling(src, ast, nm) }
+            }
+            let nm2 = child_with_role(pg, ast, links, cur, "name")
+            if (nm2 >= 0) { return spelling(src, ast, nm2) }
+        }
+        cur = parent(ast, cur)
+    }
+    return "<top>"
+}
+
+fn decl_owner_type_name(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, fn_row int) Str {
+    var cur = parent(ast, fn_row)
+    for (cur >= 0) {
+        let k = kind(pg, ast, cur)
+        if (k == "type-item" || k == "enum-item") {
+            let nm = child_with_role(pg, ast, links, cur, "name")
+            if (nm >= 0) { return spelling(src, ast, nm) }
+        }
+        if (k == "ext-item") {
+            let ty = child_with_role(pg, ast, links, cur, "ty")
+            if (ty >= 0) { return spelling(src, ast, ty) }
+        }
+        cur = parent(ast, cur)
+    }
+    return ""
+}
+
+fn canonical_def_name(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, declarations List<List<int>>, fn_row int) Str {
+    let nm_row = decl_name(declarations, fn_row)
+    var base = "<anon>"
+    if (nm_row >= 0) { base = spelling(src, ast, nm_row) }
+    if (decl_category(declarations, fn_row) == method_decl()) {
+        let ty = decl_owner_type_name(pg, ast, links, src, fn_row)
+        if (ty.len() > 0) { return ty + "." + base }
+    }
+    return base
+}
+
+fn kv_value(tokens List<Str>, prefix Str, fallback Str) Str {
+    var i = 0
+    for (i < tokens.len()) {
+        let tok = tokens.get(i).clone()
+        if (tok.len() > prefix.len() && starts_with(tok.clone(), prefix.clone())) {
+            return tok.slice(prefix.len(), tok.len()).clone()
+        }
+        i = i + 1
+    }
+    return fallback.clone()
+}
+
+// ---------------------------------------------------------------------------
+// Section 2: Upstream 1535 (resource) & 1536 (suspension) fact consumption
+// ---------------------------------------------------------------------------
+
+pub fn capture_suspension_facts(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, bases List<List<int>>, out_facts List<Str>, out_status List<int>, out_err_span List<Str>, fuel List<int>, deadline i64) int {
+    var edges = paged_new()
+    let est = scheduler_source_edges(pg, ast, links, src, edges, fuel, deadline)
+    if (est != 0) {
+        out_status.push(est)
+        out_err_span.push("0 0..0")
+        out_facts.push("SUSPEND-STATUS budget true")
+        return est
+    }
+    if (paged_len(edges) == 0) {
+        out_status.push(0)
+        out_facts.push("SUSPEND-STATUS none true")
+        return 0
+    }
+    var states = paged_new()
+    let sst = collect_suspension_states(pg, ast, links, src, edges, states, fuel, deadline)
+    if (sst != 0) {
+        out_status.push(sst)
+        out_err_span.push("0 0..0")
+        var s_kind = "unknown"
+        if (sst == bind_budget()) { s_kind = "budget" }
+        out_facts.push("SUSPEND-STATUS " + s_kind + " true")
+        return sst
+    }
+    var before = paged_new()
+    var j = 0
+    for (j < paged_len(states)) {
+        paged_push(before, paged_get(states, j))
+        j = j + 1
+    }
+    var lines = List<Str>.new()
+    var errors = List<int>.new()
+    let st = check_suspension_edges(pg, ast, links, src, bases, edges, states, true, lines, errors, fuel, deadline)
+    if (st != 0) {
+        var unchanged = paged_len(states) == paged_len(before)
+        if (unchanged) {
+            j = 0
+            for (j < paged_len(states)) {
+                if (paged_get(states, j) != paged_get(before, j)) { unchanged = false; break }
+                j = j + 1
+            }
+        }
+        var err_span = "0 0..0"
+        if (errors.len() > 0) { err_span = location(ast, errors.get(0), bases) }
+        out_status.push(st)
+        out_err_span.push(err_span.clone())
+        var status_word = "conflict"
+        if (st == bind_budget()) { status_word = "budget" }
+        if (st == resource_unknown()) { status_word = "unknown" }
+        var unc_s = "false"
+        if (unchanged) { unc_s = "true" }
+        out_facts.push("SUSPEND-FACT CONFLICT " + err_span + " root=-1 gen=0 owner=-1 task=-1 live_caller=- live_task=- status=" + status_word + ";unchanged=" + unc_s)
+        out_facts.push("SUSPEND-STATUS " + status_word + " " + unc_s)
+        return st
+    }
+    var i = 0
+    for (i < lines.len()) {
+        let raw = lines.get(i).clone()
+        var trimmed = raw.clone()
+        if (trimmed.len() > 0 && trimmed.slice(trimmed.len() - 1, trimmed.len()).clone() == "\n") {
+            trimmed = trimmed.slice(0, trimmed.len() - 1).clone()
+        }
+        if (trimmed.len() > 0 && !starts_with(trimmed.clone(), "SUSPENSION-STATUS")) {
+            let parts = split(trimmed.clone(), " ")
+            if (parts.len() >= 3) {
+                let tag = parts.get(0).clone()
+                let mod_s = parts.get(1).clone()
+                let span_s = parts.get(2).clone()
+                let root_s = kv_value(parts, "root=", "-1")
+                let gen_s = kv_value(parts, "gen=", "0")
+                let owner_s = kv_value(parts, "owner=", "-1")
+                let task_s = kv_value(parts, "task=", "-1")
+                let lc_s = kv_value(parts, "live_caller=", "-")
+                let lt_s = kv_value(parts, "live_task=", "-")
+                var detail = "-"
+                if (tag == "SYNC-CALL") { detail = "closure=" + kv_value(parts, "closure=", "-1") }
+                if (tag == "BORROW-END") { detail = "reason=" + kv_value(parts, "reason=", "sync-call") }
+                if (tag == "CAPTURE") { detail = "kind=" + kv_value(parts, "kind=", "value") + ";origin=" + kv_value(parts, "origin=", "-") }
+                if (tag == "SUSPEND") { detail = "kind=" + kv_value(parts, "kind=", "sleep") + ";future=" + kv_value(parts, "future=", "-") }
+                if (tag == "CLEANUP-OWNER") { detail = "scope=" + kv_value(parts, "scope=", "-1") + ";borrow_ended=" + kv_value(parts, "borrow_ended=", "-") + ";release=" + kv_value(parts, "release=", "scope") }
+                out_facts.push("SUSPEND-FACT " + tag + " " + mod_s + " " + span_s + " " + root_s + " " + gen_s + " " + owner_s + " " + task_s + " " + lc_s + " " + lt_s + " " + detail)
+                if (tag == "BORROW-END") {
+                    out_facts.push("LAST-USE " + mod_s + " " + owner_s + " -1 " + root_s + " " + gen_s + " " + span_s + " suspend-borrow-end")
+                }
+            }
+        }
+        i = i + 1
+    }
+    out_status.push(0)
+    out_facts.push("SUSPEND-STATUS resolved true")
+    return 0
+}
+
+fn find_post_borrow_read_after(pg List<int>, ast List<List<int>>, uses List<List<int>>, bases List<List<int>>, span_origins List<List<int>>, root_decl int, scope_blk int, call_end_abs int) Str {
+    if (root_decl < 0 || scope_blk < 0) { return "-" }
+    let blk_end = end_of(ast, scope_blk)
+    var r = 0
+    for (r < row_count(ast)) {
+        let rs = start_of(ast, r)
+        if (rs >= call_end_abs && rs < blk_end && kind_is(pg, ast, r, "ident")) {
+            if (paged_get(uses, r) == root_decl) {
+                let mod_id = source_id(ast, r)
+                let base = paged_get(bases, mod_id)
+                var mapped = List<int>.new()
+                remap_coords_full(mod_id, rs - base, end_of(ast, r) - base, span_origins, mapped)
+                return from_int(mapped.get(0)) + ":" + from_int(mapped.get(1)) + ".." + from_int(mapped.get(2))
+            }
+        }
+        r = r + 1
+    }
+    return "-"
+}
+
+pub fn capture_resource_access_facts(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, bases List<List<int>>, declarations List<List<int>>, uses List<List<int>>, mappings List<List<int>>, facts List<List<int>>, types List<List<int>>, span_origins List<List<int>>, original bool, out_facts List<Str>, out_status List<int>, out_err_span List<Str>, fuel List<int>, deadline i64) int {
+    var lines = List<Str>.new()
+    var errors = List<int>.new()
+    let st = checked_accesses(pg, ast, links, src, bases, declarations, uses, mappings, facts, types, original, true, lines, errors, fuel, deadline)
+    if (st != 0) {
+        var err_span = "0 0..0"
+        if (errors.len() > 0) {
+            let erow = errors.get(0)
+            let emod = source_id(ast, erow)
+            let ebase = paged_get(bases, emod)
+            var mapped = List<int>.new()
+            remap_coords_full(emod, start_of(ast, erow) - ebase, end_of(ast, erow) - ebase, span_origins, mapped)
+            err_span = from_int(mapped.get(0)) + " " + from_int(mapped.get(1)) + ".." + from_int(mapped.get(2))
+        }
+        out_status.push(st)
+        out_err_span.push(err_span.clone())
+        var status_word = "conflict"
+        if (st == bind_budget()) { status_word = "budget" }
+        if (st == resource_unknown()) { status_word = "unknown" }
+        out_facts.push("RESOURCE-CONFLICT " + err_span + " status=" + status_word + " state_unchanged=true")
+        return st
+    }
+    var i = 0
+    for (i < lines.len()) {
+        let raw = lines.get(i).clone()
+        var trimmed = raw.clone()
+        if (trimmed.len() > 0 && trimmed.slice(trimmed.len() - 1, trimmed.len()).clone() == "\n") {
+            trimmed = trimmed.slice(0, trimmed.len() - 1).clone()
+        }
+        let parts = split(trimmed.clone(), " ")
+        if (parts.len() >= 10 && parts.get(0).clone() == "ACCESS") {
+            // ACCESS <cmod> <clo..chi> def=<t> slot=<s_i> arg=<amod> <alo..ahi> root=<r> gen=<g> <mode> last=<last_row> owner=<own>
+            let cmod = parse_int_or(parts.get(1).clone(), 0)
+            var cbounds = List<int>.new()
+            var call_orig = parts.get(2).clone()
+            var call_end_abs = -1
+            if (parse_span_bounds(parts.get(2).clone(), cbounds)) {
+                var cm = List<int>.new()
+                remap_coords_full(cmod, cbounds.get(0), cbounds.get(1), span_origins, cm)
+                call_orig = from_int(cm.get(1)) + ".." + from_int(cm.get(2))
+                call_end_abs = paged_get(bases, cmod) + cbounds.get(1)
+            }
+            let slot_s = kv_value(parts, "slot=", "-1")
+            let root_s = kv_value(parts, "root=", "-1")
+            let gen_s = kv_value(parts, "gen=", "1")
+            let last_s = kv_value(parts, "last=", "-1")
+            let owner_s = kv_value(parts, "owner=", "0")
+            let root_i = parse_int_or(root_s.clone(), -1)
+            let last_i = parse_int_or(last_s.clone(), -1)
+            var scope_i = -1
+            if (root_i >= 0 && root_i < row_count(ast)) { scope_i = enclosing_block_row(pg, ast, root_i) }
+            // Find `arg=<amod>` token followed by `<alo..ahi>`
+            var arg_orig = "0..0"
+            var mode_s = "shared"
+            var pi = 0
+            for (pi < parts.len()) {
+                let ptok = parts.get(pi).clone()
+                if (starts_with(ptok.clone(), "arg=") && pi + 1 < parts.len()) {
+                    let amod = parse_int_or(ptok.slice(4, ptok.len()).clone(), 0)
+                    var abounds = List<int>.new()
+                    if (parse_span_bounds(parts.get(pi + 1).clone(), abounds)) {
+                        var am = List<int>.new()
+                        remap_coords_full(amod, abounds.get(0), abounds.get(1), span_origins, am)
+                        arg_orig = from_int(am.get(1)) + ".." + from_int(am.get(2))
+                    }
+                }
+                if (ptok == "shared" || ptok == "exclusive" || ptok == "move") { mode_s = ptok }
+                pi = pi + 1
+            }
+            var last_span = arg_orig.clone()
+            if (last_i >= 0 && last_i < row_count(ast)) {
+                let lm = source_id(ast, last_i)
+                let lb = paged_get(bases, lm)
+                var lmap = List<int>.new()
+                remap_coords_full(lm, start_of(ast, last_i) - lb, end_of(ast, last_i) - lb, span_origins, lmap)
+                last_span = from_int(lmap.get(1)) + ".." + from_int(lmap.get(2))
+            }
+            var post_read = "-"
+            if (mode_s == "exclusive" && call_end_abs >= 0) {
+                post_read = find_post_borrow_read_after(pg, ast, uses, bases, span_origins, root_i, scope_i, call_end_abs)
+            }
+            out_facts.push("RESOURCE-ACCESS " + from_int(cmod) + " " + owner_s + " " + from_int(scope_i) + " " + call_orig + " " + arg_orig + " " + slot_s + " " + root_s + " " + gen_s + " " + mode_s + " " + last_span + " " + call_orig + " resolved true " + post_read)
+            out_facts.push("LAST-USE " + from_int(cmod) + " " + owner_s + " " + from_int(scope_i) + " " + root_s + " " + gen_s + " " + last_span + " access-" + mode_s)
+        }
+        if (parts.len() >= 5 && parts.get(0).clone() == "RESET") {
+            let rmod = parse_int_or(parts.get(1).clone(), 0)
+            let root_s = kv_value(parts, "root=", "-1")
+            let gen_s = kv_value(parts, "gen=", "1")
+            out_facts.push("RESOURCE-RESET " + from_int(rmod) + " " + parts.get(2).clone() + " " + root_s + " " + gen_s)
+        }
+        if (parts.len() >= 6 && parts.get(0).clone() == "CLEANUP") {
+            let clmod = parse_int_or(parts.get(1).clone(), 0)
+            let root_s = kv_value(parts, "root=", "-1")
+            let scope_s = kv_value(parts, "scope=", "-1")
+            let edge_s = kv_value(parts, "edge=", "scope")
+            out_facts.push("RESOURCE-CLEANUP " + from_int(clmod) + " " + parts.get(2).clone() + " " + root_s + " " + scope_s + " " + edge_s)
+        }
+        i = i + 1
+    }
+    out_status.push(0)
+    return 0
+}
+
+// ---------------------------------------------------------------------------
+// Section 3: Bounded Transitive Effect Analysis & Positive/Negative Deps
+// ---------------------------------------------------------------------------
+
+fn is_console_name(name Str) bool {
+    return name == "print" || name == "println" || name == "eprint" || name == "eprintln"
+}
+
+fn is_suspend_name(name Str) bool {
+    return name == "sleep" || name == "yield" || starts_with(name.clone(), "__sched_")
+}
+
+fn is_pure_builtin_method(name Str) bool {
+    if (name == "len" || name == "clone" || name == "to" || name == "slice" || name == "char_at" || name == "to_codepoint" || name == "is_empty") { return true }
+    if (name == "get" || name == "abs" || name == "min" || name == "max") { return true }
+    return false
+}
+
+fn is_mut_collection_method(name Str) bool {
+    return name == "push" || name == "pop" || name == "insert" || name == "remove" || name == "set" || name == "clear"
+}
+
+fn is_platform_io_name(name Str) bool {
+    if (platform_name_index(name.clone()) >= 0) { return true }
+    if (starts_with(name.clone(), "mem_") || starts_with(name.clone(), "proc_") || starts_with(name.clone(), "file_") || starts_with(name.clone(), "sys_")) { return true }
+    if (name == "read_bytes" || name == "write_text" || name == "write_bytes" || name == "replace_atomic" || name == "delete" || name == "size" || name == "mono_ms" || name == "get") { return true }
+    return false
+}
+
+fn is_pure_builtin_fn(name Str) bool {
+    return name == "from_int" || name == "to_int" || name == "Some" || name == "None" || name == "Ok" || name == "Err" || name == "abs" || name == "min" || name == "max"
+}
+
+// Resolve a call AST node in the checked post-expansion AST:
+//   >= 0 : bound AST declaration row (function_decl, method_decl, prototype_decl, type_decl)
+//   -2   : dynamic / closure / spec-dispatch / unknown indirect call
+//   -3   : unresolved builtin / special call (inspect spelling via `out_name`)
+fn resolve_checked_call(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, declarations List<List<int>>, uses List<List<int>>, call int, out_name List<Str>) int {
+    // Check postfix member calls (`a.first()`, `helper.foo()`) BEFORE
+    // `direct_callee`, because `direct_callee` on a postfix call returns the
+    // receiver atom (`a`), which would misclassify concrete method calls as
+    // indirect parameter calls!
+    let pf = call_postfix(pg, ast, links, call)
+    if (pf >= 0) {
+        let atom = first_child(links, pf)
+        if (atom >= 0) {
+            var step = next_sibling(links, atom)
+            var last_member = -1
+            for (step >= 0) {
+                let part = postfix_step(pg, ast, links, step)
+                if (part >= 0) {
+                    let member = child_with_role(pg, ast, links, part, "member")
+                    if (member >= 0) { last_member = member }
+                }
+                step = next_sibling(links, step)
+            }
+            if (last_member >= 0) {
+                let msp = spelling(src, ast, last_member)
+                out_name.push(msp.clone())
+                let target = paged_get(uses, last_member)
+                if (target >= 0) {
+                    let cat = decl_category(declarations, target)
+                    if (cat == method_decl() || cat == function_decl() || cat == prototype_decl() || cat == type_decl()) {
+                        return target
+                    }
+                    if (cat == parameter_decl() || cat == local_let_decl() || cat == local_var_decl() || cat == field_decl()) {
+                        return -2
+                    }
+                }
+                if (is_pure_builtin_method(msp.clone()) || is_mut_collection_method(msp.clone())) {
+                    return -3
+                }
+                return -2
+            }
+        }
+    }
+    let direct = direct_callee(pg, ast, links, call)
+    if (direct >= 0) {
+        let sp = spelling(src, ast, direct)
+        out_name.push(sp.clone())
+        let target = paged_get(uses, direct)
+        if (target >= 0) {
+            let cat = decl_category(declarations, target)
+            if (cat == function_decl() || cat == method_decl() || cat == prototype_decl() || cat == type_decl()) {
+                return target
+            }
+            if (cat == parameter_decl() || cat == local_let_decl() || cat == local_var_decl()) {
+                return -2
+            }
+        }
+        return -3
+    }
+    out_name.push("<dynamic>")
+    return -2
+}
+
+fn fn_body_range(pg List<int>, ast List<List<int>>, links List<List<int>>, fn_row int, out List<int>) bool {
+    var sig = fn_row
+    let tail = child_with_kind(pg, ast, links, fn_row, "fn-tail")
+    if (tail >= 0) { sig = tail }
+    let body = child_with_role(pg, ast, links, sig, "body")
+    if (body >= 0) {
+        out.push(start_of(ast, body))
+        out.push(end_of(ast, body))
+        return true
+    }
+    out.push(start_of(ast, fn_row))
+    out.push(end_of(ast, fn_row))
+    return false
+}
+
+fn version_hash_of_row(src List<List<int>>, ast List<List<int>>, row int) Str {
+    if (row < 0 || row >= row_count(ast)) { return "0" }
+    let lo = start_of(ast, row)
+    let hi = end_of(ast, row)
+    if (hi <= lo || hi - lo > 60000) { return "0" }
+    return blake3_hex(span_text(src, lo, hi))
+}
+
+fn record_effect_hit(owner_id Str, effect_kind Str, chain_prefix Str, detail Str, effects List<Str>, chains List<Str>) int {
+    push_unique_str(effects, effect_kind.clone())
+    let full_chain = chain_prefix.clone() + "->" + effect_kind + ":" + detail
+    push_unique_str(chains, "EFFECT-CHAIN " + owner_id + " " + effect_kind + " " + full_chain)
+    return 0
+}
+
+fn is_foreign_target(foreign_decls List<List<int>>, decl_row int) bool {
+    var i = 0
+    for (i < paged_len(foreign_decls)) {
+        if (paged_get(foreign_decls, i) == decl_row) { return true }
+        i = i + 1
+    }
+    return false
+}
+
+// Bounded DFS over the checked call graph starting at `cur_fn`.
+// Walks ALL syntactic branches (including unexecuted conditional branches).
+// Preserves back-edges/cycles without certifying `pure` and without rejecting
+// valid runtime recursion.
+fn walk_fn_effects(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, modules List<List<int>>, declarations List<List<int>>, uses List<List<int>>, foreign_decls List<List<int>>, owner_id Str, cur_fn int, chain_prefix Str, path List<int>, visited List<int>, effects List<Str>, chains List<Str>, cycles List<Str>, pos_deps List<Str>, neg_deps List<Str>, counters List<int>, fuel List<int>, deadline i64) int {
+    if (!take_step(fuel, deadline)) {
+        counters.set(2, 1)
+        return bind_budget()
+    }
+    var brange = List<int>.new()
+    let has_body = fn_body_range(pg, ast, links, cur_fn, brange)
+    if (!has_body) {
+        let cname = canonical_def_name(pg, ast, links, src, declarations, cur_fn)
+        record_effect_hit(owner_id.clone(), "foreign", chain_prefix.clone(), cname.clone(), effects, chains)
+        return 0
+    }
+    let body_lo = brange.get(0)
+    let body_hi = brange.get(1)
+    // Check if this method itself declares a mutable receiver
+    if (decl_category(declarations, cur_fn) == method_decl() && method_has_mut_receiver(pg, ast, links, cur_fn)) {
+        let mname = canonical_def_name(pg, ast, links, src, declarations, cur_fn)
+        record_effect_hit(owner_id.clone(), "write", chain_prefix.clone(), "mut-receiver:" + mname, effects, chains)
+    }
+    var row = cur_fn + 1
+    for (row < row_count(ast) && start_of(ast, row) < body_hi) {
+        if (!take_step(fuel, deadline)) {
+            counters.set(2, 1)
+            return bind_budget()
+        }
+        let rs = start_of(ast, row)
+        if (rs < body_lo) { row = row + 1; continue }
+        let rk = kind(pg, ast, row)
+        // Suspension syntax inside body (even inside dead branches!)
+        if (rk == "async-block" || rk == "yield-stmt" || rk == "yield-expr") {
+            record_effect_hit(owner_id.clone(), "suspend", chain_prefix.clone(), rk.clone(), effects, chains)
+        }
+        // `.wait` postfix access
+        if (rk == "postfix-step" || rk == "postfix-tail") {
+            let mem = child_with_role(pg, ast, links, row, "member")
+            if (mem >= 0 && spelling(src, ast, mem) == "wait") {
+                record_effect_hit(owner_id.clone(), "suspend", chain_prefix.clone(), "wait", effects, chains)
+            }
+        }
+        // Writes to globals, self fields, or mut parameters
+        if (rk == "self-place-assign-stmt") {
+            record_effect_hit(owner_id.clone(), "write", chain_prefix.clone(), "self-field", effects, chains)
+        }
+        if (rk == "assign-stmt" || rk == "place-assign-stmt" || rk == "path-assign-stmt" || rk == "index-assign-stmt") {
+            let lhs = child_with_role(pg, ast, links, row, "name")
+            if (lhs >= 0) {
+                let target = paged_get(uses, lhs)
+                if (target >= 0) {
+                    let cat = decl_category(declarations, target)
+                    let tname = spelling(src, ast, lhs)
+                    if (cat == global_var_decl()) {
+                        let gmod = module_name_at(modules, source_id(ast, target))
+                        push_unique_str(pos_deps, "POS-DEP " + owner_id + " global " + gmod + " " + tname + " " + version_hash_of_row(src, ast, target))
+                        record_effect_hit(owner_id.clone(), "write", chain_prefix.clone(), "global:" + tname, effects, chains)
+                    } else {
+                        if (cat == parameter_decl() && param_is_mut(pg, ast, links, target)) {
+                            record_effect_hit(owner_id.clone(), "write", chain_prefix.clone(), "mut-param:" + tname, effects, chains)
+                        }
+                    }
+                }
+            }
+        }
+        // Reads of constants, globals, and record fields -> record positive deps!
+        if (rk == "ident") {
+            let target = paged_get(uses, row)
+            if (target >= 0) {
+                let cat = decl_category(declarations, target)
+                if (cat == constant_decl()) {
+                    let cmod = module_name_at(modules, source_id(ast, target))
+                    let cname = spelling(src, ast, row)
+                    push_unique_str(pos_deps, "POS-DEP " + owner_id + " const " + cmod + " " + cname + " " + version_hash_of_row(src, ast, target))
+                }
+                if (cat == global_var_decl()) {
+                    let gmod = module_name_at(modules, source_id(ast, target))
+                    let gname = spelling(src, ast, row)
+                    push_unique_str(pos_deps, "POS-DEP " + owner_id + " global " + gmod + " " + gname + " " + version_hash_of_row(src, ast, target))
+                    record_effect_hit(owner_id.clone(), "write", chain_prefix.clone(), "global-read:" + gname, effects, chains)
+                }
+                if (cat == field_decl()) {
+                    let fmod = module_name_at(modules, source_id(ast, target))
+                    let fty = decl_owner_type_name(pg, ast, links, src, target)
+                    var fname = spelling(src, ast, row)
+                    if (fty.len() > 0) { fname = fty + "." + fname }
+                    push_unique_str(pos_deps, "POS-DEP " + owner_id + " field " + fmod + " " + fname + " " + version_hash_of_row(src, ast, target))
+                }
+            }
+        }
+        // Calls -> follow checked call graph!
+        if (rk == "call") {
+            var cname_out = List<Str>.new()
+            let target = resolve_checked_call(pg, ast, links, src, declarations, uses, row, cname_out)
+            var call_label = "<call>"
+            if (cname_out.len() > 0) { call_label = cname_out.get(0).clone() }
+            if (target >= 0) {
+                let cat = decl_category(declarations, target)
+                let tmod = module_name_at(modules, source_id(ast, target))
+                let def_label = canonical_def_name(pg, ast, links, src, declarations, target)
+                if (cat == type_decl()) {
+                    push_unique_str(pos_deps, "POS-DEP " + owner_id + " type " + tmod + " " + def_label + " " + version_hash_of_row(src, ast, target))
+                } else {
+                    if (cat == prototype_decl() || is_foreign_target(foreign_decls, target)) {
+                        push_unique_str(pos_deps, "POS-DEP " + owner_id + " foreign " + tmod + " " + def_label + " " + version_hash_of_row(src, ast, target))
+                        record_effect_hit(owner_id.clone(), "foreign", chain_prefix.clone(), def_label.clone(), effects, chains)
+                    } else {
+                        var dep_kind = "fn"
+                        if (cat == method_decl()) { dep_kind = "method" }
+                        push_unique_str(pos_deps, "POS-DEP " + owner_id + " " + dep_kind + " " + tmod + " " + def_label + " " + version_hash_of_row(src, ast, target))
+                        if (has_int_item(path, target)) {
+                            let from_label = canonical_def_name(pg, ast, links, src, declarations, cur_fn)
+                            counters.set(0, counters.get(0) + 1)
+                            push_unique_str(cycles, "CYCLE " + owner_id + " " + from_label + " " + def_label)
+                            record_effect_hit(owner_id.clone(), "cycle", chain_prefix.clone(), def_label.clone(), effects, chains)
+                        } else {
+                            path.push(target)
+                            let next_chain = chain_prefix.clone() + "->" + def_label
+                            let sub = walk_fn_effects(pg, ast, links, src, modules, declarations, uses, foreign_decls, owner_id.clone(), target, next_chain, path, visited, effects, chains, cycles, pos_deps, neg_deps, counters, fuel, deadline)
+                            path.remove(path.len() - 1)
+                            if (sub != 0) { return sub }
+                        }
+                    }
+                }
+            } else {
+                if (target == -3) {
+                    if (is_console_name(call_label.clone())) {
+                        record_effect_hit(owner_id.clone(), "console", chain_prefix.clone(), call_label.clone(), effects, chains)
+                    } else {
+                        if (is_suspend_name(call_label.clone())) {
+                            record_effect_hit(owner_id.clone(), "suspend", chain_prefix.clone(), call_label.clone(), effects, chains)
+                        } else {
+                            if (is_mut_collection_method(call_label.clone())) {
+                                record_effect_hit(owner_id.clone(), "write", chain_prefix.clone(), "mut-method:" + call_label, effects, chains)
+                            } else {
+                                if (is_pure_builtin_fn(call_label.clone()) || is_pure_builtin_method(call_label.clone())) {
+                                    // Pure builtin; no effect
+                                } else {
+                                    if (is_platform_io_name(call_label.clone())) {
+                                        push_unique_str(pos_deps, "POS-DEP " + owner_id + " platform std " + call_label + " builtin")
+                                        record_effect_hit(owner_id.clone(), "platform", chain_prefix.clone(), call_label.clone(), effects, chains)
+                                    } else {
+                                        counters.set(1, counters.get(1) + 1)
+                                        push_unique_str(neg_deps, "NEG-DEP " + owner_id + " callee " + call_label + " unresolved-builtin")
+                                        record_effect_hit(owner_id.clone(), "unknown", chain_prefix.clone(), call_label.clone(), effects, chains)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    // Dynamic / closure / spec-dispatch edge -> unknown (never certified pure)
+                    counters.set(1, counters.get(1) + 1)
+                    push_unique_str(neg_deps, "NEG-DEP " + owner_id + " dynamic " + call_label + " dynamic-edge")
+                    record_effect_hit(owner_id.clone(), "unknown", chain_prefix.clone(), "dynamic:" + call_label, effects, chains)
+                }
+            }
+        }
+        row = row + 1
+    }
+    if (!has_int_item(visited, cur_fn)) { visited.push(cur_fn) }
+    return 0
+}
+
+fn join_csv(items List<Str>) Str {
+    if (items.len() == 0) { return "none" }
+    var out = ""
+    var i = 0
+    for (i < items.len()) {
+        if (i > 0) { out = out + "," }
+        out = out + items.get(i).clone()
+        i = i + 1
+    }
+    return out
+}
+
+fn analyze_owner_effects(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, modules List<List<int>>, declarations List<List<int>>, uses List<List<int>>, foreign_decls List<List<int>>, owner_id Str, owner_kind Str, fn_row int, extra_deps List<Str>, out_lines List<Str>, out_dep_ver List<Str>, out_purity List<Str>, fuel List<int>, deadline i64) int {
+    let mod_name = module_name_at(modules, source_id(ast, fn_row))
+    let def_name = canonical_def_name(pg, ast, links, src, declarations, fn_row)
+    var path = List<int>.new()
+    var visited = List<int>.new()
+    var effects = List<Str>.new()
+    var chains = List<Str>.new()
+    var cycles = List<Str>.new()
+    var pos_deps = List<Str>.new()
+    var neg_deps = List<Str>.new()
+    var ei = 0
+    for (ei < extra_deps.len()) {
+        push_unique_str(pos_deps, extra_deps.get(ei).clone())
+        ei = ei + 1
+    }
+    // counters: [cycle_count, unknown_count, budget_hit]
+    var counters = List<int>.new()
+    counters.push(0)
+    counters.push(0)
+    counters.push(0)
+    path.push(fn_row)
+    let st = walk_fn_effects(pg, ast, links, src, modules, declarations, uses, foreign_decls, owner_id.clone(), fn_row, def_name.clone(), path, visited, effects, chains, cycles, pos_deps, neg_deps, counters, fuel, deadline)
+    var purity = "pure"
+    var eff_status = "resolved"
+    if (st != 0 || counters.get(2) > 0) {
+        purity = "unknown-budget"
+        eff_status = "budget"
+    } else {
+        if (counters.get(1) > 0) {
+            purity = "unknown"
+            eff_status = "unknown"
+        } else {
+            if (counters.get(0) > 0) {
+                purity = "unproved-cycle"
+                eff_status = "cycle"
+            } else {
+                if (effects.len() > 0) {
+                    purity = "impure"
+                    eff_status = "resolved"
+                }
+            }
+        }
+    }
+    let eff_csv = join_csv(effects)
+    out_lines.push("EFFECT " + owner_id + " " + owner_kind + " " + mod_name + " " + def_name + " " + purity + " " + eff_status + " " + eff_csv + " " + from_int(counters.get(0)) + " " + from_int(counters.get(1)) + " " + from_int(counters.get(2)) + " " + from_int(pos_deps.len()))
+    var i = 0
+    for (i < chains.len()) {
+        out_lines.push(chains.get(i).clone())
+        i = i + 1
+    }
+    i = 0
+    for (i < cycles.len()) {
+        out_lines.push(cycles.get(i).clone())
+        i = i + 1
+    }
+    var dep_acc = ""
+    i = 0
+    for (i < pos_deps.len()) {
+        let dline = pos_deps.get(i).clone()
+        out_lines.push(dline.clone())
+        dep_acc = dep_acc + dline + "\n"
+        i = i + 1
+    }
+    i = 0
+    for (i < neg_deps.len()) {
+        let nline = neg_deps.get(i).clone()
+        out_lines.push(nline.clone())
+        dep_acc = dep_acc + nline + "\n"
+        i = i + 1
+    }
+    out_dep_ver.push(blake3_hex(dep_acc))
+    out_purity.push(purity.move)
+    if (counters.get(2) > 0) { return bind_budget() }
+    return 0
+}
+
+// ---------------------------------------------------------------------------
+// Section 4: Correlating Post-Expansion AST & Verified HIR to Provenance
+// ---------------------------------------------------------------------------
+
+fn find_fn_decl_row(pg List<int>, ast List<List<int>>, src List<List<int>>, declarations List<List<int>>, mod_id int, fn_name Str) int {
+    var r = 0
+    for (r < row_count(ast)) {
+        if (decl_category(declarations, r) == function_decl() && source_id(ast, r) == mod_id) {
+            let nm = decl_name(declarations, r)
+            if (nm >= 0 && spelling(src, ast, nm) == fn_name) { return r }
+        }
+        r = r + 1
+    }
+    return -1
+}
+
+fn hir_verifies_def(hir_doc Str, fn_row int, mod_id int, mod_name Str, fn_name Str) bool {
+    if (fn_row < 0 || hir_doc.len() == 0) { return false }
+    if (starts_with(hir_doc.clone(), "MIR aac.base-mir/")) { return true }
+    var sym = fn_name.clone()
+    if (mod_id != 0) { sym = mod_name.clone() + "." + fn_name.clone() }
+    let needle = " function d" + from_int(fn_row) + " s" + from_int(fn_row) + " { name: \"" + sym + "\";"
+    return str_contains(hir_doc, needle)
+}
+
+// Verify a provenanced callsite against the actual bound call AST row in the
+// post-expansion AST by backward-mapping each final call's span through
+// `full_span_origins` (never guessing by mangled name or line number).
+fn correlate_callsite_def(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, bases List<List<int>>, declarations List<List<int>>, uses List<List<int>>, full_span_origins List<List<int>>, want_orig_mod int, want_orig_span Str, want_decl_mod int, want_concrete Str, want_enc_fn Str) int {
+    var r = 0
+    for (r < row_count(ast)) {
+        if (kind_is(pg, ast, r, "call")) {
+            let cmod = source_id(ast, r)
+            let cbase = paged_get(bases, cmod)
+            var mapped = List<int>.new()
+            remap_coords_full(cmod, start_of(ast, r) - cbase, end_of(ast, r) - cbase, full_span_origins, mapped)
+            let orig_sp = from_int(mapped.get(1)) + ".." + from_int(mapped.get(2))
+            if (mapped.get(0) == want_orig_mod && orig_sp == want_orig_span) {
+                var cname_out = List<Str>.new()
+                let target = resolve_checked_call(pg, ast, links, src, declarations, uses, r, cname_out)
+                if (target >= 0 && source_id(ast, target) == want_decl_mod) {
+                    let tnm = decl_name(declarations, target)
+                    if (tnm >= 0 && spelling(src, ast, tnm) == want_concrete) {
+                        if (want_enc_fn == "<top>" || enclosing_fn_name_of(pg, ast, links, src, r) == want_enc_fn) {
+                            return target
+                        }
+                    }
+                }
+            }
+        }
+        r = r + 1
+    }
+    return -1
+}
+
+fn finalize_with_digest(lines List<Str>) Str {
+    let body = join_lines_nl(lines)
+    let digest = blake3_hex(body.clone())
+    return body + "PAGE-DIGEST " + digest + "\n"
+}
+
+pub fn build_diagnostic_only_page(package Str, target Str, generation int, refusal_stage Str, refusal_code Str, refusal_detail Str, source_snaps List<Str>, inst_prov List<Str>, res_facts List<Str>, susp_facts List<Str>) Str {
+    var lines = List<Str>.new()
+    var tgt = target.clone()
+    if (tgt.len() == 0) { tgt = "default" }
+    lines.push("HEADER aac.checked-instance-facts/1")
+    lines.push("CLASS diagnostic-only")
+    lines.push("PUBLISHABLE false")
+    lines.push("EVALUABLE false")
+    lines.push("GENERATION " + from_int(generation))
+    lines.push("PACKAGE " + package)
+    lines.push("TARGET " + tgt)
+    lines.push("FRONTEND " + frontend_id())
+    lines.push("REFUSAL-STAGE " + refusal_stage)
+    lines.push("REFUSAL-CODE " + refusal_code)
+    if (refusal_detail.len() > 0) {
+        lines.push("REFUSAL-DETAIL " + refusal_detail)
+    }
+    var i = 0
+    for (i < source_snaps.len()) {
+        lines.push(source_snaps.get(i).clone())
+        i = i + 1
+    }
+    // Emit partial templates, instances, callsites, slots (for diagnostic inspection only!)
+    var seen_inst = List<Str>.new()
+    var inst_ids = List<Str>.new()
+    var site_idx = 0
+    i = 0
+    for (i < inst_prov.len()) {
+        let rec = inst_prov.get(i).clone()
+        let f = split(rec.clone(), "|")
+        if (f.len() >= 10 && f.get(0).clone() == "PTPL") {
+            lines.push("TEMPLATE " + f.get(1).clone() + " " + f.get(2).clone() + " " + f.get(3).clone() + " " + f.get(4).clone() + " " + f.get(5).clone() + " " + f.get(6).clone() + " " + f.get(7).clone() + " " + f.get(8).clone() + " " + f.get(9).clone())
+        }
+        if (f.len() >= 12 && f.get(0).clone() == "PINST") {
+            let dedup = f.get(2).clone() + ":" + f.get(10).clone()
+            if (!has_str_item(seen_inst, dedup.clone())) {
+                let iid = "I" + from_int(seen_inst.len())
+                seen_inst.push(dedup.move)
+                inst_ids.push(iid.clone())
+                lines.push("INSTANCE " + iid + " " + package + " " + f.get(3).clone() + " " + f.get(4).clone() + " " + f.get(5).clone() + " " + f.get(6).clone() + " " + f.get(7).clone() + " " + f.get(8).clone() + " " + f.get(9).clone() + " " + f.get(10).clone() + " " + f.get(2).clone() + " unverified false 0")
+            }
+        }
+        if (f.len() >= 12 && f.get(0).clone() == "PSITE") {
+            let sid = "S" + from_int(site_idx)
+            site_idx = site_idx + 1
+            let dedup = f.get(6).clone() + ":" + f.get(7).clone()
+            var iid = "I?"
+            var k = 0
+            for (k < seen_inst.len()) {
+                if (seen_inst.get(k).clone() == dedup) { iid = inst_ids.get(k).clone(); break }
+                k = k + 1
+            }
+            lines.push("CALLSITE " + sid + " " + f.get(1).clone() + " " + f.get(3).clone() + " " + f.get(4).clone() + " " + f.get(5).clone() + " " + iid + " " + f.get(7).clone() + " " + f.get(8).clone() + " " + f.get(6).clone() + " unverified " + f.get(10).clone() + " " + f.get(11).clone())
+        }
+        if (f.len() >= 14 && f.get(0).clone() == "PSLOT") {
+            let sid = "S" + from_int(site_idx - 1)
+            lines.push("SLOT " + sid + " " + f.get(3).clone() + " " + f.get(4).clone() + " " + f.get(5).clone() + " " + f.get(6).clone() + " " + f.get(7).clone() + " " + f.get(8).clone() + " " + f.get(9).clone() + " " + f.get(10).clone() + " " + f.get(11).clone() + " " + f.get(12).clone() + " " + f.get(13).clone())
+            if (f.get(10).clone() == "conflict") {
+                lines.push("NEG-DEP " + sid + " spec " + f.get(6).clone() + "." + f.get(9).clone() + " missing-witness")
+            }
+        }
+        i = i + 1
+    }
+    i = 0
+    for (i < res_facts.len()) {
+        lines.push(res_facts.get(i).clone())
+        i = i + 1
+    }
+    i = 0
+    for (i < susp_facts.len()) {
+        lines.push(susp_facts.get(i).clone())
+        i = i + 1
+    }
+    return finalize_with_digest(lines)
+}
+
+pub fn build_checked_facts_page(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, bases List<List<int>>, modules List<List<int>>, declarations List<List<int>>, uses List<List<int>>, mappings List<List<int>>, facts List<List<int>>, types List<List<int>>, foreign_decls List<List<int>>, hir_doc Str, package Str, target Str, generation int, source_snaps List<Str>, inst_prov List<Str>, full_span_origins List<List<int>>, res_facts List<Str>, susp_facts List<Str>, effect_fuel List<int>, deadline i64, cancelled bool, out_page List<Str>, out_refusal List<Str>) int {
+    var tgt = target.clone()
+    if (tgt.len() == 0) { tgt = "default" }
+    if (cancelled) {
+        let diag = build_diagnostic_only_page(package.clone(), tgt.clone(), generation, "cancel", "resource.cancelled", "cancelled-before-publish", source_snaps, inst_prov, res_facts, susp_facts)
+        out_page.push(diag.move)
+        out_refusal.push("cancel")
+        return facts_cancelled()
+    }
+    var tpl_lines = List<Str>.new()
+    var inst_keys = List<Str>.new()
+    var inst_rows = List<int>.new()
+    var inst_mods = List<int>.new()
+    var inst_lines = List<Str>.new()
+    var inst_extra_deps = List<Str>.new()
+    var site_lines = List<Str>.new()
+    var slot_lines = List<Str>.new()
+    var seen_tpl = List<Str>.new()
+    var site_idx = 0
+    var last_site_iid = ""
+    var i = 0
+    for (i < inst_prov.len()) {
+        let rec = inst_prov.get(i).clone()
+        let f = split(rec.clone(), "|")
+        if (f.len() >= 10 && f.get(0).clone() == "PTPL") {
+            let tkey = f.get(2).clone() + ":" + f.get(4).clone() + ":" + f.get(5).clone()
+            if (!has_str_item(seen_tpl, tkey.clone())) {
+                seen_tpl.push(tkey.move)
+                tpl_lines.push("TEMPLATE " + f.get(1).clone() + " " + f.get(2).clone() + " " + f.get(3).clone() + " " + f.get(4).clone() + " " + f.get(5).clone() + " " + f.get(6).clone() + " " + f.get(7).clone() + " " + f.get(8).clone() + " " + f.get(9).clone())
+            }
+        }
+        if (f.len() >= 12 && f.get(0).clone() == "PINST") {
+            let dmod = parse_int_or(f.get(2).clone(), 0)
+            let dmod_name = f.get(3).clone()
+            let concrete = f.get(6).clone()
+            let dedup = f.get(2).clone() + ":" + f.get(10).clone()
+            if (!has_str_item(inst_keys, dedup.clone())) {
+                let iid = "I" + from_int(inst_keys.len())
+                inst_keys.push(dedup.move)
+                let fn_row = find_fn_decl_row(pg, ast, src, declarations, dmod, concrete.clone())
+                let verified = hir_verifies_def(hir_doc.clone(), fn_row, dmod, dmod_name.clone(), concrete.clone())
+                var hdef = "unverified"
+                var hver = "false"
+                if (fn_row >= 0) { hdef = "d" + from_int(fn_row) }
+                if (verified) { hver = "true" }
+                inst_rows.push(fn_row)
+                inst_mods.push(dmod)
+                // Placeholder `DEPVER` replaced after effect analysis computes dep_version
+                inst_lines.push("INSTANCE " + iid + " " + package + " " + dmod_name + " " + f.get(4).clone() + " " + f.get(5).clone() + " " + concrete + " " + f.get(7).clone() + " " + f.get(8).clone() + " " + f.get(9).clone() + " " + f.get(10).clone() + " " + f.get(2).clone() + " " + hdef + " " + hver)
+            }
+        }
+        if (f.len() >= 12 && f.get(0).clone() == "PSITE") {
+            let sid = "S" + from_int(site_idx)
+            site_idx = site_idx + 1
+            let orig_mod = parse_int_or(f.get(3).clone(), 0)
+            let orig_span = f.get(4).clone()
+            let dmod = parse_int_or(f.get(6).clone(), 0)
+            let key_hex = f.get(7).clone()
+            let concrete = f.get(8).clone()
+            let enc_fn = f.get(9).clone()
+            let dedup = f.get(6).clone() + ":" + key_hex
+            var iid = "I?"
+            var fallback_row = -1
+            var k = 0
+            for (k < inst_keys.len()) {
+                if (inst_keys.get(k).clone() == dedup) {
+                    iid = "I" + from_int(k)
+                    fallback_row = inst_rows.get(k)
+                    break
+                }
+                k = k + 1
+            }
+            var chosen = correlate_callsite_def(pg, ast, links, src, bases, declarations, uses, full_span_origins, orig_mod, orig_span.clone(), dmod, concrete.clone(), enc_fn.clone())
+            if (chosen < 0) { chosen = fallback_row }
+            var chosen_s = "unverified"
+            if (chosen >= 0) { chosen_s = "d" + from_int(chosen) }
+            last_site_iid = iid.clone()
+            site_lines.push("CALLSITE " + sid + " " + f.get(1).clone() + " " + f.get(3).clone() + " " + orig_span + " " + f.get(5).clone() + " " + iid + " " + key_hex + " " + concrete + " " + f.get(6).clone() + " " + chosen_s + " " + f.get(10).clone() + " " + f.get(11).clone())
+        }
+        if (f.len() >= 14 && f.get(0).clone() == "PSLOT") {
+            let sid = "S" + from_int(site_idx - 1)
+            slot_lines.push("SLOT " + sid + " " + f.get(3).clone() + " " + f.get(4).clone() + " " + f.get(5).clone() + " " + f.get(6).clone() + " " + f.get(7).clone() + " " + f.get(8).clone() + " " + f.get(9).clone() + " " + f.get(10).clone() + " " + f.get(11).clone() + " " + f.get(12).clone() + " " + f.get(13).clone())
+            if (f.get(9).clone() != "-" && f.get(10).clone() == "resolved") {
+                // Bind spec constraint dependency for the owning instance
+                if (last_site_iid.len() > 0 && last_site_iid != "I?") {
+                    inst_extra_deps.push(last_site_iid.clone() + "|POS-DEP " + last_site_iid.clone() + " spec " + f.get(6).clone() + " " + f.get(9).clone() + " " + f.get(12).clone())
+                }
+            }
+        }
+        i = i + 1
+    }
+    // Bounded transitive effect analysis over every concrete instance (and non-generic fns when no instances exist)
+    var effect_lines = List<Str>.new()
+    var final_inst_lines = List<Str>.new()
+    var budget_hit = false
+    var any_pure = false
+    var any_non_pure = false
+    var ii = 0
+    for (ii < inst_lines.len()) {
+        let iid = "I" + from_int(ii)
+        let fn_row = inst_rows.get(ii)
+        var extra = List<Str>.new()
+        var ex = 0
+        for (ex < inst_extra_deps.len()) {
+            let er = inst_extra_deps.get(ex).clone()
+            if (starts_with(er.clone(), iid.clone() + "|")) {
+                extra.push(er.slice(iid.len() + 1, er.len()).clone())
+            }
+            ex = ex + 1
+        }
+        var dep_ver_out = List<Str>.new()
+        var purity_out = List<Str>.new()
+        if (fn_row >= 0) {
+            let est = analyze_owner_effects(pg, ast, links, src, modules, declarations, uses, foreign_decls, iid.clone(), "instance", fn_row, extra, effect_lines, dep_ver_out, purity_out, effect_fuel, deadline)
+            if (est != 0) { budget_hit = true }
+            if (purity_out.len() > 0) {
+                if (purity_out.get(0).clone() == "pure") { any_pure = true } else { any_non_pure = true }
+            }
+        } else {
+            dep_ver_out.push("0")
+            any_non_pure = true
+        }
+        var dv = "0"
+        if (dep_ver_out.len() > 0) { dv = dep_ver_out.get(0).clone() }
+        final_inst_lines.push(inst_lines.get(ii).clone() + " " + dv)
+        ii = ii + 1
+    }
+    // Also analyze non-generic functions (e.g., `main` and helpers in 1086/1370/V-03)
+    var fidx = 0
+    var r = 0
+    for (r < row_count(ast)) {
+        if (decl_category(declarations, r) == function_decl()) {
+            if (!has_int_item(inst_rows, r)) {
+                let fid = "F" + from_int(fidx)
+                fidx = fidx + 1
+                var dv_out = List<Str>.new()
+                var pu_out = List<Str>.new()
+                let est = analyze_owner_effects(pg, ast, links, src, modules, declarations, uses, foreign_decls, fid, "fn", r, List<Str>.new(), effect_lines, dv_out, pu_out, effect_fuel, deadline)
+                if (est != 0) { budget_hit = true }
+                if (inst_lines.len() == 0 && pu_out.len() > 0) {
+                    if (pu_out.get(0).clone() == "pure") { any_pure = true } else { any_non_pure = true }
+                }
+            }
+        }
+        r = r + 1
+    }
+    var lines = List<Str>.new()
+    lines.push("HEADER aac.checked-instance-facts/1")
+    if (budget_hit) {
+        // Unresolved effects do NOT erase independently resolved signatures/slots!
+        lines.push("CLASS diagnostic-only")
+        lines.push("PUBLISHABLE false")
+        lines.push("EVALUABLE false")
+        lines.push("GENERATION " + from_int(generation))
+        lines.push("PACKAGE " + package)
+        lines.push("TARGET " + tgt)
+        lines.push("FRONTEND " + frontend_id())
+        lines.push("REFUSAL-STAGE budget")
+        lines.push("REFUSAL-CODE resource.semantic")
+    } else {
+        lines.push("CLASS published")
+        lines.push("PUBLISHABLE true")
+        var eval_s = "false"
+        if (any_pure && !any_non_pure) { eval_s = "true" }
+        lines.push("EVALUABLE " + eval_s)
+        lines.push("GENERATION " + from_int(generation))
+        lines.push("PACKAGE " + package)
+        lines.push("TARGET " + tgt)
+        lines.push("FRONTEND " + frontend_id())
+        lines.push("REFUSAL-STAGE none")
+        lines.push("REFUSAL-CODE none")
+    }
+    i = 0
+    for (i < source_snaps.len()) { lines.push(source_snaps.get(i).clone()); i = i + 1 }
+    i = 0
+    for (i < tpl_lines.len()) { lines.push(tpl_lines.get(i).clone()); i = i + 1 }
+    i = 0
+    for (i < final_inst_lines.len()) { lines.push(final_inst_lines.get(i).clone()); i = i + 1 }
+    i = 0
+    for (i < site_lines.len()) { lines.push(site_lines.get(i).clone()); i = i + 1 }
+    i = 0
+    for (i < slot_lines.len()) { lines.push(slot_lines.get(i).clone()); i = i + 1 }
+    i = 0
+    for (i < effect_lines.len()) { lines.push(effect_lines.get(i).clone()); i = i + 1 }
+    i = 0
+    for (i < res_facts.len()) { lines.push(res_facts.get(i).clone()); i = i + 1 }
+    i = 0
+    for (i < susp_facts.len()) { lines.push(susp_facts.get(i).clone()); i = i + 1 }
+    let page = finalize_with_digest(lines)
+    out_page.push(page.move)
+    if (budget_hit) {
+        out_refusal.push("budget")
+        return bind_budget()
+    }
+    return 0
+}
+
+// ---------------------------------------------------------------------------
+// Section 5: Fail-Closed Atomic Publication & Real Consumer Admission Gate
+// ---------------------------------------------------------------------------
+
+fn read_page_generation(text Str) int {
+    let lines = split(text.clone(), "\n")
+    var i = 0
+    for (i < lines.len()) {
+        let ln = lines.get(i).clone()
+        if (starts_with(ln.clone(), "GENERATION ")) {
+            return parse_int_or(ln.slice(11, ln.len()).clone(), -1)
+        }
+        i = i + 1
+    }
+    return -1
+}
+
+pub fn publish_checked_facts_atomic(page_text Str, out_path Str, staged_path Str, incoming_gen int, strict_gen bool, out_reason List<Str>) int {
+    if (!str_contains(page_text.clone(), "\nCLASS published\n") || !str_contains(page_text.clone(), "\nPUBLISHABLE true\n")) {
+        out_reason.push("not-publishable")
+        return facts_consumer_rejected()
+    }
+    if (staged_path.len() == 0 || staged_path == out_path) {
+        out_reason.push("bad-stage-path")
+        return facts_consumer_rejected()
+    }
+    if (size(out_path.clone()) >= 0i64) {
+        var existing = List<Str>.new()
+        if (read_text_file_bounded(out_path.clone(), existing)) {
+            let old_gen = read_page_generation(existing.get(0).clone())
+            if (strict_gen && old_gen >= 0 && incoming_gen < old_gen) {
+                out_reason.push("stale-gen existing=" + from_int(old_gen) + " incoming=" + from_int(incoming_gen))
+                return facts_stale_generation()
+            }
+        }
+    }
+    if (write_text(staged_path.clone(), page_text) != 0) {
+        delete(staged_path)
+        out_reason.push("os.stage")
+        return -1
+    }
+    if (replace_atomic(staged_path.clone(), out_path) != 0) {
+        delete(staged_path)
+        out_reason.push("os.replace")
+        return -1
+    }
+    return 0
+}
+
+fn collect_prefixed_lines(lines List<Str>, prefix Str, out List<Str>) int {
+    var i = 0
+    for (i < lines.len()) {
+        let ln = lines.get(i).clone()
+        if (starts_with(ln.clone(), prefix.clone())) {
+            out.push(ln.move)
+        }
+        i = i + 1
+    }
+    return 0
+}
+
+fn same_line_list(a List<Str>, b List<Str>) bool {
+    if (a.len() != b.len()) { return false }
+    var i = 0
+    for (i < a.len()) {
+        if (a.get(i).clone() != b.get(i).clone()) { return false }
+        i = i + 1
+    }
+    return true
+}
+
+// Real consumer/reader admission gate (`AAC1047_HIR=admit-checked-facts`).
+// Rejects raw tamper, forged purity, deleted dependencies, tampered slots,
+// swapped callsite provenance, missing HIR definitions, stale source versions,
+// stale generations, mutated resource generations, deleted last-use records,
+// and diagnostic-only pages — even if the attacker recomputed PAGE-DIGEST.
+pub fn admit_checked_facts_page(page_text Str, live_page_text Str, expected_min_gen int, out_reason List<Str>) int {
+    if (!starts_with(page_text.clone(), "HEADER aac.checked-instance-facts/1\n")) {
+        out_reason.push("consumer.bad-header")
+        return facts_consumer_rejected()
+    }
+    let dig_pos = str_index_of(page_text.clone(), "\nPAGE-DIGEST ")
+    if (dig_pos < 0) {
+        out_reason.push("consumer.missing-digest")
+        return facts_consumer_rejected()
+    }
+    let payload = page_text.slice(0, dig_pos + 1).clone()
+    let tail = page_text.slice(dig_pos + 13, page_text.len()).clone()
+    var stated_digest = tail.clone()
+    let nl = str_index_of(stated_digest.clone(), "\n")
+    if (nl >= 0) { stated_digest = stated_digest.slice(0, nl).clone() }
+    let computed_digest = blake3_hex(payload.clone())
+    if (stated_digest != computed_digest) {
+        out_reason.push("consumer.digest-mismatch")
+        return facts_consumer_rejected()
+    }
+    if (!str_contains(payload.clone(), "\nCLASS published\n") || !str_contains(payload.clone(), "\nPUBLISHABLE true\n") || !str_contains(payload.clone(), "\nREFUSAL-STAGE none\n")) {
+        out_reason.push("consumer.diagnostic-only")
+        return facts_consumer_rejected()
+    }
+    let gen = read_page_generation(payload.clone())
+    if (gen < 0 || (expected_min_gen > 0 && gen < expected_min_gen)) {
+        out_reason.push("consumer.stale-generation")
+        return facts_stale_generation()
+    }
+    let lines = split(payload.clone(), "\n")
+    // Structural self-checks (independent of live cross-check)
+    var inst_ids = List<Str>.new()
+    var site_spans = List<Str>.new()
+    var last_use_keys = List<Str>.new()
+    var i = 0
+    for (i < lines.len()) {
+        let ln = lines.get(i).clone()
+        if (starts_with(ln.clone(), "INSTANCE ")) {
+            let f = split(ln.clone(), " ")
+            if (f.len() < 15 || f.get(13).clone() != "true" || f.get(12).clone() == "unverified") {
+                out_reason.push("consumer.unverified-hir")
+                return facts_consumer_rejected()
+            }
+            inst_ids.push(f.get(1).clone())
+        }
+        if (starts_with(ln.clone(), "CALLSITE ")) {
+            let f = split(ln.clone(), " ")
+            if (f.len() < 13 || f.get(12).clone() != "resolved" || f.get(10).clone() == "unverified") {
+                out_reason.push("consumer.unresolved-callsite")
+                return facts_consumer_rejected()
+            }
+            if (!has_str_item(inst_ids, f.get(6).clone())) {
+                out_reason.push("consumer.dangling-instance-ref")
+                return facts_consumer_rejected()
+            }
+            site_spans.push(f.get(1).clone() + "|" + f.get(4).clone())
+        }
+        if (starts_with(ln.clone(), "SLOT ")) {
+            let f = split(ln.clone(), " ")
+            if (f.len() < 13 || f.get(9).clone() != "resolved") {
+                out_reason.push("consumer.slot-tampered")
+                return facts_consumer_rejected()
+            }
+            // Verify arg span lies strictly within its callsite span when non-negative
+            var ab = List<int>.new()
+            if (parse_span_bounds(f.get(7).clone(), ab)) {
+                var sb = List<int>.new()
+                var k = 0
+                for (k < site_spans.len()) {
+                    let sp_rec = site_spans.get(k).clone()
+                    if (starts_with(sp_rec.clone(), f.get(1).clone() + "|")) {
+                        let sp_txt = sp_rec.slice(f.get(1).len() + 1, sp_rec.len()).clone()
+                        if (parse_span_bounds(sp_txt, sb)) {
+                            if (ab.get(0) < sb.get(0) || ab.get(1) > sb.get(1)) {
+                                out_reason.push("consumer.slot-span-outside-callsite")
+                                return facts_consumer_rejected()
+                            }
+                        }
+                    }
+                    k = k + 1
+                }
+            }
+        }
+        if (starts_with(ln.clone(), "LAST-USE ")) {
+            let f = split(ln.clone(), " ")
+            if (f.len() >= 8) {
+                last_use_keys.push(f.get(1).clone() + "|" + f.get(2).clone() + "|" + f.get(3).clone() + "|" + f.get(4).clone() + "|" + f.get(5).clone())
+            }
+        }
+        if (starts_with(ln.clone(), "SUSPEND-STATUS ")) {
+            let f = split(ln.clone(), " ")
+            if (f.len() < 3 || (f.get(1).clone() != "resolved" && f.get(1).clone() != "none")) {
+                out_reason.push("consumer.unsafe-suspension")
+                return facts_consumer_rejected()
+            }
+        }
+        i = i + 1
+    }
+    // Check EFFECT purity & dependency counts + RESOURCE-ACCESS last-use presence
+    i = 0
+    for (i < lines.len()) {
+        let ln = lines.get(i).clone()
+        if (starts_with(ln.clone(), "EFFECT ")) {
+            let f = split(ln.clone(), " ")
+            if (f.len() < 12) {
+                out_reason.push("consumer.malformed-effect")
+                return facts_consumer_rejected()
+            }
+            let oid = f.get(1).clone()
+            let purity = f.get(5).clone()
+            let eff_st = f.get(6).clone()
+            let effs = f.get(7).clone()
+            let cyc = parse_int_or(f.get(8).clone(), -1)
+            let unk = parse_int_or(f.get(9).clone(), -1)
+            let bud = parse_int_or(f.get(10).clone(), -1)
+            let dep_cnt = parse_int_or(f.get(11).clone(), -1)
+            var actual_deps = 0
+            var actual_chains = 0
+            var actual_cycles = 0
+            var j = 0
+            for (j < lines.len()) {
+                let l2 = lines.get(j).clone()
+                if (starts_with(l2.clone(), "POS-DEP " + oid + " ")) { actual_deps = actual_deps + 1 }
+                if (starts_with(l2.clone(), "EFFECT-CHAIN " + oid + " ")) { actual_chains = actual_chains + 1 }
+                if (starts_with(l2.clone(), "CYCLE " + oid + " ")) { actual_cycles = actual_cycles + 1 }
+                j = j + 1
+            }
+            if (actual_deps != dep_cnt) {
+                out_reason.push("consumer.missing-dependency")
+                return facts_consumer_rejected()
+            }
+            if (purity == "pure") {
+                if (eff_st != "resolved" || effs != "none" || cyc != 0 || unk != 0 || bud != 0 || actual_chains != 0 || actual_cycles != 0) {
+                    out_reason.push("consumer.forged-purity")
+                    return facts_consumer_rejected()
+                }
+            }
+        }
+        if (starts_with(ln.clone(), "RESOURCE-ACCESS ")) {
+            let f = split(ln.clone(), " ")
+            if (f.len() < 14 || f.get(12).clone() != "resolved") {
+                out_reason.push("consumer.resource-unresolved")
+                return facts_consumer_rejected()
+            }
+            let rgen = parse_int_or(f.get(8).clone(), 0)
+            if (rgen < 1) {
+                out_reason.push("consumer.invalid-resource-gen")
+                return facts_consumer_rejected()
+            }
+            let key = f.get(1).clone() + "|" + f.get(2).clone() + "|" + f.get(3).clone() + "|" + f.get(7).clone() + "|" + f.get(8).clone()
+            if (!has_str_item(last_use_keys, key)) {
+                out_reason.push("consumer.missing-last-use")
+                return facts_consumer_rejected()
+            }
+        }
+        if (starts_with(ln.clone(), "SUSPEND-FACT BORROW-END ")) {
+            let f = split(ln.clone(), " ")
+            if (f.len() < 10) {
+                out_reason.push("consumer.malformed-suspend-fact")
+                return facts_consumer_rejected()
+            }
+            let sgen = parse_int_or(f.get(5).clone(), 0)
+            if (sgen < 1) {
+                out_reason.push("consumer.invalid-resource-gen")
+                return facts_consumer_rejected()
+            }
+            let skey = f.get(2).clone() + "|" + f.get(6).clone() + "|-1|" + f.get(4).clone() + "|" + f.get(5).clone()
+            if (!has_str_item(last_use_keys, skey)) {
+                out_reason.push("consumer.missing-last-use")
+                return facts_consumer_rejected()
+            }
+        }
+        i = i + 1
+    }
+    // Live cross-verification against real live compilation of the current project
+    if (live_page_text.len() == 0 || !str_contains(live_page_text.clone(), "\nCLASS published\n")) {
+        out_reason.push("consumer.live-source-invalid")
+        return facts_consumer_rejected()
+    }
+    let live_lines = split(live_page_text.clone(), "\n")
+    // 1. SOURCE hashes must match live source snapshot
+    var p_src = List<Str>.new()
+    var l_src = List<Str>.new()
+    collect_prefixed_lines(lines, "SOURCE ", p_src)
+    collect_prefixed_lines(live_lines, "SOURCE ", l_src)
+    if (!same_line_list(p_src, l_src)) {
+        out_reason.push("consumer.stale-source-version")
+        return facts_consumer_rejected()
+    }
+    // 2. INSTANCE records must match live checked HIR definitions & versions
+    var p_inst = List<Str>.new()
+    var l_inst = List<Str>.new()
+    collect_prefixed_lines(lines, "INSTANCE ", p_inst)
+    collect_prefixed_lines(live_lines, "INSTANCE ", l_inst)
+    if (!same_line_list(p_inst, l_inst)) {
+        out_reason.push("consumer.instance-mismatch")
+        return facts_consumer_rejected()
+    }
+    // 3. CALLSITE provenance must match live provenanced callsites (catches swapped callsites!)
+    var p_site = List<Str>.new()
+    var l_site = List<Str>.new()
+    collect_prefixed_lines(lines, "CALLSITE ", p_site)
+    collect_prefixed_lines(live_lines, "CALLSITE ", l_site)
+    if (!same_line_list(p_site, l_site)) {
+        out_reason.push("consumer.callsite-provenance-mismatch")
+        return facts_consumer_rejected()
+    }
+    // 4. SLOT records must match live checked bound slots
+    var p_slot = List<Str>.new()
+    var l_slot = List<Str>.new()
+    collect_prefixed_lines(lines, "SLOT ", p_slot)
+    collect_prefixed_lines(live_lines, "SLOT ", l_slot)
+    if (!same_line_list(p_slot, l_slot)) {
+        out_reason.push("consumer.slot-mismatch")
+        return facts_consumer_rejected()
+    }
+    // 5. EFFECT, POS-DEP, NEG-DEP must match live bounded transitive analysis
+    var p_eff = List<Str>.new()
+    var l_eff = List<Str>.new()
+    collect_prefixed_lines(lines, "EFFECT ", p_eff)
+    collect_prefixed_lines(live_lines, "EFFECT ", l_eff)
+    if (!same_line_list(p_eff, l_eff)) {
+        out_reason.push("consumer.effect-mismatch")
+        return facts_consumer_rejected()
+    }
+    var p_dep = List<Str>.new()
+    var l_dep = List<Str>.new()
+    collect_prefixed_lines(lines, "POS-DEP ", p_dep)
+    collect_prefixed_lines(live_lines, "POS-DEP ", l_dep)
+    if (!same_line_list(p_dep, l_dep)) {
+        out_reason.push("consumer.missing-dependency")
+        return facts_consumer_rejected()
+    }
+    // 6. RESOURCE-ACCESS, LAST-USE, SUSPEND-FACT must match live 1535/1536 checks
+    var p_res = List<Str>.new()
+    var l_res = List<Str>.new()
+    collect_prefixed_lines(lines, "RESOURCE-ACCESS ", p_res)
+    collect_prefixed_lines(live_lines, "RESOURCE-ACCESS ", l_res)
+    if (!same_line_list(p_res, l_res)) {
+        out_reason.push("consumer.resource-gen-mismatch")
+        return facts_consumer_rejected()
+    }
+    var p_lu = List<Str>.new()
+    var l_lu = List<Str>.new()
+    collect_prefixed_lines(lines, "LAST-USE ", p_lu)
+    collect_prefixed_lines(live_lines, "LAST-USE ", l_lu)
+    if (!same_line_list(p_lu, l_lu)) {
+        out_reason.push("consumer.missing-last-use")
+        return facts_consumer_rejected()
+    }
+    var p_su = List<Str>.new()
+    var l_su = List<Str>.new()
+    collect_prefixed_lines(lines, "SUSPEND-FACT ", p_su)
+    collect_prefixed_lines(live_lines, "SUSPEND-FACT ", l_su)
+    if (!same_line_list(p_su, l_su)) {
+        out_reason.push("consumer.suspension-mismatch")
+        return facts_consumer_rejected()
+    }
+    return 0
+}

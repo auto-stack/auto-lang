@@ -101,6 +101,7 @@ const AAC_REL_FILES: &[&str] = &[
     "aac/semantics/instances/instances_expand.at",
     "aac/semantics/instances/instances_types.at",
     "aac/semantics/instances/instances_methods.at",
+    "aac/semantics/instances/checked_facts.at",
     "aac/semantics/meta/meta.at",
     "aac/semantics/cte/cte.at",
     "aac/semantics/control/control.at",

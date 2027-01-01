@@ -168,6 +168,10 @@ const AAC_COMPILER_MODULES: &[(&str, &str)] = &[
         "instances_methods.at",
         "aac/semantics/instances/instances_methods.at",
     ),
+    (
+        "checked_facts.at",
+        "aac/semantics/instances/checked_facts.at",
+    ),
     ("meta.at", "aac/semantics/meta/meta.at"),
     ("cte.at", "aac/semantics/cte/cte.at"),
     ("control.at", "aac/semantics/control/control.at"),
