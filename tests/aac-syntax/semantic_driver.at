@@ -2308,7 +2308,9 @@ fn project_tail(source_trace List<Str>, pg List<int>, src List<List<int>>, ast L
         // `full_span_origins` all the way into `observe_bound`.
         var expanded_origins = paged_new()
         if (mode == "mir" && instances_on.len() == 0 && round < 5 && contains_instance_template(pg, new_ast)) {
-            return project_tail(source_trace, pg, new_src, new_ast, new_bases, new_roots, names, package.clone(), target.clone(), directory.clone(), mode.clone(), steps, ct_deadline, firsts, nullable, round + 1, next_span_origins, false, source_snaps, inst_prov, next_span_origins, pre_res_facts, susp_facts)
+            var next_full_origins = paged_new()
+            copy_paged_rows(next_full_origins, next_span_origins)
+            return project_tail(source_trace, pg, new_src, new_ast, new_bases, new_roots, names, package.clone(), target.clone(), directory.clone(), mode.clone(), steps, ct_deadline, firsts, nullable, round + 1, next_span_origins, false, source_snaps, inst_prov, next_full_origins, pre_res_facts, susp_facts)
         }
         if (mode == "mir" && instances_on.len() == 0 && caps_stated() && cap_granted("ac.source.cte.scalar/v1") && contains_hash_expr(pg, new_ast)) {
             var ct2_src = paged_new()
