@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1569
-status: executing
+status: execution_done
 feature_name: m9-type-combinations
 author: [Codex]
 created_at: 2027-01-01
@@ -107,6 +107,12 @@ cargo t ace-aac-syntax ace-aac-gen1 ace-aac-incremental ace-comptime
 - **验证与门禁结果**：`1569/replay.py --self-test` PASS（`0.0003s`）；双 SDK `1569/replay.py`（V-01..V-04）全绿：Debug **`6.724s <= 10s`** / Gen2 **`4.143s <= 10s`**，**0 语义差异**（V-01 1088 `510/515/535` AAV/Native 均 `42`、`525` 四入口原位拒绝、双模块同名 `Box<Str>` vs 标量显式/推导调用与双向单边撤权原位精准归因；V-02 1370 `440` AAV 输出 `42/40/2/43` 得 `42` `LIVE_ALLOCS=0`，`450` 四入口指向 `Plain(2)` 第二槽 `Second` `291..323` 零执行，Native `D-1144-01` 与 AA2R 如实分列；V-03 1364 仅改 `Beta.first` 增打印时仅 `Beta,Alpha` 变 `impure/console` 且拒热缓存、只读签名仍可读、`Alpha,Beta` 保 `pure` 热命中 `42`、`unused` 未选方法同宽对照零污染；V-04 候选方法与负依赖增删及重签篡改在 1538/1539 双端全拒、恢复与独立冷建一致）。上游双 SDK 回归：`1538` PASS（`6.453s`/`4.074s`）、`1539`（含 1533..1538）PASS（日常 `9.094s`/`5.660s`）；`m7_c1_three_gen_certification` **4/4**、`m7_aav_full_diff` **11/11**、`ace-aac-syntax` **13/13**、`ace-aac-gen1` **89/89**（13 excluded）、`ace-aac-incremental` **41/41**、`ace-comptime` **137/137**（5 项 Windows PE 排除如实单列）、默认 RACE clean。停止在冻结态，转 T-05 独立复审。
 
 **2027-01-01 · T-05 第一轮独审 `needs_fix`。** [第一轮独审](../reviews/plan-1569.md#round1)（`plan-1569-dev@31f3144b23`）核 `7755be1925`：硬边界、三代固定点（4/4 + 生成器 5/5 零字节差、CL 821/821 零差 647 PASS）、双 SDK `1569`/`1538`/`1539`、`m7_aav_full_diff` 11/11 与 `ct_mode == 1` 严格 CTE 隔离均通过，SD-01/SD-02 元字段预审通过；但对抗探针检出 3 项阻断缺陷：（1）**F-01** `aav/core/abc_decode.at` 调度器验证器弱化 1537 借用追踪与操作数类型检查（`View(StrView)` 未追踪原槽借用、`op_platform_call` 漏校目标/实参类型与活借用、未在 `task_borrow_layout`/`task_borrow_step`/`term_return` 追踪 `Record`/`RecordView` 根与借用行，4/4 构造坏 ABC 在双 SDK 返回 `STATUS=OK`）；（2）**F-02** `instances_core.at::imported_type_alias_decl` 与 `nominal_node_code`/`resolve_type_code` 丢弃模块路径走全工程 `type_decl_row`，被未导入同名类型劫持；（3）**F-03** `semantic_driver.at:1089-1098` 非根 CTE 模块 0 桥接 `return <short_mod>.__aac_ct_eval()` 可被 `main.at` 同名函数劫持返伪值 `999` 或误派发 AAV；另附 NB-01～NB-03 清理项。转原树第 1/3 轮自动修复并全量重建复验后进入第二轮独立复审。
+
+### 2027-01-01 · Round-1 阻断缺陷修复与 v2 候选冻结回执（`plan-1569-dev@ca8e670e79`）
+
+- **冻结提交与修复要点**：在 `plan-1569-dev`（保留一轮评审 `31f3144b23`）上先提交冻结 v2 提交 `ca8e670e79`（10 文件 `+929/-175`，工作树 100% 干净，`NB-01` 38 个反斜杠临时目录已清）：**F-01** `aav/core/abc_decode.at` 拒绝 `View(StrView)`、严校 `op_platform_call` 目标（`i32`）与按流类实参类型且不覆写活借用行、全链补齐 `ty_record()` 根与 `ty_recordview()` 视图借用追踪（含 `Record -> RecordView -> FieldGet(StrView)` 多跳与悬空返回拒控），并在 `crates/av/tests/m7_aav_full_diff.rs` 新增 6 项构造绕过回归；**NB-02** 对齐 `op_host_call` 验证器与 `exec_console_host_call`（`{i32, bool, Str, StrView, char}`，拒 `f32`/`f64`，`char` 按 UTF-8 输出）；**F-02** 在 `instances_{core,solve,types,methods,expand}.at` 改为严格模块作用域 `find_type_decl_in_scope`（本模块 → 显式导入目标模块 → 唯一非模板回退）并修复未使用模板的 `instances_types.at` 剥离；**F-03** `semantic_driver.at` 改用无冲突显式别名 `use <qmod>.__aac_ct_eval as <unique_alias>` 桥接（`cte_pick_unique_bridge_alias`）；`tests/m9/product/1569/replay.py` 补齐 F-02/F-03 与 `mod_b` 撤权回归。边界：`core_hir.at = 524,000 B`（未改）、`desugar_source.at = 429,081 B`（未改）、`aace-module-dependencies` 0 违例。
+- **v2 产物摘要（`P=/home/zpm/autostack/plan-artifacts/plan-1569`）**：新 `aav` `4458ea7d52d3…`；Debug SDK（`$P/pair02/sdk`，`sdk_digest=a198e942295c…`，manifest `6296ba9411e3…`）；静态 Gen2 SDK（`$P/gen2-v2/sdk`，`sdk_digest=a6df0ffa0af1…`，manifest `3b2086aaf9c8…`）；三代 C1 v2（`$P/m7-c1-v2`，`1612.36s`，收据 `e6043f977ead…`，**Gen2 == Gen3 4/4 + 生成器 5/5 逐字节一致**，Boot 退出 `1128033384`，CL 821/821 零差 `647 PASS / 101 named_gap [26 M8-DIAG-TAXONOMY, 67 AC-SCOPE-PYTHON, 8 other] / 4 FAIL / 0 adapter_error / 69 no_paired`）。
+- **v2 全量门禁结果**：`m7_aav_full_diff` **12/12 PASS**（5 份一轮构造 ABC 均 `STATUS=REJECT STEPS=0`）；`1569/replay.py --self-test` PASS，双 SDK `1569/replay.py` 全通（Debug `7.136s` / Gen2 `4.407s <= 10s`，0 语义差异）；双 SDK `1538` PASS（`6.442s`/`4.122s`）、`1539`（含 1533..1538）PASS（日常 `9.869s`/`6.030s`）；`m7_c1_three_gen_certification` **4/4**、`ace-aac-syntax` **13/13**、`ace-aac-gen1` **89/89**（13 excluded）、`ace-aac-incremental` **41/41**、`ace-comptime` **137/137**（5 项 Windows PE 排除单列）、默认 RACE clean。停止在 v2 冻结态，转第二轮独立复审。
 
 ## 10. 待澄清事项
 
