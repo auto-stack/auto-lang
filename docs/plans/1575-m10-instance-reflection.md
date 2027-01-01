@@ -13,7 +13,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-ac/aac-instantiation-and-cte, auto-ac/aac-incremental-driver]
-current_step: 1
+current_step: 2
 total_steps: 5
 ---
 
@@ -94,7 +94,8 @@ python3 -B scripts/aace-module-dependencies.py --check --check-m8-isolation
 
 - [x] T-01 work · 接 1539。核 1539 已落地的读者与 1538 数据，拟定 `tests/m10/product/1575/` 的 V-01～04 语料、模块边界与可见性对照。
   - [✅ 已完成] 2027-01-02 · `351e9f0e63` · 已固定两模块七版本和查询边界，离线检查 4/4。见 §9。
-- [ ] T-02 work · 接 T-01。在 `aac/semantics/meta/` 实现独立投影与读集，定向复验 V-01～03。
+- [x] T-02 work · 接 T-01。在 `aac/semantics/meta/` 实现独立投影与读集，定向复验 V-01～03。
+  - [✅ 已完成] 2027-01-02 · `db0363a283` · 独立投影和读集已实测，11 组、67 次子进程通过，见 §9。
 - [ ] T-03 work · 接 T-02。同步已合入 1574 的主线，在 `aac/driver/query.at`、共享驱动与 SDK 接编译期读者和判环。完成 replay.py，实跑 V-01～04、1574 兼容用例及 §6。
 - [ ] T-04 review · 接 T-03。独立重放 §6，按 AC-04 记录结论和复现依据。修复回原树，重核受影响项。
 - [ ] T-05 merge · 接 T-04。按 AC-05 复验、合入、沉淀、归档，核材料去向和专树守卫后清理。
@@ -128,6 +129,33 @@ Spark Linux ARM64 在 `~/autostack/.wt/lang-1575/auto-lang` 建 `plan-1575-dev`�
 **T-02 启动 · 2027-01-02。** 用户确认两案持续并行推进至独立复审、修复、合入和归档。保持 1570 → 1574 → 1575 的共享接线与合入顺序。基于本树 `351e9f0e63` 在 `target` 制备 `cargo build --jobs 2 --offline --locked -p ace-aac-syntax-conformance --features portable-frontend,m4-generated-driver,aac-semantics --bin prepare-native`（低优先级，CPU 8～10）。退出 0，74.096712 秒。`prepare-native` SHA-256 `5bc1a4dbab7703e15420dc269fdc1edaa4626d703569cb904a662b0249a7cf75`。后续按当前源码重制嵌入输入，定向验证投影与读集，等 1574 合入再同步共享驱动。制备日志位于本案 `$P/t02-dev-tools/`。以上为定向工具制备，包含既有依赖告警，需对照最终增量。未据此勾选 T-02 或验收项。
 
 **T-02 · 2027-01-02 · 字段可见性依据校正。** [AAC 配置](../../grammars/auto-source.at#L128) 继承 `auto`。开工基面锁定的 [AAC 生成解析器](../../tests/aac-syntax/fixtures/aace-frontend/aac/aace_gen_parser.at#L9690) 中，规则 336 的分支为 880，步骤 1699～1704 中的 1700 解码为可选词元 75、字段 24，分别对应 [r-pub](../../tests/aac-syntax/fixtures/aace-frontend/aac/aace_gen_kinds.at#L1539) 和 [pub](../../tests/aac-syntax/fixtures/aace-frontend/aac/aace_gen_kinds.at#L5060)。因此可沿用声明字段自身的 `pub`。须以真实受检声明、调用者和当前读权限交叉验证。保留原裸字段作外部空集对照，加入显式公开 pages、edits 和新增 revision 的用例。未改变普通字段访问和现有语法。以上是静态核对，动态投影和权限拒绝仍待实测。
+
+**T-02 · 2027-01-02 · `plan-1575-dev@db0363a2839feae6c4938e338ae348a84bfdc60f`。** 本案先以 `0b4cf93258` 固定显式 `pub` 和裸字段对照，实现在 `aac/semantics/meta/meta.at` 投影实际实例与可见字段、方法来源和读集。依据受检事实、工厂调用、原文重映射及返回的具名声明取值。真实绑定若先选不可见的第三模块扩展，读者不能自行切换到另一扩展。字段遮蔽方法时普通调用返回 `source.not-callable`，外部不可由反射获知隐藏字段。读者区分可见空集合、缺项和拒绝。未决类型、仍带类型形参的方法和无法重绑的原文调用点均拒绝。T-03 还需复核共享绑定、同会话权限、实际依赖和调度。
+
+**定向制备。** 本案 `P` 及组内环境同 T-01。`nice -n 8 taskset -c 8-10 python3 -B "$P/probe-build.py" t02-6`，脚本 SHA-256 `ceb5a005bfc612b3a4a2628d260866deaee512fc5371337c07e55b4eb2560028`。从本树 `prepare-native.rs`、`semantic_driver.at` 生成外部临时入口，在实际 `build_checked_facts_page` 成功后核对入口模块、读权和上限，转至本案 `query_checked_projection`。绕开共享文件写入，不代替 SDK 验收。前两轮分别缺少动态库 E0463（0.030666 秒）、指纹类型不符 E0308（0.099699 秒）。修正后第 3～5 轮分别 86.202425、83.142920、93.075434 秒。第 6 轮 84.255161 秒，含 rustc 1.100.1 和同树 debug 依赖制备入口 3.741621 秒。临时生成 Rust 的 22456 条告警中，投影片段为命名 54、括号 21、可变标注 12，未用变量已经清零。正式验收还须核对生产构建告警。
+
+- `meta.at` SHA-256 `2b6765be412b3624a6964e06409626a2cfde26dca7e5b81912376aededf5e031`
+- 临时 `main.at` SHA-256 `c4864469826fb3f7db1b348d2a054fccbadebfa5b3e4a6b08a5856bb34374bda`
+- `$P/t02-6/native/aac1047-driver.exe` SHA-256 `0283f574988e5aa15d54ced12ed59e806a89ae3e8f18807f68aa0c456feb1f22`
+- `test_projection.py` SHA-256 `c15f6940b492828ebe510fada97d8367a93af7cd00d7136b3b9897fb99b3fc09`
+
+**V-01～03 独立投影验证。** `python3 -B tests/m10/product/1575/test_projection.py --driver "$P/t02-6/native/aac1047-driver.exe" --out "$P/t02-6-directed/$name" --case "$name"`。核 `$P/t02-6-directed/*.log`，11/11 整令、67/67 子进程（60 次 `checked-meta`，7 次 `mir`），无排除。整令之和 31.812 秒，各含启动及清理，发现与清理未单列，最长子进程 0.720816 秒。1091 核 ABC 字节，未冒充 AAV 执行。
+
+| name | 独立判据 | 子进程 | 整令秒，均通过 |
+|---|---|---:|---:|
+| signature | 未授字段权限仍可查 1539 签名，不授执行权 | 4 | 2.459 |
+| v01 | 1091 同手写 2，异于 3，撤权无产物，int 与 bool 代换 | 8 | 2.644 |
+| methods | 本体、扩展、同名及参数模式 | 8 | 3.134 |
+| binding | 1538 实际普通调用选择、第三模块顺序、字段遮蔽 | 5 | 1.564 |
+| v02 | 当前模块和外部模块、空集与隐藏项 | 8 | 3.966 |
+| invalid | 实例、模块、位置、成员与操作错误拒绝 | 7 | 3.441 |
+| bounds | 上限 65536 字节，实物 371 放行、370 拒绝，伪造入口拒绝 | 6 | 2.790 |
+| changes | 隐藏项类型变化不影响外部枚举，公开顺序改变版本 | 6 | 2.973 |
+| collection | 五版可见集合顺序与版本 | 5 | 2.950 |
+| pages | 单读在移动、体变、新增及恢复后保持绑定，位置重绑 | 5 | 2.948 |
+| revision | 未命中随公开和恢复而改变 | 5 | 2.943 |
+
+`python3 -B tests/m10/product/1575/test_corpus.py` 4/4，整令 0.046 秒。`python3 -B scripts/aace-module-dependencies.py --check --check-m8-isolation` 2.868 秒，40/40，隔离零违规。`stage: work`，`next: work` T-03。正式 SDK、固定组、宿主撤权、活动链和 V-04 未验。1574 合入前仅继续独立用例与验收准备。
 
 ## 10. 待澄清事项
 
