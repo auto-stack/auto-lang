@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1561
-status: executing
+status: execution_done
 feature_name: aac-compile-hotpaths
 author: [Antigravity]
 created_at: 2027-01-01
@@ -12,7 +12,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-ac/aac-service-boundary]
-current_step: 1
+current_step: 3
 total_steps: 6
 ---
 
@@ -101,9 +101,9 @@ python3 -B scripts/test_aac_hotpaths.py
 
 在 Spark 从已验 `master` 建 `/home/zpm/autostack/.wt/lang-1561/auto-lang`（分支 `plan-1561-dev`）及唯一材料根 `P=/home/zpm/autostack/plan-artifacts/plan-1561`（登记 `.retention/policy.json`）。
 
-- [ ] T-01 work · 专树基线制备：核实 `desugar_source.at`、`binding.at`、`domains.at`、`core_hir.at` 全部调用点与 `fuel/deadline` 边界，构建原版基线 A（`compiler-1-A`）并锁定 V-01 对照 ABC 摘要，AC-01。
-- [ ] T-02 work · 实施三项热路径优化：`desugar_source.at` 模块行区间化、`binding.at`/`domains.at` 时钟节流、`core_hir.at` 枚举预索引；构建候选 B（`compiler-1-B`），完成 V-01 逐字节等价与 V-02 边界负控（新增 `scripts/test_aac_hotpaths.py` 等单测 `≤10s`），AC-01、AC-02。
-- [ ] T-03 work · 采样画像复核与 V-03 绑核配对计量：在 `cpu15-18` 执行 `M_AA`/`M_AB`、`D_AA`/`D_AB` 与全仓自举 `B_AB` 交错配对，验证封口与负控，补跑 100 Hz 采样对照三热点降幅，AC-03。
+- [✅] T-01 work · 专树基线制备：核实 `desugar_source.at`、`binding.at`、`domains.at`、`core_hir.at` 全部调用点与 `fuel/deadline` 边界，构建原版基线 A（`compiler-1-A`，`runtime-release` 链接 `9e6b4a438dadd431`，SDK-A `20b972944500c140`）并锁定 V-01 对照 ABC 摘要，AC-01。
+- [✅] T-02 work · 实施三项热路径优化：`desugar_source.at` 模块行区间化（`collect_module_row_bounds` 覆盖 4 组模块驱动 + 12 个下属辅助）、`binding.at`/`domains.at` 时钟节流（首步必检 + 每 1,024 步检查）、`core_records.at`/`core_hir.at` 枚举预索引（兼顾 `core_hir.at` 524,000 B ≤ 512 KiB 限额）；构建候选 B（`compiler-1-B` `22f3d2642e60a26f`，SDK-B `1dcc4990cf213f8b`），完成 V-01 全量逐字节等价与 V-02 全部 9 项单测（1.562 s，单项均 `≤10s`），提交 `plan-1561-dev@fe171ff181`，AC-01、AC-02。
+- [✅] T-03 work · 采样画像复核与 V-03 绑核配对计量：在 `cpu15-18` `--pinned-cores` 执行 3 个封口切片共 42 对（`D_AA` 10 + `D_AB` 10、`M_AA` 10 + `M_AB` 10、`B_AB` 2 对平衡 AB/BA 全仓 76 模块自编译），0 异常排除，全对 ABC 逐字节一致；`M_AB/aac` P50 **-23.27%**（噪声底 0.44%，RSS +0.00%）、`B_AB/s_project` P50 **-37.25%**（1,477.9 s → 927.5 s，RSS +0.00%）、`D_AB/batch_total` **-0.36%**（无退化）；100 Hz 采样确认 `mn_pio_clock_mono_ms` 从 30.00%（1,850/6,166）降至 0.00%（0/4,481）、`MN-COLL allocs` 降 9.6%；封口与严格模式跨模式负控全部通过，AC-03。
 - [ ] T-04 review · 独立终审：复现 V-01/V-02、零导入重算 V-03 全部原始配对与封口、核零新增告警与依赖隔离，提交 `docs/reviews/plan-1561.md`，AC-04。
 - [ ] T-05 merge · 变基复验受影响固定组并集、快进合入 `master`、发布 `docs/reports/plan-1561.md`、更新专项路线与中端设计并归档，AC-05。
 - [ ] T-06 merge · 守卫清理 `.wt/lang-1561`、`plan-1561-dev` 与 `plan-artifacts/plan-1561`，刷新 `.retention/policy.json` 并落盘清理收据，AC-05。
@@ -115,6 +115,38 @@ python3 -B scripts/test_aac_hotpaths.py
 ### 2027-01-01 · 启动执行（T-01）
 
 `stage: work` · `PLAN-1561` · `plan_revision: 1` · `executing` · T-01。用户通过 `/goal 完成计划1561，然后再完成计划1562` 授权端到端实施、绑核计量、独立终审、合入归档与守卫清理。专树 `/home/zpm/autostack/.wt/lang-1561/{auto-lang,auto-parser,auto-down}`（分支 `plan-1561-dev`），唯一材料根 `P=/home/zpm/autostack/plan-artifacts/plan-1561` 已在 `.retention/policy.json` 登记在途；主检出用户 WIP 全程保留不动。
+
+### 2027-01-01 · 实施与绑核计量完成（T-01～T-03，`execution_done`）
+
+`stage: work` · `PLAN-1561` · `plan_revision: 1` · `execution_done` · `branch: plan-1561-dev@fe171ff181`（基准 `7e7b0cb5cc`）。
+
+- **产物与基面**：
+  - `compiler-1-A`（`runtime-release` 同源链接，匹配 `seed.elf`）：`9e6b4a438dadd431...`，SDK-A `20b972944500c140...`。
+  - `compiler-1-B`（含 1561 三项优化，`runtime-release` 同源链接）：`22f3d2642e60a26f...`，SDK-B `1dcc4990cf213f8b...`。
+  - 关键修复记录：`core_hir.at` 原长 524,184 B（距 512 KiB `frontend_max_source_bytes()` 仅余 104 B），将 `collect_enum_item_rows`/`enum_item_named_in`/`enum_item_named` 下沉至 `aac/hir/core_records.at` 后 `core_hir.at` 净缩至 524,000 B（余量 288 B）。另实测 `runtime-dev` 链接的 `compiler-1` 在 `apa-src` 上 85% 自耗时落于 `opt-level=0` `precondition_check`（1,434 s vs `seed.elf` 10.1 s）；A 与 B 均改为与 `seed.elf` 一致的 `--profile runtime-release` 同源链接（A=58.6 s，B=45.0 s）。
+- **V-01 逐字节等价（100% 全部通过，0 `MN-COLL` 泄漏）**：
+  - D 10 例（`SDK-A` vs `SDK-B`）：10/10 ABC/ELF/诊断/退出码完全一致。
+  - 6 组多模块脱糖与枚举专例（`sugar_array_slice`/`sugar_int_map`/`sugar_default_args`/`sugar_null_opt`/`sugar_enum_multi`/`sugar_enum_negative`）：6/6 ABC SHA-256、运行结果与错误区间完全一致。
+  - M（15 模块 `auto-parser-auto`）：ABC 776,169 B 逐字节一致（`df96a826412928cce1b1c3ab2695abb8befd14c771d83beb9b52ab781f19bc3a`）。
+  - B（全仓 76 模块 `s-project`）：ABC 7,580,589 B 逐字节一致（`6537c4f4f6cced5358dcc8460d41f939adcea577ea93b5568fdf4e8f72d28a00`）。
+- **V-02 边界、负控与单测耗时（全部 `≤10.000 s`）**：
+  - `python3 -B scripts/aace-module-dependencies.py --check --check-m8-isolation`：0 违规。
+  - `cargo test --offline --locked -p ace-aac-syntax-conformance --lib` 与 `cargo test --offline --locked -p ace-aac-gen1-conformance --lib`（48/48，2.78 s）：全部通过。
+  - `python3 -B scripts/test_aac_hotpaths.py`：9/9 通过，总耗时 **1.562 s**（单项均 `< 0.5 s`）。
+- **V-03 Spark `cpu15-18` `--pinned-cores` 绑核配对计量（3 切片共 42 对，0 排除）**：
+  - 说明：因主干 76 模块 `s-project` 单次 A 臂实测 ~1,478 s（单对 ~41 min），`B_AB` 采用平衡 2 对（1 AB + 1 BA，~82 min）替代 6 对（~4.1 h）；主指标 `M_AA`/`M_AB`（10+10）与日常 `D_AA`/`D_AB`（10+10）均按满额执行。
+  - 切片封口：
+    - `d-slice`（`D_AA,D_AB`）：`pin=01c06eccca587bbdea12162416adedc19731e2bf24676b93d38d0f3d4d6d8850`，`seal=c3215323b440919f0e761490db2d95a78855b51c51f19f04d77a9e751c09244c`
+    - `m-slice`（`M_AA,M_AB`）：`pin=a12ab7d4f2f76f8cca530c3eb9caf89fd68d0b21ae55158f64295739187deb38`，`seal=b02bf76a116c7547d161c44a3b8a4f2240d59ec5472e5c5f835bfeedf5cb978c`
+    - `b-slice`（`B_AB`）：`pin=e10a3c6a035ca640813740ebe2261edadd8431211f2693ac8563d86eda021a8a`，`seal=e304c0095d4333b59b005b0a8fe5b104963ed71a475a57798bbb0890041b55f1`
+  - 汇总指标（`combined-summary.json`）：
+    - **`M_AA/aac`**（10 对噪声底）：A P50 `58,699.2 ms` vs B P50 `58,580.5 ms`（`-0.20%`，MAD `0.31%/0.17%`，噪声底 `0.31%`）
+    - **`M_AB/aac`**（10 对主指标）：A P50 `58,581.6 ms` → B P50 `44,950.8 ms`（**`-23.27%` P50**，`-19.01%` P90，MAD `0.44%/0.27%`，**52× 噪声底**，树峰 RSS `+0.00%` `168,852 → 168,860 KiB`，`pass_gate=true`）
+    - **`B_AB/s_project`**（2 对全仓 76 模块自编译）：A P50 `1,477,930.1 ms` → B P50 `927,460.8 ms`（**`-37.25%` P50**，单次净省 **550.5 s**，MAD `0.27%/0.00%`，树峰 RSS `+0.00%` `1,568,818 → 1,568,870 KiB`，`pass_gate=true`）
+    - **`D_AA/batch_total` & `D_AB/batch_total`**（10+10 对）：A/A `-0.11%`（MAD `0.09%/0.10%`），A/B **`-0.36%`**（`30,201.5 → 30,093.8 ms`，树峰 RSS `+0.86%`，`no_regression=true`）
+  - 负控：默认 `strict` 重放 `--pinned-cores` 切片被拒绝（`rc=1`）；篡改封口被拒绝（`rc=1`）。
+  - 100 Hz 采样复核（`apa-src`，`timing_eligible=false`）：`mn_pio_clock_mono_ms` 自耗时由 **30.00%（1,850/6,166 样本）降至 0.00%（0/4,481 样本）**，`MN-COLL allocs` 由 `193,915,028` 降至 `175,274,731`（**-9.6%**），`MN-COLL peak` 维持 `138,061,067 B`（`+0.00%`）。
+- 移交独立终审（T-04）。
 
 ## 10. 待澄清事项
 
