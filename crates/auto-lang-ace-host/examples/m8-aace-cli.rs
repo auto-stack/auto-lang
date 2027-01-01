@@ -630,6 +630,8 @@ struct ExperimentalCodegenCli {
     regalloc_algorithm: String,
     witness_out: Option<PathBuf>,
     fault_inject: Option<(String, usize)>,
+    fn_cache_dir: Option<PathBuf>,
+    fn_cache_forbid_emit: bool,
 }
 
 #[derive(Debug, Deserialize)]
@@ -638,6 +640,8 @@ struct CliWitnessObj {
     symbol: String,
     len: u32,
     blake3: String,
+    #[serde(default)]
+    cache_hit: Option<bool>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -708,6 +712,8 @@ struct CliExperimentWitness {
     wrapper: Option<CliWitnessObj>,
     #[serde(default)]
     runtime: Option<String>,
+    #[serde(default)]
+    fn_cache: Option<serde_json::Value>,
 }
 
 fn hex_bytes(bytes: &[u8]) -> String {
@@ -926,9 +932,27 @@ fn verify_cli_experiment_witness(
             "witness missing ISA readback",
         ));
     };
+    let expected_emitted_units = if let Some(ref fc) = w.fn_cache {
+        let total = fc.get("total_units").and_then(|v| v.as_u64()).unwrap_or(0) as usize;
+        let hits = fc.get("hits").and_then(|v| v.as_u64()).unwrap_or(0) as usize;
+        let misses = fc.get("misses").and_then(|v| v.as_u64()).unwrap_or(0) as usize;
+        let emitted = fc
+            .get("emitted_units")
+            .and_then(|v| v.as_u64())
+            .unwrap_or(0) as usize;
+        if total != w.collection_units.len() || hits + misses != total || emitted != misses {
+            return Err(AaceCliError::new(
+                "aace.bridge/witness-fn-cache",
+                "witness fn_cache counters inconsistent",
+            ));
+        }
+        emitted
+    } else {
+        w.collection_units.len()
+    };
     if w.collection_units.is_empty()
-        || rb.isa_reads != w.collection_units.len()
-        || rb.symbols.len() != w.collection_units.len()
+        || rb.isa_reads != expected_emitted_units
+        || rb.symbols.len() != expected_emitted_units
         || rb.units_blake3.is_empty()
         || w.isa_identity_blake3.as_deref() != Some(rb.identity_blake3.as_str())
     {
@@ -949,19 +973,25 @@ fn verify_cli_experiment_witness(
             "AR01 object count differs from witness",
         ));
     }
+    let mut emitted_rb_idx = 0usize;
     for (idx, (sym, bytes)) in units.iter().enumerate() {
         let actual_hex = hex_bytes(&blake3_hash_bytes(bytes));
         if idx < w.collection_units.len() {
             let cu = &w.collection_units[idx];
-            if cu.symbol != *sym
-                || cu.len as usize != bytes.len()
-                || cu.blake3 != actual_hex
-                || rb.symbols[idx] != *sym
-            {
+            if cu.symbol != *sym || cu.len as usize != bytes.len() || cu.blake3 != actual_hex {
                 return Err(AaceCliError::new(
                     "aace.bridge/witness-units",
                     format!("collection unit #{idx} (`{sym}`) mismatches witness"),
                 ));
+            }
+            if !cu.cache_hit.unwrap_or(false) {
+                if rb.symbols.get(emitted_rb_idx) != Some(sym) {
+                    return Err(AaceCliError::new(
+                        "aace.bridge/witness-units",
+                        format!("emitted collection unit #{idx} (`{sym}`) mismatches ISA readback"),
+                    ));
+                }
+                emitted_rb_idx += 1;
             }
         } else {
             let na = &w.non_applicable_objects[idx - w.collection_units.len()];
@@ -976,6 +1006,12 @@ fn verify_cli_experiment_witness(
                 ));
             }
         }
+    }
+    if emitted_rb_idx != expected_emitted_units {
+        return Err(AaceCliError::new(
+            "aace.bridge/witness-readback",
+            "emitted unit count differs from ISA readback count",
+        ));
     }
     let Some(ref ww) = w.wrapper else {
         return Err(AaceCliError::new(
@@ -1105,6 +1141,13 @@ fn invoke_sdk_bridge(
                 "kind": fk,
             });
         }
+        if let Some(ref fc_dir) = exp_cfg.fn_cache_dir {
+            cfg_json["fn_cache"] = serde_json::json!({
+                "cache_dir": fc_dir.to_string_lossy(),
+                "max_bytes": 536870912u64,
+                "forbid_emit": exp_cfg.fn_cache_forbid_emit,
+            });
+        }
         let cfg_bytes = serde_json::to_vec_pretty(&cfg_json)
             .map_err(|e| AaceCliError::new("aace.bridge/encode", e.to_string()))?;
         let cfg_b3_hex = hex_bytes(&blake3_hash_bytes(&cfg_bytes));
@@ -1213,6 +1256,7 @@ fn invoke_sdk_bridge(
             "isa_identity_blake3": verified.isa_identity_blake3,
             "isa_reads": verified.readback.as_ref().map(|r| r.isa_reads).unwrap_or(0),
             "collection_units": verified.collection_units.len(),
+            "fn_cache": verified.fn_cache,
             "non_applicable_objects": verified.non_applicable_objects.len(),
             "witness_blake3": hex_bytes(&blake3_hash_bytes(&wit_bytes)),
         }))
@@ -4536,6 +4580,8 @@ fn main() {
     let mut exp_regalloc: Option<String> = None;
     let mut exp_witness_out: Option<PathBuf> = None;
     let mut exp_fault_inject: Option<String> = None;
+    let mut exp_fn_cache_dir: Option<PathBuf> = None;
+    let mut exp_fn_cache_forbid_emit = false;
 
     let mut command_str: Option<String> = None;
     let mut i = 0usize;
@@ -4625,6 +4671,14 @@ fn main() {
             "--experimental-fault-inject" => {
                 exp_fault_inject = rest.get(i + 1).cloned();
                 i += 2;
+            }
+            "--experimental-fn-cache" => {
+                exp_fn_cache_dir = rest.get(i + 1).map(PathBuf::from);
+                i += 2;
+            }
+            "--experimental-fn-cache-forbid-emit" => {
+                exp_fn_cache_forbid_emit = true;
+                i += 1;
             }
             "--request-json" => {
                 opts.request_json = rest.get(i + 1).map(PathBuf::from);
@@ -4723,7 +4777,9 @@ fn main() {
     let any_exp = exp_opt.is_some()
         || exp_regalloc.is_some()
         || exp_witness_out.is_some()
-        || exp_fault_inject.is_some();
+        || exp_fault_inject.is_some()
+        || exp_fn_cache_dir.is_some()
+        || exp_fn_cache_forbid_emit;
     if any_exp {
         let reject_exp = |code: &str, message: String| -> ! {
             let mut rec = CliReceipt::base(
@@ -4794,11 +4850,26 @@ fn main() {
                 );
             }
         }
+        if let Some(ref p) = exp_fn_cache_dir {
+            if !p.is_absolute() {
+                reject_exp(
+                    "aace.experiment/relative-fn-cache",
+                    "fn-cache directory path must be absolute".to_string(),
+                );
+            }
+        } else if exp_fn_cache_forbid_emit {
+            reject_exp(
+                "aace.experiment/missing-fn-cache",
+                "--experimental-fn-cache-forbid-emit requires --experimental-fn-cache".to_string(),
+            );
+        }
         opts.experimental_codegen = Some(ExperimentalCodegenCli {
             opt_level: opt_s,
             regalloc_algorithm: reg_s,
             witness_out: exp_witness_out,
             fault_inject: fault,
+            fn_cache_dir: exp_fn_cache_dir,
+            fn_cache_forbid_emit: exp_fn_cache_forbid_emit,
         });
     }
 

@@ -1126,6 +1126,7 @@ fn spark_experiment_codegen_hosted_and_ordinary_collections_v01() {
             tool_digest: "conformance-tool-v1".into(),
             runtime_blake3: "none".into(),
             fault_inject: None,
+            fn_cache: None,
         };
         let tag = if mode == Mode::NativeHostedCollections {
             "hosted"
@@ -1265,6 +1266,7 @@ fn spark_experiment_negative_controls_v02() {
         tool_digest: "sdk-a".into(),
         runtime_blake3: "rt-a".into(),
         fault_inject: None,
+        fn_cache: None,
     };
     let mut cfg_b = cfg_a.clone();
     cfg_b.opt_level = "none".into();
@@ -1480,6 +1482,201 @@ fn spark_emission_reuse_original_path_v02_v03() {
 
     eprintln!(
         "spark_emission_reuse_original_path_v02_v03 {:?}",
+        started.elapsed()
+    );
+}
+
+#[cfg(all(target_os = "linux", target_arch = "aarch64"))]
+#[test]
+fn spark_fn_cache_v01_v02_v03_hits_invalidation_tamper_recovery() {
+    use ace_aac_bridge::experiment::{
+        COLLECTIONS_ABI, EXPERIMENT_CONFIG_SCHEMA, MIR_RULES_OFF, SPARK_TARGET,
+    };
+    use ace_aac_bridge::{
+        blake3_file_hex, ExperimentConfig, FnCacheConfig, DEFAULT_FN_CACHE_MAX_BYTES,
+    };
+
+    let started = Instant::now();
+    let bridge_path = Path::new(env!("CARGO_BIN_EXE_ace-aac-bridge"));
+    let bridge_b3 = blake3_file_hex(bridge_path).unwrap();
+    let cli = Client::new(bridge_path).unwrap();
+    let tmp = tempfile::tempdir().unwrap();
+    let cache_dir = tmp.path().join("fn-cache");
+
+    let mir_42 = collections_fixture_two_units();
+    let abc_42 = ace_av_core::encode_abc(&mir_42).unwrap().to_flat();
+    let mut mir_43 = mir_42.clone();
+    // Mutate only helper's constant (second function body), leaving `main` untouched.
+    if let Some(ace_av_core::mir::MirConst::I32(v)) = mir_43.consts.get_mut(0) {
+        *v += 1;
+    } else {
+        mir_43.consts.push(ace_av_core::mir::MirConst::I32(999));
+    }
+    let abc_43 = ace_av_core::encode_abc(&mir_43).unwrap().to_flat();
+
+    let make_cfg = |opt: &str, mode: Mode, forbid_emit: bool, max_bytes: u64| ExperimentConfig {
+        schema: EXPERIMENT_CONFIG_SCHEMA.into(),
+        purpose: "plan-1486-conformance".into(),
+        target: SPARK_TARGET.into(),
+        abi: COLLECTIONS_ABI.into(),
+        mode,
+        opt_level: opt.into(),
+        regalloc_algorithm: "backtracking".into(),
+        mir_rules_version: MIR_RULES_OFF.into(),
+        bridge_blake3: bridge_b3.clone(),
+        tool_digest: "tool-1486".into(),
+        runtime_blake3: "rt-1486".into(),
+        fault_inject: None,
+        fn_cache: Some(FnCacheConfig {
+            cache_dir: cache_dir.to_string_lossy().into_owned(),
+            max_bytes,
+            forbid_emit,
+        }),
+    };
+
+    // Baseline cold without fn_cache (0 cache reads, 0 cache writes)
+    let mut req_cold = request(Mode::NativeHostedCollections, &mir_42, 190);
+    req_cold.options.remaining_ms = 5000;
+    let (resp_cold, pay_cold) = cli.run(&req_cold, &abc_42).unwrap();
+    assert!(
+        !cache_dir.exists(),
+        "default worker must not touch fn_cache"
+    );
+
+    // 1. V-01 Cold fill: 2 misses, 2 emitted, 2 published, byte-identical to default worker!
+    let cfg_fill = make_cfg(
+        "speed",
+        Mode::NativeHostedCollections,
+        false,
+        DEFAULT_FN_CACHE_MAX_BYTES,
+    );
+    let cp1 = tmp.path().join("c1.json");
+    let wp1 = tmp.path().join("w1.json");
+    let ch1 = cfg_fill.write_noclobber(&cp1).unwrap();
+    let (r1, p1, w1) = cli
+        .run_experiment(&req_cold, &abc_42, &cp1, ch1, &wp1)
+        .unwrap();
+    assert_eq!(r1.outcome, resp_cold.outcome);
+    assert_eq!(p1, pay_cold);
+    let fc1 = w1.fn_cache.as_ref().unwrap();
+    assert_eq!(
+        (
+            fc1.total_units,
+            fc1.hits,
+            fc1.misses,
+            fc1.emitted_units,
+            fc1.published
+        ),
+        (2, 0, 2, 2, 2)
+    );
+    assert_eq!(w1.readback.as_ref().unwrap().isa_reads, 2);
+
+    // 2. V-01 Warm reopen with forbid_emit=true: 2 hits, 0 emitted, byte-identical!
+    let cfg_hot = make_cfg(
+        "speed",
+        Mode::NativeHostedCollections,
+        true,
+        DEFAULT_FN_CACHE_MAX_BYTES,
+    );
+    let cp2 = tmp.path().join("c2.json");
+    let wp2 = tmp.path().join("w2.json");
+    let ch2 = cfg_hot.write_noclobber(&cp2).unwrap();
+    let (r2, p2, w2) = cli
+        .run_experiment(&req_cold, &abc_42, &cp2, ch2, &wp2)
+        .unwrap();
+    assert_eq!(r2.outcome, resp_cold.outcome);
+    assert_eq!(p2, pay_cold);
+    let fc2 = w2.fn_cache.as_ref().unwrap();
+    assert_eq!(
+        (
+            fc2.total_units,
+            fc2.hits,
+            fc2.misses,
+            fc2.emitted_units,
+            fc2.published
+        ),
+        (2, 2, 0, 0, 0)
+    );
+    assert_eq!(w2.readback.as_ref().unwrap().isa_reads, 0);
+
+    // 3. V-01 Negative control: forbid_emit=true MUST reject a miss (mutated ABC)!
+    let mut req_43 = request(Mode::NativeHostedCollections, &mir_43, 191);
+    req_43.options.remaining_ms = 5000;
+    let cp3_forbid = tmp.path().join("c3-forbid.json");
+    let wp3_forbid = tmp.path().join("w3-forbid.json");
+    let ch3_forbid = cfg_hot.write_noclobber(&cp3_forbid).unwrap();
+    let (r3f, p3f, w3f) = cli
+        .run_experiment(&req_43, &abc_43, &cp3_forbid, ch3_forbid, &wp3_forbid)
+        .unwrap();
+    assert!(p3f.is_empty());
+    assert!(
+        matches!(r3f.outcome, Outcome::Failure { ref error } if error.code == "bridge.fn-cache-forbid-emit")
+    );
+    assert_eq!(w3f.status, "failure");
+
+    // 4. V-02 Different opt_level (`none`) invalidates cleanly (0 false hits, 2 emitted).
+    let cfg_none = make_cfg(
+        "none",
+        Mode::NativeHostedCollections,
+        false,
+        DEFAULT_FN_CACHE_MAX_BYTES,
+    );
+    let cp4 = tmp.path().join("c4.json");
+    let wp4 = tmp.path().join("w4.json");
+    let ch4 = cfg_none.write_noclobber(&cp4).unwrap();
+    let (_, _, w4) = cli
+        .run_experiment(&req_cold, &abc_42, &cp4, ch4, &wp4)
+        .unwrap();
+    let fc4 = w4.fn_cache.as_ref().unwrap();
+    assert_eq!((fc4.hits, fc4.misses, fc4.emitted_units), (0, 2, 2));
+
+    // 5. V-03 Tamper a cached .elf entry -> refused & quarantined, rebuilt cold, byte-identical to cold, next reopen hits!
+    let mut tampered_any = false;
+    for shard in std::fs::read_dir(cache_dir.join("entries"))
+        .unwrap()
+        .flatten()
+    {
+        for f in std::fs::read_dir(shard.path()).unwrap().flatten() {
+            if f.path().extension().and_then(|s| s.to_str()) == Some("elf") {
+                let mut raw = std::fs::read(f.path()).unwrap();
+                raw[18] ^= 0xff;
+                std::fs::write(f.path(), &raw).unwrap();
+                tampered_any = true;
+            }
+        }
+    }
+    assert!(tampered_any);
+    let cp5 = tmp.path().join("c5.json");
+    let wp5 = tmp.path().join("w5.json");
+    let ch5 = cfg_fill.write_noclobber(&cp5).unwrap();
+    let (r5, p5, w5) = cli
+        .run_experiment(&req_cold, &abc_42, &cp5, ch5, &wp5)
+        .unwrap();
+    assert_eq!(r5.outcome, resp_cold.outcome);
+    assert_eq!(p5, pay_cold, "tampered cache entry must never be consumed");
+    let fc5 = w5.fn_cache.as_ref().unwrap();
+    assert_eq!(
+        (fc5.corrupt_refused, fc5.hits, fc5.misses, fc5.emitted_units),
+        (2, 0, 2, 2)
+    );
+
+    // Reopen after recovery with forbid_emit=true -> 2 hits, 0 emitted!
+    let cp6 = tmp.path().join("c6.json");
+    let wp6 = tmp.path().join("w6.json");
+    let ch6 = cfg_hot.write_noclobber(&cp6).unwrap();
+    let (r6, p6, w6) = cli
+        .run_experiment(&req_cold, &abc_42, &cp6, ch6, &wp6)
+        .unwrap();
+    assert_eq!(r6.outcome, resp_cold.outcome);
+    assert_eq!(p6, pay_cold);
+    let fc6 = w6.fn_cache.as_ref().unwrap();
+    assert_eq!(
+        (fc6.corrupt_refused, fc6.hits, fc6.misses, fc6.emitted_units),
+        (0, 2, 0, 0)
+    );
+
+    eprintln!(
+        "spark_fn_cache_v01_v02_v03_hits_invalidation_tamper_recovery {:?}",
         started.elapsed()
     );
 }

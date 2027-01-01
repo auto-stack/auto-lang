@@ -5,6 +5,7 @@
 
 mod execution;
 pub mod experiment;
+pub mod fn_cache;
 mod foreign;
 mod protocol;
 mod worker;
@@ -14,6 +15,7 @@ pub use experiment::{
     blake3_file_hex, verify_experiment_response, AdmittedExperiment, ExperimentConfig,
     ExperimentWitness, FaultInject, FaultKind, NonApplicableObjectWitness, ObjectWitness,
 };
+pub use fn_cache::{FnCacheConfig, FnCacheWitness, DEFAULT_FN_CACHE_MAX_BYTES};
 pub use foreign::{ForeignConfig, ForeignPermit};
 pub use protocol::{
     CtFacts, Domains, Failure, FailureKind, InputIdentity, Mode, NativeRuntime, Object, Options,

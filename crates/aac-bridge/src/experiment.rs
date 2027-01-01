@@ -5,6 +5,7 @@
 //! Only processes explicitly started via `--worker-experiment` read this config,
 //! and only Spark collections function units receive experimental ISA settings.
 
+use crate::fn_cache::{FnCacheConfig, FnCacheWitness};
 use crate::{
     Domains, Failure, InputIdentity, Mode, NativeRuntime, Outcome, Request, RequestId, Response,
 };
@@ -49,6 +50,8 @@ pub struct ExperimentConfig {
     pub runtime_blake3: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fault_inject: Option<FaultInject>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fn_cache: Option<FnCacheConfig>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -57,6 +60,8 @@ pub struct ObjectWitness {
     pub symbol: String,
     pub len: u32,
     pub blake3: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cache_hit: Option<bool>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -103,6 +108,8 @@ pub struct ExperimentWitness {
     pub wrapper: Option<ObjectWitness>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub runtime: Option<NativeRuntime>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fn_cache: Option<FnCacheWitness>,
 }
 
 pub struct AdmittedExperiment {
@@ -194,6 +201,9 @@ impl ExperimentConfig {
                     self.mir_rules_version
                 ),
             ));
+        }
+        if let Some(fc) = &self.fn_cache {
+            fc.validate()?;
         }
         let mut native = NativeConfig::new(&self.opt_level, &self.regalloc_algorithm)
             .map_err(|e| Failure::admission("bridge.experiment-config", e))?;
@@ -426,9 +436,43 @@ pub fn verify_experiment_response(
             "witness missing per-unit ISA readback",
         ));
     };
-    readback
-        .verify(expected_isa, witness.collection_units.len())
-        .map_err(|e| Failure::admission("bridge.experiment-witness-readback", e))?;
+    let expected_emitted_units = if let Some(ref fc_cfg) = expected_config.fn_cache {
+        let Some(ref fc_wit) = witness.fn_cache else {
+            return Err(Failure::admission(
+                "bridge.experiment-witness-fn-cache",
+                "witness missing fn_cache accounting",
+            ));
+        };
+        if fc_wit.cache_dir != fc_cfg.cache_dir
+            || fc_wit.max_bytes != fc_cfg.max_bytes
+            || fc_wit.forbid_emit != fc_cfg.forbid_emit
+            || fc_wit.total_units != witness.collection_units.len()
+            || fc_wit.eligible_units != witness.collection_units.len()
+            || fc_wit.lookups != fc_wit.eligible_units
+            || fc_wit.hits + fc_wit.misses != fc_wit.eligible_units
+            || fc_wit.emitted_units != fc_wit.misses
+        {
+            return Err(Failure::admission(
+                "bridge.experiment-witness-fn-cache",
+                "witness fn_cache counters inconsistent with unit set",
+            ));
+        }
+        readback
+            .verify_allow_zero(expected_isa, fc_wit.emitted_units)
+            .map_err(|e| Failure::admission("bridge.experiment-witness-readback", e))?;
+        fc_wit.emitted_units
+    } else {
+        if witness.fn_cache.is_some() {
+            return Err(Failure::admission(
+                "bridge.experiment-witness-fn-cache",
+                "unexpected fn_cache witness when fn_cache was disabled",
+            ));
+        }
+        readback
+            .verify(expected_isa, witness.collection_units.len())
+            .map_err(|e| Failure::admission("bridge.experiment-witness-readback", e))?;
+        witness.collection_units.len()
+    };
 
     let Outcome::Objects {
         units,
@@ -459,6 +503,7 @@ pub fn verify_experiment_response(
         ));
     }
     let mut rem = payload;
+    let mut emitted_readback_idx = 0usize;
     for (idx, obj) in units.iter().enumerate() {
         let Some((slice, rest)) = rem.split_at_checked(obj.len as usize) else {
             return Err(Failure::admission(
@@ -476,18 +521,27 @@ pub fn verify_experiment_response(
         let actual_hex = blake3::Hash::from(actual_b3).to_hex().to_string();
         if idx < witness.collection_units.len() {
             let w = &witness.collection_units[idx];
-            if w.symbol != obj.symbol
-                || w.len != obj.len
-                || w.blake3 != actual_hex
-                || readback.symbols[idx] != obj.symbol
-            {
+            let was_hit = w.cache_hit.unwrap_or(false);
+            if w.symbol != obj.symbol || w.len != obj.len || w.blake3 != actual_hex {
                 return Err(Failure::admission(
                     "bridge.experiment-witness-units",
                     format!(
-                        "collection unit #{idx} (`{}`) does not match witness/readback",
+                        "collection unit #{idx} (`{}`) does not match witness",
                         obj.symbol
                     ),
                 ));
+            }
+            if !was_hit {
+                if readback.symbols.get(emitted_readback_idx) != Some(&obj.symbol) {
+                    return Err(Failure::admission(
+                        "bridge.experiment-witness-units",
+                        format!(
+                            "emitted collection unit #{idx} (`{}`) does not match ISA readback",
+                            obj.symbol
+                        ),
+                    ));
+                }
+                emitted_readback_idx += 1;
             }
         } else {
             let w = &witness.non_applicable_objects[idx - witness.collection_units.len()];
@@ -502,6 +556,12 @@ pub fn verify_experiment_response(
             }
         }
         rem = rest;
+    }
+    if emitted_readback_idx != expected_emitted_units {
+        return Err(Failure::admission(
+            "bridge.experiment-witness-readback",
+            "emitted unit count differs from ISA readback count",
+        ));
     }
     let Some(ref w_wrap) = witness.wrapper else {
         return Err(Failure::admission(

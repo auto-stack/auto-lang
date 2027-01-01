@@ -224,7 +224,14 @@ fn units_digest(identity: &str, symbols: &[String]) -> String {
 
 impl Readback {
     pub fn verify(&self, identity: &Identity, unit_count: usize) -> Result<(), String> {
-        if unit_count == 0 || self.isa_reads != unit_count || self.symbols.len() != unit_count {
+        if unit_count == 0 {
+            return Err("incomplete function ISA readback".into());
+        }
+        self.verify_allow_zero(identity, unit_count)
+    }
+
+    pub fn verify_allow_zero(&self, identity: &Identity, unit_count: usize) -> Result<(), String> {
+        if self.isa_reads != unit_count || self.symbols.len() != unit_count {
             return Err("incomplete function ISA readback".into());
         }
         if self.identity_blake3 != identity.digest()
@@ -296,6 +303,16 @@ impl<'a> Audit<'a> {
     }
 
     pub fn finish(self, count: usize) -> Result<Readback, MnError> {
+        if count == 0 {
+            return Err(MnError::Admit(
+                "isa",
+                "incomplete function ISA readback".into(),
+            ));
+        }
+        self.finish_allow_zero(count)
+    }
+
+    pub fn finish_allow_zero(self, count: usize) -> Result<Readback, MnError> {
         if let Some((index, _)) = self.config.mismatch {
             return Err(MnError::Admit(
                 "isa",
@@ -312,7 +329,7 @@ impl<'a> Audit<'a> {
             symbols: self.symbols,
         };
         readback
-            .verify(self.config.identity(), count)
+            .verify_allow_zero(self.config.identity(), count)
             .map_err(|e| MnError::Admit("isa", e))?;
         Ok(readback)
     }

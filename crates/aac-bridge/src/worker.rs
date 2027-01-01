@@ -94,6 +94,7 @@ pub fn serve_with_experiment(
                 non_applicable_objects: report.non_applicable_objects,
                 wrapper: Some(report.wrapper),
                 runtime: Some(report.runtime),
+                fn_cache: report.fn_cache,
             };
             (outcome, payload, witness)
         }
@@ -124,6 +125,7 @@ pub fn serve_with_experiment(
                 non_applicable_objects: Vec::new(),
                 wrapper: None,
                 runtime: None,
+                fn_cache: None,
             };
             (Outcome::Failure { error }, Vec::new(), witness)
         }

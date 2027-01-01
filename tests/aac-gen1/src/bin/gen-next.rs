@@ -107,6 +107,8 @@ struct CodegenExperimentOpts {
     witness_out: Option<PathBuf>,
     fault_inject: Option<ace_aac_bridge::FaultInject>,
     exp_cache_dir: Option<PathBuf>,
+    fn_cache_dir: Option<PathBuf>,
+    fn_cache_forbid_emit: bool,
 }
 
 fn main() {
@@ -132,6 +134,7 @@ fn main() {
     let mut build_generator = false;
     let mut target = TargetFormat::host_default();
     let mut no_cache = false;
+    let mut no_stage_cache = false;
     let mut seed = None;
     let mut seed_hash = None;
     let mut receipt = None;
@@ -142,6 +145,8 @@ fn main() {
     let mut exp_witness_out: Option<PathBuf> = None;
     let mut exp_fault: Option<String> = None;
     let mut exp_cache_dir: Option<PathBuf> = None;
+    let mut exp_fn_cache_dir: Option<PathBuf> = None;
+    let mut exp_fn_cache_forbid_emit = false;
     let mut idx = 0usize;
     while idx < raw_args.len() {
         let arg = &raw_args[idx];
@@ -153,6 +158,9 @@ fn main() {
             idx += 1;
         } else if arg == "--no-cache" {
             no_cache = true;
+            idx += 1;
+        } else if arg == "--no-stage-cache" {
+            no_stage_cache = true;
             idx += 1;
         } else if arg == "--recovery-seed" && seed.is_none() {
             seed = Some(PathBuf::from(
@@ -213,6 +221,14 @@ fn main() {
                 raw_args.get(idx + 1).unwrap_or_else(|| usage()),
             ));
             idx += 2;
+        } else if arg == "--experimental-fn-cache" && exp_fn_cache_dir.is_none() {
+            exp_fn_cache_dir = Some(PathBuf::from(
+                raw_args.get(idx + 1).unwrap_or_else(|| usage()),
+            ));
+            idx += 2;
+        } else if arg == "--experimental-fn-cache-forbid-emit" && !exp_fn_cache_forbid_emit {
+            exp_fn_cache_forbid_emit = true;
+            idx += 1;
         } else if arg == "--target" {
             let Some(val) = raw_args.get(idx + 1).and_then(|v| v.to_str()) else {
                 usage();
@@ -244,7 +260,9 @@ fn main() {
         || exp_regalloc.is_some()
         || exp_witness_out.is_some()
         || exp_fault.is_some()
-        || exp_cache_dir.is_some();
+        || exp_cache_dir.is_some()
+        || exp_fn_cache_dir.is_some()
+        || exp_fn_cache_forbid_emit;
     let codegen_exp = if any_exp_codegen {
         if build_generator || recovery.is_some() || target != TargetFormat::ElfAarch64 {
             eprintln!("gen-next.experiment: codegen experiment requires Spark linux-arm64 without recovery or build-generator");
@@ -260,10 +278,19 @@ fn main() {
             eprintln!("gen-next.experiment: opt_level/regalloc_algorithm not in allowlist");
             std::process::exit(2);
         }
-        if no_cache && exp_cache_dir.is_some() {
+        if no_cache && (exp_cache_dir.is_some() || exp_fn_cache_dir.is_some()) {
             eprintln!(
-                "gen-next.experiment: --no-cache cannot be combined with --experimental-cache-dir"
+                "gen-next.experiment: --no-cache cannot be combined with --experimental-cache-dir or --experimental-fn-cache"
             );
+            std::process::exit(2);
+        }
+        if let Some(ref p) = exp_fn_cache_dir {
+            if !p.is_absolute() {
+                eprintln!("gen-next.experiment: --experimental-fn-cache must be absolute");
+                std::process::exit(2);
+            }
+        } else if exp_fn_cache_forbid_emit {
+            eprintln!("gen-next.experiment: --experimental-fn-cache-forbid-emit requires --experimental-fn-cache");
             std::process::exit(2);
         }
         if let Some(ref p) = exp_witness_out {
@@ -306,6 +333,8 @@ fn main() {
             witness_out: exp_witness_out,
             fault_inject,
             exp_cache_dir,
+            fn_cache_dir: exp_fn_cache_dir,
+            fn_cache_forbid_emit: exp_fn_cache_forbid_emit,
         })
     } else {
         None
@@ -378,7 +407,7 @@ fn main() {
         budget_secs,
         entry,
         target,
-        no_cache,
+        no_cache || no_stage_cache,
         recovery.as_ref(),
         receipt.as_deref().map(|file| (file, preparation)),
         codegen_exp.as_ref(),
@@ -1013,6 +1042,14 @@ fn run_for_target(
                 tool_digest: compile_digest.to_hex().to_string(),
                 runtime_blake3: rt_b3.clone(),
                 fault_inject: exp_opts.fault_inject.clone(),
+                fn_cache: exp_opts
+                    .fn_cache_dir
+                    .as_ref()
+                    .map(|dir| ace_aac_bridge::FnCacheConfig {
+                        cache_dir: dir.to_string_lossy().into_owned(),
+                        max_bytes: ace_aac_bridge::DEFAULT_FN_CACHE_MAX_BYTES,
+                        forbid_emit: exp_opts.fn_cache_forbid_emit,
+                    }),
             };
             let cfg_path = child.join("exp-codegen-config.json");
             let wit_path = child.join("exp-codegen-witness.json");

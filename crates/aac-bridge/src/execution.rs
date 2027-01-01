@@ -22,6 +22,7 @@ pub(crate) struct ExperimentRunReport {
     pub non_applicable_objects: Vec<NonApplicableObjectWitness>,
     pub wrapper: ObjectWitness,
     pub runtime: NativeRuntime,
+    pub fn_cache: Option<crate::fn_cache::FnCacheWitness>,
 }
 
 pub(crate) fn run(
@@ -300,7 +301,7 @@ fn run_inner(
                 request.mode,
                 request.options.observe_lifecycle,
                 request.options.lang_nonce,
-                experiment.map(|exp| &exp.native),
+                experiment,
             )
         }
         Mode::NativeObjects | Mode::NativeCollections | Mode::NativeHostedCollections => {
@@ -686,7 +687,7 @@ fn spark_collections_objects(
     mode: Mode,
     observe_lifecycle: bool,
     lang_nonce: u64,
-    experiment: Option<&ace_native::gen1_codegen::Config>,
+    experiment: Option<&AdmittedExperiment>,
 ) -> Result<(Outcome, Vec<u8>, Option<ExperimentRunReport>), Failure> {
     let target = ace_native::mn_target::TargetDesc::LINUX_AARCH64;
     let hosted = mode == Mode::NativeHostedCollections;
@@ -751,12 +752,114 @@ fn spark_collections_objects(
     };
     let mut payload = Vec::new();
     let mut objects = Vec::with_capacity(units.len() + 4);
-    let mut audit = experiment.map(ace_native::gen1_codegen::Audit::new);
+    let mut audit = experiment.map(|exp| ace_native::gen1_codegen::Audit::new(&exp.native));
     let mut collection_units =
         Vec::with_capacity(if experiment.is_some() { units.len() } else { 0 });
     let mut non_applicable_objects = Vec::new();
+    let fn_cache_ctx = if let Some(exp) = experiment {
+        if let Some(ref fc_cfg) = exp.config.fn_cache {
+            let isa_digest = exp.native.identity().digest();
+            let store = crate::fn_cache::FnCacheStore::open(
+                fc_cfg,
+                exp.config.bridge_blake3.clone(),
+                isa_digest.clone(),
+                mode,
+                exp.config.mir_rules_version.clone(),
+            )?;
+            Some((
+                store,
+                fc_cfg.clone(),
+                isa_digest,
+                exp.config.bridge_blake3.clone(),
+                exp.config.mir_rules_version.clone(),
+            ))
+        } else {
+            None
+        }
+    } else {
+        None
+    };
+    let mut fc_lookups = 0usize;
+    let mut fc_hits = 0usize;
+    let mut fc_misses = 0usize;
+    let mut fc_corrupt = 0usize;
+    let mut fc_published = 0usize;
+    let mut fc_protected = BTreeSet::new();
+
     for unit in &units {
-        let object = if let Some(audit) = audit.as_mut() {
+        let mut unit_cache_hit: Option<bool> = None;
+        let object = if let Some((
+            ref store,
+            ref fc_cfg,
+            ref isa_digest,
+            ref bridge_b3,
+            ref mir_rules,
+        )) = fn_cache_ctx
+        {
+            // Enforce full second-pass layout admission BEFORE cache lookup!
+            let layouts = if hosted {
+                ace_native::collections_lower::admit_hosted_unit_language_layouts(unit)
+            } else {
+                ace_native::collections_lower::admit_ordinary_unit_language_layouts(unit)
+            }
+            .map_err(native_failure)?;
+            let sym = ace_native::symbols::function_symbol(&unit.owner, &unit.funcs[0].name);
+            let exp_imports = crate::fn_cache::expected_unit_imports(unit)?;
+            let key = crate::fn_cache::derive_unit_key(
+                unit,
+                &sym,
+                &layouts,
+                mode,
+                isa_digest,
+                bridge_b3,
+                mir_rules,
+                has_lang_err,
+                &sched_callees,
+            )?;
+            fc_protected.insert(key.clone());
+            fc_lookups += 1;
+            let (cached, was_corrupt) = store.lookup_verified(&key, &sym, &exp_imports)?;
+            if was_corrupt {
+                fc_corrupt += 1;
+            }
+            if let Some(hit_obj) = cached {
+                fc_hits += 1;
+                unit_cache_hit = Some(true);
+                hit_obj
+            } else {
+                if fc_cfg.forbid_emit {
+                    return Err(Failure::admission(
+                        "bridge.fn-cache-forbid-emit",
+                        format!("function cache miss for `{sym}` while forbid_emit is active"),
+                    ));
+                }
+                fc_misses += 1;
+                unit_cache_hit = Some(false);
+                let audit = audit.as_mut().expect("fn_cache requires experiment audit");
+                let emitted = if hosted {
+                    ace_native::collections_lower::emit_hosted_unit_elf_for_target_audited(
+                        target,
+                        unit,
+                        has_lang_err,
+                        &sched_callees,
+                        audit,
+                    )
+                } else {
+                    ace_native::collections_lower::emit_unit_elf_language_with_sched_for_target_audited(
+                        target,
+                        unit,
+                        has_lang_err,
+                        &sched_callees,
+                        audit,
+                    )
+                }
+                .map_err(native_failure)?;
+                if store.publish(&key, &emitted)? {
+                    fc_published += 1;
+                }
+                emitted
+            }
+        } else if let Some(audit) = audit.as_mut() {
             if hosted {
                 ace_native::collections_lower::emit_hosted_unit_elf_for_target_audited(
                     target,
@@ -774,6 +877,7 @@ fn spark_collections_objects(
                     audit,
                 )
             }
+            .map_err(native_failure)?
         } else if hosted {
             ace_native::collections_lower::emit_hosted_unit_elf_for_target(
                 target,
@@ -781,6 +885,7 @@ fn spark_collections_objects(
                 has_lang_err,
                 &sched_callees,
             )
+            .map_err(native_failure)?
         } else {
             ace_native::collections_lower::emit_unit_elf_language_with_sched_for_target(
                 target,
@@ -788,20 +893,48 @@ fn spark_collections_objects(
                 has_lang_err,
                 &sched_callees,
             )
-        }
-        .map_err(native_failure)?;
+            .map_err(native_failure)?
+        };
         let appended = append_object(object, &mut payload)?;
         if experiment.is_some() {
             collection_units.push(ObjectWitness {
                 symbol: appended.symbol.clone(),
                 len: appended.len,
                 blake3: blake3::Hash::from(appended.hash).to_hex().to_string(),
+                cache_hit: unit_cache_hit,
             });
         }
         objects.push(appended);
     }
+    let fn_cache_witness = if let Some((ref store, ref fc_cfg, _, _, _)) = fn_cache_ctx {
+        let (evicted, cache_bytes_after) = store.enforce_budget(&fc_protected);
+        Some(crate::fn_cache::FnCacheWitness {
+            domain: String::from_utf8_lossy(crate::fn_cache::FN_CACHE_DOMAIN).into_owned(),
+            cache_dir: fc_cfg.cache_dir.clone(),
+            max_bytes: fc_cfg.max_bytes,
+            forbid_emit: fc_cfg.forbid_emit,
+            total_units: units.len(),
+            eligible_units: units.len(),
+            lookups: fc_lookups,
+            hits: fc_hits,
+            misses: fc_misses,
+            corrupt_refused: fc_corrupt,
+            emitted_units: fc_misses,
+            published: fc_published,
+            evicted,
+            cache_bytes_after,
+        })
+    } else {
+        None
+    };
     let readback = audit
-        .map(|a| a.finish(units.len()).map_err(native_failure))
+        .map(|a| {
+            if let Some(ref w) = fn_cache_witness {
+                a.finish_allow_zero(w.emitted_units).map_err(native_failure)
+            } else {
+                a.finish(units.len()).map_err(native_failure)
+            }
+        })
         .transpose()?;
     let support =
         ace_native::linux_support::emit_linux_support_object_for(target).map_err(native_failure)?;
@@ -936,6 +1069,7 @@ fn spark_collections_objects(
         symbol: wrapper.symbol.clone(),
         len: wrapper.len,
         blake3: blake3::Hash::from(wrapper.hash).to_hex().to_string(),
+        cache_hit: None,
     });
     let report = readback.map(|rb| ExperimentRunReport {
         readback: rb,
@@ -943,6 +1077,7 @@ fn spark_collections_objects(
         non_applicable_objects,
         wrapper: wrapper_witness.expect("wrapper witness"),
         runtime: NativeRuntime::Collections,
+        fn_cache: fn_cache_witness,
     });
     Ok((
         Outcome::Objects {

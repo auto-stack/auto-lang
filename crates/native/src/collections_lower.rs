@@ -95,6 +95,22 @@ pub fn admit_unit_language(m: &MirModule) -> Result<(), MnError> {
 pub fn admit_hosted_unit(m: &MirModule) -> Result<(), MnError> {
     admit_layouts_lane(m, true, false).map(|_| ())
 }
+
+/// PLAN-1486: second-pass hosted-language admission returning layout descriptors
+/// so cache lookup runs only after BOTH hosted admission conditions `(true,false)`
+/// and `(true,true)` succeed.
+pub fn admit_hosted_unit_language_layouts(
+    m: &MirModule,
+) -> Result<Vec<crate::collections_layout::Descriptor>, MnError> {
+    admit_layouts_lane(m, true, true)
+}
+
+/// PLAN-1486: ordinary-language admission returning layout descriptors.
+pub fn admit_ordinary_unit_language_layouts(
+    m: &MirModule,
+) -> Result<Vec<crate::collections_layout::Descriptor>, MnError> {
+    admit_layouts_lane(m, false, true)
+}
 pub(crate) fn admit_layouts(
     m: &MirModule,
 ) -> Result<Vec<crate::collections_layout::Descriptor>, MnError> {

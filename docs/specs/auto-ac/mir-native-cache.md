@@ -85,3 +85,9 @@
 - 成功路径 hit/miss/publish/read-only 语义与 783/818/871 合同不变；`source-v1` 元数据（echo 字段、步骤
   记录内 refusal/body_work）不参与 unit 键或 manifest 指纹。
 - 增量 warmup 顺序调整为 mn 单元编译先于 828 session（同编译器同源一次编译），对缓存键与产物无影响。
+
+## Spark AACE 托管集合函数对象实验缓存域（PLAN-1486，SD-01）
+
+- **域隔离与受控入口**：独立使用 `aace-spark-coll-fn-elf/1` 键域与 `aace-spark-coll-fn-ledger/1` 账本格式，不重释旧 `mn-elf 1` 或 COFF 键。仅在受信任父进程通过隔离实验入口（`--worker-experiment` 配置 `fn_cache`，或宿主显式 `--experimental-fn-cache <绝对路径>`）授权后启用；拒绝从用户程序、AQ01 线协议、环境变量默认值或符号链接目录加载对象。普通 `--worker` 与 `--no-cache` 强制零读取、零写入。
+- **全量准入优先与键绑定**：每轮请求必须先完成整包解码、校验、`split_units` 与全部单元准入（含托管模式 `(true,false)` 与 `(true,true)` 双参数布局检查），再逐函数推导缓存键。键绑定 `owner`、`symbol`、`mode`、`target`、`abi`、`isa_identity_blake3`、`bridge_blake3`、`mir_rules_version`、`lang_err`、实际 `sched_callees`、布局描述符及剔除 `spans` 后的规范单元 MIR（已证 `collections_lower` 不读 `spans`/`lang_nonce`/`observe_lifecycle`）。包装器、`linux_support` 与全部运行时 shim 永不缓存，每轮按原路重建。
+- **命中验证、隔离恢复与容量界**：命中须同时通过受管账本全字段匹配、当前单元 `imports` 匹配、长度 `≤16 MiB`、BLAKE3 摘要校验与 `ace_av::elf_admission::check_elf_unit(..., 183, Some(symbol))` 结构准入。任何损坏、篡改或错配均零消费，立即隔离至 `quarantine/` 并按原路冷发射与原子 `persist_noclobber` 重新发布；支持 `forbid_emit` 探针机械证明热命中零调用 Cranelift，且 `readback.isa_reads == emitted_units == misses`。超 `max_bytes` 预算时仅按最旧 `mtime` 淘汰非本轮活跃条目。

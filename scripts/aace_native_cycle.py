@@ -754,7 +754,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", required=True, type=Path)
     parser.add_argument("--suite", required=True,
-                        choices=["prepare", "control", "recovery", "replay", "generation", "inspect", "baseline", "configs", "emission"])
+                        choices=["prepare", "control", "recovery", "replay", "generation", "inspect", "baseline", "configs", "emission", "cache"])
     parser.add_argument("--kind", choices=["compiler", "boot"], default="compiler")
     parser.add_argument("--number", type=int, default=1)
     parser.add_argument("--parent-sha256", help="previous publication digest, required after the seed")
@@ -781,6 +781,12 @@ def main():
                 and scope.name == "plan-1485", "set AUTO_PLAN_ARTIFACTS to the plan-1485 directory")
         from aace_emission_reuse_ceiling import run_emission_suite
         print(json.dumps(run_emission_suite(args.root, scope), indent=2))
+        return
+    if args.suite == "cache":
+        require(scope.is_absolute() and scope.resolve(strict=True) == scope
+                and scope.name == "plan-1486", "set AUTO_PLAN_ARTIFACTS to the plan-1486 directory")
+        from aace_fn_cache_measure import run_cache_suite
+        print(json.dumps(run_cache_suite(args.root, scope), indent=2))
         return
     require(scope.is_absolute() and scope.resolve(strict=True) == scope
             and scope.name == "plan-1520", "set AUTO_PLAN_ARTIFACTS to the plan-1520 directory")
