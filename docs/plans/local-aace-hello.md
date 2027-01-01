@@ -303,5 +303,22 @@ Windows r9 在 4 个原始示例上检查了三路共 12 个程序，含 12 次�
 - **AutoEdit 0.5.2**（`auto-edit@5cb23df`，`specs/auto-edit`，16 模块 / 535 字段 / 626 单元 / 456 KB `editor_store.at`）：三路 `--self-check` 均 `100 view nodes`；体积 AAV `48.06` / AAC `45.06` / AA2R `43.75 MiB`；X11 真窗全流程含目录树读盘、双标签切换、Console 切换及真实磁盘 `auto-edit-session.json` 写入与重开恢复（AAV `909 ms` / AAC `871 ms` / AA2R `908 ms`，3 张非路径图逐像素一致、4 份渲染树与会话 JSON 路径归一后全一致）。
 - **AutoCalendar 0.5.2**（`auto-calendar@2baf180`，11 模块 / 100 字段 / 545 单元，含 1900–2100 离线农历/节气/黄历运算核、`ScheduleTasksPanel` 与本地 JSON 仓库）：三路 `--self-check` 均 `600 view nodes`，接入 `query_cache` 后自检耗时分别降至 AAV `1930 ms` / AAC `401 ms` / AA2R `382 ms`（体积 `46.00` / `44.06` / `42.69 MiB`）；X11 真窗覆盖月/周/日/日程切换、跨月与 Today、新建日程落盘与重开恢复（AAV `13775 ms` / AAC `3197 ms` / AA2R `2710 ms`，**AAC 相对 AAV 提速 `4.3×`、AA2R 提速 `5.1×`，3 张截图与 3 份渲染树三路完全一致**）。
 
+### 2027-01-01 · Spark Linux ARM64 试点（r14：AACE 字符串热路径下沉 + 1 跳叶函数共置 + 同核 A/B 基准）
+
+在不修改应用源码与 Cranelift 后端的前提下（`aace-spark-lang@596b6cd25e`，仅本地提交未推送），针对 r11 归因的首要剩余热点（`string_slice` / `string_length` / `string_concat` / `cross_module`）实施通用编译器与宿主下沉：
+
+- **通用下沉项（`scripts/{aace_app_ir.py,aace_app_codegen.py,aace_app_host.rs,aace_perf_host.py}`）**：
+  1. `STRINGS_META` + `Arena::string_meta` + 零重扫 `put_s_meta`：将 ASCII 标志与 Unicode 字符长度元数据缓存到池表与 Arena，使 `op 7`（`.len()`）和 `op 6`（`.slice()`）完全消除 `O(N)` `is_ascii()` 扫描并直出单字节 `ASCII_KEYS`；
+  2. `s.slice(i, i + 1)` 与常量单字符切片融合为 `op 83`（消除 `i + 1` 受检加调用与范围分支）；
+  3. 三元串接 `a + b + c` 融合为 `op 84`（单次容量预分配与单次宿主调用）；
+  4. 未重赋值 `str` 参数在循环内或 `≥2` 次调用 `.len()` 时自动提至函数入口缓存；
+  5. `partition()` 支持 1 跳小叶函数共置（预算 `limit // 8`），将高频跨单元工具（如 `m_parse_int` + `m_digit_i`）收归同单元直接调用。
+- **功能回归与验证**：`auto-lang` 6 套独立 AACE 测试全通过（含 `test_aace_app_ir.py` 14/14 新增字符串下沉单测）；通过正式 CLI `auto-ui-tool aace-desktop build` 重建 `AutoCalc` 三路并在 X11 实窗复验全部 24 场（3 路×8 场）100% 通过。
+- **同核交替 A/B 微基准（`taskset -c 0`，3 轮交替，产物 `/home/zpm/autostack/plan-artifacts/aace-spark/bench/ab_string_pushdown.json`）**：
+  - **AAV**：6 组全部显著提速 **13.7%–19.4%**（`root` `462.27 → 378.31 ms` `-18.2%`，`precedence` `-19.4%`，`add` `-18.9%`，`fraction` `-18.8%`，`decimal` `-18.4%`，`word` `-13.7%`）；
+  - **AAC**：6 组全部提速 **5.3%–15.5%**（`fraction` `-15.5%`，`precedence` `-14.3%`，`decimal` `-13.8%`，`word` `-13.6%`，`add` `-9.7%`，`root` `1986.10 → 1880.53 µs` `-5.3%`）；
+  - **AA2R**：5 组提速 **1.1%–9.0%**（`fraction` `-9.0%`，`precedence` `-6.0%`，`decimal` `-5.4%`，`word` `-4.6%`，`add` `-1.1%`）；`root` 如实记为 `1311.90 → 1364.55 µs`（`-4.0%`，并行 `string_meta` 向量写入与更大 `apply()` 分派表在 11k 次小串分配下略增 LLVM 内联开销）；
+  - **宿主调用与分配**：`root` 宿主总调用 `62,465 → 57,478`（`-8.0%`，相对 r10 基线 `133,857` 累计下降 **-57.1%**），其中 `cross_module` `4,874 → 44`（**-99.1%**）；字符串分配在 `add`/`precedence`/`decimal`/`word` 下降 **27.0%–30.4%**。
+
 ## 10. 待澄清事项
 正式取号、跨平台及纳入默认入口后置。Hello 的 AV 结果不用于认定 Calc、通用 UI 或 Release 性能已通过。
