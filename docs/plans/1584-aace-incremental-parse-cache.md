@@ -1,10 +1,10 @@
 ---
 plan_id: PLAN-1584
-status: drafting
+status: executing
 feature_name: aace-incremental-parse-cache
 author: [Antigravity]
 created_at: 2027-01-01
-updated_at: 2027-01-01
+updated_at: 2027-01-02
 plan_revision: 1
 priority: P0
 depends_on: [PLAN-1562]
@@ -12,7 +12,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-ac/aac-incremental-driver, auto-ac/aac-service-boundary]
-current_step: 0
+current_step: 1
 total_steps: 6
 ---
 
@@ -107,6 +107,7 @@ cargo test --offline --locked -p ace-aac-syntax-conformance -p ace-aac-gen1-conf
 ## 9. 复审记录
 
 - 2027-01-01 · `stage: new` · `PLAN-1584` · `plan_revision: 1` · `outcome: pass`（基于 Design 40、`source_catalog.at:551-648`、`frontend_cache.at` 与 `m8-aace-cli.rs:2272` 源码审计编制）· `next: work`（待用户授权启动执行）。
+- 2027-01-02 · `stage: work` · `PLAN-1584 r1` · `executing` · T-01。承接后端线 1485～1489 与 1562/1583 归档结论，启动 L1 文件级持久化解析缓存与 `ManagedStore` 接入；从 `master` 建立专树 `/home/zpm/autostack/.wt/lang-1584/auto-lang`（分支 `plan-1584-dev`）与唯一材料根 `P=/home/zpm/autostack/plan-artifacts/plan-1584`。
 
 ## 10. 待澄清事项
 
