@@ -1,7 +1,7 @@
 ---
 plan_id: PLAN-1485
 plan_revision: 2
-status: executing
+status: execution_done
 feature_name: ace-native-emission-reuse
 author: [Codex]
 created_at: 2026-12-26
@@ -12,7 +12,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-ac/linux-native-platform, auto-ac/aac-service-boundary]
-current_step: 1
+current_step: 4
 total_steps: 6
 ---
 
@@ -87,10 +87,10 @@ python3 -B scripts/aace_native_cycle.py --suite emission --root "$P"
 
 r2 获确认后从 Spark 已验 `master` 建 `~/autostack/.wt/lang-1485/auto-lang`、`plan-1485-dev`。登记 `$P=~/autostack/plan-artifacts/plan-1485` 与任务，簿记留主检出。
 
-- [ ] T-01 work · 接 1520、1521。复核 §4 入口与 `emit.rs`，冻结 V-01/04 原路、上限与预算，AC-01/03。
-- [ ] T-02 work · 接 T-01。在 `execution.rs` 与 `collections_lower.rs` 逐项核 ISA 与布局传递，V-01/02，AC-01/02。
-- [ ] T-03 work · 接 T-02。在 `emit_admitted` 核成功复位和失败丢弃，V-03，AC-01/02。已定量否决的项只核原路。
-- [ ] T-04 work · 接 T-03。在 `scripts/aace_native_cycle.py` 复验组合和撤回，运行 §6 适用组与 V-01～04，AC-01～03。
+- [x] T-01 work · 接 1520、1521。复核 §4 入口与 `emit.rs`，冻结 V-01/04 原路、上限与预算，AC-01/03。
+- [x] T-02 work · 接 T-01。在 `execution.rs` 与 `collections_lower.rs` 逐项核 ISA 与布局传递，V-01/02，AC-01/02。
+- [x] T-03 work · 接 T-02。在 `emit_admitted` 核成功复位和失败丢弃，V-03，AC-01/02。已定量否决的项只核原路。
+- [x] T-04 work · 接 T-03。在 `scripts/aace_native_cycle.py` 复验组合和撤回，运行 §6 适用组与 V-01～04，AC-01～03。
 - [ ] T-05 review · 接 T-04。同树独立复核冻结提交与 §7 结论，AC-04。
 - [ ] T-06 merge · 接独立通过。执行 AC-05、核批量到期，合回 master、更新路线与报告、归档，守卫 clean 后清理专树与材料并对账。
 
@@ -99,6 +99,7 @@ r2 获确认后从 Spark 已验 `master` 建 `~/autostack/.wt/lang-1485/auto-lan
 - `stage: new` · `PLAN-1485 r1` · `outcome: pass`（草案）· `next: work`（当时待确认及 1483 结论）。原快照 `00e2119348`，调查基面 `595d7013f1`。原批获确认，未实施、未实测、未复审。旧路径停止调度。
 - `stage: new` · `PLAN-1485 r2` · `outcome: pass`（仅编制）· `next: work` 须先确认 r2 及核验 §4 两案交付。用户已决定转向 AACE，本案未获实施授权。确认时登记批准快照。
 - 2027-01-02 · `stage: work` · `PLAN-1485 r2` · `executing` · T-01。用户授权 `/goal` 继 PLAN-1583（`master@50fd4a5cfa`）后按序推进 `1485 → 1486 → 1488 → 1489`；从 `master` 建立专树 `/home/zpm/autostack/.wt/lang-1485/auto-lang`（分支 `plan-1485-dev`）与唯一材料根 `P=/home/zpm/autostack/plan-artifacts/plan-1485` 并登记 `.retention/policy.json`。
+- 2027-01-02 · `stage: work` · `PLAN-1485 r2` · `execution_done` · T-01～T-04（冻结提交 `plan-1485-dev@9aef16a052`，**定量否决全部三项复用候选并维持已验原路**）。在 Spark `cpu15-18` 实测 79 模块 `compiler-1/s.abc`（4,137 单元，冷建 `353.53 s`，Bridge `66.56 s`）与 `boot-1/s.abc`（160 单元）：Cranelift `define_function` 占发射 `93.01%`（`57,328.43 / 61,637.03 ms`）；`make_isa × 4137` 仅 `18.55 ms`（冷建 `0.0053%`）、托管布局两组参数不同可省上限 `0.00%`（普通布局上限亦仅 `0.475%`）、`Context+FBC` 复用实测仅省 `89.83 ms`（`-0.15%` 发射 / `-0.025%` 冷建，且 `VmHWM` 反增 `+536 KiB`），三项合计远低于 B `≥10%` 与 D `≥15%`（D 上限 `0.034%`）门槛。已撤回临时探针保持 `collections_lower.rs` 与 `execution.rs` 原路零增复杂性，补齐 `conformance::spark_emission_reuse_original_path_v02_v03`、`scripts/aace_emission_reuse_ceiling.py`（`--suite emission`）与 `test_aace_emission_reuse_ceiling.py`，全部 §6 适用套件通过。交付 T-05 独立终审。
 
 ## 10. 待澄清事项
 
