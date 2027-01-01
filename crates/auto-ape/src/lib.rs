@@ -14,6 +14,7 @@ pub mod lsp;
 pub mod marketplace;
 pub mod parser_point;
 pub mod pkg;
+pub mod preview;
 pub mod remote;
 pub mod store;
 pub mod task;
@@ -68,6 +69,14 @@ pub use parser_point::{
     EditorParserManifest, EDITOR_PARSER_POINT, EDITOR_PARSER_SCHEMA,
     MAX_EDITOR_PARSER_ASSET_BYTES, MAX_EDITOR_PARSER_MANIFEST_BYTES,
 };
+pub use preview::{
+    parse_native_cdylib_manifest, require_preview_runtime_capabilities,
+    resolve_effective_hosting_mode, validate_preview_permissions, HostingMode, HostingSpec,
+    NativeArtifactEntry, NativeCdylibManifest, StateModel, CAP_CODE_NATIVE_CDYLIB,
+    CAP_PREVIEW_FILE_READ, DEFAULT_NATIVE_TARGETS, EXPLORER_PREVIEW_POINT,
+    MAX_APEPKG_NATIVE_BYTES, MAX_NATIVE_CDYLIB_ARTIFACTS, MAX_NATIVE_CDYLIB_BYTES,
+    MAX_NATIVE_CDYLIB_MANIFEST_BYTES, NATIVE_CDYLIB_MANIFEST_SCHEMA,
+};
 pub use host_sdk::{
     ApeHostSdk, HARNESS_TOOL_POINT, HostMetricsSnapshot, HostPluginMetrics, TOOL_COMMAND_POINT,
 };
@@ -100,10 +109,11 @@ pub use marketplace::{
 pub use ui::{
     derive_settings_form, validate_and_persist_setting, validate_panel_descriptor,
     validate_setting_value, validate_status_item, validate_ui_node, validate_ui_view_bytes,
-    PanelDescriptor, PanelLocation, SettingsFormField, StatusAlignment, StatusItemDescriptor,
-    TableCell, TableColumn, TableRow, UiNode, CAP_UI_RENDER, MAX_EDITOR_TAB_VIEW_BYTES,
-    MAX_TABLE_CELL_BYTES, MAX_TABLE_COLUMNS, MAX_TABLE_ROWS, MAX_UI_BYTES, MAX_UI_DEPTH,
-    MAX_UI_NODES, UI_EDITOR_TAB_POINT, UI_PANEL_POINT, UI_SETTINGS_POINT, UI_STATUS_POINT,
+    ImageFit, PanelDescriptor, PanelLocation, SettingsFormField, StatusAlignment,
+    StatusItemDescriptor, TableCell, TableColumn, TableRow, UiNode, CAP_UI_RENDER,
+    MAX_EDITOR_TAB_VIEW_BYTES, MAX_TABLE_CELL_BYTES, MAX_TABLE_COLUMNS, MAX_TABLE_ROWS,
+    MAX_UI_BYTES, MAX_UI_DEPTH, MAX_UI_NODES, UI_EDITOR_TAB_POINT, UI_PANEL_POINT,
+    UI_SETTINGS_POINT, UI_STATUS_POINT,
 };
 pub use abi::{
     apply_action_edits, read_workspace_file_bounded, require_capability, require_http_capability,
@@ -357,6 +367,11 @@ impl Provider {
             Payload::TreesitterQuery => {
                 return Err(Error::Compatibility(
                     "host tree-sitter parser adapter required".into(),
+                ));
+            }
+            Payload::NativeCdylib => {
+                return Err(Error::Compatibility(
+                    "native_cdylib payload requires a native host adapter".into(),
                 ));
             }
         };

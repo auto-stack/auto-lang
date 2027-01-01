@@ -145,7 +145,7 @@ pub fn validate_diff_permissions(
                 }
             }
             Payload::Source => {}
-            Payload::Resource | Payload::TreesitterQuery => {
+            Payload::Resource | Payload::TreesitterQuery | Payload::NativeCdylib => {
                 return Err(Error::Compatibility(
                     "diff.provider/v1 supports abc or first-party source payload".into(),
                 ));
@@ -161,9 +161,10 @@ pub fn validate_diff_permissions(
                 }
             }
             Payload::Resource | Payload::Source => {}
-            Payload::TreesitterQuery => {
+            Payload::TreesitterQuery | Payload::NativeCdylib => {
                 return Err(Error::Compatibility(
-                    "diff.filter/v1 does not support treesitter_query payload".into(),
+                    "diff.filter/v1 does not support treesitter_query or native_cdylib payload"
+                        .into(),
                 ));
             }
         }

@@ -5611,3 +5611,554 @@ fn editor_parser_v1_symbols_asset_tamper_and_gc() {
 
 
 
+
+#[test]
+fn plan1587_v01_hosting_mode_resolution_and_redlines() {
+    use crate::preview::{
+        resolve_effective_hosting_mode, HostingMode, HostingSpec, StateModel,
+    };
+    use crate::Error;
+
+    // Stateless plugin may switch across static/cdylib/service when trusted.
+    let stateless_spec = HostingSpec {
+        supported: vec![HostingMode::Static, HostingMode::Cdylib, HostingMode::Service],
+        default: HostingMode::Cdylib,
+        abi: Some("ape.preview.cabi/v1".into()),
+    };
+    assert_eq!(
+        resolve_effective_hosting_mode(
+            Some(StateModel::Stateless),
+            Some(&stateless_spec),
+            None,
+            true
+        )
+        .unwrap(),
+        HostingMode::Cdylib
+    );
+    assert_eq!(
+        resolve_effective_hosting_mode(
+            Some(StateModel::Stateless),
+            Some(&stateless_spec),
+            Some(HostingMode::Service),
+            false
+        )
+        .unwrap(),
+        HostingMode::Service
+    );
+    assert_eq!(
+        resolve_effective_hosting_mode(
+            Some(StateModel::Stateless),
+            Some(&stateless_spec),
+            Some(HostingMode::Static),
+            false
+        )
+        .unwrap(),
+        HostingMode::Static
+    );
+    // Untrusted policy forbids in-process cdylib.
+    assert!(matches!(
+        resolve_effective_hosting_mode(
+            Some(StateModel::Stateless),
+            Some(&stateless_spec),
+            Some(HostingMode::Cdylib),
+            false
+        ),
+        Err(Error::Permission(_))
+    ));
+    // Unsupported override rejected.
+    assert!(matches!(
+        resolve_effective_hosting_mode(
+            Some(StateModel::Stateless),
+            Some(&stateless_spec),
+            Some(HostingMode::Abc),
+            true
+        ),
+        Err(Error::Compatibility(_))
+    ));
+
+    // shared_state and scheduled must lock to service only.
+    for sm in [StateModel::SharedState, StateModel::Scheduled] {
+        let bad_spec = HostingSpec {
+            supported: vec![HostingMode::Cdylib, HostingMode::Service],
+            default: HostingMode::Service,
+            abi: None,
+        };
+        assert!(matches!(bad_spec.verify(Some(sm)), Err(Error::Manifest(_))));
+
+        let service_only = HostingSpec {
+            supported: vec![HostingMode::Service],
+            default: HostingMode::Service,
+            abi: None,
+        };
+        assert_eq!(
+            resolve_effective_hosting_mode(Some(sm), Some(&service_only), None, true).unwrap(),
+            HostingMode::Service
+        );
+        assert!(matches!(
+            resolve_effective_hosting_mode(Some(sm), None, Some(HostingMode::Cdylib), true),
+            Err(Error::Permission(_))
+        ));
+    }
+
+    // Duplicate supported entries / default outside supported / bad abi rejected.
+    let dup = HostingSpec {
+        supported: vec![HostingMode::Cdylib, HostingMode::Cdylib],
+        default: HostingMode::Cdylib,
+        abi: None,
+    };
+    assert!(matches!(dup.verify(Some(StateModel::Stateless)), Err(Error::Manifest(_))));
+    let bad_def = HostingSpec {
+        supported: vec![HostingMode::Service],
+        default: HostingMode::Cdylib,
+        abi: None,
+    };
+    assert!(matches!(bad_def.verify(Some(StateModel::Stateless)), Err(Error::Manifest(_))));
+    let bad_abi = HostingSpec {
+        supported: vec![HostingMode::Cdylib],
+        default: HostingMode::Cdylib,
+        abi: Some("../evil".into()),
+    };
+    assert!(matches!(bad_abi.verify(Some(StateModel::Stateless)), Err(Error::Manifest(_))));
+}
+
+#[test]
+fn plan1587_v02_v03_native_cdylib_trust_tiered_budget_and_gc() {
+    use crate::pkg::{read_apepkg, write_apepkg, MAX_APEPKG_BYTES, MAX_APEPKG_ENTRY_BYTES};
+    use crate::preview::{
+        NativeArtifactEntry, NativeCdylibManifest, CAP_CODE_NATIVE_CDYLIB, CAP_PREVIEW_FILE_READ,
+        EXPLORER_PREVIEW_POINT, MAX_NATIVE_CDYLIB_BYTES, NATIVE_CDYLIB_MANIFEST_SCHEMA,
+    };
+    use crate::store::{pack_apepkg, sign_apepkg};
+    use crate::trust::KeyPairFile;
+    use crate::{sha256_hex, ApeHostSdk, Error};
+    use std::collections::BTreeMap;
+
+    let tmp = tempfile::TempDir::new().unwrap();
+    let store_root = tmp.path().join("store");
+    let kp = KeyPairFile::generate("k1").unwrap();
+
+    let build_native_pkg = |tag: &str,
+                            version: &str,
+                            bin_bytes: &[u8],
+                            perms: &[&str],
+                            signed: bool| {
+        let dir = tmp.path().join(tag);
+        std::fs::create_dir_all(dir.join("native")).unwrap();
+        let rel = "native/auto_image_preview.dll";
+        std::fs::write(dir.join(rel), bin_bytes).unwrap();
+        let mut artifacts = BTreeMap::new();
+        artifacts.insert(
+            "x86_64-pc-windows-msvc".to_string(),
+            NativeArtifactEntry {
+                file: rel.to_string(),
+                sha256: sha256_hex(bin_bytes),
+            },
+        );
+        let manifest = NativeCdylibManifest {
+            schema: NATIVE_CDYLIB_MANIFEST_SCHEMA.to_string(),
+            abi: "ape.preview.cabi/v1".to_string(),
+            artifacts,
+        };
+        std::fs::write(
+            dir.join("native_manifest.json"),
+            serde_json::to_vec_pretty(&manifest).unwrap(),
+        )
+        .unwrap();
+        let perms_str = perms
+            .iter()
+            .map(|p| format!("\"{p}\""))
+            .collect::<Vec<_>>()
+            .join(", ");
+        let pac = format!(
+            "{{\n\
+            schema: \"ape.plugin/v2\"\n\
+            id: \"auto.image.preview\"\n\
+            version: \"{version}\"\n\
+            host: \"autoexplorer\"\n\
+            host_api: \"1.0.0\"\n\
+            state_model: \"stateless\"\n\
+            hosting: {{\n\
+              supported: [\"static\", \"cdylib\", \"service\"]\n\
+              default: \"cdylib\"\n\
+              abi: \"ape.preview.cabi/v1\"\n\
+            }}\n\
+            permissions: [{perms_str}]\n\
+            contributes: [\n\
+              {{\n\
+                id: \"image\"\n\
+                point: \"{EXPLORER_PREVIEW_POINT}\"\n\
+                suffixes: [\".png\", \".jpg\"]\n\
+                payload: \"native_cdylib\"\n\
+                file: \"native_manifest.json\"\n\
+              }}\n\
+            ]\n\
+            }}\n"
+        );
+        let pac_path = dir.join("plugin.atom");
+        std::fs::write(&pac_path, pac).unwrap();
+        let out = tmp.path().join(format!("{tag}.apepkg"));
+        let res = pack_apepkg(&pac_path, &dir, &out);
+        if res.is_ok() && signed {
+            sign_apepkg(&kp, "auto_first_party", &out).unwrap();
+        }
+        (out, res)
+    };
+
+    // V-03: 512 KiB native/ binary passes; non-native 257 KiB and >2 MiB non-native total fail.
+    let bin_v1 = vec![0xA5u8; 512 * 1024];
+    let (unsigned_pkg, unsigned_res) = build_native_pkg(
+        "unsigned",
+        "1.0.0",
+        &bin_v1,
+        &[CAP_PREVIEW_FILE_READ, "ui.render", CAP_CODE_NATIVE_CDYLIB],
+        false,
+    );
+    unsigned_res.unwrap();
+
+    // Missing code.native_cdylib fails at pack time.
+    let (_, missing_perm_res) = build_native_pkg(
+        "no_perm",
+        "1.0.0",
+        b"FAKE-DLL",
+        &[CAP_PREVIEW_FILE_READ, "ui.render"],
+        false,
+    );
+    assert!(matches!(missing_perm_res, Err(Error::Permission(_))));
+
+    // V-03: non-native entry 257 KiB still rejected; non-native total > 2 MiB still rejected.
+    let mut bad_entry = BTreeMap::new();
+    bad_entry.insert("plugin.atom".to_string(), b"x".to_vec());
+    bad_entry.insert("payload.bin".to_string(), vec![1u8; MAX_APEPKG_ENTRY_BYTES + 1024]);
+    assert!(matches!(
+        write_apepkg(&bad_entry, &tmp.path().join("bad_entry.apepkg")),
+        Err(Error::Budget("apepkg entry bytes"))
+    ));
+    let mut bad_total = BTreeMap::new();
+    let chunk = vec![2u8; 200 * 1024];
+    for i in 0..11 {
+        bad_total.insert(format!("res_{i}.json"), chunk.clone());
+    }
+    assert!(bad_total.len() * chunk.len() > MAX_APEPKG_BYTES);
+    assert!(matches!(
+        write_apepkg(&bad_total, &tmp.path().join("bad_total.apepkg")),
+        Err(Error::Budget("apepkg total bytes"))
+    ));
+    // Oversized native/ entry (> 16 MiB) rejected.
+    let mut bad_native = BTreeMap::new();
+    bad_native.insert(
+        "native/too_big.dll".to_string(),
+        vec![0u8; MAX_NATIVE_CDYLIB_BYTES + 1],
+    );
+    assert!(matches!(
+        write_apepkg(&bad_native, &tmp.path().join("bad_native.apepkg")),
+        Err(Error::Budget("apepkg entry bytes"))
+    ));
+
+    // V-02: unsigned native_cdylib rejected even with require_signed = false.
+    let sdk = ApeHostSdk::for_autoexplorer(&store_root).unwrap();
+    assert!(matches!(
+        sdk.sideload(&unsigned_pkg),
+        Err(Error::Trust(_))
+    ));
+
+    // Signed with unknown publisher rejected.
+    let (signed_pkg, signed_res) = build_native_pkg(
+        "signed_v1",
+        "1.0.0",
+        &bin_v1,
+        &[CAP_PREVIEW_FILE_READ, "ui.render", CAP_CODE_NATIVE_CDYLIB],
+        true,
+    );
+    signed_res.unwrap();
+    assert!(matches!(
+        sdk.sideload(&signed_pkg),
+        Err(Error::Trust(_))
+    ));
+
+    // Trust publisher, verify tampered binary fails integrity check.
+    sdk.store()
+        .update_trust(|t| {
+            t.add_publisher_key("auto_first_party", "k1", kp.public_key_hex.clone())?;
+            Ok(())
+        })
+        .unwrap();
+    let tampered_pkg = tmp.path().join("tampered_native.apepkg");
+    let mut entries = read_apepkg(&signed_pkg).unwrap();
+    entries
+        .get_mut("native/auto_image_preview.dll")
+        .unwrap()[0] ^= 0xff;
+    write_apepkg(&entries, &tampered_pkg).unwrap();
+    assert!(matches!(
+        sdk.sideload(&tampered_pkg),
+        Err(Error::Integrity)
+    ));
+
+    // Valid signed install -> read artifact -> missing target fails -> uninstall GC.
+    sdk.sideload(&signed_pkg).unwrap();
+    let (pkg, contrib, _) = sdk
+        .select_contribution(EXPLORER_PREVIEW_POINT, ".PNG")
+        .unwrap()
+        .unwrap();
+    let (manifest, loaded_bin) = sdk
+        .store()
+        .read_native_cdylib_artifact(&pkg, &contrib, "x86_64-pc-windows-msvc")
+        .unwrap();
+    assert_eq!(manifest.abi, "ape.preview.cabi/v1");
+    assert_eq!(loaded_bin, bin_v1);
+    assert!(matches!(
+        sdk.store()
+            .read_native_cdylib_artifact(&pkg, &contrib, "aarch64-unknown-linux-gnu"),
+        Err(Error::Compatibility(_))
+    ));
+
+    // Revoking publisher key rejects re-install.
+    let mut sdk_uninstalled = sdk;
+    sdk_uninstalled.uninstall("auto.image.preview").unwrap();
+    let blob_dir = store_root.join("hosts").join("autoexplorer");
+    let remaining_blobs = std::fs::read_dir(&blob_dir)
+        .unwrap()
+        .flatten()
+        .filter(|e| e.file_name().to_string_lossy().ends_with(".blob"))
+        .count();
+    assert_eq!(remaining_blobs, 0, "native_cdylib blobs must be GC'd on uninstall");
+
+    sdk_uninstalled
+        .store()
+        .update_trust(|t| {
+            t.revoke_key("auto_first_party", "k1");
+            Ok(())
+        })
+        .unwrap();
+    assert!(matches!(
+        sdk_uninstalled.sideload(&signed_pkg),
+        Err(Error::Permission(_))
+    ));
+}
+
+#[test]
+fn plan1587_v04_ui_node_image_validation() {
+    use crate::ui::{validate_ui_node, ImageFit, UiNode};
+    use crate::Error;
+
+    // Valid opaque handle & /api/preview/asset/<token>
+    let ok_opaque = UiNode::Image {
+        asset_handle: "media:0123456789abcdef_v1".into(),
+        width: Some(512),
+        height: Some(384),
+        fit: ImageFit::Contain,
+        alt: Some("Sample photo".into()),
+    };
+    assert!(validate_ui_node(&ok_opaque).is_ok());
+
+    let ok_api = UiNode::Image {
+        asset_handle: "/api/preview/asset/tok-abc_123.png".into(),
+        width: None,
+        height: None,
+        fit: ImageFit::ScaleDown,
+        alt: None,
+    };
+    assert!(validate_ui_node(&ok_api).is_ok());
+
+    // Disallowed schemes, traversal, base64 data URIs, unsafe markup.
+    for bad_handle in [
+        "",
+        "http://evil.example/a.png",
+        "https://evil.example/a.png",
+        "file:///C:/secret.png",
+        "data:image/png;base64,iVBORw0KGgo=",
+        "blob:https://example.com/1",
+        "javascript:alert(1)",
+        "/api/preview/asset/../secret",
+        "/api/preview/asset/",
+        "../escape.png",
+        "<script>alert(1)</script>",
+    ] {
+        let node = UiNode::Image {
+            asset_handle: bad_handle.into(),
+            width: None,
+            height: None,
+            fit: ImageFit::Contain,
+            alt: None,
+        };
+        assert!(
+            matches!(validate_ui_node(&node), Err(Error::Resource(_))),
+            "expected Resource error for asset_handle={bad_handle:?}"
+        );
+    }
+
+    // Invalid fit rejected by serde.
+    let bad_fit = br#"{"kind":"image","asset_handle":"tok_1","fit":"stretch_evil"}"#;
+    assert!(serde_json::from_slice::<UiNode>(bad_fit).is_err());
+
+    // Zero or oversized dimensions rejected.
+    let bad_dim = UiNode::Image {
+        asset_handle: "tok_1".into(),
+        width: Some(0),
+        height: None,
+        fit: ImageFit::Cover,
+        alt: None,
+    };
+    assert!(matches!(validate_ui_node(&bad_dim), Err(Error::Resource(_))));
+}
+
+#[test]
+fn plan1587_v05_v06_autoexplorer_lifecycle_and_sig_v2_compat() {
+    use crate::preview::{EXPLORER_PREVIEW_POINT, HostingMode, StateModel};
+    use crate::store::{pack_apepkg, sign_apepkg};
+    use crate::trust::KeyPairFile;
+    use crate::{ApeHostSdk, Error};
+
+    let tmp = tempfile::TempDir::new().unwrap();
+    let store_root = tmp.path().join("store");
+    let kp = KeyPairFile::generate("k1").unwrap();
+
+    // Build a resource-backed explorer.preview/v1 plugin (v1, then v2 with escalated permission).
+    let build_res_pkg = |tag: &str, version: &str, perms: &[&str], with_hosting: bool| {
+        let dir = tmp.path().join(tag);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join("preview.json"),
+            br#"{"kind":"image","asset_handle":"preview_tok_1","fit":"contain"}"#,
+        )
+        .unwrap();
+        let perms_str = perms
+            .iter()
+            .map(|p| format!("\"{p}\""))
+            .collect::<Vec<_>>()
+            .join(", ");
+        let hosting_block = if with_hosting {
+            "state_model: \"stateless\"\nhosting: { supported: [\"static\", \"service\"], default: \"service\" }\n"
+        } else {
+            ""
+        };
+        let pac = format!(
+            "{{\n\
+            schema: \"ape.plugin/v2\"\n\
+            id: \"acme.preview-demo\"\n\
+            version: \"{version}\"\n\
+            host: \"autoexplorer\"\n\
+            host_api: \"1.0.0\"\n\
+            {hosting_block}\
+            permissions: [{perms_str}]\n\
+            contributes: [\n\
+              {{\n\
+                id: \"card\"\n\
+                point: \"{EXPLORER_PREVIEW_POINT}\"\n\
+                suffixes: [\".webp\"]\n\
+                payload: \"resource\"\n\
+                file: \"preview.json\"\n\
+              }}\n\
+            ]\n\
+            }}\n"
+        );
+        let pac_path = dir.join("plugin.atom");
+        std::fs::write(&pac_path, pac).unwrap();
+        let out = tmp.path().join(format!("{tag}.apepkg"));
+        pack_apepkg(&pac_path, &dir, &out).unwrap();
+        sign_apepkg(&kp, "acme", &out).unwrap();
+        out
+    };
+
+    // V-06: omitting state_model/hosting keeps legacy ape.sig/v2 preimage without those lines.
+    let v1_no_hosting = build_res_pkg("v1_legacy", "1.0.0", &["ui.render"], false);
+    let v1_with_hosting = build_res_pkg(
+        "v1_hosting",
+        "1.0.0",
+        &["ui.render"],
+        true,
+    );
+    let pkg_legacy = crate::store::inspect_apepkg(&v1_no_hosting).unwrap();
+    let pre_legacy = String::from_utf8(pkg_legacy.signing_preimage()).unwrap();
+    assert!(!pre_legacy.contains("state_model="));
+    assert!(!pre_legacy.contains("hosting="));
+
+    let pkg_hosting = crate::store::inspect_apepkg(&v1_with_hosting).unwrap();
+    assert_eq!(pkg_hosting.state_model(), Some(StateModel::Stateless));
+    assert_eq!(
+        pkg_hosting.hosting().unwrap().default,
+        HostingMode::Service
+    );
+    let pre_hosting = String::from_utf8(pkg_hosting.signing_preimage()).unwrap();
+    assert!(pre_hosting.contains("state_model=stateless\n"));
+    assert!(pre_hosting.contains("hosting=supported=service,static|default=service|abi=\n"));
+
+    // V-05: full lifecycle via ApeHostSdk::for_autoexplorer.
+    let sdk = ApeHostSdk::for_autoexplorer(&store_root).unwrap();
+    sdk.store()
+        .update_trust(|t| {
+            t.add_publisher_key("acme", "k1", kp.public_key_hex.clone())?;
+            Ok(())
+        })
+        .unwrap();
+    sdk.sideload(&v1_with_hosting).unwrap();
+    let (_, _, g1) = sdk
+        .select_contribution(EXPLORER_PREVIEW_POINT, ".WEBP")
+        .unwrap()
+        .unwrap();
+
+    // Revoke rejects selection with Permission, authorize restores.
+    sdk.revoke("acme.preview-demo").unwrap();
+    assert!(matches!(
+        sdk.select_contribution(EXPLORER_PREVIEW_POINT, ".webp"),
+        Err(Error::Permission(_))
+    ));
+    sdk.authorize("acme.preview-demo").unwrap();
+    assert!(sdk
+        .select_contribution(EXPLORER_PREVIEW_POINT, ".webp")
+        .unwrap()
+        .is_some());
+
+    // Escalated update stays pending until approved.
+    let v2_escalated = build_res_pkg(
+        "v2_esc",
+        "2.0.0",
+        &["ui.render", "preview.file.read"],
+        true,
+    );
+    sdk.update_package(&v2_escalated).unwrap();
+    let (p_before, _, _) = sdk
+        .select_contribution(EXPLORER_PREVIEW_POINT, ".webp")
+        .unwrap()
+        .unwrap();
+    assert_eq!(p_before.version(), "1.0.0");
+
+    sdk.approve_pending("acme.preview-demo").unwrap();
+    let (p_after, _, g2) = sdk
+        .select_contribution(EXPLORER_PREVIEW_POINT, ".webp")
+        .unwrap()
+        .unwrap();
+    assert_eq!(p_after.version(), "2.0.0");
+    assert!(g2 > g1);
+
+    // Rollback restores 1.0.0 with a new generation.
+    let rev = sdk.catalog().unwrap().revision();
+    sdk.store()
+        .apply(rev, crate::Command::Rollback("acme.preview-demo"))
+        .unwrap();
+    let (p_rb, _, g3) = sdk
+        .select_contribution(EXPLORER_PREVIEW_POINT, ".webp")
+        .unwrap()
+        .unwrap();
+    assert_eq!(p_rb.version(), "1.0.0");
+    assert!(g3 > g2);
+
+    // Unregistered extension point still rejected with Compatibility.
+    let bad_dir = tmp.path().join("bad_point");
+    std::fs::create_dir_all(&bad_dir).unwrap();
+    std::fs::write(bad_dir.join("syntax.json"), b"[]").unwrap();
+    let bad_pac = "{\n\
+        schema: \"ape.plugin/v2\"\n\
+        id: \"acme.bad-host\"\n\
+        version: \"1.0.0\"\n\
+        host: \"autoexplorer\"\n\
+        contributes: [{ id: \"s\", point: \"editor.syntax/v1\", suffixes: [\".txt\"], payload: \"resource\", file: \"syntax.json\" }]\n\
+        }\n";
+    let bad_pac_path = bad_dir.join("plugin.atom");
+    std::fs::write(&bad_pac_path, bad_pac).unwrap();
+    let bad_apkg = tmp.path().join("bad_point.apepkg");
+    pack_apepkg(&bad_pac_path, &bad_dir, &bad_apkg).unwrap();
+    assert!(matches!(
+        sdk.sideload(&bad_apkg),
+        Err(Error::Compatibility(_))
+    ));
+}

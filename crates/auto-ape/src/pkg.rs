@@ -73,6 +73,7 @@ impl Contribution {
                 | crate::host_sdk::HARNESS_TOOL_POINT
                 | crate::dialect::COMPILER_DIALECT_POINT
                 | crate::parser_point::EDITOR_PARSER_POINT
+                | crate::preview::EXPLORER_PREVIEW_POINT
         ) {
             return Err(Error::Compatibility(self.point.clone()));
         }
@@ -122,6 +123,18 @@ impl Contribution {
                         "{} supports resource payload",
                         self.point
                     )));
+                }
+                if self.parser.is_some() || self.parser_abi.is_some() {
+                    return Err(Error::Manifest(
+                        "parser metadata is only valid for treesitter_query payload".into(),
+                    ));
+                }
+            }
+            Payload::NativeCdylib => {
+                if self.point != crate::preview::EXPLORER_PREVIEW_POINT {
+                    return Err(Error::Compatibility(
+                        "native_cdylib is only supported for explorer.preview/v1".into(),
+                    ));
                 }
                 if self.parser.is_some() || self.parser_abi.is_some() {
                     return Err(Error::Manifest(
@@ -409,13 +422,24 @@ pub fn write_apepkg(entries: &BTreeMap<String, Vec<u8>>, out_path: &Path) -> Res
     if entries.len() > MAX_APEPKG_ENTRIES {
         return Err(Error::Budget("apepkg entries"));
     }
+    let has_native = entries.keys().any(|path| path.starts_with("native/"));
+    let total_limit = if has_native {
+        crate::preview::MAX_APEPKG_NATIVE_BYTES
+    } else {
+        MAX_APEPKG_BYTES
+    };
     let mut header_entries = Vec::with_capacity(entries.len());
     let mut total_payload = 0usize;
     for (path, bytes) in entries {
         if !is_safe_rel_path(path) {
             return Err(Error::Manifest(format!("unsafe apepkg path {path}")));
         }
-        if bytes.len() > MAX_APEPKG_ENTRY_BYTES {
+        let entry_limit = if path.starts_with("native/") {
+            crate::preview::MAX_NATIVE_CDYLIB_BYTES
+        } else {
+            MAX_APEPKG_ENTRY_BYTES
+        };
+        if bytes.len() > entry_limit {
             return Err(Error::Budget("apepkg entry bytes"));
         }
         total_payload = total_payload
@@ -437,7 +461,7 @@ pub fn write_apepkg(entries: &BTreeMap<String, Vec<u8>>, out_path: &Path) -> Res
         return Err(Error::Budget("apepkg header bytes"));
     }
     let total_bytes = APEPKG_MAGIC.len() + 4 + header_bytes.len() + total_payload;
-    if total_bytes > MAX_APEPKG_BYTES {
+    if total_bytes > total_limit {
         return Err(Error::Budget("apepkg total bytes"));
     }
     let mut out = Vec::with_capacity(total_bytes);
@@ -453,9 +477,9 @@ pub fn write_apepkg(entries: &BTreeMap<String, Vec<u8>>, out_path: &Path) -> Res
 pub fn read_apepkg(path: &Path) -> Result<BTreeMap<String, Vec<u8>>, Error> {
     let mut raw = Vec::new();
     File::open(path)?
-        .take((MAX_APEPKG_BYTES + 1) as u64)
+        .take((crate::preview::MAX_APEPKG_NATIVE_BYTES + 1) as u64)
         .read_to_end(&mut raw)?;
-    if raw.len() > MAX_APEPKG_BYTES {
+    if raw.len() > crate::preview::MAX_APEPKG_NATIVE_BYTES {
         return Err(Error::Budget("apepkg total bytes"));
     }
     if raw.len() < APEPKG_MAGIC.len() + 4 || &raw[..8] != APEPKG_MAGIC {
@@ -477,6 +501,15 @@ pub fn read_apepkg(path: &Path) -> Result<BTreeMap<String, Vec<u8>>, Error> {
     if header.entries.len() > MAX_APEPKG_ENTRIES {
         return Err(Error::Budget("apepkg entries"));
     }
+    let has_native = header.entries.iter().any(|e| e.path.starts_with("native/"));
+    let total_limit = if has_native {
+        crate::preview::MAX_APEPKG_NATIVE_BYTES
+    } else {
+        MAX_APEPKG_BYTES
+    };
+    if raw.len() > total_limit {
+        return Err(Error::Budget("apepkg total bytes"));
+    }
     let mut seen = BTreeSet::new();
     let mut prev_path: Option<String> = None;
     let mut cursor = header_end;
@@ -495,7 +528,12 @@ pub fn read_apepkg(path: &Path) -> Result<BTreeMap<String, Vec<u8>>, Error> {
         }
         prev_path = Some(entry.path.clone());
         let size = usize::try_from(entry.size).map_err(|_| Error::Budget("apepkg entry bytes"))?;
-        if size > MAX_APEPKG_ENTRY_BYTES {
+        let entry_limit = if entry.path.starts_with("native/") {
+            crate::preview::MAX_NATIVE_CDYLIB_BYTES
+        } else {
+            MAX_APEPKG_ENTRY_BYTES
+        };
+        if size > entry_limit {
             return Err(Error::Budget("apepkg entry bytes"));
         }
         let end = cursor

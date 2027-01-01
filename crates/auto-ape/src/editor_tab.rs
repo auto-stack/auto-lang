@@ -96,9 +96,9 @@ pub fn validate_editor_tab_permissions(
             }
         }
         Payload::Resource | Payload::Source => {}
-        Payload::TreesitterQuery => {
+        Payload::TreesitterQuery | Payload::NativeCdylib => {
             return Err(Error::Compatibility(format!(
-                "{UI_EDITOR_TAB_POINT} does not support treesitter_query payload"
+                "{UI_EDITOR_TAB_POINT} does not support {payload:?} payload"
             )));
         }
     }

@@ -28,11 +28,13 @@ pub enum Payload {
     Source,
     Abc,
     TreesitterQuery,
+    NativeCdylib,
 }
 
 impl Payload {
     pub(crate) fn filename_for(self, point: &str) -> &'static str {
         match (self, point) {
+            (Self::NativeCdylib, _) => "native_manifest.json",
             (Self::Resource, OUTLINE_POINT) => "outline.json",
             (Self::Resource, crate::abi::COMMAND_POINT) => "commands.json",
             (Self::Resource, crate::abi::DIAGNOSTICS_POINT) => "diagnostics.json",
@@ -71,6 +73,7 @@ impl Payload {
             (Self::Resource, crate::parser_point::EDITOR_PARSER_POINT) => {
                 crate::parser_point::MAX_EDITOR_PARSER_MANIFEST_BYTES
             }
+            (Self::NativeCdylib, _) => crate::preview::MAX_NATIVE_CDYLIB_MANIFEST_BYTES,
             (
                 Self::Resource,
                 crate::editor_view::SYNTAX_V2_POINT
@@ -120,6 +123,10 @@ struct Declaration {
     settings: BTreeMap<String, SettingSpec>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     lifecycle: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    state_model: Option<crate::preview::StateModel>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    hosting: Option<crate::preview::HostingSpec>,
 }
 
 fn default_payload() -> Payload {
@@ -166,6 +173,8 @@ impl Declaration {
                     || !self.dependencies.is_empty()
                     || !self.settings.is_empty()
                     || self.lifecycle.is_some()
+                    || self.state_model.is_some()
+                    || self.hosting.is_some()
                 {
                     return Err(Error::Manifest(
                         "v2 fields are not allowed in ape.plugin/v1".into(),
@@ -208,6 +217,11 @@ impl Declaration {
                                 "parser metadata is only valid for treesitter_query payload".into(),
                             ));
                         }
+                    }
+                    Payload::NativeCdylib => {
+                        return Err(Error::Compatibility(
+                            "native_cdylib payload requires ape.plugin/v2".into(),
+                        ));
                     }
                     Payload::Resource => {
                         if self.parser.is_some() || self.parser_abi.is_some() {
@@ -252,6 +266,11 @@ impl Declaration {
                         &self.permissions,
                     )?;
                     crate::parser_point::validate_editor_parser_permissions(
+                        &contrib.point,
+                        contrib.payload,
+                        &self.permissions,
+                    )?;
+                    crate::preview::validate_preview_permissions(
                         &contrib.point,
                         contrib.payload,
                         &self.permissions,
@@ -308,6 +327,23 @@ impl Declaration {
                             return Err(Error::Manifest(format!("invalid lifecycle {other}")));
                         }
                     }
+                }
+                if let Some(hosting) = &self.hosting {
+                    hosting.verify(self.state_model)?;
+                }
+                if self
+                    .contributes
+                    .iter()
+                    .any(|c| c.payload == Payload::NativeCdylib)
+                    && self
+                        .state_model
+                        .is_some_and(crate::preview::StateModel::requires_service)
+                    && self.hosting.is_none()
+                {
+                    return Err(Error::Manifest(
+                        "shared_state/scheduled native_cdylib plugins must declare hosting.supported = [\"service\"]"
+                            .into(),
+                    ));
                 }
                 Ok(())
             }
@@ -432,6 +468,14 @@ impl Package {
         self.declaration.lifecycle.as_deref()
     }
 
+    pub fn state_model(&self) -> Option<crate::preview::StateModel> {
+        self.declaration.state_model
+    }
+
+    pub fn hosting(&self) -> Option<&crate::preview::HostingSpec> {
+        self.declaration.hosting.as_ref()
+    }
+
     pub fn contributions(&self) -> Vec<Contribution> {
         if self.declaration.schema == "ape.plugin/v2" {
             return self.declaration.contributes.clone();
@@ -545,8 +589,19 @@ impl Package {
                 .as_deref()
                 .map(|lc| format!("lifecycle={lc}\n"))
                 .unwrap_or_default();
+            let sm_line = self
+                .declaration
+                .state_model
+                .map(|sm| format!("state_model={}\n", sm.as_str()))
+                .unwrap_or_default();
+            let hosting_line = self
+                .declaration
+                .hosting
+                .as_ref()
+                .map(|h| format!("hosting={}\n", h.canonical_summary()))
+                .unwrap_or_default();
             return format!(
-                "ape.sig/v2\nschema={}\nid={}\nversion={}\npublisher={}\nkey_id={}\nhost={}\nhost_api={}\n{lc_line}permissions={}\nactivation_events={}\ndependencies={}\nsettings={}\ncontributes={}\ndigest={}\n",
+                "ape.sig/v2\nschema={}\nid={}\nversion={}\npublisher={}\nkey_id={}\nhost={}\nhost_api={}\n{lc_line}{sm_line}{hosting_line}permissions={}\nactivation_events={}\ndependencies={}\nsettings={}\ncontributes={}\ndigest={}\n",
                 self.declaration.schema,
                 self.declaration.id,
                 self.declaration.version,
@@ -601,6 +656,7 @@ fn payload_str(payload: Payload) -> &'static str {
         Payload::Source => "source",
         Payload::Abc => "abc",
         Payload::TreesitterQuery => "treesitter_query",
+        Payload::NativeCdylib => "native_cdylib",
     }
 }
 
@@ -981,6 +1037,38 @@ impl PackageStore {
         })
     }
 
+    /// Reads and SHA-256-verifies the `native_cdylib` manifest and the platform binary
+    /// matching `target_triple`.
+    pub fn read_native_cdylib_artifact(
+        &self,
+        package: &Package,
+        contrib: &Contribution,
+        target_triple: &str,
+    ) -> Result<(crate::preview::NativeCdylibManifest, Vec<u8>), Error> {
+        if contrib.payload != Payload::NativeCdylib {
+            return Err(Error::Compatibility(format!(
+                "contribution {} payload is {:?}, not NativeCdylib",
+                contrib.id, contrib.payload
+            )));
+        }
+        let manifest_bytes = self.read_contribution_payload(package, contrib)?;
+        let manifest = crate::preview::parse_native_cdylib_manifest(&manifest_bytes)?;
+        let entry = manifest.artifact_for_target(target_triple).ok_or_else(|| {
+            Error::Compatibility(format!(
+                "native_cdylib plugin {} has no artifact for target {target_triple}",
+                package.id()
+            ))
+        })?;
+        let binary = read_bounded(
+            &self.blob(&entry.sha256),
+            crate::preview::MAX_NATIVE_CDYLIB_BYTES,
+        )?;
+        if digest(&binary) != entry.sha256 {
+            return Err(Error::Integrity);
+        }
+        Ok((manifest, binary))
+    }
+
     pub fn read_contribution_payload(
         &self,
         package: &Package,
@@ -1297,6 +1385,19 @@ impl PackageStore {
                     out.insert(expected_sha256.to_string(), asset);
                 }
             }
+            if contrib.payload == Payload::NativeCdylib {
+                let manifest = crate::preview::parse_native_cdylib_manifest(&bytes)?;
+                for (_, expected_sha256) in manifest.asset_entries() {
+                    let asset = read_bounded(
+                        &self.blob(expected_sha256),
+                        crate::preview::MAX_NATIVE_CDYLIB_BYTES,
+                    )?;
+                    if digest(&asset) != expected_sha256 {
+                        return Err(Error::Integrity);
+                    }
+                    out.insert(expected_sha256.to_string(), asset);
+                }
+            }
             out.insert(contrib.digest, bytes);
         }
         Ok(out)
@@ -1333,6 +1434,22 @@ impl PackageStore {
                         if digest(&bytes) == contrib.digest {
                             if let Ok(manifest) =
                                 crate::parser_point::parse_editor_parser_manifest(&bytes)
+                            {
+                                for ad in manifest.asset_sha256_digests() {
+                                    live.insert(ad.to_string());
+                                }
+                            }
+                        }
+                    }
+                }
+                if contrib.payload == Payload::NativeCdylib {
+                    if let Ok(bytes) = read_bounded(
+                        &self.blob(&contrib.digest),
+                        crate::preview::MAX_NATIVE_CDYLIB_MANIFEST_BYTES,
+                    ) {
+                        if digest(&bytes) == contrib.digest {
+                            if let Ok(manifest) =
+                                crate::preview::parse_native_cdylib_manifest(&bytes)
                             {
                                 for ad in manifest.asset_sha256_digests() {
                                     live.insert(ad.to_string());
@@ -1431,7 +1548,9 @@ fn admit_candidate_for_point(point: &str, payload: Payload, bytes: &[u8]) -> Res
                 crate::abi::validate_commands(&cmds)
             }
             Payload::Source | Payload::Abc => Ok(()),
-            Payload::TreesitterQuery => Err(Error::Compatibility(point.to_string())),
+            Payload::TreesitterQuery | Payload::NativeCdylib => {
+                Err(Error::Compatibility(point.to_string()))
+            }
         };
     }
     if point == crate::abi::DIAGNOSTICS_POINT || point == crate::abi::ACTION_POINT {
@@ -1442,7 +1561,9 @@ fn admit_candidate_for_point(point: &str, payload: Payload, bytes: &[u8]) -> Res
                 Ok(())
             }
             Payload::Source | Payload::Abc => Ok(()),
-            Payload::TreesitterQuery => Err(Error::Compatibility(point.to_string())),
+            Payload::TreesitterQuery | Payload::NativeCdylib => {
+                Err(Error::Compatibility(point.to_string()))
+            }
         };
     }
     if point == crate::ui::UI_PANEL_POINT {
@@ -1453,7 +1574,9 @@ fn admit_candidate_for_point(point: &str, payload: Payload, bytes: &[u8]) -> Res
                 crate::ui::validate_panel_descriptor(&panel, None)
             }
             Payload::Source | Payload::Abc => Ok(()),
-            Payload::TreesitterQuery => Err(Error::Compatibility(point.to_string())),
+            Payload::TreesitterQuery | Payload::NativeCdylib => {
+                Err(Error::Compatibility(point.to_string()))
+            }
         };
     }
     if point == crate::ui::UI_EDITOR_TAB_POINT {
@@ -1470,7 +1593,9 @@ fn admit_candidate_for_point(point: &str, payload: Payload, bytes: &[u8]) -> Res
                 }
                 Ok(())
             }
-            Payload::TreesitterQuery => Err(Error::Compatibility(point.to_string())),
+            Payload::TreesitterQuery | Payload::NativeCdylib => {
+                Err(Error::Compatibility(point.to_string()))
+            }
         };
     }
     if point == crate::ui::UI_STATUS_POINT {
@@ -1481,7 +1606,9 @@ fn admit_candidate_for_point(point: &str, payload: Payload, bytes: &[u8]) -> Res
                 crate::ui::validate_status_item(&item, None)
             }
             Payload::Source | Payload::Abc => Ok(()),
-            Payload::TreesitterQuery => Err(Error::Compatibility(point.to_string())),
+            Payload::TreesitterQuery | Payload::NativeCdylib => {
+                Err(Error::Compatibility(point.to_string()))
+            }
         };
     }
     if point == crate::ui::UI_SETTINGS_POINT || point == crate::lsp::LANG_INTELLIGENCE_POINT {
@@ -1492,7 +1619,9 @@ fn admit_candidate_for_point(point: &str, payload: Payload, bytes: &[u8]) -> Res
                 Ok(())
             }
             Payload::Source | Payload::Abc => Ok(()),
-            Payload::TreesitterQuery => Err(Error::Compatibility(point.to_string())),
+            Payload::TreesitterQuery | Payload::NativeCdylib => {
+                Err(Error::Compatibility(point.to_string()))
+            }
         };
     }
     if point == crate::lsp::LANG_LSP_POINT {
@@ -1502,7 +1631,7 @@ fn admit_candidate_for_point(point: &str, payload: Payload, bytes: &[u8]) -> Res
                     serde_json::from_slice(bytes).map_err(|err| Error::Resource(err.to_string()))?;
                 crate::lsp::validate_lsp_server_spec(&spec, None, None)
             }
-            Payload::Source | Payload::Abc | Payload::TreesitterQuery => {
+            Payload::Source | Payload::Abc | Payload::TreesitterQuery | Payload::NativeCdylib => {
                 Err(Error::Compatibility(point.to_string()))
             }
         };
@@ -1513,7 +1642,7 @@ fn admit_candidate_for_point(point: &str, payload: Payload, bytes: &[u8]) -> Res
                 crate::task::parse_task_specs_resource(bytes)?;
                 Ok(())
             }
-            Payload::Source | Payload::Abc | Payload::TreesitterQuery => {
+            Payload::Source | Payload::Abc | Payload::TreesitterQuery | Payload::NativeCdylib => {
                 Err(Error::Compatibility(point.to_string()))
             }
         };
@@ -1524,7 +1653,7 @@ fn admit_candidate_for_point(point: &str, payload: Payload, bytes: &[u8]) -> Res
                 crate::dialect::parse_compiler_dialect_manifest(bytes)?;
                 Ok(())
             }
-            Payload::Source | Payload::Abc | Payload::TreesitterQuery => {
+            Payload::Source | Payload::Abc | Payload::TreesitterQuery | Payload::NativeCdylib => {
                 Err(Error::Compatibility(point.to_string()))
             }
         };
@@ -1535,7 +1664,25 @@ fn admit_candidate_for_point(point: &str, payload: Payload, bytes: &[u8]) -> Res
                 crate::parser_point::parse_editor_parser_manifest(bytes)?;
                 Ok(())
             }
-            Payload::Source | Payload::Abc | Payload::TreesitterQuery => {
+            Payload::Source | Payload::Abc | Payload::TreesitterQuery | Payload::NativeCdylib => {
+                Err(Error::Compatibility(point.to_string()))
+            }
+        };
+    }
+    if point == crate::preview::EXPLORER_PREVIEW_POINT {
+        return match payload {
+            Payload::Resource => {
+                let node: crate::ui::UiNode = serde_json::from_slice(bytes)
+                    .map_err(|err| Error::Resource(err.to_string()))?;
+                crate::ui::validate_ui_node(&node)?;
+                Ok(())
+            }
+            Payload::Abc => Ok(()),
+            Payload::NativeCdylib => {
+                crate::preview::parse_native_cdylib_manifest(bytes)?;
+                Ok(())
+            }
+            Payload::Source | Payload::TreesitterQuery => {
                 Err(Error::Compatibility(point.to_string()))
             }
         };
@@ -1553,7 +1700,9 @@ fn admit_candidate_for_point(point: &str, payload: Payload, bytes: &[u8]) -> Res
                 }
                 Ok(())
             }
-            Payload::TreesitterQuery => Err(Error::Compatibility(point.to_string())),
+            Payload::TreesitterQuery | Payload::NativeCdylib => {
+                Err(Error::Compatibility(point.to_string()))
+            }
         };
     }
     if point == crate::diff::DIFF_PROVIDER_POINT {
@@ -1565,7 +1714,9 @@ fn admit_candidate_for_point(point: &str, payload: Payload, bytes: &[u8]) -> Res
                 }
                 Ok(())
             }
-            Payload::Resource | Payload::TreesitterQuery => Err(Error::Compatibility(point.to_string())),
+            Payload::Resource | Payload::TreesitterQuery | Payload::NativeCdylib => {
+                Err(Error::Compatibility(point.to_string()))
+            }
         };
     }
     if point == crate::editor_view::SYNTAX_V2_POINT {
@@ -1581,7 +1732,9 @@ fn admit_candidate_for_point(point: &str, payload: Payload, bytes: &[u8]) -> Res
                 }
                 Ok(())
             }
-            Payload::TreesitterQuery => Err(Error::Compatibility(point.to_string())),
+            Payload::TreesitterQuery | Payload::NativeCdylib => {
+                Err(Error::Compatibility(point.to_string()))
+            }
         };
     }
     if point == crate::editor_view::FOLDING_POINT {
@@ -1597,7 +1750,9 @@ fn admit_candidate_for_point(point: &str, payload: Payload, bytes: &[u8]) -> Res
                 }
                 Ok(())
             }
-            Payload::TreesitterQuery => Err(Error::Compatibility(point.to_string())),
+            Payload::TreesitterQuery | Payload::NativeCdylib => {
+                Err(Error::Compatibility(point.to_string()))
+            }
         };
     }
     if point == crate::editor_view::DECORATION_POINT {
@@ -1613,12 +1768,17 @@ fn admit_candidate_for_point(point: &str, payload: Payload, bytes: &[u8]) -> Res
                 }
                 Ok(())
             }
-            Payload::TreesitterQuery => Err(Error::Compatibility(point.to_string())),
+            Payload::TreesitterQuery | Payload::NativeCdylib => {
+                Err(Error::Compatibility(point.to_string()))
+            }
         };
     }
     match payload {
         Payload::TreesitterQuery => {
             validate_query_source(bytes)?;
+        }
+        Payload::NativeCdylib => {
+            return Err(Error::Compatibility(point.to_string()));
         }
         Payload::Resource | Payload::Source | Payload::Abc => {
             Provider::prepare(payload, bytes)?.highlight("é = true\n")?;
@@ -1837,6 +1997,21 @@ fn open_distribution_any(path: &Path) -> Result<(Package, BTreeMap<String, Vec<u
                     payloads.insert(expected_sha256.to_string(), asset_bytes.clone());
                 }
             }
+            if contrib.payload == Payload::NativeCdylib {
+                let manifest = crate::preview::parse_native_cdylib_manifest(&bytes)?;
+                for (entry_path, expected_sha256) in manifest.asset_entries() {
+                    let asset_bytes = entries.get(entry_path).ok_or_else(|| {
+                        Error::Manifest(format!("apepkg missing native cdylib asset {entry_path}"))
+                    })?;
+                    if asset_bytes.len() > crate::preview::MAX_NATIVE_CDYLIB_BYTES {
+                        return Err(Error::Budget("native cdylib asset bytes"));
+                    }
+                    if digest(asset_bytes) != expected_sha256 {
+                        return Err(Error::Integrity);
+                    }
+                    payloads.insert(expected_sha256.to_string(), asset_bytes.clone());
+                }
+            }
             payloads.insert(contrib.digest, bytes.clone());
         }
         if package.schema() == "ape.plugin/v2"
@@ -1891,6 +2066,19 @@ fn open_distribution_any(path: &Path) -> Result<(Package, BTreeMap<String, Vec<u
                 payloads.insert(expected_sha256.to_string(), asset_bytes);
             }
         }
+        if contrib.payload == Payload::NativeCdylib {
+            let manifest = crate::preview::parse_native_cdylib_manifest(&bytes)?;
+            for (entry_path, expected_sha256) in manifest.asset_entries() {
+                let asset_bytes = read_bounded(
+                    &path.join(entry_path),
+                    crate::preview::MAX_NATIVE_CDYLIB_BYTES,
+                )?;
+                if digest(&asset_bytes) != expected_sha256 {
+                    return Err(Error::Integrity);
+                }
+                payloads.insert(expected_sha256.to_string(), asset_bytes);
+            }
+        }
         payloads.insert(contrib.digest, bytes);
     }
     Ok((package, payloads))
@@ -1931,6 +2119,19 @@ pub fn pack_apepkg(source: &Path, payload_root: &Path, out_pkg: &Path) -> Result
                 let asset_bytes = read_bounded(
                     &payload_root.join(entry_path),
                     crate::parser_point::MAX_EDITOR_PARSER_ASSET_BYTES,
+                )?;
+                if digest(&asset_bytes) != expected_sha256 {
+                    return Err(Error::Integrity);
+                }
+                entries.insert(entry_path.to_string(), asset_bytes);
+            }
+        }
+        if contrib.payload == Payload::NativeCdylib {
+            let manifest = crate::preview::parse_native_cdylib_manifest(&bytes)?;
+            for (entry_path, expected_sha256) in manifest.asset_entries() {
+                let asset_bytes = read_bounded(
+                    &payload_root.join(entry_path),
+                    crate::preview::MAX_NATIVE_CDYLIB_BYTES,
                 )?;
                 if digest(&asset_bytes) != expected_sha256 {
                     return Err(Error::Integrity);

@@ -118,7 +118,16 @@ impl TrustConfig {
                 "package {pkg_key} is revoked by trust policy"
             )));
         }
+        let has_native_cdylib = package
+            .contributions()
+            .iter()
+            .any(|c| c.payload == Payload::NativeCdylib);
         let Some(publisher) = package.publisher() else {
+            if has_native_cdylib {
+                return Err(Error::Trust(
+                    "native_cdylib package requires a signed trusted publisher".into(),
+                ));
+            }
             if self.require_signed {
                 return Err(Error::Trust(format!(
                     "unsigned package {} rejected by trust policy",
@@ -138,6 +147,17 @@ impl TrustConfig {
                     if !package.permissions().iter().any(|p| p == "code.abc") {
                         return Err(Error::Permission(
                             "third-party abc package requires code.abc permission".into(),
+                        ));
+                    }
+                }
+                Payload::NativeCdylib => {
+                    if !package
+                        .permissions()
+                        .iter()
+                        .any(|p| p == crate::preview::CAP_CODE_NATIVE_CDYLIB)
+                    {
+                        return Err(Error::Permission(
+                            "native_cdylib package requires code.native_cdylib permission".into(),
                         ));
                     }
                 }

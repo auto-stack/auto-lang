@@ -33,6 +33,15 @@ pub enum StatusAlignment {
     Right,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ImageFit {
+    #[default]
+    Contain,
+    Cover,
+    ScaleDown,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum UiNode {
@@ -89,6 +98,17 @@ pub enum UiNode {
         offset: usize,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         row_action: Option<String>,
+    },
+    Image {
+        asset_handle: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        width: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        height: Option<u32>,
+        #[serde(default)]
+        fit: ImageFit,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        alt: Option<String>,
     },
 }
 
@@ -286,8 +306,59 @@ fn validate_ui_node_inner(node: &UiNode, depth: usize, count: usize) -> Result<u
                 }
             }
         }
+        UiNode::Image {
+            asset_handle,
+            width,
+            height,
+            alt,
+            ..
+        } => {
+            if !valid_image_asset_handle(asset_handle) {
+                return Err(Error::Resource(
+                    "invalid ui image asset_handle (only opaque handles or /api/preview/asset/<token> allowed)".into(),
+                ));
+            }
+            if width.is_some_and(|w| w == 0 || w > 16_384)
+                || height.is_some_and(|h| h == 0 || h > 16_384)
+            {
+                return Err(Error::Resource("invalid ui image dimensions".into()));
+            }
+            if let Some(alt_text) = alt {
+                if alt_text.len() > 256 || contains_unsafe_markup(alt_text) {
+                    return Err(Error::Resource("unsafe or oversized ui image alt".into()));
+                }
+            }
+        }
     }
     Ok(total)
+}
+
+fn valid_image_asset_handle(handle: &str) -> bool {
+    if handle.is_empty()
+        || handle.len() > 160
+        || handle.contains("..")
+        || contains_unsafe_markup(handle)
+        || handle
+            .bytes()
+            .any(|b| b.is_ascii_control() || b.is_ascii_whitespace())
+    {
+        return false;
+    }
+    let lower = handle.to_ascii_lowercase();
+    for scheme in ["http://", "https://", "file://", "data:", "blob:", "vbscript:"] {
+        if lower.starts_with(scheme) {
+            return false;
+        }
+    }
+    if let Some(token) = handle.strip_prefix("/api/preview/asset/") {
+        return !token.is_empty()
+            && token
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'));
+    }
+    handle
+        .bytes()
+        .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-' | b':'))
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]

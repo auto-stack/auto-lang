@@ -49,8 +49,8 @@ pub fn validate_editor_view_permissions(
             Ok(())
         }
         Payload::Resource | Payload::Source => Ok(()),
-        Payload::TreesitterQuery => Err(Error::Compatibility(format!(
-            "{point} does not support treesitter_query payload"
+        Payload::TreesitterQuery | Payload::NativeCdylib => Err(Error::Compatibility(format!(
+            "{point} does not support {payload:?} payload"
         ))),
     }
 }
@@ -421,10 +421,10 @@ impl ViewportSyntaxProvider {
             Payload::Source | Payload::Abc => {
                 return Err(Error::Compatibility("AV provider not enabled".into()));
             }
-            Payload::TreesitterQuery => {
-                return Err(Error::Compatibility(
-                    "editor.syntax/v2 does not support treesitter_query".into(),
-                ));
+            Payload::TreesitterQuery | Payload::NativeCdylib => {
+                return Err(Error::Compatibility(format!(
+                    "editor.syntax/v2 does not support {payload:?}"
+                )));
             }
         };
         Ok(Self(inner))
@@ -780,10 +780,10 @@ impl FoldingProvider {
             Payload::Source | Payload::Abc => {
                 return Err(Error::Compatibility("AV provider not enabled".into()));
             }
-            Payload::TreesitterQuery => {
-                return Err(Error::Compatibility(
-                    "editor.folding/v1 does not support treesitter_query".into(),
-                ));
+            Payload::TreesitterQuery | Payload::NativeCdylib => {
+                return Err(Error::Compatibility(format!(
+                    "editor.folding/v1 does not support {payload:?}"
+                )));
             }
         };
         Ok(Self(inner))
@@ -1093,10 +1093,10 @@ impl DecorationProvider {
             Payload::Source | Payload::Abc => {
                 return Err(Error::Compatibility("AV provider not enabled".into()));
             }
-            Payload::TreesitterQuery => {
-                return Err(Error::Compatibility(
-                    "editor.decoration/v1 does not support treesitter_query".into(),
-                ));
+            Payload::TreesitterQuery | Payload::NativeCdylib => {
+                return Err(Error::Compatibility(format!(
+                    "editor.decoration/v1 does not support {payload:?}"
+                )));
             }
         };
         Ok(Self(inner))

@@ -56,6 +56,21 @@ impl ExtensionRegistry {
         });
         reg
     }
+
+    /// Default extension registry for the `auto-explorer` (`autoexplorer`) host.
+    pub fn autoexplorer_default() -> Self {
+        let mut reg = Self::new();
+        let _ = reg.register(ExtensionPointDescriptor {
+            id: crate::preview::EXPLORER_PREVIEW_POINT.into(),
+            host_id: "autoexplorer".into(),
+            allowed_payloads: vec![
+                Payload::Resource,
+                Payload::Abc,
+                Payload::NativeCdylib,
+            ],
+        });
+        reg
+    }
 }
 
 /// Runtime invocation metrics tracked per plugin inside [`ApeHostSdk`].
@@ -107,6 +122,11 @@ impl ApeHostSdk {
     /// Convenience constructor for the `auto-man` third host (`automan`).
     pub fn for_automan(root: impl AsRef<Path>) -> Result<Self, Error> {
         Self::open("automan", root, ExtensionRegistry::automan_default())
+    }
+
+    /// Convenience constructor for the `auto-explorer` host (`autoexplorer`).
+    pub fn for_autoexplorer(root: impl AsRef<Path>) -> Result<Self, Error> {
+        Self::open("autoexplorer", root, ExtensionRegistry::autoexplorer_default())
     }
 
     pub fn host_id(&self) -> &str {
