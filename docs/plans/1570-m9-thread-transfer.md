@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1570
-status: executing
+status: execution_done
 feature_name: m9-thread-transfer
 author: [Codex]
 created_at: 2027-01-01
@@ -13,7 +13,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-ac/aac-complete-semantics, auto-ac/native-async-scheduler]
-current_step: 1
+current_step: 4
 total_steps: 6
 ---
 
@@ -94,16 +94,28 @@ cargo t ace-aac-syntax ace-aac-gen1 ace-semantics ace-spark-av
 
 确认后由含 1569 的 Spark `master` 建 `~/autostack/.wt/lang-1570/auto-lang`、`plan-1570-dev`，登记 `P=$HOME/autostack/plan-artifacts/plan-1570` 和组内依赖。
 
-- [ ] T-01 work · 接 1569。核 §10，建 `tests/m9/product/1570/replay.py`，以 V-01～04 定位现有生产边界，AC-01/02。
-- [ ] T-02 work · 接 T-01。沿 `desugar_sched.at`、`resources.at` 和 `checked_facts.at` 实现具体值及交接点核验。重放 V-02/03，AC-01。
-- [ ] T-03 work · 接 T-02。跟至真实调度、回调和释放路径，补齐必要接线。验证 V-01/03/04，AC-02。
-- [ ] T-04 work · 接 T-03。重建 SDK，执行 §6，冻结 V-05/06 候选及交件，AC-03。
+- [x] T-01 work · 接 1569。核 §10，建 `tests/m9/product/1570/replay.py`，以 V-01～04 定位现有生产边界，AC-01/02。
+- [x] T-02 work · 接 T-01。沿 `desugar_sched.at`、`resources.at` 和 `checked_facts.at` 实现具体值及交接点核验。重放 V-02/03，AC-01。
+- [x] T-03 work · 接 T-02。跟至真实调度、回调和释放路径，补齐必要接线。验证 V-01/03/04，AC-02。
+- [x] T-04 work · 接 T-03。重建 SDK，执行 §6，冻结 V-05/06 候选及交件，AC-03。
 - [ ] T-05 review · 接 T-04。停写独审，核临时副本、迟到使用及实际线程，AC-04。
 - [ ] T-06 merge · 接 T-05 通过。核合入差异及证据身份后交两站，归档清理，AC-05。
 
 ## 9. 复审记录
 
 2027-01-01 · `stage: new` · PLAN-1570 r1 · `outcome: pass`（仅草案编制）。设计基面 `abb849267f`，Spark 取号 `73193942df`。已获规划授权，尚未实施或验收。`next: work` 须确认本案范围并核实前置交付。
+
+### 2027-01-01 · T-01..T-04 候选冻结与全量验证回执（`plan-1570-dev@cb4ef47b74`）
+
+`stage: work` · `outcome: pass`（T-01～T-04 冻结，待 T-05 独立复审）。专树 `/home/zpm/autostack/.wt/lang-1570/auto-lang`，`plan-1570-dev@cb4ef47b74c30b77326bf5ac414a1e24fa97b299`（基线 `master@578b284c09`，同级只读 `auto-parser@ff72b3c7535c`、`auto-down@ec81459e1b`，`Cargo.lock` SHA-256 `833a337a4264…`）。
+
+- **实现与规范摘要（15 文件，+3,408/-13）**：（1）`aac/semantics/desugar_sched.at` 新增 `scheduler_handoff_edges` 在调度改写前保留 `go`/spawn/send/ask/reply/capture 实参、嵌套成员、别名、重赋与原文 UTF-8 跨度；（2）`aac/semantics/resources/resources.at` 与 `checked_facts.at`、`semantic_driver.at` 实现基于显式声明与宿主能力的线程亲和分类（`#[attr(thread_affinity = "main")]`/`#[single]` 沿字段/泛型包装/闭包捕获传递，绝不按短名或裸整数猜测）与两阶段原子整组转交检查（`verify.transfer-{use-after-move,double-move,active-borrow}`、`verify.thread-affinity` 及 `transfer-controls` 删源/换代/耗燃料拒控），保活 1536 `460`/`470`；（3）`crates/sched-runtime/src/lib.rs` 修复 `start_task`/`start_go` 4 处提交失败泄漏（改用 `release_args`），导出 Linux `mn_pio_thread_query`（`SYS_GETTID`，保持 Windows 与生产 ABI 不变），增加仅测试特性 `test-fault-inject` 验证 alloc/`CreateThread`/`alloc_port`/关闭邮箱清理与真实 `worker_tid != main_tid`；（4）`crates/native/src/{sched,platform_io}.rs`、`crates/aac-bridge/src/{execution,protocol}.rs`、`crates/av-core/src/av.rs`、`tests/aac-syntax/examples/m9_1570_sched_admit.rs` 与 `tests/m9/product/1570/replay.py` 打通真实 Linux OS 线程原生 ELF 与独立 Rust AV 调度复验，并预写 SD-01（`aac-complete-semantics.md` §11）与 SD-02（`native-async-scheduler.md`）。硬边界：`core_hir.at = 524,000 B`（未改）、`desugar_source.at = 429,081 B`（未改）、`aace-module-dependencies --check --check-m8-isolation` **0 违例**、5 份手写语法与 RACE 默认零改动。
+- **同提交冻结产物与验证结果（`P=/home/zpm/autostack/plan-artifacts/plan-1570`）**：
+  - 双 SDK 验证有效：Debug SDK `$P/pair01/sdk`（`sdk_digest=0d75e8179c05…`）、Gen2 SDK `$P/gen2-v1/sdk`（`sdk_digest=a7ae4853d7d5…`，73 文件 0 软链）。
+  - `1570/replay.py`（V-01..V-04 + V-06 + RACE 默认 + 篡改对照）：`--self-test` PASS（`0.0002s`），Debug **`1.314s <= 10s`** / Gen2 **`1.044s <= 10s`**，**0 语义差异**；V-06 冻结源码包 `$P/transfers/v06-sys-package/`（Linux `41`、Windows `42`、当前目标重复分支原位拒绝 `source.cte.duplicate-arm@80..128`）。
+  - 上游全量重放：`1569/replay.py` Debug `7.310s` / Gen2 `4.439s`；`1539/replay.py`（含 `1533..1538` 与 460/470）Debug 日常 `9.507s` / Gen2 日常 `5.756s`；`m8_b4_safety_amp_verify.py` 双 SDK 全绿（`false_accepts=0, max_live_allocs=0`）。
+  - 回调与调度套件：`prepare_1405 "$P/callbacks" aarch64-unknown-linux-gnu` + `plan1405_callbacks` **8/8 PASS**（`0.27s`，获准快照 `63`、同步跨线程拒绝、撤权不可沿旧租约使用）；`ace-sched-runtime --features test-fault-inject` **3/3 PASS**；`m7_aav_full_diff` **14/14 PASS**；`cargo t ace-aac-syntax ace-aac-gen1 ace-semantics ace-spark-av` **4/4 组全绿**（`74.735s`）。
+  - 全三代 C1（`$P/m7-c1`，`1840.26s`，收据 `d59b598af069…`）：**Gen2 == Gen3 4/4 + 生成器 5/5 逐字节一致**，Boot 退出 `1128033384`，CL 821/821 零差（`647 PASS`），`m7_c1_three_gen_certification` **4/4 PASS**；4 组件 AA2R 零种子闭环 `$P/prep/aa2r-closure`（123/123 `gen1 == gen2`）；全三路独立恢复 `$P/m8-c1-recovery/three-path-recovery.json`（`8b2130869395…`，`1823.45s`，`repo_head_commit == cb4ef47b74`，Path 1 == Path 2 == Path 3 零字节收敛，`target_candidate_digest=1371991c4bea…`，`valid: true, violations_count: 0`）。停止在冻结态，转 T-05 独立终审。
 
 ## 10. 待澄清事项
 
