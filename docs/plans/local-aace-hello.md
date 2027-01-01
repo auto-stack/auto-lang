@@ -320,5 +320,13 @@ Windows r9 在 4 个原始示例上检查了三路共 12 个程序，含 12 次�
   - **AA2R**：5 组提速 **1.1%–9.0%**（`fraction` `-9.0%`，`precedence` `-6.0%`，`decimal` `-5.4%`，`word` `-4.6%`，`add` `-1.1%`）；`root` 如实记为 `1311.90 → 1364.55 µs`（`-4.0%`，并行 `string_meta` 向量写入与更大 `apply()` 分派表在 11k 次小串分配下略增 LLVM 内联开销）；
   - **宿主调用与分配**：`root` 宿主总调用 `62,465 → 57,478`（`-8.0%`，相对 r10 基线 `133,857` 累计下降 **-57.1%**），其中 `cross_module` `4,874 → 44`（**-99.1%**）；字符串分配在 `add`/`precedence`/`decimal`/`word` 下降 **27.0%–30.4%**。
 
+### 2027-01-01 · Spark Linux ARM64 试点（r15：三项高风险产品桌面能力三路闭环）
+
+配合 `auto-ui` 工作树（`aace-spark-ui@e01dda00`，零改动产品仓、示例仓、语言仓 Cranelift 后端，仅本地提交未推送），基于 `aace-spark-lang@596b6cd25e` 工具链完成三项高风险桌面能力在 AAV / AAC Release / AA2R Release 三路的端到端验证：
+
+- **`auto-jade 0.6.2` 崩溃恢复**：三路通过 35 组路径谓词与独立进程 exit-86 检查点崩溃恢复（原文件逐字节未改、零 `.auto-jade/` 泄漏、新进程恢复独立脏副本）。
+- **`auto-calendar 0.5.2` 只读异步 HTTP 挂起**：每根独立 FIFO 工作线程直接调用各路编译产物（AAV 走 `vm::run_abc`，AAC/AA2R 走原生编译函数，零回退 AAV），三路通过完整异步合同探针与 X11 真实 Iced `--iced-probe` 自动 8 ms 订阅投递及空闲停表。
+- **`auto-os` 桌面壳五面**：零修改 `auto-os/shell/{shell,desktop,dashboard,notification_center,switcher}.at`，三路 15/15 独立构建与命令总线全通，`shell` 与 `desktop` 实时 X11 渲染启动 `243–270 ms`、实时点击生效且三路 AURA 树与 PNG 截图逐字节 100% 一致。
+
 ## 10. 待澄清事项
 正式取号、跨平台及纳入默认入口后置。Hello 的 AV 结果不用于认定 Calc、通用 UI 或 Release 性能已通过。
