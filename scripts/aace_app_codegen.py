@@ -39,6 +39,8 @@ def bindings(p, groups, backend, sources=None):
     lines = [Path(__file__).with_name("aace_app_host.rs").read_text(encoding="utf8")]
     quote = lambda s: json.dumps(s, ensure_ascii=False)
     lines.append("static STRINGS: &[&str] = &[" + ",".join(map(quote, p.strings)) + "];")
+    lines.append("static STRINGS_META: &[i32] = &[" + ",".join(
+        str(len(s) if s.isascii() else -len(s)) for s in p.strings) + "];")
     ascii_ids = [p.strings.get(chr(n)) for n in range(128)]
     lines.append("static ASCII_KEYS: [i32; 128] = [" + ",".join(
         str(-v) if v is not None else "1" for v in ascii_ids) + "];")

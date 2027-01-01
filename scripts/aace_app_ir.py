@@ -191,6 +191,7 @@ class Lower:
         self.p, self.fn = program, fn
         self.env = {}
         self.count = 0
+        self.hoisted_len = {}
 
     def bind(self, name, ty):
         label = f"v{self.count}"
@@ -198,9 +199,50 @@ class Lower:
         self.env[name] = (ty, label)
         return label
 
+    def _plan_len_hoists(self):
+        """Hoist s.len() once at entry for unassigned str params used in loops or >=2 times."""
+        if self.fn.handler or self.fn.initializer or self.fn.input_field:
+            return ""
+        str_params = {n: self.env[n][1] for n, t in self.fn.params if t == "str"}
+        if not str_params:
+            return ""
+        assigned = set()
+        for node in self.fn.body.walk():
+            if node.kind in ("assign-stmt", "age-on-assign"):
+                assigned.add(role(node, "name" if node.kind == "assign-stmt" else "field"))
+        candidates = {n: loc for n, loc in str_params.items() if n not in assigned}
+        if not candidates:
+            return ""
+        counts = {n: 0 for n in candidates}
+        in_loop = set()
+
+        def walk(node, loop_depth):
+            ld = loop_depth + (1 if node.kind == "while-stmt" else 0)
+            if node.kind == "call":
+                txt = node.children[0].text()
+                if txt.endswith(".len") and "." in txt:
+                    base = txt[:-4]
+                    if base in counts and not any(g.children for g in parts(node, "args")):
+                        counts[base] += 1
+                        if ld > 0:
+                            in_loop.add(base)
+            for ch in node.children:
+                walk(ch, ld)
+
+        walk(self.fn.body, 0)
+        prelude = ""
+        for name, loc in candidates.items():
+            if counts[name] >= 2 or name in in_loop:
+                label = f"v{self.count}"
+                self.count += 1
+                self.hoisted_len[loc] = label
+                prelude += f"var {label} = {api(7, loc)}\n"
+        return prelude
+
     def emit(self):
         params = ", ".join(self.bind(n, t) + " int" for n, t in self.fn.params)
-        body = ""
+        hoists = self._plan_len_hoists()
+        body = hoists
         if self.fn.initializer:
             for field in self.p.initial_fields:
                 ty, slot = self.p.fields[role(field, "field")]
@@ -376,8 +418,32 @@ class Lower:
                 raise step.error(f"unsupported postfix step on {ty}")
         return value
 
+    @staticmethod
+    def _split_ahost5(expr):
+        """If expr is `ahost(5, A, B, 0)`, return (A, B) respecting nested parens."""
+        if not (expr.startswith("ahost(5, ") and expr.endswith(", 0)")):
+            return None
+        inner = expr[len("ahost(5, "):-len(", 0)")]
+        depth = 0
+        split_at = None
+        for idx, ch in enumerate(inner):
+            if ch == "(":
+                depth += 1
+            elif ch == ")":
+                depth -= 1
+            elif ch == "," and depth == 0:
+                if split_at is not None:
+                    return None
+                split_at = idx
+        if split_at is None:
+            return None
+        return inner[:split_at].strip(), inner[split_at + 1:].strip()
+
     def binary(self, ty, lhs, op, rhs, t):
         if ty == "str" and op == "+":
+            pair = self._split_ahost5(lhs)
+            if pair is not None:
+                return "str", api(84, pair[0], pair[1], rhs)
             return "str", api(5, lhs, rhs)
         if op in COMPARE:
             if ty == "str" and op in ("==", "!=") and (
@@ -412,18 +478,52 @@ class Lower:
             return ty, self.int_op("-", "0", x)
         raise t.error("invalid prefix")
 
+    @staticmethod
+    def _unwrap_single(node):
+        while len(node.children) == 1:
+            node = node.children[0]
+        return node
+
+    def _is_unit_slice(self, a_node, b_node):
+        """Return True iff b_node is guaranteed equal to a_node + 1 without overflow."""
+        a = self._unwrap_single(a_node)
+        b = self._unwrap_single(b_node)
+        if a.kind in ("int-literal", "int-lit") and b.kind in ("int-literal", "int-lit"):
+            return int(b.text()) == int(a.text()) + 1
+        if a.kind == "ident" and b.kind == "plus" and len(b.children) == 3:
+            bl = self._unwrap_single(b.children[0])
+            br = self._unwrap_single(b.children[2])
+            if (bl.kind == "ident" and bl.text() == a.text()
+                    and br.kind in ("int-literal", "int-lit") and int(br.text()) == 1):
+                return True
+        return False
+
     def call(self, t):
         target = t.children[0]
         prefix = []
         while len(target.children) == 2 and target.children[0].kind in ("bang", "minus"):
             prefix.append(target.children[0].kind)
             target = target.children[1]
-        args = []
+        raw_args = []
         for group in parts(t, "args"):
             for arg in group.children:
                 if arg.kind == "arg-tail":
                     arg = arg.one(kind="arg")
-                args.append(self.expr(arg))
+                raw_args.append(arg)
+        # Fuse s.slice(idx, idx + 1) before lowering idx + 1 so checked-add isn't emitted.
+        if target.text().endswith(".slice") and len(raw_args) == 2 and self._is_unit_slice(raw_args[0], raw_args[1]):
+            t2 = target
+            while len(t2.children) == 1:
+                t2 = t2.children[0]
+            if len(t2.children) >= 2:
+                ty, obj = self.postfix(self.expr(t2.children[0]), t2.children[1:-1])
+                if ty == "str":
+                    idx_val = typed(self.expr(raw_args[0]), "int", target)
+                    value = ("str", api(83, obj, idx_val))
+                    for p in reversed(prefix):
+                        value = self.neg(p, value, t)
+                    return value
+        args = [self.expr(arg) for arg in raw_args]
         value = self.invoke(target, args)
         for p in reversed(prefix):
             value = self.neg(p, value, t)
@@ -475,6 +575,8 @@ class Lower:
             return "str", api(6, obj, *(typed(x, "int", target) for x in args))
         if not args:
             if method == "len" and ty == "str":
+                if obj in self.hoisted_len:
+                    return "int", self.hoisted_len[obj]
                 return "int", api(7, obj)
             if method == "to_string" and ty in ("int", "float"):
                 return "str", api(8 if ty == "int" else 9, obj)
@@ -531,23 +633,47 @@ def partition(p, limit=24000):
     for group in groups:
         bodies = "".join(p.units[i] for i in group)
         used = {int(s) for s in re.findall(r"\bau(\d+)\(", bodies)}
-        # Co-locate small nonrecursive leaves when they fit. Replicas keep
-        # exactly the checked body and the same scalar ABI. The original
-        # functions remain exported from their owning units.
-        budget = limit // 16
-        for i in sorted(used.difference(group)):
-            if i >= len(p.functions) or p.functions[i].handler:
+        # Co-locate small nonrecursive leaves (including 1-hop leaf helpers
+        # whose own callees are 0-dep leaves) when they fit within budget.
+        # Replicas keep the exact checked body and scalar ABI; originals stay exported.
+        budget = limit // 8
+        inlined = set(group)
+        fn_count = len(p.functions)
+        def fn_deps(idx):
+            return {int(s) for s in re.findall(r"\bau(\d+)\(", p.units[idx].split("\n", 1)[1])}
+
+        for i in sorted(used.difference(inlined)):
+            if i >= fn_count or p.functions[i].handler:
                 continue
             leaf = p.units[i]
-            if len(leaf) > min(1024, budget):
+            deps = fn_deps(i)
+            ext_fns = {j for j in deps if j < fn_count and j not in inlined}
+            if i in ext_fns:
                 continue
-            deps = {int(s) for s in re.findall(r"\bau(\d+)\(", leaf.split("\n", 1)[1])}
-            if any(j < len(p.functions) for j in deps):
+            # Allow 0-dep leaves or 1-hop helpers whose external deps are all small 0-dep leaves.
+            bundle = [i]
+            ok = True
+            for d in sorted(ext_fns):
+                if p.functions[d].handler:
+                    ok = False
+                    break
+                d_deps = fn_deps(d)
+                if any(k < fn_count and k not in inlined for k in d_deps):
+                    ok = False
+                    break
+                bundle.append(d)
+            if not ok:
                 continue
-            bodies += leaf
-            budget -= len(leaf)
-            used.remove(i)
-            used.update(deps)
+            total_size = sum(len(p.units[k]) for k in bundle)
+            if total_size > min(1200, budget):
+                continue
+            for k in bundle:
+                bodies += p.units[k]
+                inlined.add(k)
+                used.discard(k)
+                used.update(fn_deps(k))
+            budget -= total_size
+        used.difference_update(inlined)
         for offset, op in enumerate("+-*/%"):
             index = len(p.functions) + offset
             if index in used:

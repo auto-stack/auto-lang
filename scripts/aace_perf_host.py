@@ -25,18 +25,28 @@ def instrument(runtime: str) -> str:
     # and put_f calls inside apply() carry a host opcode. This attribution
     # does not depend on which host call ran last, even across nested calls.
     before, sep, after = runtime.partition("fn compare<T: PartialOrd>")
-    if not sep or before.count("self.put_s(") != 5 or before.count("self.put_f(") != 10:
-        raise ValueError("unexpected Arena allocation sites")
+    s_calls = before.count("self.put_s(") + before.count("self.put_s_meta(")
+    if not sep or s_calls != 10 or before.count("self.put_f(") != 10:
+        raise ValueError(f"unexpected Arena allocation sites: s_calls={s_calls} put_f={before.count('self.put_f(')}")
     before = _once(before, "struct Arena {", """struct Arena {
     perf_string_bytes: usize,
     perf_capacity: usize,""")
-    for kind, ty in (("s", "String"), ("f", "f64")):
-        before = before.replace(f"self.put_{kind}(", f"self.put_{kind}_from(op, ")
-        decl = f"fn put_{kind}(&mut self, value: {ty}) -> i32 {{"
-        before = _once(before, decl, decl + f"""
-        self.put_{kind}_from(0, value)
-    }}
-    fn put_{kind}_from(&mut self, origin: i32, value: {ty}) -> i32 {{""")
+    before = before.replace("self.put_s_meta(", "self.put_s_meta_from(op, ")
+    before = before.replace("self.put_s(", "self.put_s_from(op, ")
+    before = _once(before, "fn put_s(&mut self, value: String) -> i32 {", """fn put_s(&mut self, value: String) -> i32 {
+        self.put_s_from(0, value)
+    }
+    fn put_s_from(&mut self, origin: i32, value: String) -> i32 {""")
+    before = _once(before, "self.put_s_meta_from(op, value, meta)", "self.put_s_meta_from(origin, value, meta)")
+    before = _once(before, "fn put_s_meta(&mut self, value: String, meta: i32) -> i32 {", """fn put_s_meta(&mut self, value: String, meta: i32) -> i32 {
+        self.put_s_meta_from(0, value, meta)
+    }
+    fn put_s_meta_from(&mut self, origin: i32, value: String, meta: i32) -> i32 {""")
+    before = before.replace("self.put_f(", "self.put_f_from(op, ")
+    before = _once(before, "fn put_f(&mut self, value: f64) -> i32 {", """fn put_f(&mut self, value: f64) -> i32 {
+        self.put_f_from(0, value)
+    }
+    fn put_f_from(&mut self, origin: i32, value: f64) -> i32 {""")
     before = _once(before, "self.strings.push(value);", """self.perf_string_bytes += value.len();
         self.perf_capacity += value.capacity();
         app_perf::string(origin, value.len(), value.capacity());
@@ -165,7 +175,7 @@ mod app_perf {
         match op {
             1 => "model_read", 2 => "model_write",
             3 => "string_literal", 4 => "float_literal",
-            5 => "string_concat", 6 => "string_slice", 7 => "string_length",
+            5 | 84 => "string_concat", 6 | 83 => "string_slice", 7 => "string_length",
             8 => "int_to_string", 9 => "float_to_string", 10 => "float_floor",
             11 => "storage_read", 12 => "storage_write", 13 => "float_round", 14 => "print",
             15 => "float_pow", 16 => "clipboard_copy", 17 => "is_digit", 18 => "str_to_float",

@@ -258,6 +258,46 @@ class AppIR(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "payload mismatch"):
             Program(trees, "app", {"app": {"util": ["mul"]}, "util": {}})
 
+    def test_string_pushdown_unit_slice_concat3_len_hoist_and_perf_instrument(self):
+        source = (
+            b'fn scan(s str) int {\n'
+            b'    var i int = 0\n'
+            b'    var hits int = 0\n'
+            b'    while i < s.len() {\n'
+            b'        if s.slice(i, i + 1) == "0" {\n'
+            b'            hits = hits + 1\n'
+            b'        }\n'
+            b'        i = i + 1\n'
+            b'    }\n'
+            b'    return hits + s.len()\n'
+            b'}\n'
+            b'fn join3(a str, b str, c str) str {\n'
+            b'    return a + b + c\n'
+            b'}\n'
+        )
+        with tempfile.TemporaryDirectory(dir=os.environ["AUTO_PLAN_ARTIFACTS"]) as work:
+            path = Path(work) / "str_opt.at"
+            path.write_bytes(source)
+            r = subprocess.run([os.environ["AACE_UI_FRONTEND"], path], cwd=work,
+                               check=True, capture_output=True, timeout=6)
+            tree = read_tree(source, r.stdout.decode().split("\nEND_AST")[0])
+        p = Program({"app": tree}, "app", {"app": {}})
+        scan_ir = p.units[0]
+        join3_ir = p.units[1]
+        # Unit slice s.slice(i, i + 1) fuses to op 83 without checked add on end index.
+        self.assertIn("ahost(83, v0, v2, 0)", scan_ir)
+        self.assertNotIn("ahost(6,", scan_ir)
+        # Immutable str parameter s.len() is hoisted once at entry, not called inside the loop.
+        self.assertEqual(scan_ir.count("ahost(7, v0, 0, 0)"), 1)
+        # Chained 3-way concat a + b + c fuses to op 84.
+        self.assertIn("ahost(84, v0, v1, v2)", join3_ir)
+        self.assertNotIn("ahost(5,", join3_ir)
+        # Generated host bindings emit STRINGS_META and remain instrumentable by aace_perf_host.
+        groups, sources = zip(*partition(p))
+        code = bindings(p, groups, "aac", sources)
+        self.assertIn("static STRINGS_META: &[i32]", code)
+        self.assertIn("pub fn perf_reset(", instrument(code))
+
 
 if __name__ == "__main__":
     unittest.main()

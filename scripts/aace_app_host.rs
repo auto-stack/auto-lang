@@ -7,6 +7,7 @@ struct Arena {
     spent: usize,
     more: [i32; 8],
     strings: Vec<String>,
+    string_meta: Vec<i32>,
     floats: Vec<f64>,
     lists: Vec<Vec<i32>>,
 }
@@ -19,15 +20,26 @@ impl Arena {
         !self.failed
     }
     fn put_s(&mut self, value: String) -> i32 {
+        let meta = if value.is_ascii() {
+            value.len() as i32
+        } else {
+            -(value.chars().count() as i32)
+        };
+        self.put_s_meta(value, meta)
+    }
+    #[inline]
+    fn put_s_meta(&mut self, value: String, meta: i32) -> i32 {
         if self.failed || value.is_empty() {
             return 0;
         }
-        if let Some(key) = intern_ascii(&value) {
-            return key;
+        if meta == 1 {
+            let key = ASCII_KEYS[value.as_bytes()[0] as usize];
+            if key <= 0 { return key; }
         }
         if !self.reserve(value.capacity() + 2 * size_of::<String>()) {
             return 0;
         }
+        self.string_meta.push(meta);
         self.strings.push(value);
         self.strings.len() as i32
     }
@@ -43,6 +55,16 @@ impl Arena {
             STRINGS[(-key) as usize]
         } else {
             &self.strings[key as usize - 1]
+        }
+    }
+    #[inline]
+    fn s_meta(&self, key: i32) -> (&str, i32) {
+        if key <= 0 {
+            let idx = (-key) as usize;
+            (STRINGS[idx], STRINGS_META[idx])
+        } else {
+            let idx = key as usize - 1;
+            (&self.strings[idx], self.string_meta[idx])
         }
     }
     fn f(&self, key: i32) -> f64 {
@@ -101,38 +123,53 @@ impl Arena {
             5 => {
                 if x == 0 { return y; }
                 if y == 0 { return x; }
-                let (left, right) = (self.s(x), self.s(y));
+                let (left, mx) = self.s_meta(x);
+                let (right, my) = self.s_meta(y);
                 let mut joined = String::with_capacity(left.len() + right.len());
                 joined.push_str(left);
                 joined.push_str(right);
-                self.put_s(joined)
+                let meta = if mx >= 0 && my >= 0 { mx + my } else { -(mx.abs() + my.abs()) };
+                self.put_s_meta(joined, meta)
             }
             6 => {
-                let s = self.s(x);
+                let (s, meta) = self.s_meta(x);
                 let a = y.max(0) as usize;
                 let b = z.max(0) as usize;
-                if a >= b || a >= s.len() { return 0; }
-                if a == 0 && b >= s.len() { return x; }
-                let piece = if s.is_ascii() {
-                    &s[a..b.min(s.len())]
-                } else {
-                    // Indices are Unicode scalar positions, never byte offsets.
-                    let mut chars = s.char_indices();
-                    let Some((start, _)) = chars.nth(a) else { return 0; };
-                    let end = chars.nth(b - a - 1).map_or(s.len(), |(idx, _)| idx);
-                    &s[start..end]
-                };
+                if a >= b { return 0; }
+                if meta >= 0 {
+                    let len = meta as usize;
+                    if a >= len { return 0; }
+                    let end = b.min(len);
+                    if a == 0 && end == len { return x; }
+                    if end - a == 1 {
+                        let key = ASCII_KEYS[s.as_bytes()[a] as usize];
+                        if key <= 0 { return key; }
+                    }
+                    let piece = &s[a..end];
+                    return self.put_s_meta(piece.to_owned(), (end - a) as i32);
+                }
+                if a >= s.len() { return 0; }
+                // Indices are Unicode scalar positions, never byte offsets.
+                let mut chars = s.char_indices();
+                let Some((start, _)) = chars.nth(a) else { return 0; };
+                let end = chars.nth(b - a - 1).map_or(s.len(), |(idx, _)| idx);
+                let piece = &s[start..end];
                 if piece.len() == s.len() { return x; }
                 if let Some(key) = intern_ascii(piece) { return key; }
                 self.put_s(piece.to_owned())
             }
-            7 => {
-                let s = self.s(x);
-                if s.is_ascii() { s.len() as i32 } else { s.chars().count() as i32 }
-            }
+            7 => self.s_meta(x).1.unsigned_abs() as i32,
             8 if (0..=9).contains(&x) => ASCII_KEYS[b'0' as usize + x as usize],
-            8 => self.put_s(x.to_string()),
-            9 => self.put_s(self.f(x).to_string()),
+            8 => {
+                let s = x.to_string();
+                let len = s.len() as i32;
+                self.put_s_meta(s, len)
+            }
+            9 => {
+                let s = self.f(x).to_string();
+                let len = s.len() as i32;
+                self.put_s_meta(s, len)
+            }
             10 => self.put_f(self.f(x).floor()),
             11 => self.put_s(storage_get(self.s(x))),
             12 => {
@@ -189,6 +226,43 @@ impl Arena {
                 .and_then(|elapsed| i32::try_from(elapsed.as_secs()).ok())
                 .unwrap_or_else(|| { self.failed = true; 0 }),
             78 => i32::from(self.s(x).contains(self.s(y))),
+            83 => {
+                if y < 0 { return 0; }
+                let idx = y as usize;
+                let (s, meta) = self.s_meta(x);
+                if meta >= 0 {
+                    let Some(&byte) = s.as_bytes().get(idx) else { return 0; };
+                    let key = ASCII_KEYS[byte as usize];
+                    if key <= 0 { return key; }
+                    if meta == 1 { return x; }
+                    self.put_s_meta(String::from(byte as char), 1)
+                } else {
+                    let Some(ch) = s.chars().nth(idx) else { return 0; };
+                    if ch.is_ascii() {
+                        let key = ASCII_KEYS[ch as usize];
+                        if key <= 0 { return key; }
+                    }
+                    self.put_s_meta(ch.to_string(), if ch.is_ascii() { 1 } else { -1 })
+                }
+            }
+            84 => {
+                if x == 0 && y == 0 { return z; }
+                if x == 0 && z == 0 { return y; }
+                if y == 0 && z == 0 { return x; }
+                let (a, ma) = self.s_meta(x);
+                let (b, mb) = self.s_meta(y);
+                let (c, mc) = self.s_meta(z);
+                let mut joined = String::with_capacity(a.len() + b.len() + c.len());
+                joined.push_str(a);
+                joined.push_str(b);
+                joined.push_str(c);
+                let meta = if ma >= 0 && mb >= 0 && mc >= 0 {
+                    ma + mb + mc
+                } else {
+                    -(ma.abs() + mb.abs() + mc.abs())
+                };
+                self.put_s_meta(joined, meta)
+            }
             _ => unreachable!("unknown intrinsic {op}"),
         }
     }
