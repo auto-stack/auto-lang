@@ -444,6 +444,31 @@ def check_v02(cli: Path, sdk: Path, out: Path, manifest: dict[str, Any], edits: 
         nobody_path = vdir / "facts_nobody.txt"
         nobody_path.write_text(resign_facts_page(live_text.replace(inst_i1, nobody_i1, 1)), encoding="utf-8")
 
+        # Round-1 F-02 controls: P-02c (local reassign k=50), P-08b (field write b.n=50), P-08a (impure side_arg())
+        base_str = base_src.decode("utf-8") if isinstance(base_src, bytes) else base_src
+        p02c_src = base_str.replace(
+            "    let b = Beta { n: 40 }\n",
+            "    var k = 40\n    k = 50\n    let b = Beta { n: k }\n",
+            1,
+        )
+        p02c_proj = write_project(vdir / "p02c_reassign", {"main.at": p02c_src.encode("utf-8")})
+        p02c_lo = p02c_src.index("choose(b, a)")
+
+        p08b_src = base_str.replace(
+            "    let b = Beta { n: 40 }\n",
+            "    var b = Beta { n: 40 }\n    b.n = 50\n",
+            1,
+        )
+        p08b_proj = write_project(vdir / "p08b_field_write", {"main.at": p08b_src.encode("utf-8")})
+        p08b_lo = p08b_src.index("choose(b, a)")
+
+        p08a_src = (
+            'fn side_arg() int {\n    print("arg-side")\n    return 40\n}\n\n'
+            + base_str.replace("let b = Beta { n: 40 }", "let b = Beta { n: side_arg() }", 1)
+        )
+        p08a_proj = write_project(vdir / "p08a_impure_arg", {"main.at": p08a_src.encode("utf-8")})
+        p08a_lo = p08a_src.index("choose(b, a)")
+
         neg_ops = [
             {"kind": "evaluate", "project": str(base_proj), "module": "app.main", "span": [478, 490], "facts_in": str(del_dep_path), "skip_live_diff": True, "cold": True},
             {"kind": "evaluate", "project": str(base_proj), "module": "app.main", "span": [478, 490], "facts_in": str(dup_owner_path), "skip_live_diff": True, "cold": True},
@@ -454,6 +479,9 @@ def check_v02(cli: Path, sdk: Path, out: Path, manifest: dict[str, Any], edits: 
             {"kind": "evaluate", "project": str(base_proj), "module": "app.main", "span": [478, 490], "facts_in": str(nobody_path), "skip_live_diff": True, "cold": True},
             {"kind": "signature", "project": str(base_proj), "module": "app.main", "span": [478, 490], "facts_in": str(nobody_path)},
             {"kind": "signature", "project": str(base_proj), "module": "app.main", "span": [478, 490], "facts_in": str(nosig_path)},
+            {"kind": "evaluate", "project": str(p02c_proj), "module": "app.main", "span": [p02c_lo, p02c_lo + 12], "cold": True},
+            {"kind": "evaluate", "project": str(p08b_proj), "module": "app.main", "span": [p08b_lo, p08b_lo + 12], "cold": True},
+            {"kind": "evaluate", "project": str(p08a_proj), "module": "app.main", "span": [p08a_lo, p08a_lo + 12], "cold": True},
         ]
         _, nrec = run_cte_query(cli, sdk, vdir / "neg_controls", neg_ops, manifest=manifest)
         nres = nrec["cte_query"]["results"]
@@ -461,6 +489,9 @@ def check_v02(cli: Path, sdk: Path, out: Path, manifest: dict[str, Any], edits: 
             require(nres[i]["ok"] is False and nres[i]["aav_dispatches"] == 0 and "value" not in nres[i], f"v02 neg {label} accepted: {nres[i]}")
         require(nres[7]["ok"] is True and nres[7]["grants_execution_permit"] is False, f"v02 missing_body sig must answer: {nres[7]}")
         require(nres[8]["ok"] is False, f"v02 missing_sig sig must reject: {nres[8]}")
+        require(nres[9]["ok"] is False and nres[9]["reason"] == "cte.arg-mutation-unsupported" and nres[9]["aav_dispatches"] == 0 and nres[9]["exec_delta"] == 0, f"v02 P-02c reassign must reject at admission: {nres[9]}")
+        require(nres[10]["ok"] is False and nres[10]["reason"] == "cte.arg-mutation-unsupported" and nres[10]["aav_dispatches"] == 0 and nres[10]["exec_delta"] == 0, f"v02 P-08b field write must reject at admission: {nres[10]}")
+        require(nres[11]["ok"] is False and nres[11]["reason"] == "cte.effect-not-pure" and nres[11]["aav_dispatches"] == 0 and nres[11]["exec_delta"] == 0, f"v02 P-08a impure arg must reject at admission: {nres[11]}")
 
     def run_part_boundaries() -> int:
         warm_cache = vdir / "warm_cache"
@@ -788,13 +819,26 @@ def check_v04(cli: Path, sdk: Path, out: Path, manifest: dict[str, Any], edits: 
         br = brec["cte_query"]["results"][0]
         require(br["ok"] is False and br["reason"] == "cte.publish-blocked" and br["exec_delta"] == 1 and br["publish_delta"] == 0, f"v04 blocked publish failed: {br}")
         require(sha256_path(cfile) == good_sha, "v04 blocked publish corrupted existing page!")
-        tampered_obj = json.loads(good_bytes.decode("utf-8"))
-        tampered_obj["result_val"] = "999"
-        tampered_obj["result_int"] = 999
-        cfile.write_text(json.dumps(tampered_obj), encoding="utf-8")
-        _, trec = run_cte_query(cli, sdk, vdir / "tamper_read", [base_op2], cte_cache_dir=tamper_cache, manifest=manifest)
-        tr = trec["cte_query"]["results"][0]
-        require(tr["ok"] is False and tr["reason"] == "cte.cache-checksum-mismatch" and "value" not in tr, f"v04 tamper not rejected: {tr}")
+        # Round-1 F-01 tamper controls: result_int=999 (P-01b), result_int=null+abc_sha256 (P-08c), abc_sha256-only, result_val+result_int
+        for label, mutator, expect_reasons in (
+            ("p01b_result_int_only", lambda o: o.update({"result_int": 999}), ("cte.cache-corrupt", "cte.cache-checksum-mismatch")),
+            ("p08c_null_int_and_abc", lambda o: o.update({"result_int": None, "abc_sha256": "deadbeef" * 8}), ("cte.cache-corrupt", "cte.cache-checksum-mismatch")),
+            ("abc_sha256_only", lambda o: o.update({"abc_sha256": "0" * 64}), ("cte.cache-checksum-mismatch",)),
+            ("result_val_and_int", lambda o: o.update({"result_val": "999", "result_int": 999}), ("cte.cache-checksum-mismatch",)),
+        ):
+            tampered_obj = json.loads(good_bytes.decode("utf-8"))
+            mutator(tampered_obj)
+            cfile.write_text(json.dumps(tampered_obj), encoding="utf-8")
+            _, trec = run_cte_query(cli, sdk, vdir / f"tamper_{label}", [base_op2], cte_cache_dir=tamper_cache, manifest=manifest)
+            tr = trec["cte_query"]["results"][0]
+            require(
+                tr["ok"] is False
+                and tr["reason"] in expect_reasons
+                and tr["hit_delta"] == 0
+                and tr["aav_dispatches"] == 0
+                and "value" not in tr,
+                f"v04 tamper {label} not rejected: {tr}",
+            )
         cfile.write_bytes(good_bytes)
         rc_r1, rrec1 = run_cte_query(cli, sdk, vdir / "tamper_recover", [base_op2], cte_cache_dir=tamper_cache, manifest=manifest)
         r1 = rrec1["cte_query"]["results"][0]
@@ -803,17 +847,53 @@ def check_v04(cli: Path, sdk: Path, out: Path, manifest: dict[str, Any], edits: 
         r2 = rrec2["cte_query"]["results"][0]
         require(rc_r2 == 0 and r2["value"] == 44 and r2["publish_delta"] == 1, f"v04 recover body publish failed: {r2}")
 
-    with ThreadPoolExecutor(max_workers=10) as subpool:
+    def run_arg_dep_invalidation() -> None:
+        # Round-1 F-02 P-08f: editing pure arg helper `arg_val()` 40 -> 50 MUST invalidate warm cache and return 53!
+        base_src = (proj_dirs["base"] / "main.at").read_text(encoding="utf-8")
+        arg40_src = (
+            "fn arg_val() int {\n    return 40\n}\n\n"
+            + base_src.replace("let b = Beta { n: 40 }", "let b = Beta { n: arg_val() }", 1)
+        )
+        arg50_src = arg40_src.replace("return 40", "return 50", 1)
+        p40 = write_project(vdir / "p08f_arg40", {"main.at": arg40_src.encode("utf-8")})
+        p50 = write_project(vdir / "p08f_arg50", {"main.at": arg50_src.encode("utf-8")})
+        lo40 = arg40_src.index("choose(b, a)")
+        lo50 = arg50_src.index("choose(b, a)")
+        arg_cache = vdir / "p08f_cache"
+        op40 = {"kind": "evaluate", "project": str(p40), "module": "app.main", "span": [lo40, lo40 + 12], "expected_type": "int", "budget": 1, "cold": False}
+        op50 = {"kind": "evaluate", "project": str(p50), "module": "app.main", "span": [lo50, lo50 + 12], "expected_type": "int", "budget": 1, "cold": False}
+        rc1, rec1 = run_cte_query(cli, sdk, vdir / "p08f_run1", [op40], cte_cache_dir=arg_cache, manifest=manifest)
+        r1 = rec1["cte_query"]["results"][0]
+        require(rc1 == 0 and r1["ok"] is True and r1["value"] == 43 and r1["exec_delta"] == 1 and r1["hit_delta"] == 0, f"v04 P-08f seed failed: {r1}")
+        rc2, rec2 = run_cte_query(cli, sdk, vdir / "p08f_run2", [op40], cte_cache_dir=arg_cache, manifest=manifest)
+        r2 = rec2["cte_query"]["results"][0]
+        require(rc2 == 0 and r2["ok"] is True and r2["value"] == 43 and r2["reused"] is True and r2["exec_delta"] == 0 and r2["hit_delta"] == 1, f"v04 P-08f warm hit failed: {r2}")
+        rc3, rec3 = run_cte_query(cli, sdk, vdir / "p08f_run3", [op50], cte_cache_dir=arg_cache, manifest=manifest)
+        r3 = rec3["cte_query"]["results"][0]
+        require(
+            rc3 == 0
+            and r3["ok"] is True
+            and r3["value"] == 53
+            and r3["exec_delta"] == 1
+            and r3["hit_delta"] == 0
+            and r3["dep_hash"] != r1["dep_hash"]
+            and r3["value_key"] != r1["value_key"],
+            f"v04 P-08f arg_val edit failed to invalidate: before={r1} after={r3}",
+        )
+
+    with ThreadPoolExecutor(max_workers=11) as subpool:
         f_cont = subpool.submit(run_continuous)
         f_reopen = subpool.submit(run_reopen)
         f_colds = [subpool.submit(run_cold_one, ver) for ver in EDIT_ORDER]
         f_miss = subpool.submit(run_missing_diag)
         f_tamp = subpool.submit(run_tamper_and_block)
+        f_argdep = subpool.submit(run_arg_dep_invalidation)
         cont_by_ver = f_cont.result()
         reopen_by_ver = f_reopen.result()
         cold_by_ver = dict(f.result() for f in f_colds)
         f_miss.result()
         f_tamp.result()
+        f_argdep.result()
 
     # Verify exact values and solve/exec/hit/publish/sig_hit deltas across all 18 groups!
     summary_18: dict[str, Any] = {}

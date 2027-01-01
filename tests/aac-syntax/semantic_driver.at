@@ -134,6 +134,7 @@ use app.instances_expand.rewrite_range_bytes_with_origins
 use app.instances_expand.run_instance_pass_with_provenance
 use app.instances_expand.run_instance_pass_with_sites
 use app.checked_facts.admit_checked_facts_page
+use app.checked_facts.analyze_cte_arg_ranges
 use app.checked_facts.build_checked_facts_page
 use app.checked_facts.build_diagnostic_only_page
 use app.checked_facts.capture_pre_rewrite_mut_facts
@@ -154,6 +155,10 @@ use app.cte.admit_checked_cte_eval
 use app.cte.ct_read_tokens
 use app.cte.cte_parse_span
 use app.cte.extract_site_wrapper_and_args_hash
+use app.query.instance_reuse_decision
+use app.store.cte_entry_checksum
+use app.store.cte_publish_guard
+use app.store.cte_store_admit
 use app.control.lazy_report_line
 use app.resources.use_after_move
 use app.resources.checked_accesses
@@ -710,16 +715,78 @@ fn facts_active() bool {
     return get("AAC1538_FACTS_OUT").len() > 0 || get("AAC1538_DIAG_OUT").len() > 0 || h == "admit-checked-facts" || h == "checked-meta" || h == "checked-cte-admit"
 }
 
-fn find_pargs_hash(inst_prov List<Str>) Str {
+fn find_prov_tag(inst_prov List<Str>, prefix Str) Str {
+    let plen = prefix.len()
     var i = 0
     for (i < inst_prov.len()) {
         let rec = inst_prov.get(i).clone()
-        if (rec.len() > 6 && rec.slice(0, 6).clone() == "PARGS|") {
-            return rec.slice(6, rec.len()).clone()
+        if (rec.len() > plen && rec.slice(0, plen).clone() == prefix) {
+            return rec.slice(plen, rec.len()).clone()
         }
         i = i + 1
     }
     return ""
+}
+
+fn parse_flag_bit(parts List<Str>, idx int) int {
+    if (idx < 0 || idx >= parts.len()) { return 0 }
+    if (parts.get(idx).clone() == "1") { return 1 }
+    return 0
+}
+
+fn run_cte_store_guard() Str {
+    let action = get("AAC1539_STORE_ACTION")
+    let sig_k = get("AAC1539_SIG_KEY")
+    let val_k = get("AAC1539_VAL_KEY")
+    let r_tag = get("AAC1539_RESULT_TAG")
+    let r_val = get("AAC1539_RESULT_VAL")
+    let r_int = get("AAC1539_RESULT_INT")
+    let abc_h = get("AAC1539_ABC_SHA256")
+    let sdk_d = get("AAC1539_SDK_DIGEST")
+    let dep_h = get("AAC1539_DEP_HASH")
+    let body_h = get("AAC1539_BODY_HASH")
+    let args_h = get("AAC1539_ARGS_HASH")
+    let exp_ty = get("AAC1539_EXPECTED_TYPE")
+    let tgt = get("AAC1539_TARGET")
+    let exec_id = get("AAC1539_EXECUTOR")
+    let fe = get("AAC1539_FRONTEND")
+    let stated = get("AAC1539_STATED_CHECKSUM")
+    let flags = split(get("AAC1539_FLAGS"), ",")
+    let chk = cte_entry_checksum(sig_k, val_k, r_tag, r_val, r_int, abc_h, sdk_d, dep_h, body_h, args_h, exp_ty, tgt, exec_id, fe)
+    var rep = "HEADER aac.cte-store-guard/1\n"
+    rep = rep + "CHECKSUM " + chk.clone() + "\n"
+    if (action == "admit") {
+        var chk_ok = 0
+        if (chk.len() > 0 && stated.len() > 0 && chk == stated) { chk_ok = 1 }
+        let env_ok = parse_flag_bit(flags, 0)
+        let val_same = parse_flag_bit(flags, 1)
+        let deps_ok = parse_flag_bit(flags, 2)
+        let site_ok = parse_flag_bit(flags, 3)
+        let tgt_ok = parse_flag_bit(flags, 4)
+        let ty_ok = parse_flag_bit(flags, 5)
+        let permit_ok = parse_flag_bit(flags, 6)
+        let cancelled = parse_flag_bit(flags, 7)
+        let sig_same = parse_flag_bit(flags, 8)
+        let neg_same = parse_flag_bit(flags, 9)
+        let admit_rc = cte_store_admit(env_ok, chk_ok, val_same, deps_ok, site_ok, tgt_ok, ty_ok, permit_ok, cancelled)
+        let reuse_rc = instance_reuse_decision(sig_same, val_same, deps_ok, neg_same, site_ok, tgt_ok, ty_ok, permit_ok, cancelled)
+        rep = rep + "ADMIT_CODE " + from_int(admit_rc) + "\n"
+        rep = rep + "REUSE_DECISION " + from_int(reuse_rc) + "\n"
+        return rep
+    }
+    if (action == "publish") {
+        let admit_ok = parse_flag_bit(flags, 0)
+        let exec_ok = parse_flag_bit(flags, 1)
+        let permit_ok = parse_flag_bit(flags, 2)
+        let stage_ok = parse_flag_bit(flags, 3)
+        let commit_ok = parse_flag_bit(flags, 4)
+        let cancelled = parse_flag_bit(flags, 5)
+        let stale_gen = parse_flag_bit(flags, 6)
+        let pub_rc = cte_publish_guard(admit_ok, exec_ok, permit_ok, stage_ok, commit_ok, cancelled, stale_gen)
+        rep = rep + "PUBLISH_CODE " + from_int(pub_rc) + "\n"
+        return rep
+    }
+    return rep + "ERROR bad-action\n"
 }
 
 fn run_checked_meta_reader(live_page Str, pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>) Str {
@@ -735,7 +802,11 @@ fn run_checked_meta_reader(live_page Str, pg List<int>, ast List<List<int>>, lin
     return query_checked_signature(use_page, pg, ast, links, src, get("AAC1539_MOD"), get("AAC1539_SPAN"))
 }
 
-fn run_checked_cte_reader(live_page Str, pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, inst_prov List<Str>) Str {
+fn run_checked_cte_reader(live_page Str, pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, bases List<List<int>>, modules List<List<int>>, declarations List<List<int>>, uses List<List<int>>, foreign_decls List<List<int>>, inst_prov List<Str>, full_span_origins List<List<int>>, fuel List<int>, deadline i64) Str {
+    let perr = find_prov_tag(inst_prov, "PERR|")
+    if (perr.len() > 0) {
+        return "HEADER aac.cte-admit/1\nSTATUS REJECT\nREASON " + perr + "\nDETAIL arg-wrapper-refused\n"
+    }
     var use_page = live_page.clone()
     let in_path = get("AAC1539_FACTS_IN")
     if (in_path.len() > 0) {
@@ -754,16 +825,35 @@ fn run_checked_cte_reader(live_page Str, pg List<int>, ast List<List<int>>, link
             }
         }
     }
+    let qmod = get("AAC1539_MOD")
+    let qspan = get("AAC1539_SPAN")
+    var arg_dep_hash = get("AAC1539_ARG_DEP_HASH")
+    if (arg_dep_hash.len() == 0) {
+        let qmod_id = find_module_name(modules, qmod.clone())
+        var sp_b = List<int>.new()
+        let pranges = find_prov_tag(inst_prov, "PRANGES|")
+        if (qmod_id < 0 || !cte_parse_span(qspan.clone(), sp_b) || pranges.len() == 0) {
+            return "HEADER aac.cte-admit/1\nSTATUS REJECT\nREASON cte.missing-arg-deps\nDETAIL arg-ranges-missing\n"
+        }
+        var arg_dh_out = List<Str>.new()
+        var arg_err_out = List<Str>.new()
+        if (!analyze_cte_arg_ranges(pg, ast, links, src, bases, modules, declarations, uses, foreign_decls, inst_prov, full_span_origins, qmod_id, sp_b.get(0), sp_b.get(1), pranges, arg_dh_out, arg_err_out, fuel, deadline)) {
+            var awhy = "cte.effect-not-pure"
+            if (arg_err_out.len() > 0) { awhy = arg_err_out.get(0).clone() }
+            return "HEADER aac.cte-admit/1\nSTATUS REJECT\nREASON " + awhy + "\nDETAIL arg-construction-effects\n"
+        }
+        arg_dep_hash = arg_dh_out.get(0).clone()
+    }
     var tgt = get("AAC1539_TARGET")
     if (tgt.len() == 0) { tgt = get("AAC1047_SYS_TARGET") }
     if (tgt.len() == 0) { tgt = "default" }
     var exec_id = get("AAC1539_EXECUTOR")
     if (exec_id.len() == 0) { exec_id = "aav-cte-strict/1" }
     var args_hash = get("AAC1539_ARGS_HASH")
-    if (args_hash.len() == 0) { args_hash = find_pargs_hash(inst_prov) }
+    if (args_hash.len() == 0) { args_hash = find_prov_tag(inst_prov, "PARGS|") }
     var ret_ty = get("AAC1539_RET_TYPE_OVERRIDE")
     if (ret_ty.len() == 0) {
-        let meta_rep = query_checked_signature(use_page.clone(), pg, ast, links, src, get("AAC1539_MOD"), get("AAC1539_SPAN"))
+        let meta_rep = query_checked_signature(use_page.clone(), pg, ast, links, src, qmod.clone(), qspan.clone())
         let mlines = split(meta_rep, "\n")
         var mi = 0
         for (mi < mlines.len()) {
@@ -775,7 +865,7 @@ fn run_checked_cte_reader(live_page Str, pg List<int>, ast List<List<int>>, link
             mi = mi + 1
         }
     }
-    return admit_checked_cte_eval(use_page, get("AAC1539_MOD"), get("AAC1539_SPAN"), get("AAC1539_EXPECTED_TYPE"), tgt, get("AAC1539_BUDGET"), ret_ty, args_hash, exec_id)
+    return admit_checked_cte_eval(use_page, qmod, qspan, get("AAC1539_EXPECTED_TYPE"), tgt, get("AAC1539_BUDGET"), ret_ty, args_hash, arg_dep_hash, exec_id, get("AAC1539_PREV_SIG_KEY"), get("AAC1539_PREV_VAL_KEY"), get("AAC1539_PREV_DEP_HASH"))
 }
 
 fn append_wrapper_to_module(pg List<int>, src List<List<int>>, ast List<List<int>>, bases List<List<int>>, roots List<List<int>>, mod_id int, wrapper Str, new_src List<List<int>>, new_ast List<List<int>>, new_bases List<List<int>>, new_roots List<List<int>>, firsts List<List<int>>, nullable List<List<int>>) Str {
@@ -941,7 +1031,7 @@ fn handle_checked_facts_stage(hir_mode Str, pg List<int>, ast List<List<int>>, l
         if (build_rc != 0) {
             return "HEADER aac.cte-admit/1\nSTATUS REJECT\nREASON cte.facts-build-failed\nDETAIL " + diagnostic_name(build_rc) + "\n"
         }
-        return run_checked_cte_reader(built_page, pg, ast, links, src, inst_prov)
+        return run_checked_cte_reader(built_page, pg, ast, links, src, bases, modules, declarations, uses, foreign_decls, inst_prov, full_span_origins, effect_fuel, deadline)
     }
     if (build_rc != 0) {
         let diag_path = get("AAC1538_DIAG_OUT")
@@ -978,8 +1068,12 @@ fn run_checked_cte_emit_project(source_trace List<Str>, pg List<int>, src List<L
     if (!build_child_index(ast, w_links)) { return "ERROR resource.ast\n" }
     var w_code = List<Str>.new()
     var w_hash = List<Str>.new()
-    if (!extract_site_wrapper_and_args_hash(pg, ast, w_links, src, bases, qmod_id, sp_bounds.get(0), sp_bounds.get(1), get("AAC1539_EXPECTED_TYPE"), w_code, w_hash)) {
-        return "ERROR cte.callsite-not-found 0 0..0 verify site-extract-failed\n"
+    var w_ranges = List<Str>.new()
+    var w_err = List<Str>.new()
+    if (!extract_site_wrapper_and_args_hash(pg, ast, w_links, src, bases, qmod_id, sp_bounds.get(0), sp_bounds.get(1), get("AAC1539_EXPECTED_TYPE"), w_code, w_hash, w_ranges, w_err)) {
+        var rcode = "cte.callsite-not-found"
+        if (w_err.len() > 0) { rcode = w_err.get(0).clone() }
+        return "ERROR " + rcode + " 0 0..0 verify site-extract-failed\n"
     }
     var e_src = paged_new()
     var e_ast = paged_new()
@@ -998,8 +1092,15 @@ fn capture_cte_pargs_hash(pg List<int>, ast List<List<int>>, links List<List<int
     if (qmod_id >= 0 && cte_parse_span(qspan.clone(), sp_bounds)) {
         var w_code = List<Str>.new()
         var w_hash = List<Str>.new()
-        if (extract_site_wrapper_and_args_hash(pg, ast, links, src, bases, qmod_id, sp_bounds.get(0), sp_bounds.get(1), get("AAC1539_EXPECTED_TYPE"), w_code, w_hash)) {
+        var w_ranges = List<Str>.new()
+        var w_err = List<Str>.new()
+        if (extract_site_wrapper_and_args_hash(pg, ast, links, src, bases, qmod_id, sp_bounds.get(0), sp_bounds.get(1), get("AAC1539_EXPECTED_TYPE"), w_code, w_hash, w_ranges, w_err)) {
             inst_prov.push("PARGS|" + w_hash.get(0).clone())
+            inst_prov.push("PRANGES|" + w_ranges.get(0).clone())
+        } else {
+            if (w_err.len() > 0 && w_err.get(0).clone() != "cte.callsite-not-found") {
+                inst_prov.push("PERR|" + w_err.get(0).clone())
+            }
         }
     }
     return 0
@@ -2614,6 +2715,9 @@ fn main() int {
     is requested {
         Some(value) -> { limit = value }
         None -> {}
+    }
+    if (get("AAC1047_HIR") == "cte-store-guard") {
+        return write_text(get("AAC1047_OUTPUT"), run_cte_store_guard())
     }
     if (get("AAC1047_HIR") == "descriptor") {
         let report = admit_document(get("AAC1047_INPUT"), limit)

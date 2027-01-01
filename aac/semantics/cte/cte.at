@@ -18,6 +18,7 @@ use app.paged.paged_push
 use app.binding.direct_callee
 use app.binding.take_step
 use app.digest.blake3_hex
+use app.query.instance_reuse_decision
 use app.query.instance_sig_key
 use app.query.instance_value_key
 use app.semantic_tree.child_with_role
@@ -430,13 +431,14 @@ fn cte_find_site_and_inst(lines List<Str>, mod_id_s Str, query_span Str, out_inf
 }
 
 // Checked CTE evaluation admission consuming 1538 checked facts.
-pub fn admit_checked_cte_eval(page_text Str, query_mod Str, query_span Str, expected_type Str, expected_target Str, budget_raw Str, ret_type Str, args_hash Str, executor_id Str) Str {
+pub fn admit_checked_cte_eval(page_text Str, query_mod Str, query_span Str, expected_type Str, expected_target Str, budget_raw Str, ret_type Str, args_hash Str, arg_dep_hash Str, executor_id Str, prev_sig_key Str, prev_val_key Str, prev_dep_hash Str) Str {
     let budget = cte_parse_strict_uint(budget_raw.clone())
     if (budget < 1) { return cte_reject("cte.budget-exhausted", budget_raw) }
     var sp = List<int>.new()
     if (!cte_parse_span(query_span.clone(), sp)) { return cte_reject("cte.invalid-site", query_span) }
     if (expected_target.len() == 0) { return cte_reject("cte.target-mismatch", "empty-target") }
     if (args_hash.len() == 0) { return cte_reject("cte.missing-arg-deps", "empty-args") }
+    if (arg_dep_hash.len() == 0) { return cte_reject("cte.missing-arg-deps", "empty-arg-deps") }
     var payload_out = List<Str>.new()
     var digest_out = List<Str>.new()
     var env_err = List<Str>.new()
@@ -475,6 +477,7 @@ pub fn admit_checked_cte_eval(page_text Str, query_mod Str, query_span Str, expe
     if (!cte_check_effects_and_deps(lines, iid.clone(), dep_hash_out, eff_err)) {
         return cte_reject(eff_err.get(0).clone(), iid)
     }
+    let combined_dep_hash = blake3_hex(dep_hash_out.get(0).clone() + "\nARG:" + arg_dep_hash)
     var brw_err = List<Str>.new()
     if (!cte_check_borrows_and_suspend(lines, brw_err)) {
         return cte_reject(brw_err.get(0).clone(), iid)
@@ -485,10 +488,17 @@ pub fn admit_checked_cte_eval(page_text Str, query_mod Str, query_span Str, expe
         return cte_reject("cte.expected-type-mismatch", norm_ret + "!=" + norm_exp)
     }
     let sig_key = instance_sig_key(pkg.clone(), tpl_mod.clone(), tpl_name.clone(), ordered_args.clone(), sig_hex.clone(), "visible", frontend.clone())
-    let val_key = instance_value_key(sig_key.clone(), body_hex.clone(), dep_hash_out.get(0).clone(), args_hash.clone(), expected_target.clone(), norm_exp.clone(), frontend.clone(), executor_id.clone())
+    let val_key = instance_value_key(sig_key.clone(), body_hex.clone(), combined_dep_hash.clone(), args_hash.clone(), expected_target.clone(), norm_exp.clone(), frontend.clone(), executor_id.clone())
     if (sig_key.len() == 0 || val_key.len() == 0) {
         return cte_reject("cte.invalid-key", "empty-key")
     }
+    var sig_same = 0
+    if (prev_sig_key.len() > 0 && prev_sig_key == sig_key) { sig_same = 1 }
+    var val_same = 0
+    if (prev_val_key.len() > 0 && prev_val_key == val_key) { val_same = 1 }
+    var deps_same = 0
+    if (prev_dep_hash.len() > 0 && prev_dep_hash == combined_dep_hash) { deps_same = 1 }
+    let reuse_dec = instance_reuse_decision(sig_same, val_same, deps_same, 1, 1, 1, 1, 1, 0)
     var rep = "HEADER aac.cte-admit/1\n"
     rep = rep + "STATUS ADMITTED\n"
     rep = rep + "READS site,visibility,signature,bounds,body,effect,borrow,target,expected_type,budget\n"
@@ -507,8 +517,9 @@ pub fn admit_checked_cte_eval(page_text Str, query_mod Str, query_span Str, expe
     rep = rep + "SIG_KEY " + sig_key + "\n"
     rep = rep + "VALUE_KEY " + val_key + "\n"
     rep = rep + "BODY_HASH " + body_hex + "\n"
-    rep = rep + "DEP_HASH " + dep_hash_out.get(0).clone() + "\n"
+    rep = rep + "DEP_HASH " + combined_dep_hash + "\n"
     rep = rep + "ARGS_HASH " + args_hash + "\n"
+    rep = rep + "REUSE_DECISION " + from_int(reuse_dec) + "\n"
     rep = rep + "SOURCE_SHA256 " + mod_sha + "\n"
     rep = rep + "FACTS_DIGEST " + digest_out.get(0).clone() + "\n"
     return rep
@@ -536,12 +547,131 @@ fn cte_collect_idents_in_range(pg List<int>, ast List<List<int>>, src List<List<
     return 0
 }
 
+fn cte_is_control_flow_kind(k Str) bool {
+    return k == "if-stmt" || k == "if-expr" || k == "for-stmt" || k == "while-stmt" || k == "is-stmt" || k == "is-expr" || k == "arm" || k == "closure" || k == "async-block"
+}
+
+fn cte_is_assign_kind(k Str) bool {
+    return k == "assign-stmt" || k == "place-assign-stmt" || k == "path-assign-stmt" || k == "index-assign-stmt" || k == "self-place-assign-stmt" || k == "assign-expr"
+}
+
+fn cte_inside_any_row(ast List<List<int>>, row int, rows List<int>) bool {
+    let rs = start_of(ast, row)
+    let re = end_of(ast, row)
+    var i = 0
+    for (i < rows.len()) {
+        let p = rows.get(i)
+        if (rs >= start_of(ast, p) && re <= end_of(ast, p)) { return true }
+        i = i + 1
+    }
+    return false
+}
+
+// Fail-closed guard (PLAN-1539 F-02): reject if any statement before the
+// callsite outside collected `let`/`var` bindings touches a needed identifier
+// (assignments `k = 50`, field writes `b.n = 50`, mutating calls, control flow),
+// or if any kept binding is shadowed/redeclared or contains nested mutation/control.
+fn cte_check_no_arg_mutation(pg List<int>, ast List<List<int>>, src List<List<int>>, mod_id int, blk int, call_stmt_lo int, call_lo int, call_hi int, prev_rows List<int>, prev_names List<Str>, prev_is_var List<int>, prev_keep List<int>, needed List<Str>, out_err List<Str>) bool {
+    // Reject if the enclosing block is itself nested inside control flow before the fn item.
+    var anc = parent(ast, blk)
+    for (anc >= 0) {
+        let ak = kind(pg, ast, anc)
+        if (ak == "fn-item" || ak == "fn-tail" || ak == "method-item" || ak == "view-method" || ak == "static-method") { break }
+        if (cte_is_control_flow_kind(ak)) {
+            out_err.push("cte.arg-mutation-unsupported")
+            return false
+        }
+        anc = parent(ast, anc)
+    }
+    // Reject shadowed/duplicate declarations for any needed binding.
+    var i = 0
+    for (i < prev_names.len()) {
+        if (prev_keep.get(i) == 1) {
+            let nm = prev_names.get(i).clone()
+            var count = 0
+            var j = 0
+            for (j < prev_names.len()) {
+                if (prev_names.get(j).clone() == nm) { count = count + 1 }
+                j = j + 1
+            }
+            if (count > 1) {
+                out_err.push("cte.arg-mutation-unsupported")
+                return false
+            }
+            // If a kept binding is `var`, reject any non-kept later `let`/`var` that references it.
+            if (prev_is_var.get(i) == 1) {
+                var k = i + 1
+                for (k < prev_rows.len()) {
+                    if (prev_keep.get(k) == 0) {
+                        var ref_ids = List<Str>.new()
+                        let kr = prev_rows.get(k)
+                        cte_collect_idents_in_range(pg, ast, src, start_of(ast, kr), end_of(ast, kr), ref_ids)
+                        if (cte_has_str(ref_ids, nm.clone())) {
+                            out_err.push("cte.arg-mutation-unsupported")
+                            return false
+                        }
+                    }
+                    k = k + 1
+                }
+            }
+        }
+        i = i + 1
+    }
+    let blk_lo = start_of(ast, blk)
+    var r = 0
+    for (r < row_count(ast)) {
+        if (source_id(ast, r) != mod_id) { r = r + 1; continue }
+        let rs = start_of(ast, r)
+        let re = end_of(ast, r)
+        let rk = kind(pg, ast, r)
+        // Inside call arguments or any kept binding: forbid embedded assignments/control flow.
+        if ((rs >= call_lo && re <= call_hi) || cte_inside_any_row(ast, r, prev_rows)) {
+            if (cte_is_assign_kind(rk.clone()) || cte_is_control_flow_kind(rk.clone())) {
+                if ((rs >= call_lo && re <= call_hi) || cte_inside_kept_row(ast, r, prev_rows, prev_keep)) {
+                    out_err.push("cte.arg-mutation-unsupported")
+                    return false
+                }
+            }
+        }
+        // Outside all collected `let`/`var` declarations before `call_stmt_lo`:
+        // ANY reference to a needed identifier (e.g. `k = 50`, `b.n = 50`, `mutate(b)`, `if (...) { k = 50 }`)
+        // MUST reject fail-closed rather than silently dropping the statement!
+        if (rs >= blk_lo && re <= call_stmt_lo && !cte_inside_any_row(ast, r, prev_rows)) {
+            if (rk == "ident") {
+                let sp = spelling(src, ast, r)
+                if (cte_has_str(needed, sp)) {
+                    out_err.push("cte.arg-mutation-unsupported")
+                    return false
+                }
+            }
+        }
+        r = r + 1
+    }
+    return true
+}
+
+fn cte_inside_kept_row(ast List<List<int>>, row int, prev_rows List<int>, prev_keep List<int>) bool {
+    let rs = start_of(ast, row)
+    let re = end_of(ast, row)
+    var i = 0
+    for (i < prev_rows.len()) {
+        if (prev_keep.get(i) == 1) {
+            let p = prev_rows.get(i)
+            if (rs >= start_of(ast, p) && re <= end_of(ast, p)) { return true }
+        }
+        i = i + 1
+    }
+    return false
+}
+
 // Synthesize a checked zero-arg wrapper `fn __aac_ct_eval() <ret_ty>` for a
 // callsite at `(mod_id, span_lo..span_hi)` by transitively collecting only
 // the preceding local bindings in the enclosing block needed to construct the
-// call's arguments (including record literals), and compute a position-
-// independent `args_hash` over those bindings + call expression.
-pub fn extract_site_wrapper_and_args_hash(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, bases List<List<int>>, mod_id int, span_lo int, span_hi int, expected_type Str, out_wrapper List<Str>, out_args_hash List<Str>) bool {
+// call's arguments (including record literals), rejecting fail-closed if any
+// intervening mutation/assignment/control-flow touches needed bindings, and
+// emitting both a position-independent `args_hash` and `out_ranges_csv` for
+// 1538 transitive effect & dependency analysis.
+pub fn extract_site_wrapper_and_args_hash(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, bases List<List<int>>, mod_id int, span_lo int, span_hi int, expected_type Str, out_wrapper List<Str>, out_args_hash List<Str>, out_ranges_csv List<Str>, out_err List<Str>) bool {
     let base = paged_get(bases, mod_id)
     let want_lo = base + span_lo
     let want_hi = base + span_hi
@@ -554,22 +684,29 @@ pub fn extract_site_wrapper_and_args_hash(pg List<int>, ast List<List<int>>, lin
         }
         r = r + 1
     }
-    if (call_row < 0) { return false }
+    if (call_row < 0) { out_err.push("cte.callsite-not-found"); return false }
     let blk = cte_enclosing_block(pg, ast, call_row)
-    if (blk < 0) { return false }
+    if (blk < 0) { out_err.push("cte.callsite-not-found"); return false }
+    var call_stmt = call_row
+    for (parent(ast, call_stmt) >= 0 && parent(ast, call_stmt) != blk) {
+        call_stmt = parent(ast, call_stmt)
+    }
+    let call_stmt_lo = start_of(ast, call_stmt)
     let blk_lo = start_of(ast, blk)
     var prev_rows = List<int>.new()
     var prev_names = List<Str>.new()
+    var prev_is_var = List<int>.new()
     var prev_keep = List<int>.new()
     r = 0
     for (r < row_count(ast)) {
-        if (source_id(ast, r) == mod_id && start_of(ast, r) >= blk_lo && end_of(ast, r) <= want_lo) {
+        if (source_id(ast, r) == mod_id && start_of(ast, r) >= blk_lo && end_of(ast, r) <= call_stmt_lo) {
             let rk = kind(pg, ast, r)
             if ((rk == "let-stmt" || rk == "var-stmt") && cte_enclosing_block(pg, ast, r) == blk) {
                 let nm = child_with_role(pg, ast, links, r, "name")
                 if (nm >= 0) {
                     prev_rows.push(r)
                     prev_names.push(spelling(src, ast, nm))
+                    if (rk == "var-stmt") { prev_is_var.push(1) } else { prev_is_var.push(0) }
                     prev_keep.push(0)
                 }
             }
@@ -587,23 +724,34 @@ pub fn extract_site_wrapper_and_args_hash(pg List<int>, ast List<List<int>>, lin
         }
         idx = idx - 1
     }
+    if (!cte_check_no_arg_mutation(pg, ast, src, mod_id, blk, call_stmt_lo, want_lo, want_hi, prev_rows, prev_names, prev_is_var, prev_keep, needed, out_err)) {
+        return false
+    }
     let call_text = span_text(src, want_lo, want_hi)
     var ret_word = expected_type.clone()
     if (ret_word == "i32") { ret_word = "int" }
     var body_lines = ""
     var hash_acc = ""
+    var ranges_acc = ""
     idx = 0
     for (idx < prev_rows.len()) {
         if (prev_keep.get(idx) == 1) {
             let pr = prev_rows.get(idx)
-            let st_txt = span_text(src, start_of(ast, pr), end_of(ast, pr))
+            let pr_lo = start_of(ast, pr)
+            let pr_hi = end_of(ast, pr)
+            let st_txt = span_text(src, pr_lo, pr_hi)
             body_lines = body_lines + "    " + st_txt.clone() + "\n"
             hash_acc = hash_acc + st_txt + "\n"
+            if (ranges_acc.len() > 0) { ranges_acc = ranges_acc + "," }
+            ranges_acc = ranges_acc + from_int(pr_lo - base) + ".." + from_int(pr_hi - base)
         }
         idx = idx + 1
     }
+    if (ranges_acc.len() > 0) { ranges_acc = ranges_acc + "," }
+    ranges_acc = ranges_acc + from_int(span_lo) + ".." + from_int(span_hi)
     let wrapper = "\nfn __aac_ct_eval() " + ret_word + " {\n" + body_lines + "    return " + call_text.clone() + "\n}\n"
     out_wrapper.push(wrapper.move)
     out_args_hash.push(blake3_hex(hash_acc + "CALL:" + call_text))
+    out_ranges_csv.push(ranges_acc.move)
     return true
 }

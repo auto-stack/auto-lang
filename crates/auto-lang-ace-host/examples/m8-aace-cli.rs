@@ -2241,11 +2241,19 @@ fn cte_identity_hex2(domain: &str, a: &str, b: &str) -> String {
     hex_bytes(&blake3_hash_bytes(&buf))
 }
 
+#[allow(clippy::too_many_arguments)]
 fn cte_entry_checksum_rust(
     sig_key: &str,
     val_key: &str,
     result_tag: &str,
     result_val: &str,
+    result_int_s: &str,
+    abc_sha256: &str,
+    sdk_digest: &str,
+    dep_hash: &str,
+    body_hash: &str,
+    args_hash: &str,
+    expected_type: &str,
     target: &str,
     executor_id: &str,
     frontend: &str,
@@ -2254,24 +2262,116 @@ fn cte_entry_checksum_rust(
         || val_key.is_empty()
         || result_tag.is_empty()
         || result_val.is_empty()
+        || result_int_s.is_empty()
+        || abc_sha256.is_empty()
+        || sdk_digest.is_empty()
+        || dep_hash.is_empty()
+        || body_hash.is_empty()
+        || args_hash.is_empty()
+        || expected_type.is_empty()
         || target.is_empty()
         || executor_id.is_empty()
         || frontend.is_empty()
     {
         return String::new();
     }
-    let keys = cte_identity_hex2("ac1539/cte-keys/v1", sig_key, val_key);
-    let res = cte_identity_hex2("ac1539/cte-res/v1", result_tag, result_val);
+    let keys = cte_identity_hex2("ac1539/cte-keys/v2", sig_key, val_key);
+    let hashes = cte_identity_hex2(
+        "ac1539/cte-hashes/v2",
+        &cte_identity_hex2("ac1539/cte-dba/v2", dep_hash, body_hash),
+        &cte_identity_hex2("ac1539/cte-as/v2", args_hash, abc_sha256),
+    );
+    let res = cte_identity_hex2(
+        "ac1539/cte-res/v2",
+        &cte_identity_hex2("ac1539/cte-rtv/v2", result_tag, result_val),
+        &cte_identity_hex2("ac1539/cte-rit/v2", result_int_s, expected_type),
+    );
     let env_h = cte_identity_hex2(
-        "ac1539/cte-env/v1",
-        target,
-        &cte_identity_hex2("ac1539/cte-exec/v1", executor_id, frontend),
+        "ac1539/cte-env/v2",
+        &cte_identity_hex2("ac1539/cte-ts/v2", target, sdk_digest),
+        &cte_identity_hex2("ac1539/cte-exec/v2", executor_id, frontend),
     );
     cte_identity_hex2(
-        "ac1539/cte-entry/v1",
-        &cte_identity_hex2("ac1539/cte-kr/v1", &keys, &res),
-        &env_h,
+        "ac1539/cte-entry/v2",
+        &cte_identity_hex2("ac1539/cte-kh/v2", &keys, &hashes),
+        &cte_identity_hex2("ac1539/cte-re/v2", &res, &env_h),
     )
+}
+
+fn is_lower_hex64(s: &str) -> bool {
+    s.len() == 64
+        && s.bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+}
+
+#[derive(Debug, Clone)]
+struct AutoStoreGuardReply {
+    checksum: String,
+    admit_code: Option<i64>,
+    reuse_decision: Option<i64>,
+    publish_code: Option<i64>,
+}
+
+/// Invoke compiled Auto `aac/store/store.at` + `aac/driver/query.at` guards
+/// directly via `aac1053-compile.exe` (`AAC1047_HIR=cte-store-guard`).
+#[allow(clippy::too_many_arguments)]
+fn run_auto_cte_store_guard(
+    sdk: &ValidatedAaceSdk,
+    step_dir: &Path,
+    action: &str,
+    sig_key: &str,
+    val_key: &str,
+    result_tag: &str,
+    result_val: &str,
+    result_int_s: &str,
+    abc_sha256: &str,
+    sdk_digest: &str,
+    dep_hash: &str,
+    body_hash: &str,
+    args_hash: &str,
+    expected_type: &str,
+    target: &str,
+    executor_id: &str,
+    frontend: &str,
+    stated_checksum: &str,
+    flags_csv: &str,
+) -> Result<AutoStoreGuardReply, String> {
+    let seq = WORK_SEQ.fetch_add(1, Ordering::Relaxed);
+    let out_path = step_dir.join(format!("cte_store_guard_{action}_{seq}.txt"));
+    let mut cmd = offline_tool(&sdk.aac_path);
+    cmd.env("AAC1047_HIR", "cte-store-guard")
+        .env("AAC1047_OUTPUT", &out_path)
+        .env("AAC1539_STORE_ACTION", action)
+        .env("AAC1539_SIG_KEY", sig_key)
+        .env("AAC1539_VAL_KEY", val_key)
+        .env("AAC1539_RESULT_TAG", result_tag)
+        .env("AAC1539_RESULT_VAL", result_val)
+        .env("AAC1539_RESULT_INT", result_int_s)
+        .env("AAC1539_ABC_SHA256", abc_sha256)
+        .env("AAC1539_SDK_DIGEST", sdk_digest)
+        .env("AAC1539_DEP_HASH", dep_hash)
+        .env("AAC1539_BODY_HASH", body_hash)
+        .env("AAC1539_ARGS_HASH", args_hash)
+        .env("AAC1539_EXPECTED_TYPE", expected_type)
+        .env("AAC1539_TARGET", target)
+        .env("AAC1539_EXECUTOR", executor_id)
+        .env("AAC1539_FRONTEND", frontend)
+        .env("AAC1539_STATED_CHECKSUM", stated_checksum)
+        .env("AAC1539_FLAGS", flags_csv);
+    let output = cmd
+        .output()
+        .map_err(|e| format!("cte.store-guard-spawn: {e}"))?;
+    if !output.status.success() {
+        return Err("cte.store-guard-failed".to_string());
+    }
+    let text = fs::read_to_string(&out_path).map_err(|_| "cte.store-guard-read".to_string())?;
+    let kv = parse_kv_lines(&text);
+    Ok(AutoStoreGuardReply {
+        checksum: kv.get("CHECKSUM").cloned().unwrap_or_default(),
+        admit_code: kv.get("ADMIT_CODE").and_then(|s| s.parse::<i64>().ok()),
+        reuse_decision: kv.get("REUSE_DECISION").and_then(|s| s.parse::<i64>().ok()),
+        publish_code: kv.get("PUBLISH_CODE").and_then(|s| s.parse::<i64>().ok()),
+    })
 }
 
 /// Strict JSON integer check: rejects booleans (`true`/`false`), floats (`0.0`,
@@ -2343,7 +2443,10 @@ struct CteCacheEntry {
     checksum: String,
 }
 
+#[allow(clippy::too_many_arguments)]
 fn load_and_verify_cte_cache_entry(
+    sdk: &ValidatedAaceSdk,
+    step_dir: &Path,
     path: &Path,
     expected_sig_key: &str,
     expected_val_key: &str,
@@ -2413,20 +2516,46 @@ fn load_and_verify_cte_cache_entry(
     let sdk_digest = get_str("sdk_digest")?;
     let abc_sha256 = get_str("abc_sha256")?;
     let checksum = get_str("checksum")?;
-    let result_int = if let Some(rv) = obj.get("result_int") {
-        if rv.is_null() {
-            None
-        } else {
-            Some(strict_json_i64(rv).ok_or_else(|| "cte.invalid-cached-value".to_string())?)
+    if !is_lower_hex64(&abc_sha256) {
+        return Err("cte.cache-corrupt".to_string());
+    }
+    let is_int_tag = matches!(result_tag.as_str(), "i32" | "i64" | "int");
+    let result_int = match obj.get("result_int") {
+        Some(rv) if !rv.is_null() => {
+            let parsed = strict_json_i64(rv).ok_or_else(|| "cte.cache-corrupt".to_string())?;
+            if !is_int_tag {
+                return Err("cte.cache-corrupt".to_string());
+            }
+            let expected_parsed = result_val
+                .parse::<i64>()
+                .map_err(|_| "cte.cache-corrupt".to_string())?;
+            if parsed != expected_parsed {
+                return Err("cte.cache-corrupt".to_string());
+            }
+            Some(parsed)
         }
-    } else {
-        None
+        _ => {
+            if is_int_tag {
+                return Err("cte.cache-corrupt".to_string());
+            }
+            None
+        }
     };
+    let result_int_s = result_int
+        .map(|v| v.to_string())
+        .unwrap_or_else(|| "none".to_string());
     let recomputed = cte_entry_checksum_rust(
         &sig_key,
         &value_key,
         &result_tag,
         &result_val,
+        &result_int_s,
+        &abc_sha256,
+        &sdk_digest,
+        &dep_hash,
+        &body_hash,
+        &args_hash,
+        &exp_ty,
         &target,
         &executor,
         &frontend,
@@ -2440,15 +2569,42 @@ fn load_and_verify_cte_cache_entry(
     if exp_ty != expected_type {
         return Err("cte.expected-type-mismatch".to_string());
     }
-    if frontend != expected_frontend
-        || executor != expected_executor
-        || sdk_digest != expected_sdk_digest
-        || sig_key != expected_sig_key
-        || value_key != expected_val_key
-        || dep_hash != expected_dep_hash
-        || body_hash != expected_body_hash
-        || args_hash != expected_args_hash
-    {
+    let sig_same = i32::from(sig_key == expected_sig_key);
+    let val_same = i32::from(value_key == expected_val_key);
+    let deps_ok = i32::from(
+        dep_hash == expected_dep_hash
+            && body_hash == expected_body_hash
+            && args_hash == expected_args_hash
+            && frontend == expected_frontend
+            && executor == expected_executor
+            && sdk_digest == expected_sdk_digest,
+    );
+    let flags_csv = format!("1,{val_same},{deps_ok},1,1,1,1,0,{sig_same},1");
+    let guard = run_auto_cte_store_guard(
+        sdk,
+        step_dir,
+        "admit",
+        &sig_key,
+        &value_key,
+        &result_tag,
+        &result_val,
+        &result_int_s,
+        &abc_sha256,
+        &sdk_digest,
+        &dep_hash,
+        &body_hash,
+        &args_hash,
+        &exp_ty,
+        &target,
+        &executor,
+        &frontend,
+        &checksum,
+        &flags_csv,
+    )?;
+    if guard.checksum.is_empty() || guard.checksum != checksum || guard.checksum != recomputed {
+        return Err("cte.cache-checksum-mismatch".to_string());
+    }
+    if guard.admit_code != Some(0) || guard.reuse_decision != Some(0) {
         return Err("cte.cache-key-mismatch".to_string());
     }
     Ok(Some(CteCacheEntry {
@@ -2657,7 +2813,7 @@ fn execute_one_cte_query_op(
             "ok": false,
             "reason": "cte.budget-exhausted",
             "detail": "non-integer budget rejected at read boundary",
-            "solve_delta": 0, "exec_delta": 0, "hit_delta": 0, "publish_delta": 0, "sig_hit_delta": 0, "aav_dispatches": 0, "aav_dispatches": 0,
+            "solve_delta": 0, "exec_delta": 0, "hit_delta": 0, "publish_delta": 0, "sig_hit_delta": 0, "aav_dispatches": 0,
         });
     };
     if budget_i < 1 {
@@ -2667,7 +2823,7 @@ fn execute_one_cte_query_op(
             "ok": false,
             "reason": "cte.budget-exhausted",
             "detail": "budget < 1",
-            "solve_delta": 0, "exec_delta": 0, "hit_delta": 0, "publish_delta": 0, "sig_hit_delta": 0, "aav_dispatches": 0, "aav_dispatches": 0,
+            "solve_delta": 0, "exec_delta": 0, "hit_delta": 0, "publish_delta": 0, "sig_hit_delta": 0, "aav_dispatches": 0,
         });
     }
     if let Some(ops_v) = op.get("operands") {
@@ -2678,7 +2834,7 @@ fn execute_one_cte_query_op(
                 "ok": false,
                 "reason": "cte.invalid-operand",
                 "detail": "operands must be an array of strict integers",
-                "solve_delta": 0, "exec_delta": 0, "hit_delta": 0, "publish_delta": 0, "sig_hit_delta": 0, "aav_dispatches": 0, "aav_dispatches": 0,
+                "solve_delta": 0, "exec_delta": 0, "hit_delta": 0, "publish_delta": 0, "sig_hit_delta": 0, "aav_dispatches": 0,
             });
         };
         for item in arr {
@@ -2689,7 +2845,7 @@ fn execute_one_cte_query_op(
                     "ok": false,
                     "reason": "cte.invalid-operand",
                     "detail": "non-integer operand rejected at read boundary",
-                    "solve_delta": 0, "exec_delta": 0, "hit_delta": 0, "publish_delta": 0, "sig_hit_delta": 0, "aav_dispatches": 0, "aav_dispatches": 0,
+                    "solve_delta": 0, "exec_delta": 0, "hit_delta": 0, "publish_delta": 0, "sig_hit_delta": 0, "aav_dispatches": 0,
                 });
             }
         }
@@ -2773,7 +2929,7 @@ fn execute_one_cte_query_op(
                 "ok": false,
                 "reason": e.code,
                 "detail": e.message,
-                "solve_delta": 1, "exec_delta": 0, "hit_delta": 0, "publish_delta": 0, "sig_hit_delta": 0, "aav_dispatches": 0, "aav_dispatches": 0,
+                "solve_delta": 1, "exec_delta": 0, "hit_delta": 0, "publish_delta": 0, "sig_hit_delta": 0, "aav_dispatches": 0,
             });
         }
     };
@@ -2877,6 +3033,8 @@ fn execute_one_cte_query_op(
             }
         } else if let Some(ref cf) = cache_file {
             match load_and_verify_cte_cache_entry(
+                sdk,
+                &step_dir,
                 cf,
                 &sig_key,
                 &value_key,
@@ -3145,18 +3303,76 @@ fn execute_one_cte_query_op(
         });
     }
 
-    // Atomic publish to cache (NEVER stores any permit!)
+    // Atomic publish to cache (NEVER stores any permit!) guarded by Auto `store.at::cte_publish_guard` + `cte_entry_checksum`.
     let mut publish_delta = 0u64;
     if !cold {
-        let checksum = cte_entry_checksum_rust(
+        let result_int_s = result_int
+            .map(|v| v.to_string())
+            .unwrap_or_else(|| "none".to_string());
+        let rust_checksum = cte_entry_checksum_rust(
             &sig_key,
             &value_key,
             res_tag,
             res_raw,
+            &result_int_s,
+            &abc_sha256,
+            &sdk.manifest.sdk_digest,
+            &dep_hash,
+            &body_hash,
+            &args_hash,
+            &norm_ret,
             target_name,
             executor_id,
             &frontend,
         );
+        let pub_flags = format!("1,1,1,1,{},0,0", if block_publish { 0 } else { 1 });
+        let auto_pub = run_auto_cte_store_guard(
+            sdk,
+            &step_dir,
+            "publish",
+            &sig_key,
+            &value_key,
+            res_tag,
+            res_raw,
+            &result_int_s,
+            &abc_sha256,
+            &sdk.manifest.sdk_digest,
+            &dep_hash,
+            &body_hash,
+            &args_hash,
+            &norm_ret,
+            target_name,
+            executor_id,
+            &frontend,
+            &rust_checksum,
+            &pub_flags,
+        );
+        let (checksum, auto_pub_ok) = match auto_pub {
+            Ok(g) => (
+                g.checksum.clone(),
+                !g.checksum.is_empty() && g.checksum == rust_checksum && g.publish_code == Some(0),
+            ),
+            Err(_) => (String::new(), false),
+        };
+        if !auto_pub_ok {
+            return serde_json::json!({
+                "step": step_idx,
+                "kind": "evaluate",
+                "ok": false,
+                "reason": "cte.publish-blocked",
+                "detail": "store.at publish guard refused commit; existing cache preserved verbatim",
+                "abc_sha256": abc_sha256,
+                "steps": aav_steps,
+                "external_calls": aav_ext_calls,
+                "live_allocs": aav_live,
+                "solve_delta": 1,
+                "exec_delta": 1,
+                "hit_delta": 0,
+                "publish_delta": 0,
+                "sig_hit_delta": if sig_hit { 1 } else { 0 },
+                "aav_dispatches": 1,
+            });
+        }
         let entry_rec = CteCacheEntry {
             sig_key: sig_key.clone(),
             value_key: value_key.clone(),
@@ -3202,14 +3418,14 @@ fn execute_one_cte_query_op(
                 .ok()
                 .and_then(|s| fs::write(&staged, s).ok())
                 .is_some();
-            if !written || block_publish {
+            if !written {
                 let _ = fs::remove_file(&staged);
                 return serde_json::json!({
                     "step": step_idx,
                     "kind": "evaluate",
                     "ok": false,
                     "reason": "cte.publish-blocked",
-                    "detail": "atomic publish blocked; existing cache preserved verbatim",
+                    "detail": "atomic publish stage failed; existing cache preserved verbatim",
                     "abc_sha256": abc_sha256,
                     "steps": aav_steps,
                     "external_calls": aav_ext_calls,

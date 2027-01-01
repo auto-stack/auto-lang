@@ -1818,3 +1818,172 @@ pub fn admit_checked_facts_page(page_text Str, live_page_text Str, expected_min_
     if (st_h != 0) { return st_h }
     return admit_live_effects_and_resources(lines, live_lines, out_reason)
 }
+
+// ---------------------------------------------------------------------------
+// PLAN-1539 (F-02): Bounded 1538 Effect & Dependency Analysis on CTE Argument
+// Construction Ranges (reusing `walk_fn_effects` and `resolve_checked_call`).
+// ---------------------------------------------------------------------------
+
+fn parse_arg_span_ranges(ranges_csv Str, out_lo List<int>, out_hi List<int>) bool {
+    if (ranges_csv.len() == 0) { return false }
+    let items = split(ranges_csv, ",")
+    var i = 0
+    for (i < items.len()) {
+        let item = items.get(i).clone()
+        let dd = str_index_of(item.clone(), "..")
+        if (dd <= 0 || dd + 2 >= item.len()) { return false }
+        let lo_p = to_int(item.slice(0, dd).clone())
+        let hi_p = to_int(item.slice(dd + 2, item.len()).clone())
+        var lo = -1
+        var hi = -1
+        is lo_p {
+            Some(v) -> { lo = v }
+            None -> { return false }
+        }
+        is hi_p {
+            Some(v) -> { hi = v }
+            None -> { return false }
+        }
+        if (lo < 0 || hi <= lo) { return false }
+        out_lo.push(lo)
+        out_hi.push(hi)
+        i = i + 1
+    }
+    return out_lo.len() > 0
+}
+
+fn span_in_arg_ranges(lo int, hi int, r_lo List<int>, r_hi List<int>) bool {
+    var i = 0
+    for (i < r_lo.len()) {
+        if (lo >= r_lo.get(i) && hi <= r_hi.get(i)) { return true }
+        i = i + 1
+    }
+    return false
+}
+
+fn analyze_cte_arg_call_row(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, modules List<List<int>>, declarations List<List<int>>, uses List<List<int>>, foreign_decls List<List<int>>, pre_mut_facts List<Str>, row int, path List<int>, visited List<int>, effects List<Str>, chains List<Str>, cycles List<Str>, pos_deps List<Str>, neg_deps List<Str>, counters List<int>, fuel List<int>, deadline i64) int {
+    var cname_out = List<Str>.new()
+    let target = resolve_checked_call(pg, ast, links, src, declarations, uses, row, cname_out)
+    var call_label = "<call>"
+    if (cname_out.len() > 0) { call_label = cname_out.get(0).clone() }
+    if (target >= 0) {
+        let cat = decl_category(declarations, target)
+        let tmod = module_name_at(modules, source_id(ast, target))
+        let raw_def_label = canonical_def_name(pg, ast, links, src, declarations, target)
+        if (cat == type_decl()) {
+            if (!is_synthetic_desugar_type(raw_def_label.clone())) {
+                push_unique_str(pos_deps, "POS-DEP ARG type " + tmod + " " + raw_def_label + " " + version_hash_of_row(src, ast, target))
+            }
+            return 0
+        }
+        if (cat == prototype_decl() || is_foreign_target(foreign_decls, target)) {
+            push_unique_str(pos_deps, "POS-DEP ARG foreign " + tmod + " " + raw_def_label + " " + version_hash_of_row(src, ast, target))
+            record_effect_hit("ARG", "foreign", "arg", raw_def_label, effects, chains)
+            return 0
+        }
+        let orig_tm = resolve_pre_mut_method_name(pre_mut_facts, tmod.clone(), raw_def_label.clone())
+        var dep_kind = "fn"
+        var def_label = raw_def_label.clone()
+        if (cat == method_decl() || orig_tm.len() > 0) { dep_kind = "method" }
+        if (orig_tm.len() > 0) { def_label = orig_tm }
+        push_unique_str(pos_deps, "POS-DEP ARG " + dep_kind + " " + tmod + " " + def_label + " " + version_hash_of_row(src, ast, target))
+        path.push(target)
+        let sub = walk_fn_effects(pg, ast, links, src, modules, declarations, uses, foreign_decls, pre_mut_facts, "ARG", target, "arg->" + def_label, path, visited, effects, chains, cycles, pos_deps, neg_deps, counters, fuel, deadline)
+        path.remove(path.len() - 1)
+        return sub
+    }
+    walk_unresolved_call_effects("ARG", "arg", target, call_label, effects, chains, pos_deps, neg_deps, counters)
+    return 0
+}
+
+pub fn analyze_cte_arg_ranges(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, bases List<List<int>>, modules List<List<int>>, declarations List<List<int>>, uses List<List<int>>, foreign_decls List<List<int>>, pre_mut_facts List<Str>, full_span_origins List<List<int>>, query_mod_id int, call_orig_lo int, call_orig_hi int, ranges_csv Str, out_dep_hash List<Str>, out_err List<Str>, fuel List<int>, deadline i64) bool {
+    var r_lo = List<int>.new()
+    var r_hi = List<int>.new()
+    if (!parse_arg_span_ranges(ranges_csv, r_lo, r_hi)) {
+        out_err.push("cte.missing-arg-deps")
+        return false
+    }
+    var path = List<int>.new()
+    var visited = List<int>.new()
+    var effects = List<Str>.new()
+    var chains = List<Str>.new()
+    var cycles = List<Str>.new()
+    var pos_deps = List<Str>.new()
+    var neg_deps = List<Str>.new()
+    var counters = List<int>.new()
+    counters.push(0)
+    counters.push(0)
+    counters.push(0)
+    let base = paged_get(bases, query_mod_id)
+    var row = 0
+    for (row < row_count(ast)) {
+        if (!take_step(fuel, deadline)) {
+            counters.set(2, 1)
+            break
+        }
+        if (source_id(ast, row) != query_mod_id) { row = row + 1; continue }
+        var mapped = List<int>.new()
+        remap_coords_full(query_mod_id, start_of(ast, row) - base, end_of(ast, row) - base, full_span_origins, mapped)
+        if (mapped.get(0) != query_mod_id) { row = row + 1; continue }
+        let olo = mapped.get(1)
+        let ohi = mapped.get(2)
+        if (!span_in_arg_ranges(olo, ohi, r_lo, r_hi)) { row = row + 1; continue }
+        let rk = kind(pg, ast, row)
+        if (rk == "call" && olo == call_orig_lo && ohi == call_orig_hi) { row = row + 1; continue }
+        if (rk == "async-block" || rk == "yield-stmt" || rk == "yield-expr") {
+            record_effect_hit("ARG", "suspend", "arg", rk.clone(), effects, chains)
+        }
+        if (rk == "postfix-step" || rk == "postfix-tail") {
+            let mem = child_with_role(pg, ast, links, row, "member")
+            if (mem >= 0 && spelling(src, ast, mem) == "wait") {
+                record_effect_hit("ARG", "suspend", "arg", "wait", effects, chains)
+            }
+        }
+        if (rk == "assign-stmt" || rk == "place-assign-stmt" || rk == "path-assign-stmt" || rk == "index-assign-stmt" || rk == "self-place-assign-stmt") {
+            record_effect_hit("ARG", "write", "arg", rk.clone(), effects, chains)
+        }
+        if (rk == "ident") {
+            let target = paged_get(uses, row)
+            if (target >= 0) {
+                let cat = decl_category(declarations, target)
+                if (cat == constant_decl()) {
+                    let cmod = module_name_at(modules, source_id(ast, target))
+                    push_unique_str(pos_deps, "POS-DEP ARG const " + cmod + " " + spelling(src, ast, row) + " " + version_hash_of_row(src, ast, target))
+                }
+                if (cat == global_var_decl()) {
+                    let gmod = module_name_at(modules, source_id(ast, target))
+                    let gname = spelling(src, ast, row)
+                    push_unique_str(pos_deps, "POS-DEP ARG global " + gmod + " " + gname.clone() + " " + version_hash_of_row(src, ast, target))
+                    record_effect_hit("ARG", "write", "arg", "global-read:" + gname, effects, chains)
+                }
+                if (cat == field_decl()) {
+                    let fmod = module_name_at(modules, source_id(ast, target))
+                    let fty = decl_owner_type_name(pg, ast, links, src, target)
+                    if (!is_synthetic_desugar_type(fty.clone())) {
+                        var fname = spelling(src, ast, row)
+                        if (fty.len() > 0) { fname = fty + "." + fname }
+                        push_unique_str(pos_deps, "POS-DEP ARG field " + fmod + " " + fname + " " + version_hash_of_row(src, ast, target))
+                    }
+                }
+            }
+        }
+        if (rk == "call") {
+            let sub = analyze_cte_arg_call_row(pg, ast, links, src, modules, declarations, uses, foreign_decls, pre_mut_facts, row, path, visited, effects, chains, cycles, pos_deps, neg_deps, counters, fuel, deadline)
+            if (sub != 0) { counters.set(2, 1); break }
+        }
+        row = row + 1
+    }
+    if (counters.get(2) > 0) { out_err.push("cte.effect-budget"); return false }
+    if (counters.get(1) > 0) { out_err.push("cte.effect-unknown"); return false }
+    if (counters.get(0) > 0) { out_err.push("cte.effect-cycle"); return false }
+    if (effects.len() > 0) { out_err.push("cte.effect-not-pure"); return false }
+    if (neg_deps.len() > 0) { out_err.push("cte.neg-dep"); return false }
+    var dep_acc = ""
+    var di = 0
+    for (di < pos_deps.len()) {
+        dep_acc = dep_acc + pos_deps.get(di).clone() + "\n"
+        di = di + 1
+    }
+    out_dep_hash.push(blake3_hex("ARG-DEPS\n" + dep_acc))
+    return true
+}
