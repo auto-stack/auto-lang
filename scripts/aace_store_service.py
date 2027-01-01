@@ -22,7 +22,10 @@ def _pieces(node):
 
 
 def local_call(method, args, endpoints, names):
-    verb = {"get_json": "GET", "post": "POST", "put": "PUT", "delete": "DELETE"}.get(method)
+    verb = {
+        "get_json": "GET", "post": "POST", "post_json": "POST",
+        "put": "PUT", "put_json": "PUT", "delete": "DELETE",
+    }.get(method)
     if not verb or len(args) != (2 if verb in ("POST", "PUT") else 1):
         raise ValueError(f"unsupported local HTTP method or arguments {method}")
     dynamic, pieces = {}, []
@@ -67,13 +70,24 @@ def local_call(method, args, endpoints, names):
             raise ValueError(f"non-integer dynamic URL field {key}")
     if len(args) == 2:
         payload = args[1]
-        if (payload[:2] != ("call", ("member", ("id", "json"), "from_value"))
-                or len(payload[2]) != 1 or payload[2][0][0] != "object"):
-            raise ValueError("expected json.from_value with a record payload")
-        for k, value in payload[2][0][1].items():
-            if k in supplied:
-                raise ValueError(f"duplicate local parameter {k}")
-            supplied[k] = value
+        if (payload[:2] in (("call", ("member", ("id", "json"), "from_value")),
+                            ("call", ("member", ("id", "json"), "stringify")))
+                and len(payload[2]) == 1 and payload[2][0][0] == "object"):
+            for k, value in payload[2][0][1].items():
+                if k in supplied:
+                    raise ValueError(f"duplicate local parameter {k}")
+                supplied[k] = value
+        elif payload[0] == "object":
+            for k, value in payload[1].items():
+                if k in supplied:
+                    raise ValueError(f"duplicate local parameter {k}")
+                supplied[k] = value
+        else:
+            missing = [n for n, _ in fn.params if n not in supplied]
+            if not missing:
+                raise ValueError("expected json.from_value with a record payload")
+            for n in missing:
+                supplied[n] = ("__json_field__", payload, n)
     if supplied.keys() != {n for n, _ in fn.params}:
         raise ValueError(f"wrong local API parameters for {name}")
     return fn, [supplied[n] for n, _ in fn.params]
