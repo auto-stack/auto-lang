@@ -1408,3 +1408,78 @@ fn spark_experiment_negative_controls_v02() {
         started.elapsed()
     );
 }
+
+#[cfg(all(target_os = "linux", target_arch = "aarch64"))]
+#[test]
+fn spark_emission_reuse_original_path_v02_v03() {
+    let started = Instant::now();
+    let bridge_path = Path::new(env!("CARGO_BIN_EXE_ace-aac-bridge"));
+    let cli = Client::new(bridge_path).unwrap();
+    let mir = collections_fixture_two_units();
+    let abc = ace_av_core::encode_abc(&mir).unwrap().to_flat();
+
+    // 1. Hosted & ordinary collections emit deterministic AArch64 ELF64 (e_machine == 183)
+    //    with byte-identical objects across repeated requests with identical nonce.
+    for (mode, nonce) in [
+        (Mode::NativeHostedCollections, 181),
+        (Mode::NativeCollections, 182),
+    ] {
+        let mut req = request(mode, &mir, nonce);
+        req.options.remaining_ms = 5000;
+        let (r1, p1) = cli.run(&req, &abc).unwrap();
+        let (r2, p2) = cli.run(&req, &abc).unwrap();
+        assert_eq!(r1.outcome, r2.outcome);
+        assert_eq!(p1, p2);
+        let Outcome::Objects {
+            ref units,
+            ref wrapper,
+            ..
+        } = r1.outcome
+        else {
+            panic!("expected Objects outcome for {mode:?}");
+        };
+        assert!(units.len() >= 2);
+        let mut off = 0usize;
+        for obj in units.iter().chain(std::iter::once(wrapper)) {
+            let end = off + obj.len as usize;
+            let elf = &p1[off..end];
+            assert_eq!(&elf[0..4], b"\x7fELF", "object {} not ELF", obj.symbol);
+            let e_machine = u16::from_le_bytes([elf[18], elf[19]]);
+            assert_eq!(
+                e_machine, 183,
+                "object {} e_machine != EM_AARCH64",
+                obj.symbol
+            );
+            off = end;
+        }
+        assert_eq!(off, p1.len());
+    }
+
+    // 2. Capability mismatch must fail closed with `bridge.capability` and zero payload.
+    let mut bad_cap = request(Mode::NativeCollections, &mir, 183);
+    bad_cap.capabilities.push("platform.fs.read".into());
+    let (cap_resp, cap_pay) = cli.run(&bad_cap, &abc).unwrap();
+    assert!(cap_pay.is_empty());
+    assert!(matches!(
+        cap_resp.outcome,
+        Outcome::Failure { ref error } if error.code == "bridge.capability"
+    ));
+
+    // 3. Truncated/corrupt ABC failure followed by valid request recovers cleanly.
+    let mut bad_abc_req = request(Mode::NativeHostedCollections, &mir, 184);
+    bad_abc_req.options.remaining_ms = 5000;
+    let (bad_resp, bad_pay) = cli.run(&bad_abc_req, &abc[..abc.len() / 2]).unwrap();
+    assert!(bad_pay.is_empty());
+    assert!(matches!(bad_resp.outcome, Outcome::Failure { .. }));
+
+    let mut ok_after = request(Mode::NativeHostedCollections, &mir, 185);
+    ok_after.options.remaining_ms = 5000;
+    let (ok_resp, ok_pay) = cli.run(&ok_after, &abc).unwrap();
+    assert!(matches!(ok_resp.outcome, Outcome::Objects { .. }));
+    assert!(!ok_pay.is_empty());
+
+    eprintln!(
+        "spark_emission_reuse_original_path_v02_v03 {:?}",
+        started.elapsed()
+    );
+}
