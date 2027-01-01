@@ -96,6 +96,7 @@ pub fn serve_with_experiment(
                 wrapper: Some(report.wrapper),
                 runtime: Some(report.runtime),
                 fn_cache: report.fn_cache,
+                parallel: report.parallel,
             };
             (outcome, payload, witness)
         }
@@ -127,6 +128,7 @@ pub fn serve_with_experiment(
                 wrapper: None,
                 runtime: None,
                 fn_cache: None,
+                parallel: None,
             };
             (Outcome::Failure { error }, Vec::new(), witness)
         }

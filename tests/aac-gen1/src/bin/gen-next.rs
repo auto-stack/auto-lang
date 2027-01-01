@@ -109,6 +109,7 @@ struct CodegenExperimentOpts {
     exp_cache_dir: Option<PathBuf>,
     fn_cache_dir: Option<PathBuf>,
     fn_cache_forbid_emit: bool,
+    parallel_threads: Option<usize>,
 }
 
 fn main() {
@@ -147,6 +148,7 @@ fn main() {
     let mut exp_cache_dir: Option<PathBuf> = None;
     let mut exp_fn_cache_dir: Option<PathBuf> = None;
     let mut exp_fn_cache_forbid_emit = false;
+    let mut exp_parallel_threads: Option<usize> = None;
     let mut idx = 0usize;
     while idx < raw_args.len() {
         let arg = &raw_args[idx];
@@ -229,6 +231,17 @@ fn main() {
         } else if arg == "--experimental-fn-cache-forbid-emit" && !exp_fn_cache_forbid_emit {
             exp_fn_cache_forbid_emit = true;
             idx += 1;
+        } else if arg == "--experimental-parallel-threads" && exp_parallel_threads.is_none() {
+            let raw_t = raw_args
+                .get(idx + 1)
+                .and_then(|v| v.to_str())
+                .unwrap_or_else(|| usage());
+            let parsed = raw_t.parse::<usize>().unwrap_or_else(|_| {
+                eprintln!("gen-next.experiment: bad --experimental-parallel-threads `{raw_t}`");
+                std::process::exit(2);
+            });
+            exp_parallel_threads = Some(parsed);
+            idx += 2;
         } else if arg == "--target" {
             let Some(val) = raw_args.get(idx + 1).and_then(|v| v.to_str()) else {
                 usage();
@@ -262,7 +275,8 @@ fn main() {
         || exp_fault.is_some()
         || exp_cache_dir.is_some()
         || exp_fn_cache_dir.is_some()
-        || exp_fn_cache_forbid_emit;
+        || exp_fn_cache_forbid_emit
+        || exp_parallel_threads.is_some();
     let codegen_exp = if any_exp_codegen {
         if build_generator || recovery.is_some() || target != TargetFormat::ElfAarch64 {
             eprintln!("gen-next.experiment: codegen experiment requires Spark linux-arm64 without recovery or build-generator");
@@ -305,6 +319,14 @@ fn main() {
                 std::process::exit(2);
             }
         }
+        if let Some(t) = exp_parallel_threads {
+            if !matches!(t, 1 | 2 | 4) {
+                eprintln!(
+                    "gen-next.experiment: --experimental-parallel-threads must be in {{1, 2, 4}}"
+                );
+                std::process::exit(2);
+            }
+        }
         let fault_inject = match exp_fault {
             None => None,
             Some(spec) => {
@@ -335,6 +357,7 @@ fn main() {
             exp_cache_dir,
             fn_cache_dir: exp_fn_cache_dir,
             fn_cache_forbid_emit: exp_fn_cache_forbid_emit,
+            parallel_threads: exp_parallel_threads,
         })
     } else {
         None
@@ -1050,6 +1073,7 @@ fn run_for_target(
                         max_bytes: ace_aac_bridge::DEFAULT_FN_CACHE_MAX_BYTES,
                         forbid_emit: exp_opts.fn_cache_forbid_emit,
                     }),
+                parallel_threads: exp_opts.parallel_threads,
             };
             let cfg_path = child.join("exp-codegen-config.json");
             let wit_path = child.join("exp-codegen-witness.json");

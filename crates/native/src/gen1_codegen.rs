@@ -247,8 +247,13 @@ impl Readback {
     }
 }
 
+pub struct VerifiedUnitIsa {
+    symbol: String,
+}
+
 pub struct Audit<'a> {
     config: &'a Config,
+    offset: usize,
     symbols: Vec<String>,
 }
 
@@ -256,14 +261,45 @@ impl<'a> Audit<'a> {
     pub fn new(config: &'a Config) -> Self {
         Self {
             config,
+            offset: 0,
             symbols: Vec::new(),
         }
+    }
+
+    /// PLAN-1489: single-unit isolated ISA audit for bounded parallel emission.
+    /// Preserves exact `unit_index` fault injection and ObjectModule ISA readback.
+    pub fn for_unit(config: &'a Config, unit_index: usize) -> Self {
+        Self {
+            config,
+            offset: unit_index,
+            symbols: Vec::with_capacity(1),
+        }
+    }
+
+    pub fn into_verified_unit(mut self) -> Result<VerifiedUnitIsa, MnError> {
+        if self.symbols.len() != 1 {
+            return Err(MnError::Admit(
+                "isa",
+                format!(
+                    "unit index={}: expected 1 ISA readback, found {}",
+                    self.offset,
+                    self.symbols.len()
+                ),
+            ));
+        }
+        Ok(VerifiedUnitIsa {
+            symbol: self.symbols.pop().expect("len == 1"),
+        })
+    }
+
+    pub fn record_verified_unit(&mut self, verified: VerifiedUnitIsa) {
+        self.symbols.push(verified.symbol);
     }
 
     pub fn make_isa(&self, target: TargetDesc) -> Result<OwnedTargetIsa, MnError> {
         let expected = self.config.identity();
         if let Some((index, kind)) = self.config.mismatch {
-            if index == self.symbols.len() {
+            if index == self.offset + self.symbols.len() {
                 let (opt, algo) = match kind {
                     MismatchKind::DefaultNoneBacktracking => ("none", "backtracking"),
                     MismatchKind::OptLevel => {
@@ -294,10 +330,12 @@ impl<'a> Audit<'a> {
     }
 
     pub fn record(&mut self, isa: &dyn TargetIsa, symbol: &str) -> Result<(), MnError> {
-        self.config
-            .identity
-            .check_isa(isa)
-            .map_err(|e| MnError::Admit("isa", format!("index={} {e}", self.symbols.len())))?;
+        self.config.identity.check_isa(isa).map_err(|e| {
+            MnError::Admit(
+                "isa",
+                format!("index={} {e}", self.offset + self.symbols.len()),
+            )
+        })?;
         self.symbols.push(symbol.to_owned());
         Ok(())
     }

@@ -6,6 +6,7 @@
 //! and only Spark collections function units receive experimental ISA settings.
 
 use crate::fn_cache::{FnCacheConfig, FnCacheWitness};
+use crate::parallel::ParallelWitness;
 use crate::{
     Domains, Failure, InputIdentity, Mode, NativeRuntime, Outcome, Request, RequestId, Response,
 };
@@ -52,6 +53,8 @@ pub struct ExperimentConfig {
     pub fault_inject: Option<FaultInject>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fn_cache: Option<FnCacheConfig>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parallel_threads: Option<usize>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -110,6 +113,8 @@ pub struct ExperimentWitness {
     pub runtime: Option<NativeRuntime>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fn_cache: Option<FnCacheWitness>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parallel: Option<ParallelWitness>,
 }
 
 pub struct AdmittedExperiment {
@@ -204,6 +209,14 @@ impl ExperimentConfig {
         }
         if let Some(fc) = &self.fn_cache {
             fc.validate()?;
+        }
+        if let Some(threads) = self.parallel_threads {
+            if !matches!(threads, 1 | 2 | 4) {
+                return Err(Failure::admission(
+                    "bridge.experiment-config",
+                    format!("parallel_threads `{threads}` is not in allowlist {{1, 2, 4}}"),
+                ));
+            }
         }
         let mut native = NativeConfig::new(&self.opt_level, &self.regalloc_algorithm)
             .map_err(|e| Failure::admission("bridge.experiment-config", e))?;
@@ -473,6 +486,29 @@ pub fn verify_experiment_response(
             .map_err(|e| Failure::admission("bridge.experiment-witness-readback", e))?;
         witness.collection_units.len()
     };
+    if let Some(expected_threads) = expected_config.parallel_threads {
+        let Some(ref pw) = witness.parallel else {
+            return Err(Failure::admission(
+                "bridge.experiment-witness-parallel",
+                "witness missing parallel execution accounting",
+            ));
+        };
+        if pw.threads != expected_threads
+            || pw.dispatched_units != expected_emitted_units
+            || pw.dispatched_units + pw.skipped_cache_hits != witness.collection_units.len()
+            || pw.peak_in_flight_units > pw.max_in_flight_units
+        {
+            return Err(Failure::admission(
+                "bridge.experiment-witness-parallel",
+                "witness parallel counters inconsistent with unit set or quota",
+            ));
+        }
+    } else if witness.parallel.is_some() {
+        return Err(Failure::admission(
+            "bridge.experiment-witness-parallel",
+            "unexpected parallel witness when parallel_threads was disabled",
+        ));
+    }
 
     let Outcome::Objects {
         units,

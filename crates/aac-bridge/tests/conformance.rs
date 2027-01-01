@@ -1127,6 +1127,7 @@ fn spark_experiment_codegen_hosted_and_ordinary_collections_v01() {
             runtime_blake3: "none".into(),
             fault_inject: None,
             fn_cache: None,
+            parallel_threads: None,
         };
         let tag = if mode == Mode::NativeHostedCollections {
             "hosted"
@@ -1267,6 +1268,7 @@ fn spark_experiment_negative_controls_v02() {
         runtime_blake3: "rt-a".into(),
         fault_inject: None,
         fn_cache: None,
+        parallel_threads: None,
     };
     let mut cfg_b = cfg_a.clone();
     cfg_b.opt_level = "none".into();
@@ -1532,6 +1534,7 @@ fn spark_fn_cache_v01_v02_v03_hits_invalidation_tamper_recovery() {
             max_bytes,
             forbid_emit,
         }),
+        parallel_threads: None,
     };
 
     // Baseline cold without fn_cache (0 cache reads, 0 cache writes)
@@ -1726,6 +1729,7 @@ fn spark_residency_v02_v03_admission_cancel_and_recovery() {
         runtime_blake3: "none".into(),
         fault_inject: None,
         fn_cache: None,
+        parallel_threads: None,
     };
     let cp_bad = tmp.path().join("bad-last.cfg.json");
     let wp_bad = tmp.path().join("bad-last.wit.json");
@@ -1837,6 +1841,174 @@ fn spark_residency_v02_v03_admission_cancel_and_recovery() {
 
     eprintln!(
         "spark_residency_v02_v03_admission_cancel_and_recovery {:?}",
+        started.elapsed()
+    );
+}
+
+#[cfg(all(target_os = "linux", target_arch = "aarch64"))]
+#[test]
+fn spark_parallel_emission_v01_v02_v03_parity_cache_fault_cancel() {
+    use ace_aac_bridge::experiment::{
+        COLLECTIONS_ABI, EXPERIMENT_CONFIG_SCHEMA, MIR_RULES_OFF, SPARK_TARGET,
+    };
+    use ace_aac_bridge::{
+        blake3_file_hex, ExperimentConfig, FaultInject, FaultKind, FnCacheConfig,
+        DEFAULT_FN_CACHE_MAX_BYTES, DEFAULT_MAX_IN_FLIGHT_UNITS,
+    };
+
+    let started = Instant::now();
+    let bridge_path = Path::new(env!("CARGO_BIN_EXE_ace-aac-bridge"));
+    let bridge_b3 = blake3_file_hex(bridge_path).unwrap();
+    let cli = Client::new(bridge_path).unwrap();
+    let tmp = tempfile::tempdir().unwrap();
+
+    // Build a 24-unit hosted-collections closure so N=2 and N=4 genuinely overlap.
+    let mut mir = collections_fixture_two_units();
+    let helper_tpl = mir.funcs[0].clone();
+    for idx in 0..22 {
+        let mut f = helper_tpl.clone();
+        f.name = format!("par_helper_{idx}");
+        mir.funcs.push(f);
+    }
+    let abc = ace_av_core::encode_abc(&mir).unwrap().to_flat();
+    let mut req = request(Mode::NativeHostedCollections, &mir, 211);
+    req.options.remaining_ms = 10_000;
+
+    // 1. Default unmodified serial worker baseline.
+    let (def_resp, def_pay) = cli.run(&req, &abc).unwrap();
+    assert!(matches!(def_resp.outcome, Outcome::Objects { .. }));
+
+    let make_cfg = |threads: Option<usize>,
+                    fc: Option<FnCacheConfig>,
+                    fault: Option<FaultInject>| ExperimentConfig {
+        schema: EXPERIMENT_CONFIG_SCHEMA.into(),
+        purpose: "plan-1489-conformance".into(),
+        target: SPARK_TARGET.into(),
+        abi: COLLECTIONS_ABI.into(),
+        mode: Mode::NativeHostedCollections,
+        opt_level: "speed".into(),
+        regalloc_algorithm: "backtracking".into(),
+        mir_rules_version: MIR_RULES_OFF.into(),
+        bridge_blake3: bridge_b3.clone(),
+        tool_digest: "parallel-v01".into(),
+        runtime_blake3: "none".into(),
+        fault_inject: fault,
+        fn_cache: fc,
+        parallel_threads: threads,
+    };
+
+    // Disallowed thread counts must be rejected fail-closed at config validation.
+    for bad_t in [0, 3, 5, 8] {
+        let bad = make_cfg(Some(bad_t), None, None);
+        assert_eq!(bad.validate().unwrap_err().code, "bridge.experiment-config");
+    }
+
+    // 2. V-01: direct serial (None), same-scheduler N=1, N=2, and N=4 must all be
+    //    100% byte-identical to default worker; N=2 and N=4 observe concurrency >= 2!
+    for (tag, threads) in [
+        ("serial-direct", None),
+        ("sched-1", Some(1)),
+        ("par-2", Some(2)),
+        ("par-4", Some(4)),
+    ] {
+        let cfg = make_cfg(threads, None, None);
+        let cp = tmp.path().join(format!("{tag}.cfg.json"));
+        let wp = tmp.path().join(format!("{tag}.wit.json"));
+        let ch = cfg.write_noclobber(&cp).unwrap();
+        let (resp, pay, wit) = cli.run_experiment(&req, &abc, &cp, ch, &wp).unwrap();
+        assert_eq!(resp, def_resp, "{tag}: response mismatch");
+        assert_eq!(pay, def_pay, "{tag}: payload bytes mismatch");
+        assert_eq!(wit.collection_units.len(), 24);
+        assert_eq!(wit.readback.as_ref().unwrap().isa_reads, 24);
+        if let Some(t) = threads {
+            let pw = wit.parallel.as_ref().expect("expected parallel witness");
+            assert_eq!(pw.threads, t);
+            assert_eq!(pw.dispatched_units, 24);
+            assert_eq!(pw.skipped_cache_hits, 0);
+            assert!(pw.peak_in_flight_units <= DEFAULT_MAX_IN_FLIGHT_UNITS);
+            if t >= 2 {
+                assert!(
+                    pw.observed_max_concurrency >= 2,
+                    "{tag}: expected observed_max_concurrency >= 2, got {}",
+                    pw.observed_max_concurrency
+                );
+            }
+        } else {
+            assert!(wit.parallel.is_none());
+        }
+    }
+
+    // 3. V-01 + PLAN-1486 fn_cache: N=4 cold fill -> N=4 warm forbid_emit (0 dispatched, 24 skipped).
+    let cache_dir = tmp.path().join("par-fn-cache");
+    let cfg_fill = make_cfg(
+        Some(4),
+        Some(FnCacheConfig {
+            cache_dir: cache_dir.to_string_lossy().into_owned(),
+            max_bytes: DEFAULT_FN_CACHE_MAX_BYTES,
+            forbid_emit: false,
+        }),
+        None,
+    );
+    let cp_f = tmp.path().join("par-fill.cfg.json");
+    let wp_f = tmp.path().join("par-fill.wit.json");
+    let ch_f = cfg_fill.write_noclobber(&cp_f).unwrap();
+    let (rf, pf, wf) = cli.run_experiment(&req, &abc, &cp_f, ch_f, &wp_f).unwrap();
+    assert_eq!(rf, def_resp);
+    assert_eq!(pf, def_pay);
+    assert_eq!(wf.parallel.as_ref().unwrap().dispatched_units, 24);
+    assert_eq!(wf.parallel.as_ref().unwrap().skipped_cache_hits, 0);
+
+    let cfg_warm = make_cfg(
+        Some(4),
+        Some(FnCacheConfig {
+            cache_dir: cache_dir.to_string_lossy().into_owned(),
+            max_bytes: DEFAULT_FN_CACHE_MAX_BYTES,
+            forbid_emit: true,
+        }),
+        None,
+    );
+    let cp_w = tmp.path().join("par-warm.cfg.json");
+    let wp_w = tmp.path().join("par-warm.wit.json");
+    let ch_w = cfg_warm.write_noclobber(&cp_w).unwrap();
+    let (rw, pw_bytes, ww) = cli.run_experiment(&req, &abc, &cp_w, ch_w, &wp_w).unwrap();
+    assert_eq!(rw, def_resp);
+    assert_eq!(pw_bytes, def_pay);
+    assert_eq!(ww.parallel.as_ref().unwrap().dispatched_units, 0);
+    assert_eq!(ww.parallel.as_ref().unwrap().skipped_cache_hits, 24);
+    assert_eq!(ww.readback.as_ref().unwrap().isa_reads, 0);
+
+    // 4. V-03: Fault injection at unit index 5 under N=4 fails closed with exact index=5,
+    //    empty payload, zero partial artifacts, and next valid request recovers cleanly.
+    let cfg_fault = make_cfg(
+        Some(4),
+        None,
+        Some(FaultInject {
+            unit_index: 5,
+            kind: FaultKind::OptLevel,
+        }),
+    );
+    let cp_flt = tmp.path().join("par-fault.cfg.json");
+    let wp_flt = tmp.path().join("par-fault.wit.json");
+    let ch_flt = cfg_fault.write_noclobber(&cp_flt).unwrap();
+    let (r_flt, p_flt, w_flt) = cli
+        .run_experiment(&req, &abc, &cp_flt, ch_flt, &wp_flt)
+        .unwrap();
+    assert!(p_flt.is_empty());
+    assert!(matches!(
+        r_flt.outcome,
+        Outcome::Failure { ref error }
+            if error.code == "mn.admit.isa" && error.message.contains("index=5")
+    ));
+    assert_eq!(w_flt.status, "failure");
+    assert!(w_flt.collection_units.is_empty());
+
+    // Subsequent default serial request succeeds byte-identically.
+    let (after_resp, after_pay) = cli.run(&req, &abc).unwrap();
+    assert_eq!(after_resp, def_resp);
+    assert_eq!(after_pay, def_pay);
+
+    eprintln!(
+        "spark_parallel_emission_v01_v02_v03_parity_cache_fault_cancel {:?}",
         started.elapsed()
     );
 }

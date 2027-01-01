@@ -632,6 +632,7 @@ struct ExperimentalCodegenCli {
     fault_inject: Option<(String, usize)>,
     fn_cache_dir: Option<PathBuf>,
     fn_cache_forbid_emit: bool,
+    parallel_threads: Option<usize>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -714,6 +715,8 @@ struct CliExperimentWitness {
     runtime: Option<String>,
     #[serde(default)]
     fn_cache: Option<serde_json::Value>,
+    #[serde(default)]
+    parallel: Option<serde_json::Value>,
 }
 
 fn hex_bytes(bytes: &[u8]) -> String {
@@ -1148,6 +1151,9 @@ fn invoke_sdk_bridge(
                 "forbid_emit": exp_cfg.fn_cache_forbid_emit,
             });
         }
+        if let Some(threads) = exp_cfg.parallel_threads {
+            cfg_json["parallel_threads"] = serde_json::json!(threads);
+        }
         let cfg_bytes = serde_json::to_vec_pretty(&cfg_json)
             .map_err(|e| AaceCliError::new("aace.bridge/encode", e.to_string()))?;
         let cfg_b3_hex = hex_bytes(&blake3_hash_bytes(&cfg_bytes));
@@ -1257,6 +1263,7 @@ fn invoke_sdk_bridge(
             "isa_reads": verified.readback.as_ref().map(|r| r.isa_reads).unwrap_or(0),
             "collection_units": verified.collection_units.len(),
             "fn_cache": verified.fn_cache,
+            "parallel": verified.parallel,
             "non_applicable_objects": verified.non_applicable_objects.len(),
             "witness_blake3": hex_bytes(&blake3_hash_bytes(&wit_bytes)),
         }))
@@ -4582,6 +4589,7 @@ fn main() {
     let mut exp_fault_inject: Option<String> = None;
     let mut exp_fn_cache_dir: Option<PathBuf> = None;
     let mut exp_fn_cache_forbid_emit = false;
+    let mut exp_parallel_threads: Option<usize> = None;
 
     let mut command_str: Option<String> = None;
     let mut i = 0usize;
@@ -4679,6 +4687,23 @@ fn main() {
             "--experimental-fn-cache-forbid-emit" => {
                 exp_fn_cache_forbid_emit = true;
                 i += 1;
+            }
+            "--experimental-parallel-threads" => {
+                exp_parallel_threads = rest.get(i + 1).and_then(|s| s.parse::<usize>().ok());
+                if exp_parallel_threads.is_none() {
+                    let mut rec = CliReceipt::base(
+                        Some(selection.choice),
+                        Some(selection.origin),
+                        command_str,
+                        started,
+                    );
+                    rec.error = Some(ErrorRecord {
+                        code: "aace.experiment/invalid-parallel-threads".to_string(),
+                        message: "expected integer for --experimental-parallel-threads".to_string(),
+                    });
+                    std::process::exit(rec.emit(started, EXIT_REJECTED));
+                }
+                i += 2;
             }
             "--request-json" => {
                 opts.request_json = rest.get(i + 1).map(PathBuf::from);
@@ -4779,7 +4804,8 @@ fn main() {
         || exp_witness_out.is_some()
         || exp_fault_inject.is_some()
         || exp_fn_cache_dir.is_some()
-        || exp_fn_cache_forbid_emit;
+        || exp_fn_cache_forbid_emit
+        || exp_parallel_threads.is_some();
     if any_exp {
         let reject_exp = |code: &str, message: String| -> ! {
             let mut rec = CliReceipt::base(
@@ -4863,6 +4889,14 @@ fn main() {
                 "--experimental-fn-cache-forbid-emit requires --experimental-fn-cache".to_string(),
             );
         }
+        if let Some(t) = exp_parallel_threads {
+            if !matches!(t, 1 | 2 | 4) {
+                reject_exp(
+                    "aace.experiment/invalid-parallel-threads",
+                    format!("`{t}` is not in allowlist {{1, 2, 4}}"),
+                );
+            }
+        }
         opts.experimental_codegen = Some(ExperimentalCodegenCli {
             opt_level: opt_s,
             regalloc_algorithm: reg_s,
@@ -4870,6 +4904,7 @@ fn main() {
             fault_inject: fault,
             fn_cache_dir: exp_fn_cache_dir,
             fn_cache_forbid_emit: exp_fn_cache_forbid_emit,
+            parallel_threads: exp_parallel_threads,
         });
     }
 

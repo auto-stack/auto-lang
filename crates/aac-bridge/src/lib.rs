@@ -7,6 +7,7 @@ mod execution;
 pub mod experiment;
 pub mod fn_cache;
 mod foreign;
+pub mod parallel;
 mod protocol;
 mod worker;
 
@@ -17,6 +18,9 @@ pub use experiment::{
 };
 pub use fn_cache::{FnCacheConfig, FnCacheWitness, DEFAULT_FN_CACHE_MAX_BYTES};
 pub use foreign::{ForeignConfig, ForeignPermit};
+pub use parallel::{
+    ParallelConfig, ParallelWitness, DEFAULT_MAX_IN_FLIGHT_BYTES, DEFAULT_MAX_IN_FLIGHT_UNITS,
+};
 pub use protocol::{
     CtFacts, Domains, Failure, FailureKind, InputIdentity, Mode, NativeRuntime, Object, Options,
     Outcome, Request, RequestId, Response, SourceSpan, Value, WireGlobal, BUILD_BUDGET, CT_BUDGET,

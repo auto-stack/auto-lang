@@ -23,6 +23,7 @@ pub(crate) struct ExperimentRunReport {
     pub wrapper: ObjectWitness,
     pub runtime: NativeRuntime,
     pub fn_cache: Option<crate::fn_cache::FnCacheWitness>,
+    pub parallel: Option<crate::parallel::ParallelWitness>,
 }
 
 pub(crate) fn run(
@@ -822,58 +823,178 @@ fn spark_collections_objects(
     let mut fc_corrupt = 0usize;
     let mut fc_published = 0usize;
     let mut fc_protected = BTreeSet::new();
+    let mut parallel_witness: Option<crate::parallel::ParallelWitness> = None;
 
-    for unit in units {
-        let mut unit_cache_hit: Option<bool> = None;
-        let object = if let Some((
-            ref store,
-            ref fc_cfg,
-            ref isa_digest,
-            ref bridge_b3,
-            ref mir_rules,
-        )) = fn_cache_ctx
-        {
-            // Enforce full second-pass layout admission BEFORE cache lookup!
-            let layouts = if hosted {
-                ace_native::collections_lower::admit_hosted_unit_language_layouts(&unit)
-            } else {
-                ace_native::collections_lower::admit_ordinary_unit_language_layouts(&unit)
-            }
-            .map_err(native_failure)?;
-            let sym = ace_native::symbols::function_symbol(&unit.owner, &unit.funcs[0].name);
-            let exp_imports = crate::fn_cache::expected_unit_imports(&unit)?;
-            let key = crate::fn_cache::derive_unit_key(
-                &unit,
-                &sym,
-                &layouts,
-                mode,
-                isa_digest,
-                bridge_b3,
-                mir_rules,
-                has_lang_err,
-                &sched_callees,
-            )?;
-            fc_protected.insert(key.clone());
-            fc_lookups += 1;
-            let (cached, was_corrupt) = store.lookup_verified(&key, &sym, &exp_imports)?;
-            if was_corrupt {
-                fc_corrupt += 1;
-            }
-            if let Some(hit_obj) = cached {
-                fc_hits += 1;
-                unit_cache_hit = Some(true);
-                hit_obj
-            } else {
-                if fc_cfg.forbid_emit {
-                    return Err(Failure::admission(
-                        "bridge.fn-cache-forbid-emit",
-                        format!("function cache miss for `{sym}` while forbid_emit is active"),
-                    ));
+    if let Some((exp, threads)) = experiment.and_then(|e| e.config.parallel_threads.map(|t| (e, t)))
+    {
+        // PLAN-1489: bounded parallel emission on isolated experimental path.
+        // Pre-dispatch checks fn_cache in serial order so hits skip worker threads.
+        let mut tasks = Vec::with_capacity(total_units);
+        let mut next_emit_ordinal = 0usize;
+        for unit in units {
+            if let Some((ref store, ref fc_cfg, ref isa_digest, ref bridge_b3, ref mir_rules)) =
+                fn_cache_ctx
+            {
+                let layouts = if hosted {
+                    ace_native::collections_lower::admit_hosted_unit_language_layouts(&unit)
+                } else {
+                    ace_native::collections_lower::admit_ordinary_unit_language_layouts(&unit)
                 }
-                fc_misses += 1;
-                unit_cache_hit = Some(false);
-                let audit = audit.as_mut().expect("fn_cache requires experiment audit");
+                .map_err(native_failure)?;
+                let sym = ace_native::symbols::function_symbol(&unit.owner, &unit.funcs[0].name);
+                let exp_imports = crate::fn_cache::expected_unit_imports(&unit)?;
+                let key = crate::fn_cache::derive_unit_key(
+                    &unit,
+                    &sym,
+                    &layouts,
+                    mode,
+                    isa_digest,
+                    bridge_b3,
+                    mir_rules,
+                    has_lang_err,
+                    &sched_callees,
+                )?;
+                fc_protected.insert(key.clone());
+                fc_lookups += 1;
+                let (cached, was_corrupt) = store.lookup_verified(&key, &sym, &exp_imports)?;
+                if was_corrupt {
+                    fc_corrupt += 1;
+                }
+                if let Some(hit_obj) = cached {
+                    fc_hits += 1;
+                    drop(unit);
+                    tasks.push(crate::parallel::ParallelTask::Cached((hit_obj, None, None)));
+                } else {
+                    if fc_cfg.forbid_emit {
+                        return Err(Failure::admission(
+                            "bridge.fn-cache-forbid-emit",
+                            format!("function cache miss for `{sym}` while forbid_emit is active"),
+                        ));
+                    }
+                    fc_misses += 1;
+                    let emit_ord = next_emit_ordinal;
+                    next_emit_ordinal += 1;
+                    tasks.push(crate::parallel::ParallelTask::Emit((
+                        unit,
+                        Some(key),
+                        emit_ord,
+                    )));
+                }
+            } else {
+                let emit_ord = next_emit_ordinal;
+                next_emit_ordinal += 1;
+                tasks.push(crate::parallel::ParallelTask::Emit((unit, None, emit_ord)));
+            }
+        }
+        let sched_ref = &sched_callees;
+        let native_cfg = &exp.native;
+        let has_fn_cache = fn_cache_ctx.is_some();
+        let pw = crate::parallel::run_bounded_parallel(
+            tasks,
+            crate::parallel::ParallelConfig::new(threads),
+            |(obj, _, _)| obj.bytes.len(),
+            |_idx, (unit, cache_key, emit_ord)| {
+                let mut unit_audit =
+                    ace_native::gen1_codegen::Audit::for_unit(native_cfg, emit_ord);
                 let emitted = if hosted {
+                    ace_native::collections_lower::emit_hosted_unit_elf_for_target_audited(
+                        target,
+                        &unit,
+                        has_lang_err,
+                        sched_ref,
+                        &mut unit_audit,
+                    )
+                } else {
+                    ace_native::collections_lower::emit_unit_elf_language_with_sched_for_target_audited(
+                        target,
+                        &unit,
+                        has_lang_err,
+                        sched_ref,
+                        &mut unit_audit,
+                    )
+                }
+                .map_err(native_failure)?;
+                drop(unit);
+                let verified = unit_audit.into_verified_unit().map_err(native_failure)?;
+                Ok::<_, Failure>((emitted, cache_key, Some(verified)))
+            },
+            |_idx, (object, cache_key, verified_isa), was_cached| {
+                if let Some(verified) = verified_isa {
+                    audit
+                        .as_mut()
+                        .expect("parallel experiment requires coordinator audit")
+                        .record_verified_unit(verified);
+                }
+                if let (Some((ref store, ..)), Some(ref key)) = (&fn_cache_ctx, &cache_key) {
+                    if store.publish(key, &object)? {
+                        fc_published += 1;
+                    }
+                }
+                let appended = append_object(object, &mut payload)?;
+                let unit_cache_hit = has_fn_cache.then_some(was_cached);
+                collection_units.push(ObjectWitness {
+                    symbol: appended.symbol.clone(),
+                    len: appended.len,
+                    blake3: blake3::Hash::from(appended.hash).to_hex().to_string(),
+                    cache_hit: unit_cache_hit,
+                });
+                objects.push(appended);
+                Ok(())
+            },
+        )?;
+        parallel_witness = Some(pw);
+    } else {
+        for unit in units {
+            let mut unit_cache_hit: Option<bool> = None;
+            let object = if let Some((
+                ref store,
+                ref fc_cfg,
+                ref isa_digest,
+                ref bridge_b3,
+                ref mir_rules,
+            )) = fn_cache_ctx
+            {
+                // Enforce full second-pass layout admission BEFORE cache lookup!
+                let layouts = if hosted {
+                    ace_native::collections_lower::admit_hosted_unit_language_layouts(&unit)
+                } else {
+                    ace_native::collections_lower::admit_ordinary_unit_language_layouts(&unit)
+                }
+                .map_err(native_failure)?;
+                let sym = ace_native::symbols::function_symbol(&unit.owner, &unit.funcs[0].name);
+                let exp_imports = crate::fn_cache::expected_unit_imports(&unit)?;
+                let key = crate::fn_cache::derive_unit_key(
+                    &unit,
+                    &sym,
+                    &layouts,
+                    mode,
+                    isa_digest,
+                    bridge_b3,
+                    mir_rules,
+                    has_lang_err,
+                    &sched_callees,
+                )?;
+                fc_protected.insert(key.clone());
+                fc_lookups += 1;
+                let (cached, was_corrupt) = store.lookup_verified(&key, &sym, &exp_imports)?;
+                if was_corrupt {
+                    fc_corrupt += 1;
+                }
+                if let Some(hit_obj) = cached {
+                    fc_hits += 1;
+                    unit_cache_hit = Some(true);
+                    hit_obj
+                } else {
+                    if fc_cfg.forbid_emit {
+                        return Err(Failure::admission(
+                            "bridge.fn-cache-forbid-emit",
+                            format!("function cache miss for `{sym}` while forbid_emit is active"),
+                        ));
+                    }
+                    fc_misses += 1;
+                    unit_cache_hit = Some(false);
+                    let audit = audit.as_mut().expect("fn_cache requires experiment audit");
+                    let emitted = if hosted {
                     ace_native::collections_lower::emit_hosted_unit_elf_for_target_audited(
                         target,
                         &unit,
@@ -891,13 +1012,13 @@ fn spark_collections_objects(
                     )
                 }
                 .map_err(native_failure)?;
-                if store.publish(&key, &emitted)? {
-                    fc_published += 1;
+                    if store.publish(&key, &emitted)? {
+                        fc_published += 1;
+                    }
+                    emitted
                 }
-                emitted
-            }
-        } else if let Some(audit) = audit.as_mut() {
-            if hosted {
+            } else if let Some(audit) = audit.as_mut() {
+                if hosted {
                 ace_native::collections_lower::emit_hosted_unit_elf_for_target_audited(
                     target,
                     &unit,
@@ -915,35 +1036,36 @@ fn spark_collections_objects(
                 )
             }
             .map_err(native_failure)?
-        } else if hosted {
-            ace_native::collections_lower::emit_hosted_unit_elf_for_target(
-                target,
-                &unit,
-                has_lang_err,
-                &sched_callees,
-            )
-            .map_err(native_failure)?
-        } else {
-            ace_native::collections_lower::emit_unit_elf_language_with_sched_for_target(
-                target,
-                &unit,
-                has_lang_err,
-                &sched_callees,
-            )
-            .map_err(native_failure)?
-        };
-        // PLAN-1488: release consumed unit MIR before appending object bytes.
-        drop(unit);
-        let appended = append_object(object, &mut payload)?;
-        if experiment.is_some() {
-            collection_units.push(ObjectWitness {
-                symbol: appended.symbol.clone(),
-                len: appended.len,
-                blake3: blake3::Hash::from(appended.hash).to_hex().to_string(),
-                cache_hit: unit_cache_hit,
-            });
+            } else if hosted {
+                ace_native::collections_lower::emit_hosted_unit_elf_for_target(
+                    target,
+                    &unit,
+                    has_lang_err,
+                    &sched_callees,
+                )
+                .map_err(native_failure)?
+            } else {
+                ace_native::collections_lower::emit_unit_elf_language_with_sched_for_target(
+                    target,
+                    &unit,
+                    has_lang_err,
+                    &sched_callees,
+                )
+                .map_err(native_failure)?
+            };
+            // PLAN-1488: release consumed unit MIR before appending object bytes.
+            drop(unit);
+            let appended = append_object(object, &mut payload)?;
+            if experiment.is_some() {
+                collection_units.push(ObjectWitness {
+                    symbol: appended.symbol.clone(),
+                    len: appended.len,
+                    blake3: blake3::Hash::from(appended.hash).to_hex().to_string(),
+                    cache_hit: unit_cache_hit,
+                });
+            }
+            objects.push(appended);
         }
-        objects.push(appended);
     }
     let fn_cache_witness = if let Some((ref store, ref fc_cfg, _, _, _)) = fn_cache_ctx {
         let (evicted, cache_bytes_after) = store.enforce_budget(&fc_protected);
@@ -1121,6 +1243,7 @@ fn spark_collections_objects(
         wrapper: wrapper_witness.expect("wrapper witness"),
         runtime: NativeRuntime::Collections,
         fn_cache: fn_cache_witness,
+        parallel: parallel_witness,
     });
     Ok((
         Outcome::Objects {
