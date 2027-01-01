@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1583
-status: drafting
+status: executing
 feature_name: aace-collections-codegen-fastpath
 author: [Antigravity]
 created_at: 2027-01-01
@@ -12,7 +12,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-ac/aac-service-boundary]
-current_step: 0
+current_step: 1
 total_steps: 6
 ---
 
@@ -106,6 +106,7 @@ python3 -B scripts/aace-module-dependencies.py --check --check-m8-isolation
 ## 9. 复审记录
 
 - 2027-01-01 · `stage: new` · `PLAN-1583` · `plan_revision: 1` · `outcome: pass`（基于 PLAN-1562 实测 100 Hz 画像与 `collections_lower.rs:860-988` 源码审计编制）· `next: work`（待用户授权启动执行）。
+- 2027-01-01 · `stage: work` · `PLAN-1583` · `plan_revision: 1` · `executing` · T-01。用户授权 `/goal` 按序执行 `1583 → 1485..1489 / 1584..1585 → 1586 → 1492 → 1522`；建立专树 `/home/zpm/autostack/.wt/lang-1583/auto-lang`（分支 `plan-1583-dev`）与唯一材料根 `P=/home/zpm/autostack/plan-artifacts/plan-1583` 并登记 `.retention/policy.json`。
 
 ## 10. 待澄清事项
 
