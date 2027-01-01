@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""PLAN-1583: AACE generated parser `p_hint` O(N^2)->O(1) verification (V-02)
-and Spark paired A/B measurements (V-03) comparing Baseline A (PLAN-1561 master
-compiler-1) vs Candidate B (PLAN-1583 regenerated `aace_gen_parser.at`).
+"""PLAN-1583: AACE collections_lower scalar/borrow/frameless fastpath verification (V-02)
+and Spark paired A/B measurements (V-03) comparing Baseline A (master compiler-1)
+vs Candidate B (PLAN-1583 collections_lower fastpath compiler-1).
 
 All temporary paths stay strictly inside AUTO_PLAN_ARTIFACTS (plan-1583).
 Zero implicit Cargo builds; all tools are prebuilt and digest-pinned.

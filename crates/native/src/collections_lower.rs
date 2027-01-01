@@ -812,7 +812,7 @@ fn emit_admitted(
             }
         }
         let needed_scratch = needed_scratch_cells(m, f, lang_err);
-        let frameless = is_frameless_leaf(m, f, lang_err, managed_slot_count, needed_scratch);
+        let frameless = is_frameless_unit(m, f, lang_err, managed_slot_count, needed_scratch);
         let frame = if frameless {
             None
         } else {
@@ -1570,33 +1570,45 @@ fn can_borrow_container_param(m: &MirModule, f: &MirFunction, param_slot: SlotId
     true
 }
 
+/// PLAN-1583: true when `transfer_arg(s)` will stage a non-owned `Record` into
+/// `self.scratch + 1`.
+fn transfer_uses_scratch(m: &MirModule, f: &MirFunction, s: SlotId) -> bool {
+    let ty = f.slots[s as usize].ty;
+    !ace_av_core::ownership::type_is_owned(m, ty)
+        && matches!(m.types[ty as usize], MirType::Record(_))
+}
+
 /// PLAN-1583: exact scratch cell count needed in the managed frame.
-fn needed_scratch_cells(_m: &MirModule, f: &MirFunction, lang_err: bool) -> u32 {
+fn needed_scratch_cells(m: &MirModule, f: &MirFunction, lang_err: bool) -> u32 {
     use MirInstr::*;
     if lang_err {
         return 7;
     }
     for b in &f.blocks {
         for instr in &b.instrs {
-            if matches!(
-                instr,
+            let needs = match instr {
                 FieldGet { .. }
-                    | FieldMove { .. }
-                    | FieldSet { .. }
-                    | ListFieldGet { .. }
-                    | ListFieldView { .. }
-                    | ListFieldSet { .. }
-                    | ObjectNew { .. }
-                    | ObjectSet { .. }
-                    | DynPack { .. }
-                    | Aggregate { .. }
-                    | VariantPack { .. }
-                    | VariantSwitch { .. }
-                    | ListPush { .. }
-                    | ListInsert { .. }
-                    | ListSet { .. }
-                    | PlaceSet { .. }
-            ) {
+                | FieldMove { .. }
+                | ListFieldGet { .. }
+                | ListFieldView { .. }
+                | ListFieldSet { .. }
+                | ObjectNew { .. }
+                | DynPack { .. } => true,
+                FieldSet { value, .. }
+                | ListPush { value, .. }
+                | ListInsert { value, .. }
+                | ListSet { value, .. }
+                | PlaceSet { value, .. }
+                | ObjectSet { value, .. } => transfer_uses_scratch(m, f, *value),
+                Aggregate { operands, .. } => {
+                    operands.iter().any(|s| transfer_uses_scratch(m, f, *s))
+                }
+                VariantPack { payload, .. } | VariantSwitch { payload, .. } => {
+                    payload.is_some_and(|s| transfer_uses_scratch(m, f, s))
+                }
+                _ => false,
+            };
+            if needs {
                 return 2;
             }
         }
@@ -1604,17 +1616,19 @@ fn needed_scratch_cells(_m: &MirModule, f: &MirFunction, lang_err: bool) -> u32 
     0
 }
 
-/// PLAN-1583: conservative frameless leaf predicate. Only true when the unit
-/// owns zero managed cells, uses zero scratch cells, has no `lang_err` edges,
-/// makes zero calls or heap allocations, and returns a plain scalar.
-fn is_frameless_leaf(
+/// PLAN-1583: frameless predicate for units that own zero managed cells and
+/// need zero scratch cells (and have no `lang_err` edges or leak-probe flag).
+/// Because the unit owns zero heap resources, omitting `mn_coll_frame_open(0)`
+/// and `mn_coll_frame_leave` preserves abort/unwind cleanup and zero-leak
+/// invariants while eliminating per-call frame registration overhead on
+/// zero-allocation helpers and parser rules.
+fn is_frameless_unit(
     m: &MirModule,
     f: &MirFunction,
     lang_err: bool,
     managed_slot_count: u32,
     needed_scratch: u32,
 ) -> bool {
-    use MirInstr::*;
     if lang_err || managed_slot_count != 0 || needed_scratch != 0 {
         return false;
     }
@@ -1627,23 +1641,6 @@ fn is_frameless_leaf(
             .is_some_and(|sl| is_plain_scalar_type(&m.types[sl.ty as usize]))
     };
     for b in &f.blocks {
-        for instr in &b.instrs {
-            let pure_leaf = match instr {
-                Const { value, .. } => !matches!(m.consts[*value as usize], MirConst::Str(_)),
-                Copy { dst, src } | Move { dst, src } | Clone { dst, src } => {
-                    is_scalar_slot(*dst) && is_scalar_slot(*src)
-                }
-                Bin { .. } | Un { .. } | Conv { .. } => true,
-                CharToCodepoint { .. } | CharFromCodepoint { .. } => true,
-                ListLen { .. } | ListCap { .. } | VariantDisc { .. } | VariantGuard { .. } => true,
-                Drop { slot } => is_scalar_slot(*slot),
-                BorrowEnd { token } => is_scalar_slot(*token),
-                _ => false,
-            };
-            if !pure_leaf {
-                return false;
-            }
-        }
         let term_ok = match &b.term {
             Terminator::Jump { .. } | Terminator::Branch { .. } => true,
             Terminator::Return { value } => is_scalar_slot(*value),
@@ -5648,7 +5645,7 @@ mod checked_unit_tests {
             "owned Str local must keep frame_leave"
         );
 
-        // Negative control 5: Call instruction disables frameless (recursion budget).
+        // Positive control 5: zero-managed-slot scalar Call unit also omits frame_open/leave.
         let callee_sig = unit.intern_type(MirType::Fn(FnSig {
             params: vec![t_i32],
             result: t_i32,
@@ -5682,12 +5679,16 @@ mod checked_unit_tests {
             .expect("scalar Call unit emits ELF");
         let raw_call = String::from_utf8_lossy(&elf_call.bytes);
         assert!(
-            raw_call.contains("mn_coll_frame_open"),
-            "Call must keep frame_open for recursion budget"
+            !raw_call.contains("mn_coll_frame_open"),
+            "zero-managed-slot Call unit omits frame_open"
+        );
+        assert!(
+            !raw_call.contains("mn_coll_frame_leave"),
+            "zero-managed-slot Call unit omits frame_leave"
         );
         assert!(
             !raw_call.contains("mn_coll_share"),
-            "scalar Call unit still avoids mn_coll_share"
+            "scalar Call unit avoids mn_coll_share"
         );
     }
 }
