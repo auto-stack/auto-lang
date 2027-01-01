@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1488
-status: execution_done
+status: done
 feature_name: ace-streaming-objects
 author: [Codex]
 created_at: 2026-12-26
@@ -12,7 +12,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-ac/aac-service-boundary]
-current_step: 4
+current_step: 6
 total_steps: 6
 ---
 
@@ -92,8 +92,8 @@ r2 确认且前案交接后从最新已验 master 建 `~/autostack/.wt/lang-1488
 - [x] T-02 · work · 接 T-01，在 `execution.rs` 分测两个单项和组合，或重放上限否决对照（V-01，AC-01）。
 - [x] T-03 · work · 接 T-02，核 `protocol.rs`、`worker.rs` 的预算、失败与回收，未实现时复核原路（V-02/03，AC-02）。
 - [x] T-04 · work · 接 T-03，跑 §6 并集与 V-04，记录保留或撤回和 1489 可用边界（AC-01～03）。
-- [ ] T-05 · review · T-04 后同树独立复核冻结提交与 AC-01～03，退修回原树（AC-04）。
-- [ ] T-06 · merge · T-05 通过后核冻结并集及批量回归到期，合回 master，更新路线、报告及归档，按守卫清理树、分支和登记材料（AC-05）。
+- [x] T-05 · review · T-04 后同树独立复核冻结提交与 AC-01～03，退修回原树（AC-04）。
+- [x] T-06 · merge · T-05 通过后核冻结并集及批量回归到期，合回 master，更新路线、报告及归档，按守卫清理树、分支和登记材料（AC-05）。
 
 ## 9. 复审记录
 
@@ -110,6 +110,8 @@ r2 确认且前案交接后从最新已验 master 建 `~/autostack/.wt/lang-1488
     - 160 单元 `boot-1` 真实 Bridge `VmHWM`：`24,000 → 21,832 KiB`（`-9.03%`），`boot-exit=1128033384`，AR01 逐字节一致；`gen-next` 进程树峰值 `boot-1 242.85 MiB` / `compiler-1 278.06 MiB`；V-04 2 模块标量与宿主集合 SDK CLI（含坏名不启 Bridge、撤销字节一致、`fn_cache` 冷热一致、零 RACE/project.rs 调用）全通。
     - 交付 PLAN-1489 可证并行边界（`approved_for_parallel = true`）：单线程实测峰值 `94.08 MiB`，`K = 16` 在途单元、`W = 16 MiB` 在途对象字节（单件超 `W` 独占回退 `16 MiB`）、额外每线程 `14 MiB` 保守工作区+栈 → `N=2` 上界 `124.08 MiB`，`N=4` 上界 `152.08 MiB`（距 `512 MiB` worker 上限余量 `359.92 MiB`；进程树估界 `262.08 MiB`，距 `768 MiB` 上限余量 `505.92 MiB`）。
     - 验证并集全绿：`cargo test -p ace-aac-bridge --lib`、`cargo test -p ace-aac-bridge --test conformance`、`cargo test -p ace-aac-gen1-conformance --lib`（48 passed）、`python3 -B scripts/test_aace_residency_measure.py -v`（3 passed）、`python3 -B scripts/aace-module-dependencies.py --check --check-m8-isolation`（violations=0）、`rustfmt --check` 通过。转独立终审 T-05。
+- 2027-01-02 · `stage: review` · `PLAN-1488 r2` · `verdict: pass` · 独立终审 [`docs/reviews/plan-1488.md`](../reviews/plan-1488.md) 绑定 `e2fb446dfd`（评审提交 `90de3b7e1d`），独立重跑全量测试并集与纯 `[profile.dev]` 真实线帧重放（`compiler-1` `137,788→96,816 KiB` / `-29.74%`，墙钟 `+0.15%`，AR01 `047283b1...` 逐字节一致），独立验算 PLAN-1489 `(K=16, W=16 MiB, N=2/4)` 余量通过。
+- 2027-01-02 · `stage: merge` · `PLAN-1488 r2` · `done` · 已变基快进合入 `master`（实现 `3bcab25a5b`，复审 `0314257f5d`），发布报告 [`docs/reports/plan-1488.md`](../reports/plan-1488.md)，更新专项路线，归档至 `docs/plans/archive/1488-ace-streaming-objects.md`，并按守卫清理 `.wt/lang-1488`、`plan-1488-dev` 与 `plan-artifacts/plan-1488`。
 
 ## 10. 待澄清事项
 

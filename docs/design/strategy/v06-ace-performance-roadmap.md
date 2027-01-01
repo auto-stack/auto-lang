@@ -40,7 +40,7 @@
 | [1485 发射复用](../../plans/archive/1485-ace-native-emission-reuse.md) | 已归档 r2，定量否决 | [报告](../../reports/plan-1485.md) 4,137 单元 `compiler-1/s.abc` 实测 Cranelift `define_function` 占发射 93.01%；ISA（0.0053% 冷建）、托管布局（0.00%）、Context 复用（-0.025% 冷建且 `VmHWM +536 KiB`）三项上限均远低于 D 15% / B 10% 门槛，维持原路零增复杂性，交 1486/1489 攻克 `define_function` |
 | [1486 函数对象缓存](../../plans/archive/1486-ace-gen1-function-cache.md) | 已归档 r2，P1（达标合入 + `SD-01`） | [报告](../../reports/plan-1486.md) 落地 L3 隔离域 `aace-spark-coll-fn-elf/1`（双准入优先、账本+`check_elf_unit`+坏件隔离重建、`forbid_emit` 探针），4,137 单元 `compiler-1` 热命中 `4,137/4,137`、Bridge **-85.57%**（`65.92→9.52 s`，省 56.40 s）、全链 **-14.99%**、全量 ELF 逐字节一致；D 2 模块 CLI 证实 `body(1/2)`/`undo(2/2)`/`sig(0/2)` 精确失效（短进程自哈希开销待 1586 消除） |
 | [1487 按需降级](../../plans/1487-ace-demand-lowering.md) | 拟取消 | 依赖已撤的 Rust 二次降级。AAC 自有可达性逻辑，需以新证据另立题 |
-| [1488 单线程释放](../../plans/1488-ace-streaming-objects.md) | 调整 r2 | 接 1486 结论，核 Bridge 驻留峰值、响应整包与可证上界 |
+| [1488 单线程释放](../../plans/archive/1488-ace-streaming-objects.md) | 已归档 r2，P2（达标合入） | [报告](../../reports/plan-1488.md) 解码即释 7.83 MiB ABC、全准入后释无状态 `LoadedModule`、按值消费 `units` 逐件释放（否决预扩容 +20 MiB）；纯 `[profile.dev]` 4,137 单元 `compiler-1` 真实 Bridge `VmHWM` **`134,856→96,338 KiB`（-28.56%，75× A/A 噪声，墙钟 +0.98%）**、全量 AR01 与 `compiler.elf` 逐字节一致；交付 PLAN-1489 可证并行边界（`K=16, W=16 MiB, N=2/4`，`N=4` 上界 `152.08 MiB` 距 512 MiB 余量 `359.92 MiB`，`approved_for_parallel = true`） |
 | [1489 有界并行](../../plans/1489-ace-bounded-emission.md) | 调整 r2，条件实施 | 接 1488 结论，有内存上界和足够并行收益空间才试验，保原序提交与取消回收 |
 | [1490 中端调查](../../plans/archive/1490-ace-mir-hotspots.md) | 已归档 | [两臂全量核验](../../reports/plan-1490.md)，同视图重复为零，未选变换 |
 | [1491 Auto 中端](../../plans/1491-ace-mir-local-transform.md) | r2 未入围 | 1490 与 1520 T-03 的同块同视图重复求长均为零，不启动该变换 |
