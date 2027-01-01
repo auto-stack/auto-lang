@@ -13,7 +13,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-ac/aac-instantiation-and-cte, auto-ac/aac-incremental-driver]
-current_step: 0
+current_step: 1
 total_steps: 5
 ---
 
@@ -92,7 +92,8 @@ python3 -B scripts/aace-module-dependencies.py --check --check-m8-isolation
 
 获准实施且前置合入后，从 Spark 已提交主线建 `~/autostack/.wt/lang-1575/auto-lang` 与 `plan-1575-dev`。登记 `P=$HOME/autostack/plan-artifacts/plan-1575`、用途与在途状态，组内只读兄弟仓不建链接。主检出只做簿记。
 
-- [ ] T-01 work · 接 1539。核 1539 已落地的读者与 1538 数据，拟定 `tests/m10/product/1575/` 的 V-01～04 语料、模块边界与可见性对照。
+- [x] T-01 work · 接 1539。核 1539 已落地的读者与 1538 数据，拟定 `tests/m10/product/1575/` 的 V-01～04 语料、模块边界与可见性对照。
+  - [✅ 已完成] 2027-01-02 · `351e9f0e63` · 已固定两模块七版本和查询边界，离线检查 4/4。见 §9。
 - [ ] T-02 work · 接 T-01。在 `aac/semantics/meta/` 实现独立投影与读集，定向复验 V-01～03。
 - [ ] T-03 work · 接 T-02。同步已合入 1574 的主线，在 `aac/driver/query.at`、共享驱动与 SDK 接编译期读者和判环。完成 replay.py，实跑 V-01～04、1574 兼容用例及 §6。
 - [ ] T-04 review · 接 T-03。独立重放 §6，按 AC-04 记录结论和复现依据。修复回原树，重核受影响项。
@@ -107,6 +108,22 @@ python3 -B scripts/aace-module-dependencies.py --check --check-m8-isolation
 Spark Linux ARM64 在 `~/autostack/.wt/lang-1575/auto-lang` 建 `plan-1575-dev`，同组只读 `auto-parser@ff72b3c7535c`、`auto-down@ec81459e1beb` 均 detached，`Cargo.lock` Git 对象 `38819bc88e42`。组内无链接。`~/autostack/plan-artifacts/plan-1575` 已按在途登记，主检出未提交的代码未带入。T-01 与 1574 并行，T-03 待 1574 合入后同步。
 
 **开工核验。** `aarch64-unknown-linux-gnu`，rustc / Cargo 1.100.1，Python 3.12.3。AAC 前端目录 `tests/aac-syntax/fixtures/aace-frontend/aac` 的 Git 树 `f5b2dfc52648`，`grammars/auto-source.at` 对象 `05a84d78f16f`。在专树指定本组 `AUTO_PARSER_DIR`、本树 `CARGO_TARGET_DIR`、本案 `AUTO_PLAN_ARTIFACTS` 和 `TMPDIR`，执行 `python3 -B scripts/aace-module-dependencies.py --check --check-m8-isolation`，1/1 退出 0，整命令 4.254077 秒，未另拆阶段。`ace-source-cte` 依赖边 40/40 一致，M8 隔离零违规。本轮不含 SDK 制备、产品执行或固定组。
+
+**T-01 · 2027-01-02 · `plan-1575-dev@5881d346cb` → `351e9f0e638e91dc459c2cbbcd4b90f596433adc`。** 在 `tests/m10/product/1575/` 提交两模块 `Doc<T>`、七版编辑、1088/1091/1362 既有语料、1539 `signature` 操作输入与原文字节区间。另备七组可见性对照、五版各三种读取（字段集合、pages、revision）、自环、互等、修复与菱形依赖样本。
+
+**§10 核对。** [已有读者](../../aac/semantics/meta/meta.at#L481) 从受检调用和实例读取签名。签名键包含模块、声明、有序代换、签名、可见性与前端。返回的 `visible` 只证明签名可读。[语法](../../grammars/auto-source.at#L3373) 的字段 `pub` 仅在 auto 与 auto-packages 配置下可选。[字段枚举](../../aac/semantics/binding.at#L1212) 未按调用者裁剪。`internal` 是测试中的普通字段名，不表达权限。T-02 需从受检依据取得逐字段的可见范围，不能以样本预期、字段名或签名可见替代。若不能证明读取资格，保留未决或明确拒绝，禁止默认公开。
+
+**专树验证。** Python 3.12.3，`-B`，以下为最终提交复跑，新增 4 项全过，无排除，无编译制备或等待。发现、启动与清理未单列。只验证语料及独立预期，实际投影、查询调度与产品 V-01～04、AC-01～03 未验。
+
+| `python3 -B tests/m10/product/1575/test_corpus.py` | 判据 | 耗时（秒） |
+|---|---|---:|
+| `test_v01_substitution_and_method_origin` | 类型代换和同名方法来源 | 0.000273967 |
+| `test_v02_visibility_and_callsite` | 原文位置、空集合、缺项和无权限 | 0.000127151 |
+| `test_v03_edits` | 不同读集和编辑前后依赖变化 | 0.000032576 |
+| `test_v04_cycle_inputs` | 闭环与可共享的非环 | 0.000131280 |
+| 整命令 | 4/4 | 0.047138 |
+
+`python3 -B tests/m9/product/1538/replay.py --self-test` 1/1，0.061503 秒。`python3 -B tests/m9/product/1539/replay.py --self-test` 1/1，0.075461 秒。新增检查和包装均在 10 秒内。`next: work` T-02。
 
 ## 10. 待澄清事项
 

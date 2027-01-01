@@ -13,7 +13,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-ac/aac-instantiation-and-cte, auto-ac/aac-service-boundary]
-current_step: 0
+current_step: 1
 total_steps: 5
 ---
 
@@ -92,7 +92,8 @@ python3 -B scripts/aace-module-dependencies.py --check --check-m8-isolation
 
 获准实施且前置合入后，从 Spark 已提交主线建 `~/autostack/.wt/lang-1574/auto-lang` 与 `plan-1574-dev`。登记 `P=$HOME/autostack/plan-artifacts/plan-1574`、用途与在途状态，组内只读兄弟仓不建链接。主检出只做簿记。
 
-- [ ] T-01 work · 接 1539。核 1539 交件及 1514 标量基线，在 `tests/m10/product/1574/` 固定 V-01～04 输入、状态观测和预算单位。
+- [x] T-01 work · 接 1539。核 1539 交件及 1514 标量基线，在 `tests/m10/product/1574/` 固定 V-01～04 输入、状态观测和预算单位。
+  - [✅ 已完成] 2027-01-02 · `b7facaaf5d` · 已固定四种输入、预算单位和拒绝条件，离线检查 4/4。见 §9。
 - [ ] T-02 work · 接 T-01。在 `aav/core/exec.at` 与 `aav/host/cte_exec.at` 接入有界冻结和释放，跑 V-01～03 的执行器部分。
 - [ ] T-03 work · 接 T-02 及 1570 合入。同步最新主线后在 `aac/semantics/cte/`、驱动和显式 CLI 接入授权、载荷校验与复合读回。完成 replay.py，联跑 V-01～04 和 §6，交 1575 接线基面与 1576 值域。
 - [ ] T-04 review · 接 T-03。独立重放 §6，按 AC-04 记录结论和复现依据。修复回原树，重核受影响项。
@@ -107,6 +108,22 @@ python3 -B scripts/aace-module-dependencies.py --check --check-m8-isolation
 Spark Linux ARM64 在 `~/autostack/.wt/lang-1574/auto-lang` 建 `plan-1574-dev`，同组只读 `auto-parser@ff72b3c7535c`、`auto-down@ec81459e1beb` 均 detached，`Cargo.lock` Git 对象 `38819bc88e42`。组内无链接。`~/autostack/plan-artifacts/plan-1574` 已按在途登记，主检出未提交的代码未带入。T-01 与 1575 并行，T-03 待 1570 合入后同步。
 
 **开工核验。** `aarch64-unknown-linux-gnu`，rustc / Cargo 1.100.1，Python 3.12.3。AAC 前端目录 `tests/aac-syntax/fixtures/aace-frontend/aac` 的 Git 树 `f5b2dfc52648`，`grammars/auto-source.at` 对象 `05a84d78f16f`。在专树指定本组 `AUTO_PARSER_DIR`、本树 `CARGO_TARGET_DIR`、本案 `AUTO_PLAN_ARTIFACTS` 和 `TMPDIR`，执行 `python3 -B scripts/aace-module-dependencies.py --check --check-m8-isolation`，1/1 退出 0，整命令 3.376297 秒，未另拆阶段。`ace-source-cte` 依赖边 40/40 一致，M8 隔离零违规。本轮不含 SDK 制备、产品执行或固定组。
+
+**T-01 · 2027-01-02 · `plan-1574-dev@b7facaaf5d21e354b514790e4893a579f258b34e`。** 在 `tests/m10/product/1574/` 提交 `nested.at`、`fixtures.py`、`check_inputs.py`。核 1514 标量、循环和外调三个冻结样本与 1539 的字节对应。嵌套记录的预期为 `42/true/0` 和 `-38/false/0`，另设同形异名记录、间接副作用输入。原始 UTF-8 调用位置从源字节核定。严格区分布尔与整数，拒绝错序、缺失、重复以及撤权后错误交付。
+
+**§10 核对。** [1539 宿主](../../crates/auto-lang-ace-host/examples/m8-aace-cli.rs) 的 `budget` 为许可消费次数，取消应使连接失效。核派发前、执行后发布前及命中返回前三处。AAV `fuel` 为指令步数，超过限额触发拒绝，足额与少一的输入须避开零值钳制。[执行器](../../aav/core/exec.at) 的堆统计区分存活、累计分配和累计释放次数，`LIVE_ALLOCS` 不能代替累计分配。现有 `format_value` 返回的记录文本不能还原带类型的值。T-02 要在释放本轮返回值前做有界冻结，并验证真实释放、累计预算和取消。T-03 再接实际授权和读回。
+
+**专树验证。** Python 3.12.3，`-B`，外部暂存根见上。以下为最终提交复跑，新增 4 项全过，无排除，无编译制备或等待。共用启动与清理计入整令，未单独计量。只验证输入和断言，产品 V-01～04、AC-01～03 未验。
+
+| `python3 -B tests/m10/product/1574/check_inputs.py` | 判据 | 耗时（秒） |
+|---|---|---:|
+| `test_v01_inputs` | 上游样本、原调用与变体区间 | 0.010533785 |
+| `test_v02_readback` | 名义身份、标签与字段序 | 0.000063535 |
+| `test_v03_limits` | 足额与少一 | 0.000019856 |
+| `test_v04_rejection` | 撤权阶段、实际派发计数及无发布的断言反控 | 0.000020432 |
+| 整命令，含发现 0.000043344 秒 | 4/4 | 0.077596 |
+
+仅提供外部 `TMPDIR` 的变体也通过（4/4，0.072817070 秒）。`python3 -B tests/m9/product/1539/replay.py --self-test` 1/1，0.060315 秒。`scripts/test_m8_b4_safety_amp_verify.py` 12/12，0.081206572 秒。新增检查和包装均在 10 秒内。`next: work` T-02。
 
 ## 10. 待澄清事项
 
