@@ -812,6 +812,47 @@ fn is_foreign_target(foreign_decls List<List<int>>, decl_row int) bool {
     return false
 }
 
+fn walk_unresolved_call_effects(owner_id Str, chain_prefix Str, target int, call_label Str, effects List<Str>, chains List<Str>, pos_deps List<Str>, neg_deps List<Str>, counters List<int>) int {
+    if (target == -4) {
+        // Unresolved postfix member builtin call (separate from direct calls!)
+        if (is_mut_collection_method(call_label.clone())) {
+            record_effect_hit(owner_id.clone(), "write", chain_prefix.clone(), "mut-method:" + call_label, effects, chains)
+            return 0
+        }
+        if (is_pure_builtin_method(call_label.clone())) { return 0 }
+        counters.set(1, counters.get(1) + 1)
+        push_unique_str(neg_deps, "NEG-DEP " + owner_id + " method " + call_label + " unresolved-method")
+        record_effect_hit(owner_id.clone(), "unknown", chain_prefix.clone(), call_label.clone(), effects, chains)
+        return 0
+    }
+    if (target == -3) {
+        // Unresolved direct builtin/platform call (never shadowed by member methods like `.get()`)
+        if (is_console_name(call_label.clone())) {
+            record_effect_hit(owner_id.clone(), "console", chain_prefix.clone(), call_label.clone(), effects, chains)
+            return 0
+        }
+        if (is_suspend_name(call_label.clone())) {
+            record_effect_hit(owner_id.clone(), "suspend", chain_prefix.clone(), call_label.clone(), effects, chains)
+            return 0
+        }
+        if (is_platform_io_name(call_label.clone())) {
+            push_unique_str(pos_deps, "POS-DEP " + owner_id + " platform std " + call_label + " builtin")
+            record_effect_hit(owner_id.clone(), "platform", chain_prefix.clone(), call_label.clone(), effects, chains)
+            return 0
+        }
+        if (is_pure_builtin_fn(call_label.clone())) { return 0 }
+        counters.set(1, counters.get(1) + 1)
+        push_unique_str(neg_deps, "NEG-DEP " + owner_id + " callee " + call_label + " unresolved-builtin")
+        record_effect_hit(owner_id.clone(), "unknown", chain_prefix.clone(), call_label.clone(), effects, chains)
+        return 0
+    }
+    // Dynamic / closure / spec-dispatch edge -> unknown (never certified pure)
+    counters.set(1, counters.get(1) + 1)
+    push_unique_str(neg_deps, "NEG-DEP " + owner_id + " dynamic " + call_label + " dynamic-edge")
+    record_effect_hit(owner_id.clone(), "unknown", chain_prefix.clone(), "dynamic:" + call_label, effects, chains)
+    return 0
+}
+
 // Bounded DFS over the checked call graph starting at `cur_fn`.
 // Walks ALL syntactic branches (including unexecuted conditional branches).
 // Preserves back-edges/cycles without certifying `pure` and without rejecting
@@ -955,49 +996,7 @@ fn walk_fn_effects(pg List<int>, ast List<List<int>>, links List<List<int>>, src
                     }
                 }
             } else {
-                if (target == -4) {
-                    // Unresolved postfix member builtin call (separate from direct calls!)
-                    if (is_mut_collection_method(call_label.clone())) {
-                        record_effect_hit(owner_id.clone(), "write", chain_prefix.clone(), "mut-method:" + call_label, effects, chains)
-                    } else {
-                        if (is_pure_builtin_method(call_label.clone())) {
-                            // Pure builtin member method; no effect
-                        } else {
-                            counters.set(1, counters.get(1) + 1)
-                            push_unique_str(neg_deps, "NEG-DEP " + owner_id + " method " + call_label + " unresolved-method")
-                            record_effect_hit(owner_id.clone(), "unknown", chain_prefix.clone(), call_label.clone(), effects, chains)
-                        }
-                    }
-                } else {
-                    if (target == -3) {
-                        // Unresolved direct builtin/platform call (never shadowed by member methods like `.get()`)
-                        if (is_console_name(call_label.clone())) {
-                            record_effect_hit(owner_id.clone(), "console", chain_prefix.clone(), call_label.clone(), effects, chains)
-                        } else {
-                            if (is_suspend_name(call_label.clone())) {
-                                record_effect_hit(owner_id.clone(), "suspend", chain_prefix.clone(), call_label.clone(), effects, chains)
-                            } else {
-                                if (is_platform_io_name(call_label.clone())) {
-                                    push_unique_str(pos_deps, "POS-DEP " + owner_id + " platform std " + call_label + " builtin")
-                                    record_effect_hit(owner_id.clone(), "platform", chain_prefix.clone(), call_label.clone(), effects, chains)
-                                } else {
-                                    if (is_pure_builtin_fn(call_label.clone())) {
-                                        // Pure builtin function; no effect
-                                    } else {
-                                        counters.set(1, counters.get(1) + 1)
-                                        push_unique_str(neg_deps, "NEG-DEP " + owner_id + " callee " + call_label + " unresolved-builtin")
-                                        record_effect_hit(owner_id.clone(), "unknown", chain_prefix.clone(), call_label.clone(), effects, chains)
-                                    }
-                                }
-                            }
-                        }
-                    } else {
-                        // Dynamic / closure / spec-dispatch edge -> unknown (never certified pure)
-                        counters.set(1, counters.get(1) + 1)
-                        push_unique_str(neg_deps, "NEG-DEP " + owner_id + " dynamic " + call_label + " dynamic-edge")
-                        record_effect_hit(owner_id.clone(), "unknown", chain_prefix.clone(), "dynamic:" + call_label, effects, chains)
-                    }
-                }
+                walk_unresolved_call_effects(owner_id.clone(), chain_prefix.clone(), target, call_label, effects, chains, pos_deps, neg_deps, counters)
             }
         }
         row = row + 1
@@ -1535,48 +1534,10 @@ fn collect_canonical_payload(lines List<Str>, out List<Str>) int {
     return 0
 }
 
-// Real consumer/reader admission gate (`AAC1047_HIR=admit-checked-facts`).
-// Rejects raw tamper, forged purity/evaluable, target/package/frontend tamper,
-// deleted positive or negative dependencies, stripped effect chains/cycles,
-// tampered slots, swapped callsite provenance, missing HIR definitions, stale
-// source versions, stale generations, mutated resource/suspension facts or
-// statuses, deleted last-use records, and diagnostic-only pages — even if the
-// attacker recomputed PAGE-DIGEST.
-pub fn admit_checked_facts_page(page_text Str, live_page_text Str, expected_min_gen int, out_reason List<Str>) int {
-    if (!starts_with(page_text.clone(), "HEADER aac.checked-instance-facts/1\n")) {
-        out_reason.push("consumer.bad-header")
-        return facts_consumer_rejected()
-    }
-    let dig_pos = str_index_of(page_text.clone(), "\nPAGE-DIGEST ")
-    if (dig_pos < 0) {
-        out_reason.push("consumer.missing-digest")
-        return facts_consumer_rejected()
-    }
-    let payload = page_text.slice(0, dig_pos + 1).clone()
-    let tail = page_text.slice(dig_pos + 13, page_text.len()).clone()
-    var stated_digest = tail.clone()
-    let nl = str_index_of(stated_digest.clone(), "\n")
-    if (nl >= 0) { stated_digest = stated_digest.slice(0, nl).clone() }
-    let computed_digest = blake3_hex(payload.clone())
-    if (stated_digest != computed_digest) {
-        out_reason.push("consumer.digest-mismatch")
-        return facts_consumer_rejected()
-    }
-    if (!str_contains(payload.clone(), "\nCLASS published\n") || !str_contains(payload.clone(), "\nPUBLISHABLE true\n") || !str_contains(payload.clone(), "\nREFUSAL-STAGE none\n")) {
-        out_reason.push("consumer.diagnostic-only")
-        return facts_consumer_rejected()
-    }
-    let gen = read_page_generation(payload.clone())
-    if (gen < 0 || (expected_min_gen > 0 && gen < expected_min_gen)) {
-        out_reason.push("consumer.stale-generation")
-        return facts_stale_generation()
-    }
-    let lines = split(payload.clone(), "\n")
-    // Structural self-checks (independent of live cross-check)
+fn admit_structural_records(lines List<Str>, stated_eval_out List<Str>, last_use_keys List<Str>, out_reason List<Str>) int {
     var stated_evaluable = ""
     var inst_ids = List<Str>.new()
     var site_spans = List<Str>.new()
-    var last_use_keys = List<Str>.new()
     var i = 0
     for (i < lines.len()) {
         let ln = lines.get(i).clone()
@@ -1609,7 +1570,6 @@ pub fn admit_checked_facts_page(page_text Str, live_page_text Str, expected_min_
                 out_reason.push("consumer.slot-tampered")
                 return facts_consumer_rejected()
             }
-            // Verify arg span lies strictly within its callsite span when non-negative
             var ab = List<int>.new()
             if (parse_span_bounds(f.get(7).clone(), ab)) {
                 var sb = List<int>.new()
@@ -1648,13 +1608,17 @@ pub fn admit_checked_facts_page(page_text Str, live_page_text Str, expected_min_
         out_reason.push("consumer.bad-evaluable")
         return facts_consumer_rejected()
     }
-    // Check EFFECT purity, chains, cycles, neg-deps, EVALUABLE consistency & RESOURCE last-use presence
+    stated_eval_out.push(stated_evaluable.move)
+    return 0
+}
+
+fn admit_structural_effects(lines List<Str>, stated_evaluable Str, last_use_keys List<Str>, out_reason List<Str>) int {
     var eff_inst_total = 0
     var eff_inst_pure = 0
     var eff_inst_non_pure = 0
     var eff_fn_pure = 0
     var eff_fn_non_pure = 0
-    i = 0
+    var i = 0
     for (i < lines.len()) {
         let ln = lines.get(i).clone()
         if (starts_with(ln.clone(), "EFFECT ")) {
@@ -1701,23 +1665,17 @@ pub fn admit_checked_facts_page(page_text Str, live_page_text Str, expected_min_
                     return facts_consumer_rejected()
                 }
             }
-            if (purity == "impure") {
-                if (actual_chains == 0) {
-                    out_reason.push("consumer.missing-effect-chain")
-                    return facts_consumer_rejected()
-                }
+            if (purity == "impure" && actual_chains == 0) {
+                out_reason.push("consumer.missing-effect-chain")
+                return facts_consumer_rejected()
             }
-            if (purity == "unproved-cycle") {
-                if (cyc < 1 || actual_cycles == 0 || actual_chains == 0) {
-                    out_reason.push("consumer.missing-cycle")
-                    return facts_consumer_rejected()
-                }
+            if (purity == "unproved-cycle" && (cyc < 1 || actual_cycles == 0 || actual_chains == 0)) {
+                out_reason.push("consumer.missing-cycle")
+                return facts_consumer_rejected()
             }
-            if (purity == "unknown") {
-                if (unk < 1 || actual_chains == 0 || actual_neg_deps == 0) {
-                    out_reason.push("consumer.missing-neg-dep")
-                    return facts_consumer_rejected()
-                }
+            if (purity == "unknown" && (unk < 1 || actual_chains == 0 || actual_neg_deps == 0)) {
+                out_reason.push("consumer.missing-neg-dep")
+                return facts_consumer_rejected()
             }
         }
         if (starts_with(ln.clone(), "RESOURCE-ACCESS ")) {
@@ -1726,8 +1684,7 @@ pub fn admit_checked_facts_page(page_text Str, live_page_text Str, expected_min_
                 out_reason.push("consumer.resource-unresolved")
                 return facts_consumer_rejected()
             }
-            let rgen = parse_int_or(f.get(8).clone(), 0)
-            if (rgen < 1) {
+            if (parse_int_or(f.get(8).clone(), 0) < 1) {
                 out_reason.push("consumer.invalid-resource-gen")
                 return facts_consumer_rejected()
             }
@@ -1743,8 +1700,7 @@ pub fn admit_checked_facts_page(page_text Str, live_page_text Str, expected_min_
                 out_reason.push("consumer.malformed-suspend-fact")
                 return facts_consumer_rejected()
             }
-            let sgen = parse_int_or(f.get(5).clone(), 0)
-            if (sgen < 1) {
+            if (parse_int_or(f.get(5).clone(), 0) < 1) {
                 out_reason.push("consumer.invalid-resource-gen")
                 return facts_consumer_rejected()
             }
@@ -1766,38 +1722,34 @@ pub fn admit_checked_facts_page(page_text Str, live_page_text Str, expected_min_
         out_reason.push("consumer.forged-evaluable")
         return facts_consumer_rejected()
     }
-    // Live cross-verification against real live compilation of the current project
-    if (live_page_text.len() == 0 || !str_contains(live_page_text.clone(), "\nCLASS published\n")) {
-        out_reason.push("consumer.live-source-invalid")
-        return facts_consumer_rejected()
-    }
-    let live_lines = split(live_page_text.clone(), "\n")
-    // 1. Header metadata (PACKAGE, TARGET, FRONTEND, EVALUABLE)
+    return 0
+}
+
+fn admit_live_headers_and_instances(lines List<Str>, live_lines List<Str>, out_reason List<Str>) int {
     if (!require_live_prefix_match(lines, live_lines, "PACKAGE ", "consumer.package-mismatch", out_reason)) { return facts_consumer_rejected() }
     if (!require_live_prefix_match(lines, live_lines, "TARGET ", "consumer.target-mismatch", out_reason)) { return facts_consumer_rejected() }
     if (!require_live_prefix_match(lines, live_lines, "FRONTEND ", "consumer.frontend-mismatch", out_reason)) { return facts_consumer_rejected() }
     if (!require_live_prefix_match(lines, live_lines, "EVALUABLE ", "consumer.evaluable-mismatch", out_reason)) { return facts_consumer_rejected() }
-    // 2. SOURCE hashes must match live source snapshot
     if (!require_live_prefix_match(lines, live_lines, "SOURCE ", "consumer.stale-source-version", out_reason)) { return facts_consumer_rejected() }
-    // 3. TEMPLATE, INSTANCE, CALLSITE, SLOT provenance & checked HIR definitions
     if (!require_live_prefix_match(lines, live_lines, "TEMPLATE ", "consumer.template-mismatch", out_reason)) { return facts_consumer_rejected() }
     if (!require_live_prefix_match(lines, live_lines, "INSTANCE ", "consumer.instance-mismatch", out_reason)) { return facts_consumer_rejected() }
     if (!require_live_prefix_match(lines, live_lines, "CALLSITE ", "consumer.callsite-provenance-mismatch", out_reason)) { return facts_consumer_rejected() }
     if (!require_live_prefix_match(lines, live_lines, "SLOT ", "consumer.slot-mismatch", out_reason)) { return facts_consumer_rejected() }
-    // 4. EFFECT, EFFECT-CHAIN, CYCLE, POS-DEP, NEG-DEP must match live bounded transitive analysis
+    return 0
+}
+
+fn admit_live_effects_and_resources(lines List<Str>, live_lines List<Str>, out_reason List<Str>) int {
     if (!require_live_prefix_match(lines, live_lines, "EFFECT ", "consumer.effect-mismatch", out_reason)) { return facts_consumer_rejected() }
     if (!require_live_prefix_match(lines, live_lines, "EFFECT-CHAIN ", "consumer.effect-chain-mismatch", out_reason)) { return facts_consumer_rejected() }
     if (!require_live_prefix_match(lines, live_lines, "CYCLE ", "consumer.cycle-mismatch", out_reason)) { return facts_consumer_rejected() }
     if (!require_live_prefix_match(lines, live_lines, "POS-DEP ", "consumer.missing-dependency", out_reason)) { return facts_consumer_rejected() }
     if (!require_live_prefix_match(lines, live_lines, "NEG-DEP ", "consumer.missing-neg-dep", out_reason)) { return facts_consumer_rejected() }
-    // 5. RESOURCE-ACCESS, RESOURCE-RESET, RESOURCE-CLEANUP, LAST-USE, SUSPEND-FACT, SUSPEND-STATUS
     if (!require_live_prefix_match(lines, live_lines, "RESOURCE-ACCESS ", "consumer.resource-gen-mismatch", out_reason)) { return facts_consumer_rejected() }
     if (!require_live_prefix_match(lines, live_lines, "RESOURCE-RESET ", "consumer.resource-reset-mismatch", out_reason)) { return facts_consumer_rejected() }
     if (!require_live_prefix_match(lines, live_lines, "RESOURCE-CLEANUP ", "consumer.resource-cleanup-mismatch", out_reason)) { return facts_consumer_rejected() }
     if (!require_live_prefix_match(lines, live_lines, "LAST-USE ", "consumer.missing-last-use", out_reason)) { return facts_consumer_rejected() }
     if (!require_live_prefix_match(lines, live_lines, "SUSPEND-FACT ", "consumer.suspension-mismatch", out_reason)) { return facts_consumer_rejected() }
     if (!require_live_prefix_match(lines, live_lines, "SUSPEND-STATUS ", "consumer.suspend-status-mismatch", out_reason)) { return facts_consumer_rejected() }
-    // 6. Fail-closed full canonical payload match (every line except GENERATION and PAGE-DIGEST)
     var p_canon = List<Str>.new()
     var l_canon = List<Str>.new()
     collect_canonical_payload(lines, p_canon)
@@ -1807,4 +1759,56 @@ pub fn admit_checked_facts_page(page_text Str, live_page_text Str, expected_min_
         return facts_consumer_rejected()
     }
     return 0
+}
+
+// Real consumer/reader admission gate (`AAC1047_HIR=admit-checked-facts`).
+// Rejects raw tamper, forged purity/evaluable, target/package/frontend tamper,
+// deleted positive or negative dependencies, stripped effect chains/cycles,
+// tampered slots, swapped callsite provenance, missing HIR definitions, stale
+// source versions, stale generations, mutated resource/suspension facts or
+// statuses, deleted last-use records, and diagnostic-only pages — even if the
+// attacker recomputed PAGE-DIGEST.
+pub fn admit_checked_facts_page(page_text Str, live_page_text Str, expected_min_gen int, out_reason List<Str>) int {
+    if (!starts_with(page_text.clone(), "HEADER aac.checked-instance-facts/1\n")) {
+        out_reason.push("consumer.bad-header")
+        return facts_consumer_rejected()
+    }
+    let dig_pos = str_index_of(page_text.clone(), "\nPAGE-DIGEST ")
+    if (dig_pos < 0) {
+        out_reason.push("consumer.missing-digest")
+        return facts_consumer_rejected()
+    }
+    let payload = page_text.slice(0, dig_pos + 1).clone()
+    let tail = page_text.slice(dig_pos + 13, page_text.len()).clone()
+    var stated_digest = tail.clone()
+    let nl = str_index_of(stated_digest.clone(), "\n")
+    if (nl >= 0) { stated_digest = stated_digest.slice(0, nl).clone() }
+    if (stated_digest != blake3_hex(payload.clone())) {
+        out_reason.push("consumer.digest-mismatch")
+        return facts_consumer_rejected()
+    }
+    if (!str_contains(payload.clone(), "\nCLASS published\n") || !str_contains(payload.clone(), "\nPUBLISHABLE true\n") || !str_contains(payload.clone(), "\nREFUSAL-STAGE none\n")) {
+        out_reason.push("consumer.diagnostic-only")
+        return facts_consumer_rejected()
+    }
+    let gen = read_page_generation(payload.clone())
+    if (gen < 0 || (expected_min_gen > 0 && gen < expected_min_gen)) {
+        out_reason.push("consumer.stale-generation")
+        return facts_stale_generation()
+    }
+    let lines = split(payload.clone(), "\n")
+    var stated_eval_out = List<Str>.new()
+    var last_use_keys = List<Str>.new()
+    let st_rec = admit_structural_records(lines, stated_eval_out, last_use_keys, out_reason)
+    if (st_rec != 0) { return st_rec }
+    let st_eff = admit_structural_effects(lines, stated_eval_out.get(0).clone(), last_use_keys, out_reason)
+    if (st_eff != 0) { return st_eff }
+    if (live_page_text.len() == 0 || !str_contains(live_page_text.clone(), "\nCLASS published\n")) {
+        out_reason.push("consumer.live-source-invalid")
+        return facts_consumer_rejected()
+    }
+    let live_lines = split(live_page_text.clone(), "\n")
+    let st_h = admit_live_headers_and_instances(lines, live_lines, out_reason)
+    if (st_h != 0) { return st_h }
+    return admit_live_effects_and_resources(lines, live_lines, out_reason)
 }
