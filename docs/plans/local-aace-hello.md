@@ -342,5 +342,12 @@ Windows r9 在 4 个原始示例上检查了三路共 12 个程序，含 12 次�
 - **`partition()` 1-hop 叶子重复内联修复（`scripts/aace_app_ir.py`）**：当同一编译单元同时直接调用某 1-hop 辅助函数及其 0-dep 叶子函数时，`partition()` 外层循环未在每步重查 `i in inlined`，导致该叶子在同一单元内被发射两次并触发 `bind.duplicate`（在 `auto-jade@3430bde` 156 单元构建中暴露）。补齐循环内 `inlined` 去重守卫并在 `scripts/test_aace_app_ir.py` 新增 `test_partition_deduplicates_shared_1hop_leaf` 回归测试，三路（AAV / AAC / AA2R）均顺利编过 `auto-jade@3430bde` 全 156 单元。
 - **跨仓联合复验**：配合 `auto-ui` 完成 opt-in `--profile compact`（7 组 A/B 体积收缩 **37.3%–39.0%**，7/7 真 X11 AURA/PNG 逐字节一致）及 Store `view()` 线程局部样式缓存 + 借用/静态样式折叠（单核三轮交错 A/B：`auto-calendar` **3.33×–3.44×**、`auto-jade` **2.12×–2.15×**、`auto-os/shell` **2.28×–2.33×**，8/8 默认/暗色/窄屏三态摘要一致）。
 
+### 2027-01-01 · Spark Linux ARM64 试点（r18：`auto-media-core` 精简解码集 + `ui-slim` 体积减半 + `ui-desktop` 合成器三路实机验证）
+
+配合 `auto-ui` 完成重型宿主依赖裁剪与真实 `auto-os` 合成器挂载收尾（仅本地提交未推送，零修改 Cranelift 与应用源码）：
+
+- **`auto-media-core` 精简图像解码集（`crates/auto-media-core/Cargo.toml`）**：将可选 `image` 依赖由默认全量改为 `default-features = false, features = ["png", "jpeg", "gif", "webp", "bmp", "ico"]`，彻底消除经 `auto-media-core` 传递引入的 `rav1e`/`ravif`/`exr`/`tiff`；`cargo test --offline -p auto-media-core --features image-codec --lib` 全绿通过。
+- **跨仓联合验收**：配合 `auto-ui` `ui-slim` + `--profile compact`，独立桌面包体积较标准 Release 收缩 **51.3%–53.6%**（`002-counter` `40.37 → 18.75 MiB`，`AutoCalc` `41.31 → 19.43 MiB`，`auto-calendar` `44.56 → 21.69 MiB`，`aace-shell-client` `21.42 → 12.98 MiB`），无 Vulkan 纯 `tiny-skia` 真 X11 首帧降至 `101–118 ms`；三路 `aace-shell-client`（AAV/AAC/AA2R）经 `AUTO_UI_TOOL_BIN` 在真实 `ui-desktop` 合成器 4K 桌面全数挂载渲染通过。
+
 ## 10. 待澄清事项
 正式取号、跨平台及纳入默认入口后置。Hello 的 AV 结果不用于认定 Calc、通用 UI 或 Release 性能已通过。

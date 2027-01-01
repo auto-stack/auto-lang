@@ -20,7 +20,7 @@ image-codec = ["dep:image", "dep:kamadak-exif"]
 blake3 = { workspace = true }
 thiserror = { workspace = true }
 fastrand = "2.4.1"
-image = { version = "0.25", optional = true }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp", "bmp", "ico"], optional = true }
 kamadak-exif = { version = "0.6", optional = true }
 
 [dev-dependencies]
