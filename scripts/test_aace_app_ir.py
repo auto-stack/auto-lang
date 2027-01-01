@@ -298,6 +298,23 @@ class AppIR(unittest.TestCase):
         self.assertIn("static STRINGS_META: &[i32]", code)
         self.assertIn("pub fn perf_reset(", instrument(code))
 
+    def test_partition_deduplicates_shared_1hop_leaf(self):
+        # Unit 0 calls both a 1-hop helper (au1) and its 0-dep leaf (au2) directly.
+        # Inlining au1 bundles au2; the outer loop must NOT emit fn au2 a second time.
+        from types import SimpleNamespace
+        fn0 = SimpleNamespace(symbol="au0", params=[], handler=True)
+        fn1 = SimpleNamespace(symbol="au1", params=[], handler=False)
+        fn2 = SimpleNamespace(symbol="au2", params=[], handler=False)
+        u0 = "fn au0() int {\nreturn au1() + au2()\n}\n" + ("// pad\n" * 400)
+        u1 = "fn au1() int {\nreturn au2()\n}\n"
+        u2 = "fn au2() int {\nreturn 7\n}\n"
+        prog = SimpleNamespace(functions=[fn0, fn1, fn2], units=[u0, u1, u2], unit_limit=2800)
+        parts = list(partition(prog, limit=2800))
+        self.assertGreaterEqual(len(parts), 2)
+        src0 = parts[0][1]
+        self.assertEqual(src0.count("fn au1("), 1)
+        self.assertEqual(src0.count("fn au2("), 1)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -643,7 +643,7 @@ def partition(p, limit=24000):
             return {int(s) for s in re.findall(r"\bau(\d+)\(", p.units[idx].split("\n", 1)[1])}
 
         for i in sorted(used.difference(inlined)):
-            if i >= fn_count or p.functions[i].handler:
+            if i in inlined or i >= fn_count or p.functions[i].handler:
                 continue
             leaf = p.units[i]
             deps = fn_deps(i)
@@ -668,6 +668,8 @@ def partition(p, limit=24000):
             if total_size > min(1200, budget):
                 continue
             for k in bundle:
+                if k in inlined:
+                    continue
                 bodies += p.units[k]
                 inlined.add(k)
                 used.discard(k)

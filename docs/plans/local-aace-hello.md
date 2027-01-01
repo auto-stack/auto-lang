@@ -335,5 +335,12 @@ Windows r9 在 4 个原始示例上检查了三路共 12 个程序，含 12 次�
 - **语言侧符号命名空间隔离（`scripts/{aace_app_aac.py,aace_app_codegen.py}`）**：`emit_aac` 与 `compile_app` 新增向后兼容可选参数 `namespace`（默认 `"ui"`）与 `emit_trap`（默认 `True`），使同进程内链接多个 AAC 静态库时每个面拥有互不碰撞的 `ac8.<hash>.*` 符号前缀，并由库根统一提供单一 `mn_typed_trap`。
 - **跨仓联合验证**：配合 `auto-ui` 的 `aace_shell_pack.py` 与收敛后的 Rust CLI `auto-ui-tool aace-desktop`（Rust 直接接管 `cargo build`/`cargo test`/SHA-256 溯源、`--async-read` 与 `shell-pack --verify`），完成 `auto-os/shell` 五面同进程 `ShellFaces` 在 AAV / AAC Release / AA2R Release 三路 4/4 契约测试通过（双面装载 AAV `1.64 ms` / AAC `0.51 ms` / AA2R `0.62 ms`），以及 `002-counter` 三路、`auto-calendar --async-read`（AAC Release）和零回退负例全通。
 
+### 2027-01-01 · Spark Linux ARM64 试点（r17：`partition()` 1-hop 叶子去重修复 + 宿主紧凑构建与视图热路径联合复验）
+
+在 Spark Linux ARM64 独立工作树（仅本地提交未推送，零改动 Cranelift 与应用源码）完成语言侧去重修复并配合 UI 仓完成 r17 体积与视图优化闭环：
+
+- **`partition()` 1-hop 叶子重复内联修复（`scripts/aace_app_ir.py`）**：当同一编译单元同时直接调用某 1-hop 辅助函数及其 0-dep 叶子函数时，`partition()` 外层循环未在每步重查 `i in inlined`，导致该叶子在同一单元内被发射两次并触发 `bind.duplicate`（在 `auto-jade@3430bde` 156 单元构建中暴露）。补齐循环内 `inlined` 去重守卫并在 `scripts/test_aace_app_ir.py` 新增 `test_partition_deduplicates_shared_1hop_leaf` 回归测试，三路（AAV / AAC / AA2R）均顺利编过 `auto-jade@3430bde` 全 156 单元。
+- **跨仓联合复验**：配合 `auto-ui` 完成 opt-in `--profile compact`（7 组 A/B 体积收缩 **37.3%–39.0%**，7/7 真 X11 AURA/PNG 逐字节一致）及 Store `view()` 线程局部样式缓存 + 借用/静态样式折叠（单核三轮交错 A/B：`auto-calendar` **3.33×–3.44×**、`auto-jade` **2.12×–2.15×**、`auto-os/shell` **2.28×–2.33×**，8/8 默认/暗色/窄屏三态摘要一致）。
+
 ## 10. 待澄清事项
 正式取号、跨平台及纳入默认入口后置。Hello 的 AV 结果不用于认定 Calc、通用 UI 或 Release 性能已通过。
