@@ -157,6 +157,19 @@ Spark Linux ARM64 在 `~/autostack/.wt/lang-1575/auto-lang` 建 `plan-1575-dev`�
 
 `python3 -B tests/m10/product/1575/test_corpus.py` 4/4，整令 0.046 秒。`python3 -B scripts/aace-module-dependencies.py --check --check-m8-isolation` 2.868 秒，40/40，隔离零违规。`stage: work`，`next: work` T-03。正式 SDK、固定组、宿主撤权、活动链和 V-04 未验。1574 合入前仅继续独立用例与验收准备。
 
+**2027-01-02 · T-03 之前的独立输入，仍为 2/5。** `51c740f371392f2711387e97be0ab6c2a6f18d39` 仅改本案测试。`doc/session.at` SHA-256 `0b55dddab31fa079fdd251bdd47d7e8c6855cbfe0e7732744d30f582f18b7d37`，含 1362 的普通递归 `fact(4)`。三批共 12 个请求分别覆盖自环、互等、独立实例、修复，缺项、冲突、未选分支、共享，以及取消、耗尽、恢复和后续独立读取。只向消费者提供查找请求与约束，独立预期留在测试端。尚未在同一进程证明调度、判环与恢复。
+
+| 定向入口 | 结果及计时 |
+|---|---|
+| `python3 -B tests/m10/product/1575/test_corpus.py` | 5/5 整令 0.034 秒。V-01、02、03、04 cycle_inputs、04 requests 依次 0.000274607、0.000134624、0.000033424、0.000134432、0.000021328 秒 |
+| 同上 `test_projection.py` 使用 t02-6 驱动及 `--case session` | 4/4，4.794 秒。142..150、196..206 分别为 I0 和 I1，跨实例签名键被拒 |
+| `strace -f -qq -s 4096 -e trace=execve,execveat -o "$P/t03-inputs/trace.txt" -- python3 -B tests/m10/product/1575/test_projection.py --driver "$P/t02-6/native/aac1047-driver.exe" --out "$P/t03-inputs/trace" --case session` | 4.851 秒。`trace_tools.observe` 再测 4.870 秒。只有 Python 与四次本树 AAC。三批输入、快照及初步计数反控合计 0.047 秒，未拆分 |
+| 读取上述轨迹，以 `trace_tools.verify_execs` 比对 `[python,d,d,d,d]`，d 为上述驱动 | 另核 4/4，整令 0.01 秒。原序接受，交换首两项、少一、多一均拒，依次 0.000292079、0.000142464、0.000119407、0.000141248 秒。此处不启动新驱动 |
+
+以上整令含启动与清理，未另计发现与清理耗时，无排除。`$P/t03-io/` 为三批输入及临时进程轨迹所在位置。
+
+**验收制备预查。** 在本案外部 `$P/t03-tools/` 保存分段制备命令。`bash -n` 和只读 `bash "$P/t03-tools/prepare.sh" r01 inspect` 通过，后者 0.05 秒。`python3 -B scripts/fixed-tests.py --select-only` 按 §6 原组名检查选择，未触发 Cargo 构建和运行。配置摘要 `505b712c725c671f3a59b0afb48b671bc5a9d4c4ae0434d10658844b08bcea5c`。双模式 Gen1 与三代认证分目录，认证目录写收据后不得添加兄弟文件。完整组还需单独制备 `AUTO_M7_CLOSURES_DIR` 和 `AUTO_PARSER_AUTO_NATIVE_BIN` 及清单。最终在最新候选核原组及各平台适用性，混合组不得将未执行部分计入 Spark 通过数。 选出 5 条 nextest 调用。
+
 ## 10. 待澄清事项
 
 T-01 由本案核当前可用的跨模块可见性表示及查询身份。优先沿用声明和模块规则，不增加公开反射语法。
