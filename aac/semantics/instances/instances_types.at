@@ -242,7 +242,7 @@ fn within_generic_call_args(pg List<int>, ast List<List<int>>, row int, fuel Lis
 // One concrete argument inferred from the field initializers of an
 // unparameterized construction (`Box { value: 42 }`): every field value must
 // resolve to the same code. -1 = unresolved, -100 = budget.
-fn ctor_inferred_code(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, dir List<List<int>>, row int, parts List<List<int>>, tarena List<List<int>>, rec_dir List<List<int>>, rec_args List<List<int>>, rec_arena List<List<int>>, fuel List<int>, deadline i64) int {
+fn ctor_inferred_code(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, dir List<List<int>>, modules List<List<int>>, row int, parts List<List<int>>, tarena List<List<int>>, rec_dir List<List<int>>, rec_args List<List<int>>, rec_arena List<List<int>>, fuel List<int>, deadline i64) int {
     let fields = child_with_kind(pg, ast, links, row, "ctor-fields")
     if (fields < 0) { return -1 }
     var found = -1
@@ -260,7 +260,7 @@ fn ctor_inferred_code(pg List<int>, ast List<List<int>>, links List<List<int>>, 
                 if (kind_is(pg, ast, sub, "ctor-field")) {
                     let v = child_with_role(pg, ast, links, sub, "value")
                     if (v >= 0) {
-                        let code = ctor_value_code(pg, ast, links, src, dir, v, rec_dir, rec_args, rec_arena, fuel, deadline)
+                        let code = ctor_value_code(pg, ast, links, src, dir, modules, v, rec_dir, rec_args, rec_arena, fuel, deadline)
                         if (code == -100) { return -100 }
                         if (code < 0) { return -1 }
                         if (found >= 0 && found != code) { return -1 }
@@ -272,7 +272,7 @@ fn ctor_inferred_code(pg List<int>, ast List<List<int>>, links List<List<int>>, 
             }
         }
         if (value >= 0) {
-            let code = ctor_value_code(pg, ast, links, src, dir, value, rec_dir, rec_args, rec_arena, fuel, deadline)
+            let code = ctor_value_code(pg, ast, links, src, dir, modules, value, rec_dir, rec_args, rec_arena, fuel, deadline)
             if (code == -100) { return -100 }
             if (code < 0) { return -1 }
             if (found >= 0 && found != code) { return -1 }
@@ -292,7 +292,7 @@ fn ctor_inferred_code(pg List<int>, ast List<List<int>>, links List<List<int>>, 
 }
 
 // The conservative lane code of one field initializer expression.
-fn ctor_value_code_depth(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, dir List<List<int>>, value int, rec_dir List<List<int>>, rec_args List<List<int>>, rec_arena List<List<int>>, depth int, fuel List<int>, deadline i64) int {
+fn ctor_value_code_depth(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, dir List<List<int>>, modules List<List<int>>, value int, rec_dir List<List<int>>, rec_args List<List<int>>, rec_arena List<List<int>>, depth int, fuel List<int>, deadline i64) int {
     if (depth > 8) { return -1 }
     var node = value
     var unwrap = 0
@@ -320,7 +320,7 @@ fn ctor_value_code_depth(pg List<int>, ast List<List<int>>, links List<List<int>
         let targs = child_with_role(pg, ast, links, node, "args")
         if (targs < 0) { return -1 }
         var codes = paged_new()
-        let collected = type_args_codes(pg, ast, links, src, dir, targs, codes, paged_new(), 0, -1, paged_new(), paged_new(), paged_new(), rec_dir, rec_args, rec_arena, fuel, deadline)
+        let collected = type_args_codes(pg, ast, links, src, dir, modules, targs, codes, paged_new(), 0, -1, paged_new(), paged_new(), paged_new(), rec_dir, rec_args, rec_arena, fuel, deadline)
         if (collected == -100) { return -100 }
         if (collected < 0) { return -1 }
         let head = child_with_role(pg, ast, links, node, "ty")
@@ -353,11 +353,11 @@ fn ctor_value_code_depth(pg List<int>, ast List<List<int>>, links List<List<int>
                 if (matched >= 0) {
                     let ann = child_with_role(pg, ast, links, matched, "ann")
                     if (ann >= 0) {
-                        return resolve_type_code(pg, ast, links, src, dir, ann, paged_new(), 0, -1, paged_new(), paged_new(), paged_new(), rec_dir, rec_args, rec_arena, 0, fuel, deadline)
+                        return resolve_type_code(pg, ast, links, src, dir, modules, ann, paged_new(), 0, -1, paged_new(), paged_new(), paged_new(), rec_dir, rec_args, rec_arena, 0, fuel, deadline)
                     }
                     let val = child_with_role(pg, ast, links, matched, "value")
                     if (val >= 0) {
-                        return ctor_value_code_depth(pg, ast, links, src, dir, val, rec_dir, rec_args, rec_arena, depth + 1, fuel, deadline)
+                        return ctor_value_code_depth(pg, ast, links, src, dir, modules, val, rec_dir, rec_args, rec_arena, depth + 1, fuel, deadline)
                     }
                     return -1
                 }
@@ -369,8 +369,8 @@ fn ctor_value_code_depth(pg List<int>, ast List<List<int>>, links List<List<int>
     return -1
 }
 
-fn ctor_value_code(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, dir List<List<int>>, value int, rec_dir List<List<int>>, rec_args List<List<int>>, rec_arena List<List<int>>, fuel List<int>, deadline i64) int {
-    return ctor_value_code_depth(pg, ast, links, src, dir, value, rec_dir, rec_args, rec_arena, 0, fuel, deadline)
+fn ctor_value_code(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, dir List<List<int>>, modules List<List<int>>, value int, rec_dir List<List<int>>, rec_args List<List<int>>, rec_arena List<List<int>>, fuel List<int>, deadline i64) int {
+    return ctor_value_code_depth(pg, ast, links, src, dir, modules, value, rec_dir, rec_args, rec_arena, 0, fuel, deadline)
 }
 
 fn use_matches_suffix(text Str, full_suffix Str) bool {
@@ -887,7 +887,7 @@ fn decl_text(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<
 
 
 
-fn infer_expr_code_for_enum(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, dir List<List<int>>, val int, rec_dir List<List<int>>, rec_args List<List<int>>, rec_arena List<List<int>>, depth int, fuel List<int>, deadline i64) int {
+fn infer_expr_code_for_enum(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, dir List<List<int>>, modules List<List<int>>, val int, rec_dir List<List<int>>, rec_args List<List<int>>, rec_arena List<List<int>>, depth int, fuel List<int>, deadline i64) int {
     if (depth > 5) { return -1 }
     let basic = solve_arg_type(pg, ast, links, src, val, fuel, deadline)
     if (basic != -1) { return basic }
@@ -921,7 +921,7 @@ fn infer_expr_code_for_enum(pg List<int>, ast List<List<int>>, links List<List<i
         }
     }
     if (nk == "typed-ctor-expr") {
-        return ctor_value_code(pg, ast, links, src, dir, node, rec_dir, rec_args, rec_arena, fuel, deadline)
+        return ctor_value_code(pg, ast, links, src, dir, modules, node, rec_dir, rec_args, rec_arena, fuel, deadline)
     }
     if (nk == "ident") {
         let ident_pos = start_of(ast, node)
@@ -950,11 +950,11 @@ fn infer_expr_code_for_enum(pg List<int>, ast List<List<int>>, links List<List<i
                     let ann = child_with_role(pg, ast, links, matched, "ann")
                     if (ann >= 0) {
                         var ev = paged_new()
-                        return resolve_type_code(pg, ast, links, src, dir, ann, paged_new(), 9, -1, paged_new(), paged_new(), ev, rec_dir, rec_args, rec_arena, 0, fuel, deadline)
+                        return resolve_type_code(pg, ast, links, src, dir, modules, ann, paged_new(), 9, -1, paged_new(), paged_new(), ev, rec_dir, rec_args, rec_arena, 0, fuel, deadline)
                     }
                     let init_v = child_with_role(pg, ast, links, matched, "value")
                     if (init_v >= 0) {
-                        return infer_expr_code_for_enum(pg, ast, links, src, dir, init_v, rec_dir, rec_args, rec_arena, depth + 1, fuel, deadline)
+                        return infer_expr_code_for_enum(pg, ast, links, src, dir, modules, init_v, rec_dir, rec_args, rec_arena, depth + 1, fuel, deadline)
                     }
                 }
             }
@@ -1121,7 +1121,7 @@ fn infer_enum_ctor_parts(pg List<int>, ast List<List<int>>, links List<List<int>
                     let sann = paged_get(slot_anns, slot_idx)
                     let pidx = enum_param_index(src, ast, params, base, count, spelling(src, ast, sann))
                     if (pidx >= 0) {
-                        let code = infer_expr_code_for_enum(pg, ast, links, src, dir, val, rec_dir, rec_args, rec_arena, 0, fuel, deadline)
+                        let code = infer_expr_code_for_enum(pg, ast, links, src, dir, modules, val, rec_dir, rec_args, rec_arena, 0, fuel, deadline)
                         if (code == -100) { return bind_budget() }
                         if (code >= 0) {
                             let prev = paged_get(bound, pidx)
@@ -1378,7 +1378,7 @@ pub fn run_type_pass(pg List<int>, ast List<List<int>>, links List<List<int>>, s
                             // single-parameter record template: the argument
                             // is inferred from the field initializers.
                             if (template_field(tts, tpl, 4) == 1) {
-                                let inferred = ctor_inferred_code(pg, ast, links, src, dir, row, parts, tarena, rec_dir, rec_args, rec_arena, fuel, deadline)
+                                let inferred = ctor_inferred_code(pg, ast, links, src, dir, modules, row, parts, tarena, rec_dir, rec_args, rec_arena, fuel, deadline)
                                 if (inferred == -100) { return bind_budget() }
                                 if (inferred < 0) {
                                     status = fn_param_site()
@@ -1610,7 +1610,7 @@ pub fn run_type_pass(pg List<int>, ast List<List<int>>, links List<List<int>>, s
         }
         mrow = mrow + 1
     }
-    if (paged_len(tis) == 0) {
+    if (paged_len(tis) == 0 && paged_len(demands) == 0) {
         // Nothing concrete to materialize. The declarations stay in the source
         // and the declaration scan keeps reporting them as pending work.
         return 0

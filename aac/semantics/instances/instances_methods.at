@@ -440,7 +440,7 @@ fn inside_any_template(pg List<int>, ast List<List<int>>, links List<List<int>>,
     return false
 }
 
-fn solve_method_explicit_iargs(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, dir List<List<int>>, iargs int, kinds List<List<int>>, values List<List<int>>, tpls List<List<int>>, tpl_stride int, decl_order List<List<int>>, decl_names List<List<int>>, rec_dir List<List<int>>, rec_args List<List<int>>, rec_arena List<List<int>>, fuel List<int>, deadline i64) int {
+fn solve_method_explicit_iargs(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, dir List<List<int>>, modules List<List<int>>, iargs int, kinds List<List<int>>, values List<List<int>>, tpls List<List<int>>, tpl_stride int, decl_order List<List<int>>, decl_names List<List<int>>, rec_dir List<List<int>>, rec_args List<List<int>>, rec_arena List<List<int>>, fuel List<int>, deadline i64) int {
     var child = first_child(links, iargs)
     for (child >= 0) {
         if (!take_step(fuel, deadline)) { return bind_budget() }
@@ -463,7 +463,7 @@ fn solve_method_explicit_iargs(pg List<int>, ast List<List<int>>, links List<Lis
                 let ann = child_with_kind(pg, ast, links, entry, "ann-ty")
                 if (ann >= 0) {
                     var ev = paged_new()
-                    let code = resolve_type_code(pg, ast, links, src, dir, ann, tpls, tpl_stride, -1, decl_order, decl_names, ev, rec_dir, rec_args, rec_arena, 0, fuel, deadline)
+                    let code = resolve_type_code(pg, ast, links, src, dir, modules, ann, tpls, tpl_stride, -1, decl_order, decl_names, ev, rec_dir, rec_args, rec_arena, 0, fuel, deadline)
                     if (code < 0) { return instance_arity() }
                     paged_push(kinds, tp_type())
                     paged_push(values, code)
@@ -477,7 +477,7 @@ fn solve_method_explicit_iargs(pg List<int>, ast List<List<int>>, links List<Lis
     return 0
 }
 
-fn method_result_context_code(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, dir List<List<int>>, row int, tpls List<List<int>>, tpl_stride int, decl_order List<List<int>>, decl_names List<List<int>>, rec_dir List<List<int>>, rec_args List<List<int>>, rec_arena List<List<int>>, fuel List<int>, deadline i64) int {
+fn method_result_context_code(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, dir List<List<int>>, modules List<List<int>>, row int, tpls List<List<int>>, tpl_stride int, decl_order List<List<int>>, decl_names List<List<int>>, rec_dir List<List<int>>, rec_args List<List<int>>, rec_arena List<List<int>>, fuel List<int>, deadline i64) int {
     var at = parent(ast, row)
     var depth = 0
     for (at >= 0 && depth < 10) {
@@ -487,7 +487,7 @@ fn method_result_context_code(pg List<int>, ast List<List<int>>, links List<List
             let ann = child_with_role(pg, ast, links, at, "ann")
             if (ann < 0) { return -1 }
             var ev = paged_new()
-            return resolve_type_code(pg, ast, links, src, dir, ann, tpls, tpl_stride, -1, decl_order, decl_names, ev, rec_dir, rec_args, rec_arena, 0, fuel, deadline)
+            return resolve_type_code(pg, ast, links, src, dir, modules, ann, tpls, tpl_stride, -1, decl_order, decl_names, ev, rec_dir, rec_args, rec_arena, 0, fuel, deadline)
         }
         if (ak == "return-stmt") {
             var fn_at = parent(ast, at)
@@ -502,7 +502,7 @@ fn method_result_context_code(pg List<int>, ast List<List<int>>, links List<List
                     let ret = child_with_role(pg, ast, links, sig, "ty")
                     if (ret < 0) { return -1 }
                     var ev = paged_new()
-                    return resolve_type_code(pg, ast, links, src, dir, ret, tpls, tpl_stride, -1, decl_order, decl_names, ev, rec_dir, rec_args, rec_arena, 0, fuel, deadline)
+                    return resolve_type_code(pg, ast, links, src, dir, modules, ret, tpls, tpl_stride, -1, decl_order, decl_names, ev, rec_dir, rec_args, rec_arena, 0, fuel, deadline)
                 }
                 fn_at = parent(ast, fn_at)
             }
@@ -642,7 +642,7 @@ fn materialize_method_ext(pg List<int>, ast List<List<int>>, links List<List<int
     return "ext " + owner_name + " { " + body_text + " }"
 }
 
-pub fn run_method_pass(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, tpls List<List<int>>, tpl_stride int, module_total int, decl_order List<List<int>>, decl_names List<List<int>>, edits List<List<int>>, arena List<List<int>>, inst_texts List<List<int>>, inst_meta List<List<int>>, mod_insts List<List<int>>, lines List<Str>, rec_dir List<List<int>>, rec_args List<List<int>>, rec_arena List<List<int>>, fuel List<int>, deadline i64) int {
+pub fn run_method_pass(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, modules List<List<int>>, tpls List<List<int>>, tpl_stride int, module_total int, decl_order List<List<int>>, decl_names List<List<int>>, edits List<List<int>>, arena List<List<int>>, inst_texts List<List<int>>, inst_meta List<List<int>>, mod_insts List<List<int>>, lines List<Str>, rec_dir List<List<int>>, rec_args List<List<int>>, rec_arena List<List<int>>, fuel List<int>, deadline i64) int {
     var mtpls = paged_new()
     var m_order = paged_new()
     var m_names = paged_new()
@@ -726,7 +726,7 @@ pub fn run_method_pass(pg List<int>, ast List<List<int>>, links List<List<int>>,
                                 if (is_static != static_recv) { return instance_not_callable() }
                                 var ikinds = paged_new()
                                 var ivals = paged_new()
-                                let es = solve_method_explicit_iargs(pg, ast, links, src, dir, iargs, ikinds, ivals, tpls, tpl_stride, decl_order, decl_names, rec_dir, rec_args, rec_arena, fuel, deadline)
+                                let es = solve_method_explicit_iargs(pg, ast, links, src, dir, modules, iargs, ikinds, ivals, tpls, tpl_stride, decl_order, decl_names, rec_dir, rec_args, rec_arena, fuel, deadline)
                                 if (es != 0) { return es }
                                 let dc = mtpl_field(mtpls, mtpl, 7)
                                 if (paged_len(ikinds) != dc) { return instance_arity_mismatch() }
@@ -786,7 +786,7 @@ pub fn run_method_pass(pg List<int>, ast List<List<int>>, links List<List<int>>,
                                         } else {
                                             let ret = child_with_role(pg, ast, links, tail, "ty")
                                             if (ret >= 0 && spelling(src, ast, ret) == tp_nm) {
-                                                solved = method_result_context_code(pg, ast, links, src, dir, call_row, tpls, tpl_stride, decl_order, decl_names, rec_dir, rec_args, rec_arena, fuel, deadline)
+                                                solved = method_result_context_code(pg, ast, links, src, dir, modules, call_row, tpls, tpl_stride, decl_order, decl_names, rec_dir, rec_args, rec_arena, fuel, deadline)
                                             }
                                         }
                                         if (solved == -100) { return bind_budget() }

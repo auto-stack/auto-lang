@@ -617,21 +617,109 @@ def run_v01(cli: Path, sdk: Path, linker: Path, ident: dict[str, Any], root: Pat
         dp_al = parse_facts_page(al_diag.read_text(encoding="utf-8"))
         al_sites = dp_al["records"]["CALLSITE"]
         require(len(al_sites) == 4 and al_sites[0][12] == "conflict" and al_sites[1][12] == "conflict" and al_sites[2][12] == "resolved" and al_sites[3][12] == "resolved", f"aliased partial sites: {al_sites}")
+        # NB-03: Also test revoking ONLY mod_b conformance in aliased project
+        write_project(al_proj, {
+            "mod_a.at": al_files["mod_a.at"],
+            "mod_b.at": al_files["mod_b.at"].replace(b"pub type Item as Base", b"pub type Item", 1),
+        })
+        al_diag_b = vdir / "aliased_rev_b.diag"
+        rep_alb, abc_alb = run_aac_facts(sdk, al_proj, al_inv, vdir / "aliased_rev_b_aac", diag_out=al_diag_b, gen=3)
+        require(rep_alb.startswith("ERROR source.instances-bound 0 ") and "`ScalarItem` does not satisfy `Base`" in rep_alb and not abc_alb.exists(), f"aliased rev_b: {rep_alb}")
+        dp_alb = parse_facts_page(al_diag_b.read_text(encoding="utf-8"))
+        alb_sites = dp_alb["records"]["CALLSITE"]
+        require(len(alb_sites) == 4 and alb_sites[0][12] == "resolved" and alb_sites[1][12] == "resolved" and alb_sites[2][12] == "conflict" and alb_sites[3][12] == "conflict", f"aliased rev_b partial sites: {alb_sites}")
         return True
 
-    with ThreadPoolExecutor(max_workers=6) as subpool:
+    def part_f02_unimported_shadow() -> bool:
+        # F-02 regression: unrelated unimported module mod_a declaring conflicting
+        # Item / ScalarItem / Item<T> must NEVER hijack or break main's explicit
+        # `use app.mod_b.Item as ScalarItem` import.
+        common_src = b"pub spec Base {\n    fn value() int\n}\n"
+        mod_b_src = (
+            b"use app.common.Base\n"
+            b"pub type Item as Base {\n    n int\n    fn value() int { return .n }\n}\n"
+        )
+        main_src = (
+            b"use app.common.Base\n"
+            b"use app.mod_b.Item as ScalarItem\n"
+            b"fn get<T has Base>(x T) int { return x.value() }\n"
+            b"fn main() int {\n    let b = ScalarItem { n: 42 }\n    return get<ScalarItem>(b) + get(b)\n}\n"
+        )
+        conflicts = {
+            "alias_int": b"pub type Item = int\n",
+            "alias_scalar_int": b"pub type ScalarItem = int\n",
+            "generic_item": b"pub type Item<T> {\n    x T\n}\n",
+        }
+        for cname, mod_a_src in conflicts.items():
+            cproj = write_project(
+                vdir / f"f02_{cname}",
+                {"common.at": common_src, "mod_a.at": mod_a_src, "mod_b.at": mod_b_src, "main.at": main_src},
+            )
+            rc_c, j_c = run_cli(cli, sdk, linker, ident, "run", cproj, vdir / f"f02_{cname}_run")
+            require(
+                rc_c == 0 and j_c["ok"] and j_c["aav_result"] == "i32:84" and j_c["aav_live_allocs"] == 0,
+                f"f02 {cname} failed: {j_c}",
+            )
+        return True
+
+    def part_f03_nonroot_cte_no_hijack() -> bool:
+        # F-03 regression: non-root app.mod_a CTE evaluation when main.at defines a
+        # colliding `fn mod_a()` (both pure returning 999 and impure printing) MUST
+        # evaluate app.mod_a's callsite to 42 with zero hijack and zero print dispatch.
+        common_src = b"pub spec Base {\n    fn value() int\n}\n"
+        mod_a_src = (
+            b"use app.common.Base\n"
+            b"pub type Item as Base {\n    n int\n    fn value() int { return .n }\n}\n"
+            b"fn get<T has Base>(x T) int { return x.value() }\n"
+            b"pub fn run_a() int {\n    let x = Item { n: 42 }\n    return get<Item>(x)\n}\n"
+        )
+        mod_b_src = b"use app.mod_a.run_a\npub fn run_b() int { return run_a() }\n"
+        sp_a = find_span(mod_a_src, b"get<Item>(x)")
+        for label, main_src in (
+            ("pure_999", b"use app.mod_b.run_b\nfn mod_a() int { return 999 }\nfn main() int { return run_b() + mod_a() }\n"),
+            ("impure_print", b'use app.mod_b.run_b\nfn mod_a() int { print("HIJACKED")\n return 999 }\nfn main() int { return run_b() + mod_a() }\n'),
+        ):
+            hproj = write_project(
+                vdir / f"f03_{label}",
+                {"common.at": common_src, "mod_a.at": mod_a_src, "mod_b.at": mod_b_src, "main.at": main_src},
+            )
+            rc_h, rec_h = run_cte_query(
+                cli, sdk, ident, vdir / f"f03_{label}_cte",
+                [{"kind": "evaluate", "project": str(hproj), "module": "app.mod_a", "span": sp_a, "cold": True}],
+            )
+            require(rc_h == 0, f"f03 {label} cte rc={rc_h}: {rec_h}")
+            res_h = rec_h["cte_query"]["results"][0]
+            require(
+                res_h["ok"] is True and res_h["value"] == 42 and res_h["aav_dispatches"] == 1,
+                f"f03 {label} hijacked or failed: {res_h}",
+            )
+        return True
+
+    with ThreadPoolExecutor(max_workers=8) as subpool:
         f510 = subpool.submit(part_orig_one, "510", "av.parity.1088.generic-record-owner")
         f515 = subpool.submit(part_orig_one, "515", "av.parity.1088.generic-inherited-bound")
         f535 = subpool.submit(part_orig_one, "535", "av.parity.1088.cross-module-record-template")
         f525 = subpool.submit(part_525)
         fpm = subpool.submit(part_permod)
         fal = subpool.submit(part_aliased)
+        ff02 = subpool.submit(part_f02_unimported_shadow)
+        ff03 = subpool.submit(part_f03_nonroot_cte_no_hijack)
         orig_obs = dict([f510.result(), f515.result(), f535.result()])
         f525.result()
         eval_vals = fpm.result()
         al_ok = fal.result()
+        f02_ok = ff02.result()
+        f03_ok = ff03.result()
 
-    return {"ok": True, "elapsed_s": round(perf_counter() - t0, 3), "orig_1088": orig_obs, "permod_eval": eval_vals, "aliased_ok": al_ok}
+    return {
+        "ok": True,
+        "elapsed_s": round(perf_counter() - t0, 3),
+        "orig_1088": orig_obs,
+        "permod_eval": eval_vals,
+        "aliased_ok": al_ok,
+        "f02_unimported_shadow_ok": f02_ok,
+        "f03_nonroot_cte_no_hijack_ok": f03_ok,
+    }
 
 
 # ---------------------------------------------------------------------------

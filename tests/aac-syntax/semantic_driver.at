@@ -868,25 +868,51 @@ fn run_checked_cte_reader(live_page Str, pg List<int>, ast List<List<int>>, link
     return admit_checked_cte_eval(use_page, qmod, qspan, get("AAC1539_EXPECTED_TYPE"), tgt, get("AAC1539_BUDGET"), ret_ty, args_hash, arg_dep_hash, exec_id, get("AAC1539_PREV_SIG_KEY"), get("AAC1539_PREV_VAL_KEY"), get("AAC1539_PREV_DEP_HASH"))
 }
 
-fn cte_short_mod_name(full Str) Str {
-    var last = -1
+fn cte_text_contains(hay Str, needle Str) bool {
+    let nlen = needle.len()
+    if (nlen == 0) { return true }
+    if (hay.len() < nlen) { return false }
     var i = 0
-    for (i < full.len()) {
-        if (full.char_at(i).to_codepoint() == 46) { last = i }
+    for (i + nlen <= hay.len()) {
+        if (hay.slice(i, i + nlen).clone() == needle) { return true }
         i = i + 1
     }
-    if (last >= 0 && last + 1 < full.len()) { return full.slice(last + 1, full.len()).clone() }
-    return full
+    return false
 }
 
-fn append_wrapper_to_module(pg List<int>, src List<List<int>>, ast List<List<int>>, bases List<List<int>>, roots List<List<int>>, mod_id int, wrapper Str, root_bridge Str, new_src List<List<int>>, new_ast List<List<int>>, new_bases List<List<int>>, new_roots List<List<int>>, firsts List<List<int>>, nullable List<List<int>>) Str {
+fn cte_pick_unique_bridge_alias(src List<List<int>>, bases List<List<int>>, total int) Str {
+    let lo = paged_get(bases, 0)
+    var hi = paged_len(src)
+    if (total > 1) { hi = paged_get(bases, 1) }
+    var flat = List<int>.new()
+    paged_read_range(src, lo, hi, flat)
+    var root_text = ""
+    let dec = decode_utf8(flat)
+    is dec {
+        Some(t) -> { root_text = t.move }
+        None -> {}
+    }
+    var cand = "__aac_ct_eval_bridge_target"
+    var tries = 0
+    for (tries < 64 && cte_text_contains(root_text.clone(), cand.clone())) {
+        cand = cand + "_"
+        tries = tries + 1
+    }
+    return cand
+}
+
+fn append_wrapper_to_module(pg List<int>, src List<List<int>>, ast List<List<int>>, bases List<List<int>>, roots List<List<int>>, mod_id int, wrapper Str, root_prefix Str, root_bridge Str, new_src List<List<int>>, new_ast List<List<int>>, new_bases List<List<int>>, new_roots List<List<int>>, firsts List<List<int>>, nullable List<List<int>>) Str {
     let total = paged_len(roots)
     var m = 0
     for (m < total) {
+        var prefix = ""
         var extra = ""
         if (m == mod_id) { extra = wrapper.clone() }
-        if (m == 0 && mod_id > 0 && root_bridge.len() > 0) { extra = root_bridge.clone() }
-        if (extra.len() == 0) {
+        if (m == 0 && mod_id > 0 && root_bridge.len() > 0) {
+            prefix = root_prefix.clone()
+            extra = root_bridge.clone()
+        }
+        if (prefix.len() == 0 && extra.len() == 0) {
             if (!copy_unchanged_module(src, ast, bases, roots, m, new_src, new_ast, new_bases, new_roots)) { return "ERROR resource.source\n" }
             m = m + 1
             continue
@@ -895,6 +921,14 @@ fn append_wrapper_to_module(pg List<int>, src List<List<int>>, ast List<List<int
         var hi = paged_len(src)
         if (m + 1 < total) { hi = paged_get(bases, m + 1) }
         var bytes = paged_new()
+        if (prefix.len() > 0) {
+            let pbytes = str_to_bytes(prefix)
+            var pi = 0
+            for (pi < pbytes.len()) {
+                paged_push(bytes, pbytes.get(pi))
+                pi = pi + 1
+            }
+        }
         var i = lo
         for (i < hi) {
             paged_push(bytes, paged_get(src, i))
@@ -1087,6 +1121,7 @@ fn run_checked_cte_emit_project(source_trace List<Str>, pg List<int>, src List<L
         return "ERROR " + rcode + " 0 0..0 verify site-extract-failed\n"
     }
     var w_text = w_code.get(0).clone()
+    var root_prefix = ""
     var root_bridge = ""
     if (qmod_id > 0) {
         if (w_text.len() > 4 && w_text.slice(0, 4).clone() == "\nfn ") {
@@ -1094,13 +1129,15 @@ fn run_checked_cte_emit_project(source_trace List<Str>, pg List<int>, src List<L
         }
         var rword = get("AAC1539_EXPECTED_TYPE")
         if (rword.len() == 0 || rword == "i32") { rword = "int" }
-        root_bridge = "\nfn __aac_ct_eval() " + rword + " {\n    return " + cte_short_mod_name(qmod) + ".__aac_ct_eval()\n}\n"
+        let balias = cte_pick_unique_bridge_alias(src, bases, paged_len(roots))
+        root_prefix = "use " + qmod + ".__aac_ct_eval as " + balias.clone() + "\n"
+        root_bridge = "\nfn __aac_ct_eval() " + rword + " {\n    return " + balias + "()\n}\n"
     }
     var e_src = paged_new()
     var e_ast = paged_new()
     var e_bases = paged_new()
     var e_roots = paged_new()
-    let app_err = append_wrapper_to_module(pg, src, ast, bases, roots, qmod_id, w_text, root_bridge, e_src, e_ast, e_bases, e_roots, firsts, nullable)
+    let app_err = append_wrapper_to_module(pg, src, ast, bases, roots, qmod_id, w_text, root_prefix, root_bridge, e_src, e_ast, e_bases, e_roots, firsts, nullable)
     if (app_err.len() > 0) { return app_err }
     return project_run(source_trace, pg, e_src, e_ast, e_bases, e_roots, names, package, target, directory, mode, steps, ct_deadline, firsts, nullable, source_snaps, inst_prov, full_span_origins, pre_res_facts, susp_facts)
 }

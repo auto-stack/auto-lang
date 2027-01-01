@@ -1948,11 +1948,19 @@ fn task_call(
         if ((src_tag != want && !(src_tag == ty_record() && want == ty_recordview())) || want == ty_closure()) { return err_sched_operand() }
         let rc = task_read(live, src)
         if (rc != 0) { return rc }
-        if (want == ty_str()) { live.set(src, -1) }
+        if (want == ty_str() || want == ty_record()) { live.set(src, -1) }
         j = j + 1
     }
     live.set(dst, -2)
     return 0
+}
+
+fn is_borrow_root(tag int) bool {
+    return tag == ty_str() || tag == ty_record()
+}
+
+fn is_borrow_view(tag int) bool {
+    return tag == ty_strview() || tag == ty_recordview()
 }
 
 fn task_binary(
@@ -1973,17 +1981,23 @@ fn task_binary(
 }
 
 fn task_record_or_console_step(
-    op int, a int, b int, c int, d int,
-    tags List<int>, live List<int>, aux List<int>
+    op int, a int, b int, c int, d int, e int, slot_off int,
+    tags List<int>, live List<int>, types List<int>, slots List<int>, aux List<int>
 ) int {
     if (op == op_aggregate()) {
         if (tags.get(a) != ty_record()) { return err_sched_operand() }
+        if (slots.get((slot_off + a) * 2 + 1) != b) { return err_sched_operand() }
+        if (types.get(b * 4) != ty_record() || types.get(b * 4 + 1) != d) { return err_sched_operand() }
+        let foff = types.get(b * 4 + 2)
         var fi2 = 0
         for (fi2 < d) {
             let fsrc = aux.get(c + fi2)
+            let want_fty = aux.get(foff + fi2)
+            if (slots.get((slot_off + fsrc) * 2 + 1) != want_fty) { return err_sched_operand() }
+            if (tags.get(fsrc) == ty_closure()) { return err_sched_operand() }
             let rc = task_read(live, fsrc)
             if (rc != 0) { return rc }
-            if (tags.get(fsrc) == ty_str()) { live.set(fsrc, -1) }
+            if (is_borrow_root(tags.get(fsrc))) { live.set(fsrc, -1) }
             fi2 = fi2 + 1
         }
         live.set(a, -2)
@@ -1992,6 +2006,22 @@ fn task_record_or_console_step(
     if (op == op_field_get()) {
         let rtag = tags.get(b)
         if (rtag != ty_record() && rtag != ty_recordview()) { return err_sched_operand() }
+        if (d <= 0) { return err_sched_operand() }
+        var cur_ty = slots.get((slot_off + b) * 2 + 1)
+        var pi = 0
+        for (pi < d) {
+            let ctag = types.get(cur_ty * 4)
+            if (ctag != ty_record() && ctag != ty_recordview()) { return err_sched_operand() }
+            let fidx = aux.get(c + pi)
+            if (fidx < 0 || fidx >= types.get(cur_ty * 4 + 1)) { return err_sched_operand() }
+            cur_ty = aux.get(types.get(cur_ty * 4 + 2) + fidx)
+            pi = pi + 1
+        }
+        let ftag = types.get(cur_ty * 4)
+        let dtag = tags.get(a)
+        let exact = dtag == ftag && !(rtag == ty_recordview() && is_borrow_root(dtag))
+        let view_proj = (ftag == ty_str() && dtag == ty_strview()) || (ftag == ty_record() && dtag == ty_recordview())
+        if ((!exact && !view_proj) || dtag == ty_closure()) { return err_sched_operand() }
         let rc = task_read(live, b)
         if (rc != 0) { return rc }
         live.set(a, -2)
@@ -2005,8 +2035,9 @@ fn task_record_or_console_step(
         return 0
     }
     if (op == op_host_call()) {
+        if (c != 1 && c != 2) { return err_sched_operand() }
         let htag = tags.get(b)
-        if (htag != ty_i32() && htag != ty_bool() && htag != ty_str() && htag != ty_strview() && htag != ty_char() && htag != ty_f32() && htag != ty_f64()) {
+        if (htag != ty_i32() && htag != ty_bool() && htag != ty_str() && htag != ty_strview() && htag != ty_char()) {
             return err_sched_operand()
         }
         return task_read(live, b)
@@ -2038,6 +2069,28 @@ fn task_record_or_console_step(
         return 0
     }
     if (op == op_platform_call()) {
+        if (tags.get(a) != ty_i32()) { return err_sched_operand() }
+        if (e == 3 || e == 4) {
+            if (c != 0) { return err_sched_operand() }
+        } else {
+            if (e == 5) {
+                if (c != 2) { return err_sched_operand() }
+                let t0 = tags.get(aux.get(d))
+                let t1 = tags.get(aux.get(d + 1))
+                if (t0 != ty_i32() || (t1 != ty_strview() && t1 != ty_str())) { return err_sched_operand() }
+            } else {
+                if (e == 6) {
+                    if (c != 4) { return err_sched_operand() }
+                    let t0 = tags.get(aux.get(d))
+                    let t1 = tags.get(aux.get(d + 1))
+                    let t2 = tags.get(aux.get(d + 2))
+                    let t3 = tags.get(aux.get(d + 3))
+                    if (t0 != ty_i32() || (t1 != ty_strview() && t1 != ty_str()) || t2 != ty_i32() || t3 != ty_i32()) { return err_sched_operand() }
+                } else {
+                    return err_sched_operand()
+                }
+            }
+        }
         var pi2 = 0
         for (pi2 < c) {
             let aslot = aux.get(d + pi2)
@@ -2065,7 +2118,7 @@ fn task_step(
     let d = instrs.get(ix + 4)
     if (op == op_trace()) { return 0 }
     if (op == op_aggregate() || op == op_field_get() || op == op_text_display() || op == op_host_call() || op == op_char_from_codepoint() || op == op_str_from_char() || op == op_str_concat() || op == op_platform_call()) {
-        return task_record_or_console_step(op, a, b, c, d, tags, live, aux)
+        return task_record_or_console_step(op, a, b, c, d, instrs.get(ix + 5), funcs.get(fi * 8 + 3), tags, live, types, slots, aux)
     }
     if (op == op_call()) { return task_call(ix, tags, live, types, funcs, instrs, aux, envs) }
     if (op == op_bin()) { return task_binary(d, a, b, c, tags, live) }
@@ -2178,13 +2231,8 @@ fn task_step(
                 input = vtag
                 output = ty_recordview()
             } else {
-                if (vtag == ty_strview()) {
-                    input = ty_strview()
-                    output = ty_strview()
-                } else {
-                    input = ty_str()
-                    output = ty_strview()
-                }
+                input = ty_str()
+                output = ty_strview()
             }
         }
         if (op == op_str_to_owned()) { output = ty_str() }
@@ -2220,7 +2268,7 @@ fn task_borrow_layout(
     var first_move = List<int>.new()
     var aliases = List<int>.new()
     for (layout.len() < width) {
-        if (tags.get(layout.len()) == ty_strview()) { views = views + 1 }
+        if (is_borrow_view(tags.get(layout.len()))) { views = views + 1 }
         layout.push(-1)
         pins.push(-1)
         first_move.push(-1)
@@ -2233,9 +2281,24 @@ fn task_borrow_layout(
             let op = instrs.get(ix)
             let a = instrs.get(ix + 1)
             let b = instrs.get(ix + 2)
-            if (op == op_view() && tags.get(b) == ty_str() && layout.get(b) < 0) {
+            if (op == op_view() && is_borrow_root(tags.get(b)) && layout.get(b) < 0) {
                 layout.set(b, roots)
                 roots = roots + 1
+            }
+            if (op == op_field_get() && tags.get(b) == ty_record() && layout.get(b) < 0) {
+                layout.set(b, roots)
+                roots = roots + 1
+            }
+            if (op == op_call() && is_borrow_view(tags.get(a))) {
+                var cj = 0
+                for (cj < instrs.get(ix + 4)) {
+                    let csrc = aux.get(instrs.get(ix + 5) + cj)
+                    if (is_borrow_root(tags.get(csrc)) && layout.get(csrc) < 0) {
+                        layout.set(csrc, roots)
+                        roots = roots + 1
+                    }
+                    cj = cj + 1
+                }
             }
             if (op == op_move() && tags.get(b) == ty_closure() && tags.get(a) == ty_closure()) {
                 moves.push(first_move.get(b))
@@ -2293,7 +2356,7 @@ fn task_borrow_layout(
     var offset = width + roots
     var si = 0
     for (si < width) {
-        if (tags.get(si) == ty_strview()) {
+        if (is_borrow_view(tags.get(si))) {
             layout.set(si, offset)
             offset = offset + roots
         }
@@ -2321,28 +2384,27 @@ fn task_check_root(root int, width int, layout List<int>, live List<int>, budget
 // destinations. The slot updates above never touch the borrow rows.
 fn task_borrow_step(
     ix int, tags List<int>, live List<int>, layout List<int>, pins List<int>,
-    instrs List<int>, aux List<int>, budget List<int>
+    types List<int>, funcs List<int>, instrs List<int>, aux List<int>, budget List<int>
 ) int {
     let op = instrs.get(ix)
-    if (op == op_trace() || op == op_host_call()) { return 0 }
-    if (op == op_aggregate()) {
-        let width_ag = tags.len()
-        var j_ag = 0
-        for (j_ag < instrs.get(ix + 4)) {
-            let src_ag = aux.get(instrs.get(ix + 3) + j_ag)
-            if (tags.get(src_ag) == ty_str()) {
-                if (pins.get(src_ag) >= 0) { return err_sched_borrow() }
-                let rc_ag = task_check_root(src_ag, width_ag, layout, live, budget)
-                if (rc_ag != 0) { return rc_ag }
-            }
-            j_ag = j_ag + 1
-        }
-        return 0
-    }
+    if (op == op_trace() || op == op_host_call() || op == op_platform_call()) { return 0 }
     let a = instrs.get(ix + 1)
     let b = instrs.get(ix + 2)
     let width = tags.len()
     let roots = layout.get(width)
+    if (op == op_aggregate()) {
+        var j_ag = 0
+        for (j_ag < instrs.get(ix + 4)) {
+            let src_ag = aux.get(instrs.get(ix + 3) + j_ag)
+            if (is_borrow_root(tags.get(src_ag))) {
+                if (pins.get(src_ag) >= 0) { return err_sched_borrow() }
+                let rc_ag = task_check_root(src_ag, width, layout, live, budget)
+                if (rc_ag != 0) { return rc_ag }
+            }
+            j_ag = j_ag + 1
+        }
+        return task_check_root(a, width, layout, live, budget)
+    }
     if (op == op_create_closure()) {
         var j = 0
         for (j < instrs.get(ix + 4)) {
@@ -2358,17 +2420,20 @@ fn task_borrow_step(
     if (op == op_sched_future() && pins.get(a) >= 0) { return err_sched_capture() }
     if (op == op_move() || op == op_clone() || op == op_copy()) {
         if (tags.get(b) == ty_closure() && pins.get(b) >= 0 && op != op_move()) { return err_sched_capture() }
-        if (tags.get(b) == ty_str() && pins.get(b) >= 0) { return err_sched_borrow() }
-        if (op == op_move() && tags.get(b) == ty_str()) {
+        if (is_borrow_root(tags.get(b)) && pins.get(b) >= 0) { return err_sched_borrow() }
+        if (op == op_move() && is_borrow_root(tags.get(b))) {
             let rc = task_check_root(b, width, layout, live, budget)
             if (rc != 0) { return rc }
         }
     }
     if (op == op_call()) {
+        let callee = instrs.get(ix + 2)
+        let sig = funcs.get(callee * 8) * 4
         var j = 0
         for (j < instrs.get(ix + 4)) {
             let src = aux.get(instrs.get(ix + 5) + j)
-            if (tags.get(src) == ty_str()) {
+            let want = types.get(aux.get(types.get(sig + 3) + j) * 4)
+            if (is_borrow_root(want)) {
                 if (pins.get(src) >= 0) { return err_sched_borrow() }
                 let rc = task_check_root(src, width, layout, live, budget)
                 if (rc != 0) { return rc }
@@ -2376,30 +2441,37 @@ fn task_borrow_step(
             j = j + 1
         }
     }
-    if (tags.get(a) == ty_str()) {
+    if (is_borrow_root(tags.get(a))) {
         if (op == op_drop() && pins.get(a) >= 0) { return err_sched_borrow() }
         return task_check_root(a, width, layout, live, budget)
     }
-    if (tags.get(a) != ty_strview() || roots == 0) { return 0 }
+    if (!is_borrow_view(tags.get(a)) || roots == 0) { return 0 }
     // A literal or external value creates no local edge and cannot stand
     // in for BorrowEnd on a previously active token (MIR ownership rule).
     if (op == op_const() || op == op_env_get()) { return 0 }
     // Each view alias owns its own row. A call returning a view may borrow
-    // from any view argument. Read a column before writing it, even when a
-    // result aliases an argument. BorrowEnd retires just the specified row.
+    // from any view or borrowed root argument. Read a column before writing
+    // it, even when a result aliases an argument. BorrowEnd retires just the
+    // specified row.
     let dst = layout.get(a)
     var col = 0
     for (col < roots) {
         var bound = 0
-        if (op == op_view() && layout.get(b) == col) { bound = 1 }
-        if (op == op_copy()) { bound = live.get(layout.get(b) + col) }
+        if (op == op_view() || op == op_field_get()) {
+            if (is_borrow_root(tags.get(b)) && layout.get(b) == col) { bound = 1 }
+            if (is_borrow_view(tags.get(b))) { bound = live.get(layout.get(b) + col) }
+        }
+        if (op == op_copy() || op == op_move() || op == op_clone()) {
+            bound = live.get(layout.get(b) + col)
+        }
         if (op == op_call()) {
             let count = instrs.get(ix + 4)
             budget.set(0, budget.get(0) - count)
             var arg = 0
             for (arg < count) {
                 let src = aux.get(instrs.get(ix + 5) + arg)
-                if (tags.get(src) == ty_strview() && live.get(layout.get(src) + col) != 0) { bound = 1 }
+                if (is_borrow_view(tags.get(src)) && live.get(layout.get(src) + col) != 0) { bound = 1 }
+                if (is_borrow_root(tags.get(src)) && layout.get(src) == col) { bound = 1 }
                 arg = arg + 1
             }
         }
@@ -2521,7 +2593,7 @@ fn task_function(
             let rc = task_step(ix, fi, tags, live, types, consts, funcs, slots, instrs, aux, envs, budget)
             if (rc != 0) { return rc }
             if (layout.get(width) > 0) {
-                let br = task_borrow_step(ix, tags, live, layout, pins, instrs, aux, budget)
+                let br = task_borrow_step(ix, tags, live, layout, pins, types, funcs, instrs, aux, budget)
                 if (br != 0) { return br }
             }
             ix = ix + 8
@@ -2536,8 +2608,8 @@ fn task_function(
             if (rc != 0) { return rc }
             if (term == term_return()) {
                 if (!disconnected) { has_return = true }
-                if (want == ty_str() && pins.get(a) >= 0) { return err_sched_borrow() }
-                if (want == ty_strview()) {
+                if (is_borrow_root(want) && pins.get(a) >= 0) { return err_sched_borrow() }
+                if (is_borrow_view(want)) {
                     var col = 0
                     for (col < layout.get(width)) {
                         if (live.get(layout.get(a) + col) != 0) { return err_sched_borrow() }

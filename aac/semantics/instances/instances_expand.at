@@ -862,7 +862,7 @@ fn expand_demands_with_prov(pg List<int>, ast List<List<int>>, links List<List<i
         // monomorphized by the same rewrite, with no free function instance.
         let tr = run_type_pass(pg, ast, links, src, tpls, tpl_stride(), module_total, decl_order, decl_names, paged_new(), paged_new(), paged_new(), edits, arena, inst_texts, inst_meta, mod_insts, lines, modules, rec_dir, rec_args, rec_arena, origins, fuel, deadline)
         if (tr != 0) { return tr }
-        return run_method_pass(pg, ast, links, src, tpls, tpl_stride(), module_total, decl_order, decl_names, edits, arena, inst_texts, inst_meta, mod_insts, lines, rec_dir, rec_args, rec_arena, fuel, deadline)
+        return run_method_pass(pg, ast, links, src, modules, tpls, tpl_stride(), module_total, decl_order, decl_names, edits, arena, inst_texts, inst_meta, mod_insts, lines, rec_dir, rec_args, rec_arena, fuel, deadline)
     }
     var hex_bytes = paged_new()
     var z = 0
@@ -886,7 +886,7 @@ fn expand_demands_with_prov(pg List<int>, ast List<List<int>>, links List<List<i
         }
     }
     var demands = paged_new()
-    let discovered = discover_demands(pg, ast, links, src, tpls, decl_order, decl_names, targets, demands, rec_dir, rec_args, rec_arena, fuel, deadline)
+    let discovered = discover_demands(pg, ast, links, src, modules, tpls, decl_order, decl_names, targets, demands, rec_dir, rec_args, rec_arena, fuel, deadline)
     if (discovered != 0) { return discovered }
     var d_chk = 0
     var d_idx = 0
@@ -1086,5 +1086,5 @@ fn expand_demands_with_prov(pg List<int>, ast List<List<int>>, links List<List<i
     }
     let tr2 = run_type_pass(pg, ast, links, src, tpls, tpl_stride(), module_total, decl_order, decl_names, demands, inst_tpl, demand_instance, edits, arena, inst_texts, inst_meta, mod_insts, lines, modules, rec_dir, rec_args, rec_arena, origins, fuel, deadline)
     if (tr2 != 0) { return tr2 }
-    return run_method_pass(pg, ast, links, src, tpls, tpl_stride(), module_total, decl_order, decl_names, edits, arena, inst_texts, inst_meta, mod_insts, lines, rec_dir, rec_args, rec_arena, fuel, deadline)
+    return run_method_pass(pg, ast, links, src, modules, tpls, tpl_stride(), module_total, decl_order, decl_names, edits, arena, inst_texts, inst_meta, mod_insts, lines, rec_dir, rec_args, rec_arena, fuel, deadline)
 }

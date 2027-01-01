@@ -327,7 +327,13 @@ fn exec_console_host_call(
                 }
             } else {
                 if (tag == v_char()) {
-                    text = from_int(p0)
+                    var cbs = List<int>.new()
+                    append_utf8_cp(cbs, p0)
+                    let cdec = decode_utf8(cbs)
+                    is cdec {
+                        Some(cs) -> { text = cs.move }
+                        None -> { return trap_invalid_handle() }
+                    }
                 } else {
                     return trap_unsupported()
                 }

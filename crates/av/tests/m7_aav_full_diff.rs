@@ -1606,3 +1606,554 @@ fn m9_1537_invalid_future_operands_fail_before_execution() {
         assert_eq!(reject.get("LIVE_ALLOCS"), "0");
     }
 }
+
+#[test]
+fn m9_1569_scheduler_borrow_and_platform_call_bypasses_rejected() {
+    use ace_av_core::mir::{FnSig, MirConst, MirFieldDef, RecordTypeRef};
+
+    let make_sched_base = |name: &str| {
+        let mut m = MirModule::new_closures(OwnerScope {
+            schema: "test".into(),
+            module: name.into(),
+        });
+        m.capabilities.push("ac.sched.v1".into());
+        m
+    };
+
+    // Helper: assert BOTH Rust av-core verifier AND pure-Auto AAV reject with 0 steps & 0 leaks.
+    let assert_rejected = |tag: &str, m: &MirModule, expected_code: &str| {
+        let encoded = encode_abc(m).expect("encode crafted abc").to_flat();
+        ace_av_core::decode_abc(&encoded).expect("valid abc envelope");
+        assert!(
+            verify_abc_bytes(&encoded, &m.owner).is_err(),
+            "{tag}: rust av-core unexpectedly admitted crafted abc"
+        );
+        let aav = run_aav(&encoded, None, Some(1_000_000), tag);
+        assert_eq!(aav.exit_code, Some(3), "{tag}: {aav:?}");
+        assert_eq!(aav.get("STATUS"), "REJECT", "{tag}: {aav:?}");
+        assert_eq!(aav.get("CODE"), expected_code, "{tag}: {aav:?}");
+        assert_eq!(aav.get("STEPS"), "0", "{tag}: {aav:?}");
+        assert_eq!(aav.u64_field("LIVE_ALLOCS"), 0, "{tag}: {aav:?}");
+    };
+
+    // 1. StrView reborrow bypass: View(View(s)) -> BorrowEnd(v1) -> Drop(s) -> StrLen(v2)
+    {
+        let mut m = make_sched_base("f01_sv_reborrow");
+        let t_i32 = m.intern_type(MirType::I32);
+        let t_str = m.intern_type(MirType::Str);
+        let t_sv = m.intern_type(MirType::StrView);
+        let t_fn = m.intern_type(MirType::Fn(FnSig {
+            params: vec![],
+            result: t_i32,
+        }));
+        let c_hi = m.intern_const(MirConst::Str(b"hello".to_vec().into_boxed_slice()));
+        let c_0 = m.intern_const(MirConst::I32(0));
+        m.funcs.push(MirFunction {
+            owner: m.owner.clone(),
+            name: "main".into(),
+            sig: t_fn,
+            slots: vec![
+                MirSlot {
+                    kind: SlotKind::Local,
+                    ty: t_i32,
+                    name: None,
+                },
+                MirSlot {
+                    kind: SlotKind::Local,
+                    ty: t_str,
+                    name: None,
+                },
+                MirSlot {
+                    kind: SlotKind::Local,
+                    ty: t_sv,
+                    name: None,
+                },
+                MirSlot {
+                    kind: SlotKind::Local,
+                    ty: t_sv,
+                    name: None,
+                },
+                MirSlot {
+                    kind: SlotKind::Local,
+                    ty: t_i32,
+                    name: None,
+                },
+            ],
+            entry: 0,
+            blocks: vec![MirBlock {
+                instrs: vec![
+                    MirInstr::Const { dst: 0, value: c_0 },
+                    MirInstr::SchedSleep { ms: 0 },
+                    MirInstr::Const {
+                        dst: 1,
+                        value: c_hi,
+                    },
+                    MirInstr::View { dst: 2, src: 1 },
+                    MirInstr::View { dst: 3, src: 2 },
+                    MirInstr::BorrowEnd { token: 2 },
+                    MirInstr::Drop { slot: 1 },
+                    MirInstr::StrLen { dst: 4, view: 3 },
+                ],
+                term: Terminator::Return { value: 4 },
+            }],
+            spans: vec![],
+            env: None,
+            source_snapshot: 0,
+        });
+        assert_rejected("f01_sv_reborrow", &m, "abc.verify.scheduler-operand");
+    }
+
+    // 2. Dangling StrView return via View(View(local_s))
+    {
+        let mut m = make_sched_base("f01_sv_return");
+        let t_i32 = m.intern_type(MirType::I32);
+        let t_str = m.intern_type(MirType::Str);
+        let t_sv = m.intern_type(MirType::StrView);
+        let t_main = m.intern_type(MirType::Fn(FnSig {
+            params: vec![],
+            result: t_i32,
+        }));
+        let t_leak = m.intern_type(MirType::Fn(FnSig {
+            params: vec![],
+            result: t_sv,
+        }));
+        let c_hi = m.intern_const(MirConst::Str(b"hello".to_vec().into_boxed_slice()));
+        let c_0 = m.intern_const(MirConst::I32(0));
+        m.funcs.push(MirFunction {
+            owner: m.owner.clone(),
+            name: "main".into(),
+            sig: t_main,
+            slots: vec![
+                MirSlot {
+                    kind: SlotKind::Local,
+                    ty: t_i32,
+                    name: None,
+                },
+                MirSlot {
+                    kind: SlotKind::Local,
+                    ty: t_sv,
+                    name: None,
+                },
+                MirSlot {
+                    kind: SlotKind::Local,
+                    ty: t_i32,
+                    name: None,
+                },
+            ],
+            entry: 0,
+            blocks: vec![MirBlock {
+                instrs: vec![
+                    MirInstr::Const { dst: 0, value: c_0 },
+                    MirInstr::SchedSleep { ms: 0 },
+                    MirInstr::Call {
+                        callee: CalleeRef::Func(1),
+                        dst: 1,
+                        args: vec![],
+                    },
+                    MirInstr::StrLen { dst: 2, view: 1 },
+                ],
+                term: Terminator::Return { value: 2 },
+            }],
+            spans: vec![],
+            env: None,
+            source_snapshot: 0,
+        });
+        m.funcs.push(MirFunction {
+            owner: m.owner.clone(),
+            name: "leak".into(),
+            sig: t_leak,
+            slots: vec![
+                MirSlot {
+                    kind: SlotKind::Local,
+                    ty: t_str,
+                    name: None,
+                },
+                MirSlot {
+                    kind: SlotKind::Local,
+                    ty: t_sv,
+                    name: None,
+                },
+                MirSlot {
+                    kind: SlotKind::Local,
+                    ty: t_sv,
+                    name: None,
+                },
+            ],
+            entry: 0,
+            blocks: vec![MirBlock {
+                instrs: vec![
+                    MirInstr::Const {
+                        dst: 0,
+                        value: c_hi,
+                    },
+                    MirInstr::View { dst: 1, src: 0 },
+                    MirInstr::View { dst: 2, src: 1 },
+                    MirInstr::BorrowEnd { token: 1 },
+                ],
+                term: Terminator::Return { value: 2 },
+            }],
+            spans: vec![],
+            env: None,
+            source_snapshot: 0,
+        });
+        assert_rejected("f01_sv_return", &m, "abc.verify.scheduler-operand");
+    }
+
+    // 3. PlatformCall type confusion & borrow-row clobber on live StrView slot
+    {
+        let mut m = make_sched_base("f01_platform_tc");
+        let t_i32 = m.intern_type(MirType::I32);
+        let t_str = m.intern_type(MirType::Str);
+        let t_sv = m.intern_type(MirType::StrView);
+        let t_fn = m.intern_type(MirType::Fn(FnSig {
+            params: vec![],
+            result: t_i32,
+        }));
+        m.host_imports.push(MirHostImport {
+            category: "platform".into(),
+            symbol: "auto.platform.io.stdout.v1".into(),
+            sig: t_fn,
+            capability: "platform.io.stdout".into(),
+            max_call_bytes: 0,
+        });
+        let c_hi = m.intern_const(MirConst::Str(b"hello".to_vec().into_boxed_slice()));
+        let c_0 = m.intern_const(MirConst::I32(0));
+        m.funcs.push(MirFunction {
+            owner: m.owner.clone(),
+            name: "main".into(),
+            sig: t_fn,
+            slots: vec![
+                MirSlot {
+                    kind: SlotKind::Local,
+                    ty: t_i32,
+                    name: None,
+                },
+                MirSlot {
+                    kind: SlotKind::Local,
+                    ty: t_str,
+                    name: None,
+                },
+                MirSlot {
+                    kind: SlotKind::Local,
+                    ty: t_sv,
+                    name: None,
+                },
+            ],
+            entry: 0,
+            blocks: vec![MirBlock {
+                instrs: vec![
+                    MirInstr::Const { dst: 0, value: c_0 },
+                    MirInstr::SchedSleep { ms: 0 },
+                    MirInstr::Const {
+                        dst: 1,
+                        value: c_hi,
+                    },
+                    MirInstr::View { dst: 2, src: 1 },
+                    MirInstr::PlatformCall {
+                        dst: 2,
+                        host: 0,
+                        args: vec![],
+                    },
+                    MirInstr::Drop { slot: 1 },
+                ],
+                term: Terminator::Return { value: 0 },
+            }],
+            spans: vec![],
+            env: None,
+            source_snapshot: 0,
+        });
+        assert_rejected("f01_platform_tc", &m, "abc.verify.scheduler-operand");
+    }
+
+    // 4. RecordView UAD: Aggregate Record{s:"hello"} -> View(rec) -> Drop(rec) -> FieldGet -> StrLen
+    {
+        let mut m = make_sched_base("f01_rv_uad");
+        let t_i32 = m.intern_type(MirType::I32);
+        let t_str = m.intern_type(MirType::Str);
+        let t_sv = m.intern_type(MirType::StrView);
+        let rec_ref = RecordTypeRef {
+            owner_module: m.owner.module.clone(),
+            name: "BoxStr".into(),
+            fields: vec![MirFieldDef {
+                name: "s".into(),
+                ty: t_str,
+            }],
+        };
+        let t_rec = m.intern_type(MirType::Record(rec_ref.clone()));
+        let t_rv = m.intern_type(MirType::RecordView(rec_ref));
+        let t_fn = m.intern_type(MirType::Fn(FnSig {
+            params: vec![],
+            result: t_i32,
+        }));
+        let c_hi = m.intern_const(MirConst::Str(b"hello".to_vec().into_boxed_slice()));
+        let c_0 = m.intern_const(MirConst::I32(0));
+        m.funcs.push(MirFunction {
+            owner: m.owner.clone(),
+            name: "main".into(),
+            sig: t_fn,
+            slots: vec![
+                MirSlot {
+                    kind: SlotKind::Local,
+                    ty: t_i32,
+                    name: None,
+                },
+                MirSlot {
+                    kind: SlotKind::Local,
+                    ty: t_str,
+                    name: None,
+                },
+                MirSlot {
+                    kind: SlotKind::Local,
+                    ty: t_rec,
+                    name: None,
+                },
+                MirSlot {
+                    kind: SlotKind::Local,
+                    ty: t_rv,
+                    name: None,
+                },
+                MirSlot {
+                    kind: SlotKind::Local,
+                    ty: t_sv,
+                    name: None,
+                },
+                MirSlot {
+                    kind: SlotKind::Local,
+                    ty: t_i32,
+                    name: None,
+                },
+            ],
+            entry: 0,
+            blocks: vec![MirBlock {
+                instrs: vec![
+                    MirInstr::Const { dst: 0, value: c_0 },
+                    MirInstr::SchedSleep { ms: 0 },
+                    MirInstr::Const {
+                        dst: 1,
+                        value: c_hi,
+                    },
+                    MirInstr::Aggregate {
+                        dst: 2,
+                        record_ty: t_rec,
+                        operands: vec![1],
+                    },
+                    MirInstr::View { dst: 3, src: 2 },
+                    MirInstr::Drop { slot: 2 },
+                    MirInstr::FieldGet {
+                        dst: 4,
+                        base: 3,
+                        path: vec![0],
+                    },
+                    MirInstr::StrLen { dst: 5, view: 4 },
+                ],
+                term: Terminator::Return { value: 5 },
+            }],
+            spans: vec![],
+            env: None,
+            source_snapshot: 0,
+        });
+        assert_rejected("f01_rv_uad", &m, "abc.verify.scheduler-borrow");
+    }
+
+    // 5. Multi-hop FieldGet StrView UAD: Record -> RecordView -> FieldGet(StrView) -> BorrowEnd(rv) -> Drop(rec) -> StrLen
+    {
+        let mut m = make_sched_base("f01_rv_field_uad");
+        let t_i32 = m.intern_type(MirType::I32);
+        let t_str = m.intern_type(MirType::Str);
+        let t_sv = m.intern_type(MirType::StrView);
+        let rec_ref = RecordTypeRef {
+            owner_module: m.owner.module.clone(),
+            name: "BoxStr".into(),
+            fields: vec![MirFieldDef {
+                name: "s".into(),
+                ty: t_str,
+            }],
+        };
+        let t_rec = m.intern_type(MirType::Record(rec_ref.clone()));
+        let t_rv = m.intern_type(MirType::RecordView(rec_ref));
+        let t_fn = m.intern_type(MirType::Fn(FnSig {
+            params: vec![],
+            result: t_i32,
+        }));
+        let c_hi = m.intern_const(MirConst::Str(b"hello".to_vec().into_boxed_slice()));
+        let c_0 = m.intern_const(MirConst::I32(0));
+        m.funcs.push(MirFunction {
+            owner: m.owner.clone(),
+            name: "main".into(),
+            sig: t_fn,
+            slots: vec![
+                MirSlot {
+                    kind: SlotKind::Local,
+                    ty: t_i32,
+                    name: None,
+                },
+                MirSlot {
+                    kind: SlotKind::Local,
+                    ty: t_str,
+                    name: None,
+                },
+                MirSlot {
+                    kind: SlotKind::Local,
+                    ty: t_rec,
+                    name: None,
+                },
+                MirSlot {
+                    kind: SlotKind::Local,
+                    ty: t_rv,
+                    name: None,
+                },
+                MirSlot {
+                    kind: SlotKind::Local,
+                    ty: t_sv,
+                    name: None,
+                },
+                MirSlot {
+                    kind: SlotKind::Local,
+                    ty: t_i32,
+                    name: None,
+                },
+            ],
+            entry: 0,
+            blocks: vec![MirBlock {
+                instrs: vec![
+                    MirInstr::Const { dst: 0, value: c_0 },
+                    MirInstr::SchedSleep { ms: 0 },
+                    MirInstr::Const {
+                        dst: 1,
+                        value: c_hi,
+                    },
+                    MirInstr::Aggregate {
+                        dst: 2,
+                        record_ty: t_rec,
+                        operands: vec![1],
+                    },
+                    MirInstr::View { dst: 3, src: 2 },
+                    MirInstr::FieldGet {
+                        dst: 4,
+                        base: 3,
+                        path: vec![0],
+                    },
+                    MirInstr::BorrowEnd { token: 3 },
+                    MirInstr::Drop { slot: 2 },
+                    MirInstr::StrLen { dst: 5, view: 4 },
+                ],
+                term: Terminator::Return { value: 5 },
+            }],
+            spans: vec![],
+            env: None,
+            source_snapshot: 0,
+        });
+        assert_rejected("f01_rv_field_uad", &m, "abc.verify.scheduler-borrow");
+    }
+
+    // 6. Dangling RecordView return from local Record
+    {
+        let mut m = make_sched_base("f01_rv_return");
+        let t_i32 = m.intern_type(MirType::I32);
+        let rec_ref = RecordTypeRef {
+            owner_module: m.owner.module.clone(),
+            name: "Wrap".into(),
+            fields: vec![MirFieldDef {
+                name: "n".into(),
+                ty: t_i32,
+            }],
+        };
+        let t_rec = m.intern_type(MirType::Record(rec_ref.clone()));
+        let t_rv = m.intern_type(MirType::RecordView(rec_ref));
+        let t_main = m.intern_type(MirType::Fn(FnSig {
+            params: vec![],
+            result: t_i32,
+        }));
+        let t_leak = m.intern_type(MirType::Fn(FnSig {
+            params: vec![],
+            result: t_rv,
+        }));
+        let c_42 = m.intern_const(MirConst::I32(42));
+        let c_0 = m.intern_const(MirConst::I32(0));
+        m.funcs.push(MirFunction {
+            owner: m.owner.clone(),
+            name: "main".into(),
+            sig: t_main,
+            slots: vec![
+                MirSlot {
+                    kind: SlotKind::Local,
+                    ty: t_i32,
+                    name: None,
+                },
+                MirSlot {
+                    kind: SlotKind::Local,
+                    ty: t_rv,
+                    name: None,
+                },
+                MirSlot {
+                    kind: SlotKind::Local,
+                    ty: t_i32,
+                    name: None,
+                },
+            ],
+            entry: 0,
+            blocks: vec![MirBlock {
+                instrs: vec![
+                    MirInstr::Const { dst: 0, value: c_0 },
+                    MirInstr::SchedSleep { ms: 0 },
+                    MirInstr::Call {
+                        callee: CalleeRef::Func(1),
+                        dst: 1,
+                        args: vec![],
+                    },
+                    MirInstr::FieldGet {
+                        dst: 2,
+                        base: 1,
+                        path: vec![0],
+                    },
+                ],
+                term: Terminator::Return { value: 2 },
+            }],
+            spans: vec![],
+            env: None,
+            source_snapshot: 0,
+        });
+        m.funcs.push(MirFunction {
+            owner: m.owner.clone(),
+            name: "leak_rv".into(),
+            sig: t_leak,
+            slots: vec![
+                MirSlot {
+                    kind: SlotKind::Local,
+                    ty: t_i32,
+                    name: None,
+                },
+                MirSlot {
+                    kind: SlotKind::Local,
+                    ty: t_rec,
+                    name: None,
+                },
+                MirSlot {
+                    kind: SlotKind::Local,
+                    ty: t_rv,
+                    name: None,
+                },
+            ],
+            entry: 0,
+            blocks: vec![MirBlock {
+                instrs: vec![
+                    MirInstr::Const {
+                        dst: 0,
+                        value: c_42,
+                    },
+                    MirInstr::Aggregate {
+                        dst: 1,
+                        record_ty: t_rec,
+                        operands: vec![0],
+                    },
+                    MirInstr::View { dst: 2, src: 1 },
+                ],
+                term: Terminator::Return { value: 2 },
+            }],
+            spans: vec![],
+            env: None,
+            source_snapshot: 0,
+        });
+        assert_rejected("f01_rv_return", &m, "abc.verify.scheduler-borrow");
+    }
+}
