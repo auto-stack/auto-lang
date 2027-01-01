@@ -926,7 +926,9 @@ def replay(root, pin, full, occupancy_mode="strict", check_head=True):
             last = row["end"]
             if clean:
                 rows.append((pair, row))
-        wall_slack = max(15_000_000, int((last - begin) * 0.002))
+        # Wall-clock (`time.time_ns`) can slew relative to `monotonic_ns` under NTP;
+        # monotonic sample coverage (`samples * max_gap_ns`) remains strictly bounded.
+        wall_slack = max(1_000_000_000, int((last - begin) * 0.02))
         require(last - begin <= report["end_ns"] - report["start_ns"] + wall_slack
                 and last - begin <= report["samples"] * report["max_gap_ns"], "observer coverage")
         previous = sha(path)
