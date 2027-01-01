@@ -206,7 +206,9 @@ python3 -B scripts/aace-module-dependencies.py --check --check-m8-isolation
 
 ### 2027-01-01 · T-07 合入、规范沉淀与归档回执（`master@2a795be2d5`）
 
-`stage: merge` · `outcome: pass`。`plan-1536-dev`（18/18 `git range-diff` 全 `=`，`git diff --check` 零告警，`aace-module-dependencies` 0 违例）变基至最新 `master@d535c0dbc3` 后重建 `m8-aace-cli`（`e79854b460ef…`）复跑 Gen2 SDK `1536/replay.py` **63/63 PASS**（`2.978s`）与 `ac_gen1` **31/31 PASS**，快进合入 `master@2a795be2d5`。已发布规范增量 SD-01（`aac-complete-semantics.md` §8）、SD-02（`aac-mir-lowering.md` §2/§7）、SD-03（`aac-certification.md` §10）、正式报告 [plan-1536.md](../../reports/plan-1536.md)、路线与 `D-1529-01`（继续保持 `OPEN` 交 1539 联验关闭）并归档至 `docs/plans/archive/1536-m9-suspension-borrow-checks.md`。守卫清理记录紧随其后补记。
+`stage: merge` · `outcome: pass`。`plan-1536-dev`（18/18 `git range-diff` 全 `=`，`git diff --check` 零告警，`aace-module-dependencies` 0 违例）变基至最新 `master@d535c0dbc3` 后重建 `m8-aace-cli`（`e79854b460ef…`）复跑 Gen2 SDK `1536/replay.py` **63/63 PASS**（`2.978s`）与 `ac_gen1` **31/31 PASS**，快进合入 `master@2a795be2d5`。已发布规范增量 SD-01（`aac-complete-semantics.md` §8）、SD-02（`aac-mir-lowering.md` §2/§7）、SD-03（`aac-certification.md` §10）、正式报告 [plan-1536.md](../../reports/plan-1536.md)、路线与 `D-1529-01`（继续保持 `OPEN` 交 1539 联验关闭）并归档至 `docs/plans/archive/1536-m9-suspension-borrow-checks.md`（`2baf3329d4`）。
+
+- **守卫清理回执（2027-01-01）**：核对 `plan-1536-dev` 为 `master` 祖先且工作树干净后，移除 `/home/zpm/autostack/.wt/lang-1536/{auto-lang,auto-parser,auto-down}`（`auto-lang` 3.256s / `auto-parser` 0.157s / `auto-down` 0.039s，删除分支 `plan-1536-dev`）与 `/home/zpm/autostack/plan-artifacts/plan-1536`（3.293s），共回收 `173,656` 个文件 / `61,867,559,102 B`（约 57.62 GiB，0 符号链接；产物 `62,146` 文件 `12,625,678,091 B` + 工作树 `111,510` 文件 `49,241,881,011 B`），已更新 `plan-artifacts/.retention/policy.json` 状态为 `deleted`（保留归档报告 SHA-256 `f768a61329e3…`、复审 SHA-256 `532d00458a62…`）。
 
 ## 10. 待澄清事项
 
