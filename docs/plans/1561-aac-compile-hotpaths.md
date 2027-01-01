@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1561
-status: drafted
+status: executing
 feature_name: aac-compile-hotpaths
 author: [Antigravity]
 created_at: 2027-01-01
@@ -12,7 +12,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-ac/aac-service-boundary]
-current_step: 0
+current_step: 1
 total_steps: 6
 ---
 
@@ -111,6 +111,10 @@ python3 -B scripts/test_aac_hotpaths.py
 ## 9. 复审记录
 
 2027-01-01 · `stage: new` · `PLAN-1561` · `plan_revision: 1` · `outcome: pass`（基于 `master@fa61fa904d` 与 2027-01-01 Spark 28,569 样本画像编制）· `next: work`。用户已口头确认按“优先级 1（1561）→ 优先级 2（1562）→ 原后端路线（1485～1522）”顺序推进。
+
+### 2027-01-01 · 启动执行（T-01）
+
+`stage: work` · `PLAN-1561` · `plan_revision: 1` · `executing` · T-01。用户通过 `/goal 完成计划1561，然后再完成计划1562` 授权端到端实施、绑核计量、独立终审、合入归档与守卫清理。专树 `/home/zpm/autostack/.wt/lang-1561/{auto-lang,auto-parser,auto-down}`（分支 `plan-1561-dev`），唯一材料根 `P=/home/zpm/autostack/plan-artifacts/plan-1561` 已在 `.retention/policy.json` 登记在途；主检出用户 WIP 全程保留不动。
 
 ## 10. 待澄清事项
 
