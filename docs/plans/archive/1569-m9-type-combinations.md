@@ -130,6 +130,8 @@ cargo t ace-aac-syntax ace-aac-gen1 ace-aac-incremental ace-comptime
 
 **2027-01-01 · T-05 第四轮独审 `pass` 与 T-06 合入归档。** [第四轮独立终审](../../reviews/plan-1569.md#round4)（`plan-1569-dev@f12c2d30de`，核 `ef213cf72c`）：F-05 与 NB-04 彻底闭合，75/75 探针全绿（67 畸形 `STEPS=0` 拒 + 8 正向对照 `OK`），`m7_aav_full_diff` 14/14，双 SDK `1569` `7.454s`/`4.404s` 零差，Gen2 `1538` `4.025s`、Gen2 `1539` 日常 `5.848s`，SD-01/SD-02 核准。已无冲突变基并 `--ff-only` 合入 `master@adb09a1704`，变基后 Gen2 `1569/replay.py` 实测 `5.583s` 通过，已沉淀 SD-01/SD-02、交付[报告](../../reports/plan-1569.md)并更新双路线图，转归档与守卫清理。
 
+**2027-01-01 · 守卫清理回执。** 已按无保留持有的守卫清单移除专树组 `/home/zpm/autostack/.wt/lang-1569`、分支 `plan-1569-dev` 与临时产物目录 `/home/zpm/autostack/plan-artifacts/plan-1569`，回收 **36.13 GiB**（`126,689` 文件，耗时 `7.248s`），并更新 `plan-artifacts/.retention/policy.json` 状态为 `deleted`（绑定 `archived_commit=8176b14629`）。
+
 ## 10. 待澄清事项
 
 T-01 由实例负责人先核 440 的实际 AAV/AA2R 支持面及 1539 准入范围。若求值入口仅接标量，以同一具体实例的标量读者验 V-03，仍保留异步原例和运行时效果证明。新退化须定位修复，既有未覆盖项按原责任单列。
