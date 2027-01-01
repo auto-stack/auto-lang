@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1570
-status: drafting
+status: executing
 feature_name: m9-thread-transfer
 author: [Codex]
 created_at: 2027-01-01
@@ -13,7 +13,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-ac/aac-complete-semantics, auto-ac/native-async-scheduler]
-current_step: 0
+current_step: 1
 total_steps: 6
 ---
 
