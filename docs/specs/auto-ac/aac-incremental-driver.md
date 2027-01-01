@@ -203,3 +203,8 @@ AV 缓存失效后的冷构建由消费端显式处理。Auto 准入策略的拒
   只定义 AAC 主体在其上的**策略所有权**（身份键/读集/提交/恢复准入/闭包绑定）。
 - SD-02：`docs/specs/auto-semantics/source-query-session.md` 在 review 验证后补
   本包已交事实与本文件指针，不把目标态提前写成 current。
+
+## 实例读集、签名/值分离缓存与发布守卫（SD-02，PLAN-1539，2027-01-01）
+
+- **签名与值双层复用键（`aac/driver/query.at`）**：新增 `instance_sig_key`、`instance_value_key` 与 `instance_reuse_decision`（接入 `cte.at::admit_checked_cte_eval` 与 `semantic_driver.at::run_cte_store_guard`，任一空轴 fail-closed），将位置无关的签名身份与完整值身份（声明、有序实参与 `args_hash`、被调与实参传递依赖 `dep_hash`、`body_hash`、前端、目标、执行器与预期类型）分离：`shift` 仅重绑调用跨度并热复用值（`exec_delta == 0`），`body` 保持签名键不变、仅重算受影响值（`43/44/43`），`signature` 重读签名，`missing` 仅冲突第二处且零新发布，`restore` 恢复与独立冷建一致。
+- **14 字段全校验和与保旧发布守卫（`aac/store/store.at`）**：新增 `cte_entry_checksum`、`cte_store_admit` 与 `cte_publish_guard`（经 `semantic_driver.at::run_cte_store_guard` / `AAC1047_HIR=cte-store-guard` 在每次持久化缓存准入与发布前由真实 Auto 代码执行），v2 域分离校验和覆盖全部 14 项字段（`sig_key`、`val_key`、`result_tag`、`result_val`、`result_int_s`、`abc_sha256`、`sdk_digest`、`dep_hash`、`body_hash`、`args_hash`、`expected_type`、`target`、`executor_id`、`frontend`），同步校验 `result_int` 与 `(result_tag, result_val)` 一致性、跨键文件互换（`ADMIT_CODE 4` / `cte.cache-key-mismatch`）及冷暖严整型类型边界（拒绝 `false`/`true`/`0.0`/`1.0`/`478.0`）。缓存严禁持久化执行许可；任何损坏、篡改、阻断提交、撤权、取消或错代均原样保留上一良品页，下次真实读取与新进程重开仍可恢复。

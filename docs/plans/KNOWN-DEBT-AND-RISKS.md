@@ -8647,13 +8647,13 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 - 2026-12-30 · E 源重组包复现。单类型最小例的两次调用都传槽 0，泛型形参编码为 Record，具体参数编码为 RecordView。按 [AAV 传参规则](../../aav/core/exec.at#L1467)，首调分别消耗和保留原槽。预算 11/12/15 的两组原始字节与观察见 [1528 §9](1528-m9-spark-instance-edits.md)。先查实例化后的非 `move` 形参如何落到 ABC，再对照显式移动、AAV 与原生行为。仍需查明分歧在何处引入。
 - **关闭记录（2026-12-31）**　由 [PLAN-1533](archive/1533-m9-generic-parameter-ownership.md)（[报告](../reports/plan-1533.md) · [第十轮独审](../reviews/plan-1533.md#round10)，合入 `master@4a92bb82f2`）解决：`instances_expand.at::concrete_fn_text` 改为逐槽保留原声明模式（只读形参维持 `RecordView`，显式 `move`/`mut` 恰出现一次），配合共享层展开后受检资源检查与 `m8-aace-cli` 能力转发，Debug/Gen2 双 SDK 143/143 专测（含 1528 最小例、1364 交替调用、编辑恢复、变体与组合回归）、三代固定点及 114/114 固定组全通过。
 
-## D-1529-01 · 借用样本的检查、执行与跨挂起诊断不一致（OPEN，2026-12-29，Spark 预研；同步部分已于 2026-12-31 由 PLAN-1535 解决，编译侧跨挂起检查已于 2027-01-01 由 PLAN-1536 解决）
+## D-1529-01 · 借用样本的检查、执行与跨挂起诊断不一致（RESOLVED，2027-01-01，PLAN-1535 / 1536 / 1537 / 1539）
 
 - [1529 §9](1529-m9-spark-borrow-boundaries.md) 记录了 1510 SDK 的真实分支。1086 合法再借用在检查时报 `hir.mutability`，运行得 42。1370 先消费再等待的样本进入 AAV 即报 `abc.decode.opcode`，捕获反例报 `source.closure-capture-unsupported`，未证明目标阶段已正确处理借用。
 - 2026-12-30 · E 源重组包复现。五份 ABC 与旧观测一致，18 次 CLI 未发现回落。路径长度影响内存计数，相同长度时已重核，不能据汇总零存活推断逐资源释放。
 - 2026-12-31 · **同步借用与移动部分已关闭**：[PLAN-1535](archive/1535-m9-borrow-move-consistency.md)（[报告](../reports/plan-1535.md) · [第十轮独审](../reviews/plan-1535.md#round10)，合入 `master@4a92bb82f2`）统一 `check`/`run`/`build` 按绑定与代次的同步借用、移动、隐式接收者、闭包与变体检查（1086 合法 42、冲突原位 `verify.mut-conflict`、1338 四项合同、双 SDK 10 组、B4 全量、三代固定点与 281/281 固定组全通过）；纯 Auto AAV 对 460 的执行已由 [PLAN-1537](archive/1537-m9-aav-borrowed-task-execution.md) 合入。
 - 2027-01-01 · **编译侧跨挂起借用检查与 470 Verify 诊断已交付**：[PLAN-1536](archive/1536-m9-suspension-borrow-checks.md)（[报告](../reports/plan-1536.md) · [第六轮独审](../reviews/plan-1536.md#round6)，合入 `master@2a795be2d5`）落地 `desugar_sched.at` 原始捕获/挂起边分析与 `resources.at` 两阶段原子跨挂起检查（460 产出受检 `794 B` ABC 经 Rust `verify_abc` 与 post-1537 AAV 双端得 42、470 在 `check`/`run`/`build` 原位拒绝 `verify / verify.closure-borrow-escape` 并从 `M8_DIAG_TAXONOMY_RULINGS` 毕业 `27 → 26`，三代 CL 零差推进至 647 PASS）。
-- **剩余跟进与关闭**　本条继续保持 **`OPEN`**，同候选 460/470 端到端运行时联合验收由 PLAN-1539 关闭；涉及帧生命周期的事实交 M11 接续。
+- **关闭记录（2027-01-01）**　由 [PLAN-1539](archive/1539-m9-query-and-cte-handoff.md)（[报告](../reports/plan-1539.md) · [第二轮独审](../reviews/plan-1539.md#round2) `pass`，合入 `master@e7dfabd691`）在同一冻结候选上完成 1533～1539 端到端联合验收：1536 产出的真实 460 `794 B` ABC（`ecd40164fc30…`，Debug/Gen2 双 SDK 逐字节一致）直接送入 `tests/m9/product/1537/replay.py --abc`，经同候选纯 Auto AAV（`b06fa4bbb69d…`）执行返回 `42`、真实 park/wake 与零泄漏，470 在 Verify 原位拒绝 `verify.closure-borrow-escape@130..136` 且零产物，三代固定点与三路独立恢复零字节收敛。经第二轮独立复审批准正式关闭本条（通用无栈协程帧生命周期事实仍归 M11 承接）。
 
 ## D-1535-01 · 1089 生成器前缀在 AAV 中止，SDK 原生桥拒绝（OPEN，2026-12-30）
 

@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1539
-status: execution_done
+status: archived
 feature_name: m9-query-and-cte-handoff
 author: [Codex]
 created_at: 2026-12-30
@@ -9,11 +9,11 @@ plan_revision: 1
 priority: P1
 milestone: v0.6-M9
 depends_on: [PLAN-1537, PLAN-1538]
-supersedes_spec_components: []
+supersedes_spec_components: [docs/specs/auto-ac/aac-instantiation-and-cte.md, docs/specs/auto-ac/aac-incremental-driver.md, docs/specs/auto-ac/aac-service-boundary.md]
 new_spec_components: []
 touched_goals: []
 affects: [auto-ac/aac-instantiation-and-cte, auto-ac/aac-incremental-driver, auto-ac/aac-service-boundary]
-current_step: 6
+current_step: 8
 total_steps: 8
 ---
 
@@ -139,8 +139,8 @@ r1 确认且两线独立复审通过并合入后，从已核主线建 `~/autosta
 - [x] T-04 work · 接 T-03。沿 `query.at`、`store.at` 补依赖、重开与发布控制，跑 V-01～04，AC-01～03。
 - [x] T-05 work · 接 T-04。冻结联合候选，以本案新 SDK 执行 §6 固定组、V-01～05、适用三端和上游定向反控，AC-01～04。
 - [x] T-06 work · 接 T-05。按共同门禁和 §6 完成 V-06 自举与恢复，重验关键路径，记录平台及 M10 交件，AC-04。
-- [ ] T-07 review · 接 T-06。独立上下文复审冻结提交，核 §5～7、登记规范影响及复审记录，AC-05。
-- [ ] T-08 merge · 接 T-07 通过。按共同门禁冻结复验、合回、沉淀 SD-01～03、更新路线、归档清理，AC-06。
+- [x] T-07 review · 接 T-06。独立上下文复审冻结提交，核 §5～7、登记规范影响及复审记录，AC-05。
+- [x] T-08 merge · 接 T-07 通过。按共同门禁冻结复验、合回、沉淀 SD-01～03、更新路线、归档清理，AC-06。
 
 ## 9. 复审记录
 
@@ -166,6 +166,12 @@ r1 确认且两线独立复审通过并合入后，从已核主线建 `~/autosta
 - **冻结提交与修复要点（NB-03 先提交后全量出证）**：在 `plan-1539-dev`（保留一轮评审 `81efeef357`）上先提交冻结 v2 提交 `ef06cd03e0`（6 文件 `+789/-69`，工作树干净），再生成全部最终产物与收据：**F-01** 将 `query.at::instance_reuse_decision` 接入 `cte.at::admit_checked_cte_eval` 与 `semantic_driver.at::run_cte_store_guard`，将 `store.at::{cte_entry_checksum,cte_store_admit,cte_publish_guard}` 经 `AAC1047_HIR=cte-store-guard` 接入 `m8-aace-cli.rs` 每次缓存准入与发布（零死代码），v2 校验和完整覆盖全部 14 字段并在读入端严格核验 `result_int` 与 `(result_tag, result_val)` 及 64 位十六进制 `abc_sha256`；**F-02** `cte.at::cte_check_no_arg_mutation` 对前置赋值/字段写/控制流/遮蔽一律 fail-closed 拒发 `cte.arg-mutation-unsupported`（`aav_dispatches == 0`），`checked_facts.at::analyze_cte_arg_ranges` 在 `checked-cte-admit` 阶段对实参构造链运行 1538 传递效果与依赖闭包分析并将 `arg_dep_hash` 折入 `DEP_HASH`/`VALUE_KEY`（非纯实参构造准入即拒零 AAV 派发，纯辅助函数 `arg_val()` 变更 `40 -> 50` 准确失效重算 `53`）；**NB-01** 清除 5 处重复 `"aav_dispatches"` 键；`tests/m9/product/1539/replay.py` 新增 7 项 F-01/F-02 回归正反控并校对 M9-A 为 Aunix AMD64。边界：`core_hir.at = 524,184 B`（未改）、`desugar_source.at = 427,833 B`（未改）、`aace-module-dependencies` 0 违例。
 - **v2 产物摘要（`P=/home/zpm/autostack/plan-artifacts/plan-1539`）**：静态 Gen2 SDK（`$P/gen2-v2/sdk`，`sdk_digest=96788f2f07be…`，manifest `686811852407…`）；Debug SDK（`$P/pair02/sdk`，`sdk_digest=c7f6d1653c0e…`，manifest `ca3dad548e51…`）；三代 C1 v2（`$P/m7-c1-v2`，`2773.47s`，收据 `ab413ccc59be…`，**Gen2 == Gen3 4/4 + 生成器 5/5 逐字节一致**，Boot 退出 `1128033384`，CL 821/821 零差 `647 PASS / 101 named_gap / 4 FAIL / 0 adapter_error / 69 no_paired`）；三路独立恢复 v2（`$P/recovery-v2/three-path-recovery.json`，`ffc02a30c0dc…`，`repo_head_commit == ef06cd03e0`，未跳 Gen3，三路零字节收敛 `all_three_paths_converged_zero_diff: true`，`--validate-receipt` 0 违例、`m8_isolation_audit --validate-recovery` PASS）。
 - **v2 全量门禁结果**：`1539/replay.py --self-test` PASS（`0.0002s`）；双 SDK `1539/replay.py`（V-01..V-05 + 7 项新增 F-01/F-02 控 + 1533..1538 全联验）全绿：Gen2 SDK 日常 V-01..V-04 **`5.662s <= 10s`**（总 `25.938s`）、Debug SDK 日常 **`9.116s <= 10s`**（总 `34.672s`），1536→1537 真实 460 `s.abc`（794 B，`ecd40164fc30…`）返回 `42`/park/wake/0 泄漏；M8-B4 `--replay-only` 双 SDK 全绿；`m7_c1_three_gen_certification` **4/4**、`m5_spark_ct_entry` **9/9**、`service_authority` **6/6**、`m8-aace-cli` **6/6**、默认 RACE clean。停止在 v2 冻结态，转第二轮独立复审。
+
+**2027-01-01 · T-07 第二轮独审 `pass`。** [第二轮独审](../../reviews/plan-1539.md#round2)（`plan-1539-dev@1ec6486fc8`）核冻结 v2 候选 `ef06cd03e0`：零阻断缺陷，F-01（`AAC1047_HIR=cte-store-guard` 真实运行 + 46/46 双 SDK 篡改与跨键换件全拒绝）、F-02（46/46 双 SDK 实参变异/非纯构造拒控与纯辅助函数失效/移位热命中全通过）、NB-01（0 重复键）与 NB-03（`repo_head_commit == ef06cd03e0`）全部闭合；双 SDK `1539/replay.py`（Gen2 日常 `5.760s` / Debug `9.658s`）、M8-B4 `--replay-only`、三代固定点 4/4 + 生成器 5/5 零字节差、CL 821/821 零差（647 PASS）、完整三路独立恢复零字节收敛、`m7_c1_three_gen_certification` 4/4、`m5_spark_ct_entry` 9/9、`service_authority` 6/6、`m8-aace-cli` 6/6、V-06 三端对照与默认 RACE 全部通过；定稿 SD-01～SD-03 并批准 T-08 关闭 `D-1529-01`。
+
+### 2027-01-01 · T-08 合入、规范沉淀、关闭 `D-1529-01` 与归档回执（`master@e7dfabd691`）
+
+`stage: merge` · `outcome: pass`。`plan-1539-dev`（4/4 `git range-diff` 全 `=`，`git diff --check` 零告警，`aace-module-dependencies` 0 违例）变基至最新 `master@79ea4cc6ba` 并重建 `m8-aace-cli`（`6583c0b7766f…`）复跑 `service_authority` 6/6、`m8-aace-cli` 6/6 与 Gen2 SDK `1539/replay.py` 全通（日常 `5.603s`，总 `27.155s`）后快进合入 `master@e7dfabd691`。已发布规范增量 SD-01（`aac-instantiation-and-cte.md` §9）、SD-02（`aac-incremental-driver.md` 末节）、SD-03（`aac-service-boundary.md` 末节）、正式报告 [plan-1539.md](../../reports/plan-1539.md)、关闭 `D-1529-01`、更新路线与 Design 86 并归档至 `docs/plans/archive/1539-m9-query-and-cte-handoff.md`。守卫清理记录紧随其后补记。
 
 ## 10. 待澄清事项
 
