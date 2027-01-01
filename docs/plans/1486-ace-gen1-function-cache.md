@@ -1,10 +1,10 @@
 ---
 plan_id: PLAN-1486
-status: drafting
+status: executing
 feature_name: ace-gen1-function-cache
 author: [Codex]
 created_at: 2026-12-26
-updated_at: 2026-12-28
+updated_at: 2027-01-02
 plan_revision: 2
 priority: P1
 depends_on: [PLAN-1485]
@@ -12,7 +12,7 @@ supersedes_spec_components: [docs/specs/auto-ac/mir-native-cache.md]
 new_spec_components: []
 touched_goals: []
 affects: [auto-ac/mir-native-cache, auto-ac/aac-service-boundary]
-current_step: 0
+current_step: 1
 total_steps: 6
 ---
 
@@ -101,6 +101,7 @@ r2 确认后从 Spark 已验 `master` 建 `~/autostack/.wt/lang-1486/auto-lang`�
 
 - `stage: new` · `PLAN-1486 r1` · `outcome: pass`（草案编制）· `next: work`（当时待确认及前置满足）。原快照 `00e2119348`，调查基面 `595d7013f1`。原批获确认，未执行、未复审，无性能结论。旧路径停止调度。
 - `stage: new` · `PLAN-1486 r2` · `outcome: pass`（仅编制）· `next: work` 须先确认 r2 并核 1485 结论。用户已决定转向 AACE，本案未获实施授权。确认时登记批准快照。
+- 2027-01-02 · `stage: work` · `PLAN-1486 r2` · `executing` · T-01。承接 PLAN-1485 归档结论（`master@d78b60f27e`，4,137 单元实测 Cranelift `define_function` 占 Bridge 发射 93.01%，维持原路逐单元发射）；从 `master` 建立专树 `/home/zpm/autostack/.wt/lang-1486/auto-lang`（分支 `plan-1486-dev`）与唯一材料根 `P=/home/zpm/autostack/plan-artifacts/plan-1486` 并登记 `.retention/policy.json`。
 
 ## 10. 待澄清事项
 
