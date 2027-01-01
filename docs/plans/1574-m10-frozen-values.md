@@ -125,6 +125,8 @@ Spark Linux ARM64 在 `~/autostack/.wt/lang-1574/auto-lang` 建 `plan-1574-dev`�
 
 仅提供外部 `TMPDIR` 的变体也通过（4/4，0.072817070 秒）。`python3 -B tests/m9/product/1539/replay.py --self-test` 1/1，0.060315 秒。`scripts/test_m8_b4_safety_amp_verify.py` 12/12，0.081206572 秒。新增检查和包装均在 10 秒内。`next: work` T-02。
 
+**T-02 启动 · 2027-01-02。** 用户确认两案持续并行推进至独立复审、修复、合入和归档。保持 1570 → 1574 → 1575 的共享接线与合入顺序。基于本树 `b7facaaf5d` 在 `target` 制备 `cargo build --jobs 2 --offline --locked -p ace-av --example prepare_m7_aav` 及 `cargo build --jobs 2 --offline --locked --profile runtime-dev -p ace-collections-runtime`（低优先级，CPU 3～5）。分别退出 0，117.571962 秒和 1.444597 秒。`prepare_m7_aav` SHA-256 `4c9d4bd6302883cabc96c7ee2a4c903b11c299b24c7b8f3c9aa9b694942a39ac`，`libace_collections_runtime.a` SHA-256 `334f78e996146e34f9fecbae0c3cfa005c02bf203b08cce4719592e245ecbd4e`。后续以修改后的源码在本案目录另行生成 AAV 并实测。制备日志位于本案 `$P/t02-dev-tools/`。以上为定向工具制备，包含既有依赖告警，需对照最终增量。未据此勾选 T-02 或验收项。
+
 ## 10. 待澄清事项
 
 T-01 由本案核对 1539 交件中预算单位、取消点和可沿用的值表示。仅内部兼容扩展，若需公开协议变更则先回 Design 88。

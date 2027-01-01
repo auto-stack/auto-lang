@@ -125,6 +125,8 @@ Spark Linux ARM64 在 `~/autostack/.wt/lang-1575/auto-lang` 建 `plan-1575-dev`�
 
 `python3 -B tests/m9/product/1538/replay.py --self-test` 1/1，0.061503 秒。`python3 -B tests/m9/product/1539/replay.py --self-test` 1/1，0.075461 秒。新增检查和包装均在 10 秒内。`next: work` T-02。
 
+**T-02 启动 · 2027-01-02。** 用户确认两案持续并行推进至独立复审、修复、合入和归档。保持 1570 → 1574 → 1575 的共享接线与合入顺序。基于本树 `351e9f0e63` 在 `target` 制备 `cargo build --jobs 2 --offline --locked -p ace-aac-syntax-conformance --features portable-frontend,m4-generated-driver,aac-semantics --bin prepare-native`（低优先级，CPU 8～10）。退出 0，74.096712 秒。`prepare-native` SHA-256 `5bc1a4dbab7703e15420dc269fdc1edaa4626d703569cb904a662b0249a7cf75`。后续按当前源码重制嵌入输入，定向验证投影与读集，等 1574 合入再同步共享驱动。制备日志位于本案 `$P/t02-dev-tools/`。以上为定向工具制备，包含既有依赖告警，需对照最终增量。未据此勾选 T-02 或验收项。
+
 ## 10. 待澄清事项
 
 T-01 由本案核当前可用的跨模块可见性表示及查询身份。优先沿用声明和模块规则，不增加公开反射语法。
