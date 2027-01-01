@@ -83,7 +83,7 @@ class AppIR(unittest.TestCase):
         self.assertIn("a > -46340 && a < 46340", parts[0][1])
         self.assertNotIn("ahost(62,", parts[0][1])
         self.assertNotIn("ahost(51,", p.units[0])
-        self.assertIn("return ahost(100, x0, x1, 0)", parts[1][1])
+        self.assertIn("return ahost(1000, x0, x1, 0)", parts[1][1])
         self.assertNotIn("v0 * v1", parts[1][1])
 
     def test_checked_target_guards(self):

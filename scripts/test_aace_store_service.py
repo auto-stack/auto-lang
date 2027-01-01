@@ -80,9 +80,13 @@ class LocalCall(unittest.TestCase):
             with self.subTest(method=method, args=args), self.assertRaises(ValueError):
                 self.dispatch(method, *args)
 
-    def test_reject_ambiguous_path_and_non_integer_parameter(self):
+    def test_reject_ambiguous_path_and_non_scalar_parameter(self):
         self.names["back.api", "remove"].params = [("id", "str")]
-        with self.assertRaisesRegex(ValueError, "non-integer"):
+        fn, ordered = self.dispatch("delete", self.item)
+        self.assertIs(fn, self.names["back.api", "remove"])
+        self.assertEqual(ordered, [self.key])
+        self.names["back.api", "remove"].params = [("id", "bool")]
+        with self.assertRaisesRegex(ValueError, "non-scalar"):
             self.dispatch("delete", self.item)
         self.endpoints.append(dict(method="DELETE", path="/items/:item", function="remove"))
         with self.assertRaisesRegex(ValueError, "ambiguous"):
@@ -130,7 +134,7 @@ class StoreUnits(unittest.TestCase):
         p.unit_limit = max(len(first), len(second))
         [(_, caller), (_, callee)] = partition(p)
         self.assertIn("ahost(50, 0, x3, 0)\nahost(50, 1, x4, 0)\nahost(50, 2, x5, 0)\n"
-                      "return ahost(101, x0, x1, x2)", caller)
+                      "return ahost(1001, x0, x1, x2)", caller)
         self.assertIn(second, callee)
 
 

@@ -47,8 +47,8 @@ def bindings(p, groups, backend, sources=None):
     # Only imports need dispatch arms. Direct calls and the public API
     # remain typed calls to their original owner.
     imports = None if sources is None else {
-        int(op)-100 for src in sources for op in re.findall(r"ahost\((\d+),", src)
-        if int(op) >= 100
+        int(op)-1000 for src in sources for op in re.findall(r"ahost\((\d+),", src)
+        if int(op) >= 1000
     }
     lines.append("static FLOATS: &[f64] = &[" + ",".join(p.floats) + "];")
     if getattr(p, "extra_host", None):
@@ -67,13 +67,13 @@ def bindings(p, groups, backend, sources=None):
             if !a.failed { clipboard_set(a.s(x)); } 0
         }); }""")
     if getattr(p, "extra_host", None):
-        lines.append("""if op < 100 { return heap(|a| {
+        lines.append("""if op < 1000 { return heap(|a| {
             if a.failed && op != 51 { return 0; }
             extra_host(a,op,x,y,z).unwrap_or_else(|| a.apply(op,x,y,z))
         }); }""")
     else:
-        lines.append("if op < 100 { return heap(|a| a.apply(op,x,y,z)); }")
-    lines.append("match op - 100 {")
+        lines.append("if op < 1000 { return heap(|a| a.apply(op,x,y,z)); }")
+    lines.append("match op - 1000 {")
     exported, handlers = [], []
     initializer = None
     for unit, group in enumerate(groups):

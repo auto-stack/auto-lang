@@ -687,5 +687,5 @@ def partition(p, limit=24000):
             bodies += f"fn {f.symbol}(" + ", ".join(a + " int" for a in args) + ") int {\n"
             for j, a in enumerate(args[3:]):
                 bodies += api(50, str(j), a) + "\n"
-            bodies += "return " + api(100 + index, *args[:3]) + "\n}\n"
+            bodies += "return " + api(1000 + index, *args[:3]) + "\n}\n"
         yield group, PRELUDE + bodies + ENTRY
