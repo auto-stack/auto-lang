@@ -37,7 +37,7 @@
 | [1482 配置身份](../../plans/archive/1482-ace-cranelift-config-identity.md) | 保留，已归档 | [报告](../../reports/plan-1482.md)仅证明 Gen1 函数对象，复用错件与准入反例 |
 | [1483 配置对照](../../plans/archive/1483-ace-cranelift-config-trials.md) | 已归档 | [实测](../../reports/plan-1483.md)保留 none + backtracking。选型不直接套给 Bridge |
 | [1484 降级扫描](../../plans/1484-ace-unit-lowering-reuse.md) | 拟取消 | Rust 闭包捕获与重复扫描不在 AAC 降级入口。撤掉独立实现，保留问题和反例 |
-| [1485 发射复用](../../plans/1485-ace-native-emission-reuse.md) | 调整 r2 | 承接 1521 结论，排在 1583 之后，在 Bridge 逐项验证 ISA、布局与上下文复用 |
+| [1485 发射复用](../../plans/archive/1485-ace-native-emission-reuse.md) | 已归档 r2，定量否决 | [报告](../../reports/plan-1485.md) 4,137 单元 `compiler-1/s.abc` 实测 Cranelift `define_function` 占发射 93.01%；ISA（0.0053% 冷建）、托管布局（0.00%）、Context 复用（-0.025% 冷建且 `VmHWM +536 KiB`）三项上限均远低于 D 15% / B 10% 门槛，维持原路零增复杂性，交 1486/1489 攻克 `define_function` |
 | [1486 函数对象缓存](../../plans/1486-ace-gen1-function-cache.md) | 调整 r2 | 接 1485 结论，打通 L3 Bridge 函数级 ELF `.o` 缓存，以用户编辑和跨进程重开证明实际少发射、精确失效及恢复 |
 | [1487 按需降级](../../plans/1487-ace-demand-lowering.md) | 拟取消 | 依赖已撤的 Rust 二次降级。AAC 自有可达性逻辑，需以新证据另立题 |
 | [1488 单线程释放](../../plans/1488-ace-streaming-objects.md) | 调整 r2 | 接 1486 结论，核 Bridge 驻留峰值、响应整包与可证上界 |
@@ -141,6 +141,8 @@
 - **PLAN-1562 r1 解析器 `p_hint` 索引化实测（Spark `cpu15-18`，42/42 配对 0 排除，[报告](../../reports/plan-1562.md)）：** 在 `auto-parser`（`main@ff72b3c7535c`）双生成器同步将 `p_hint` 改为 $O(1)$ 8-slot 尾窗合并 + 冷路径 `p_dedup_hints` 开放寻址哈希去重（8 档 40/40 逐字节同源），并在 `auto-lang` 重生成全部 8 档锁定前端。纯解析 76 模块 `s-project` 100 Hz 实测 **`622.70 → 343.77 s`（`-44.79%`，省 278.93 s）**，`p_hint`（`d583877`）self `9.52% (5,652/59,340) → 0.02% (7/31,578)`、inclusive `51.48% (30,550/59,340) → 0.19% (61/31,578)`；42/42 绑核配对全量 ABC/ELF/诊断 100% 逐字节一致，`B_AB/s_project` P50 **`-31.60%`**（`940.62 → 643.42 s`，省 297.20 s，噪声 `0.23%`，RSS `-0.21%`）、`M_AB/aac` P50 **`-6.42%`**（`43.90 → 41.08 s`，34× 噪声，RSS `-0.80%`）、`D_AB/batch_total` `-0.15%` 无退化。
 
 - **PLAN-1583 r1 托管集合代码生成减桩实测（Spark `cpu15-18`，42/42 配对 0 排除，[报告](../../reports/plan-1583.md)）：** 仅在 `crates/native/src/collections_lower.rs` 实施纯标量内联读写与槽位分区、只读容器参数 `BorrowedParam` 直接借用、精确 `needed_scratch_cells` 与零托管槽免帧。42/42 绑核配对全量 D/M/79 模块 `s-project` ABC 100% 逐字节一致且 0 `MN-COLL` 泄漏：`B_AB/s_project` P50 **`-42.66%`**（`666.62 → 382.24 s`，省 284.38 s，RSS `-0.16%`）、`M_AB/aac` P50 **`-42.27%`**（`41.71 → 24.08 s`，噪声 `0.16%`，RSS `-1.48%`）、`D_AB/batch_total` `+0.25%` 无退化；100 Hz 采样证实三桩合计样本 `1,733 → 272`（**-84.30%**），`compiler.elf` 体积 `-16.90%`。1561+1562+1583 累计将 AAC 自编译压降 **-74.1%（3.87×）**，现转入后端线 **1485 → 1486 → 1488 → 1489** 与前中端增量线 **1584 → 1585 → 1586 → 1492 → 1522**。
+
+- **PLAN-1485 r2 Bridge 请求内发射状态复用实测（Spark `cpu15-18`，定量否决，[报告](../../reports/plan-1485.md)）：** 在 79 模块 `compiler-1/s.abc`（4,137 单元，冷建 `353.53 s`，Bridge `66.56 s`）与 `boot-1/s.abc`（160 单元）及 D 2 模块托管工程上分解实测：Cranelift `om.define_function` 独占发射循环 **93.01%**（`57,328.43 / 61,637.03 ms`）；`make_isa × 4,137` 仅 `18.55 ms`（冷建 `0.00525%`）、托管布局两组参数不同可省上限 `0.00%`（普通布局上限亦仅 `0.475%`）、`Context+FBC` 复用仅省 `89.83 ms`（`-0.15%` 发射 / `-0.025%` 冷建，且 `VmHWM` 反增 `+536 KiB`），三项合计远低于 B `≥10%` 与 D `≥15%`（D 上限 `0.034%`）门槛。维持已验原路并合入 `conformance::spark_emission_reuse_original_path_v02_v03` 与 `--suite emission` 核验套件，现推进 **PLAN-1486（L3 函数级 `.o` 缓存）** 跳过 `define_function`。
 
 **1483、1490 原案。** 以下取自[路线 §5.4](auto-native-backend-evolution.md#ace-perf-metrics)，作为 1481 校准的**建议筛选值**。各案 T-01 先依同机实测冻结主指标与上限，再看候选。改动已确认的验收口径需先修订计划。比较相同工作量下 `(基线−候选)/基线`，收益须超出对照波动，非正分母单列绝对差。
 
