@@ -2,6 +2,8 @@
 
 ## v0.6 联合设计（2026-12-13）
 
+**2027-01-01 · [Design 88 · M10 编译期执行、反射与受控生成](88-v06-amp-comptime-and-generation.md#m10)**　承接 [Design 86 的 M9 最终收官边界](86-v06-typed-instances-and-task-lifetimes.md#m9-final)，规划冻结复合值、只读查询、生成回检与跨目标缓存。[总路线](strategy/v06-m9-m13-delivery-roadmap.md)维护分案和验收顺序。
+
 **2026-12-30 · [桌面 AC、A2R 向 AACE 交接](78-v06-aace-and-product-architecture.md#desktop-parity)**　[候选顺序与实窗验收](strategy/v06-m9-m13-delivery-roadmap.md#desktop-parity)覆盖语言、生成器和 AutoUI 的分工。
 
 **2026-12-30 · [Design 87 · AACE 纯 Auto C 后端（AA2C）分层架构与双轨齐平路线](87-aace-aa2c-architecture.md)**　在 AACE 中与 `aa2r/` 并列建立纯 Auto 实现的 `aa2c/`（消费 `auto.hir.checked/1` 受检 HIR 产出 freestanding C11），按最简基础语句→Foreign MCU 内核→Record/Text→Collections→ESP-IDF 官方示例对拍五阶段推进，详见[AA2C 交付路线](strategy/v06-aa2c-delivery-roadmap.md)。
