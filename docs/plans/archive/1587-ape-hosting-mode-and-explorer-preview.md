@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1587
-status: reviewed
+status: archived
 feature_name: ape-hosting-mode-and-explorer-preview
 author: [Antigravity]
 created_at: 2027-01-01
@@ -12,7 +12,7 @@ new_spec_components: []
 touched_goals: []
 
 affects: [auto-ape]
-current_step: 6
+current_step: 7
 total_steps: 7
 ---
 
@@ -105,11 +105,12 @@ total_steps: 7
 - [x] **T-04**（work，依赖 T-02、T-03）：在 `crates/auto-ape/src/tests.rs` 补齐 V-01..V-06 并运行 `cargo test -p auto-ape`、`cargo test -p auto-ape --features av`、`cargo check -p auto-ape-wasm`。
 - [x] **T-05**（work，依赖 T-04）：更新 `docs/specs/ace-migration/ape-host.md`（SD-01）并更新本计划 §9。
 - [x] **T-06**（review）：独立复审 AC-01..AC-05、既有包签名兼容性与负控用例。
-- [ ] **T-07**（merge）：按 `auto-lang` merge 流程合入 `master`、归档计划并清 worktree（先跑 `wt-guard.ps1`）。
+- [x] **T-07**（merge）：按 `auto-lang` merge 流程合入 `master`、归档计划并清 worktree（先跑 `wt-guard.ps1`）。
 
 ## 9. 复审记录
 
-- `stage: review` · `PLAN-1587 r1` · `review_scope: final` · `outcome: pass`（Round 2；Round 1 `needs_fix` 已修复 BF-01/BF-02 及 4 项非阻断项）· `reviewed_commit`: `ae1ff5ad4e` · `next: merge T-07` · 独立复审（`0ab793b7-4373-4e50-bd29-2e5843e80335`）复核 AC-01..AC-05 全 PASS、SD-01 冻结，`auto-ape` 45/45（0.45s）、`--features av` 59/59（2.51s）、`auto-ape-wasm` check PASS。详见 [plan-1587 终审](../reviews/plan-1587.md)。
+- `stage: merge` · `PLAN-1587 r1` · `checkpoint: archived` · `outcome: pass` · `next: Phase 2 planning` · Rebase 至 `origin/master`（`e37bb700bb`）零冲突，`git range-diff` 全部 4 个提交逐字节等价（`de6418ea34` / `0d5be81881` / `089d6045f3` / `3cd674e0bc`）；合入闸门 `cargo t auto-ape ace-ape` **`PASS: auto-ape` / `PASS: ace-ape`**（`Driver: 12.851s`，`run-1f0hyxzj`），`cargo check -p auto-ape-wasm` PASS；`SD-01` 已核对落盘于 `docs/specs/ace-migration/ape-host.md`；已发布[交付报告](../../reports/plan-1587.md)并归档至此，随本提交快进推送 `origin/master` 并经 `wt-guard.ps1` 清理 worktree。
+- `stage: review` · `PLAN-1587 r1` · `review_scope: final` · `outcome: pass`（Round 2；Round 1 `needs_fix` 已修复 BF-01/BF-02 及 4 项非阻断项）· `reviewed_commit`: `ae1ff5ad4e` · `next: merge T-07` · 独立复审（`0ab793b7-4373-4e50-bd29-2e5843e80335`）复核 AC-01..AC-05 全 PASS、SD-01 冻结，`auto-ape` 45/45（0.45s）、`--features av` 59/59（2.51s）、`auto-ape-wasm` check PASS。详见 [plan-1587 终审](../../reviews/plan-1587.md)。
 
 - `stage: work` · `PLAN-1587 r1` · `outcome: execution_done` · `next: review T-06` · 在隔离 worktree `D:/autostack/.wt/lang-1587/auto-lang`（分支 `plan-1587-dev`，基线 `1516a22c83`）完成 T-01..T-05：`crates/auto-ape/src/preview.rs` 新增承载形态模型/裁决器、`NativeCdylibManifest`、`explorer.preview/v1` 常量与权限校验；`pkg.rs`/`store.rs`/`trust.rs` 接入 `Payload::NativeCdylib`、条件追加 `ape.sig/v2` 原象、分级 `.apepkg` 预算（`native/` ≤ 16 MiB / 整包 32 MiB，非原生维持 256 KiB / 2 MiB）、强制 Ed25519 信任门控与卸载 GC；`ui.rs` 新增受检 `ImageFit` / `UiNode::Image`；`host_sdk.rs` 新增 `ExtensionRegistry::autoexplorer_default()` 与 `ApeHostSdk::for_autoexplorer()`；同步更新 `diff.rs`/`editor_tab.rs`/`editor_view.rs`/`lib.rs` 穷尽匹配与再导出，并更新 `docs/specs/ace-migration/ape-host.md`（SD-01）。实测：`cargo test -p auto-ape` **45/45 passed**（0 failed，0 ignored，0.44s；仅基线既有 `spawn_test_http_server` dead_code 警告）；`cargo test -p auto-ape --features av` **59/59 passed**（0 failed，0 ignored，2.50s）；`cargo check -p auto-ape-wasm` **passed**（0 warnings in `auto-ape-wasm`，3 pre-existing warnings in `ace-av-core`）。
 - `stage: new` · `PLAN-1587 r1` · `outcome: pass` · `next: work` · Spark 主检出（`6f63d6b09c`）经 `scripts/new-plan.sh ape-hosting-mode-and-explorer-preview` 分配 `PLAN-1587`（`.next-id` 1587 → 1588），经用户授权立即推送 `origin/master` 后回到 Windows 创建隔离 worktree `D:/autostack/.wt/lang-1587/auto-lang`（`plan-1587-dev`）执行 T-01..T-05。
