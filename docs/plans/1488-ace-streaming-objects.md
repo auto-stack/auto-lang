@@ -1,10 +1,10 @@
 ---
 plan_id: PLAN-1488
-status: drafting
+status: executing
 feature_name: ace-streaming-objects
 author: [Codex]
 created_at: 2026-12-26
-updated_at: 2026-12-28
+updated_at: 2027-01-02
 plan_revision: 2
 priority: P2
 depends_on: [PLAN-1486]
@@ -12,7 +12,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-ac/aac-service-boundary]
-current_step: 0
+current_step: 1
 total_steps: 6
 ---
 
@@ -100,6 +100,8 @@ r2 确认且前案交接后从最新已验 master 建 `~/autostack/.wt/lang-1488
 `stage: new` · `PLAN-1488 r1` · `outcome: pass`（草案编制） · `next: work`（用户确认及前置满足后）。未执行、未复审，无性能结论。work 在 §7 追加命令、样本、首败、重试与排除，独立复审在此绑定提交、反例与处置。
 
 `00e2119348` 为已确认的 r1 基线，直接 AC 方案由本版取代。`stage: new` · `PLAN-1488 r2` · `outcome: pass`（仅编制） · `next: 用户确认 r2 并接 1486 结论`。用户已限定后续只优化 AACE。本版未执行、未复审。
+
+- 2027-01-02 · `stage: work` · `PLAN-1488 r2` · `executing` · T-01。承接 PLAN-1486 归档结论（`master@9de343f609`，L3 函数对象缓存落地）；从 `master` 建立专树 `/home/zpm/autostack/.wt/lang-1488/auto-lang`（分支 `plan-1488-dev`）与唯一材料根 `P=/home/zpm/autostack/plan-artifacts/plan-1488` 并登记 `.retention/policy.json`。
 
 ## 10. 待澄清事项
 
