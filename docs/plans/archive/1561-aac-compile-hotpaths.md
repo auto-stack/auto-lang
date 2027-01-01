@@ -151,7 +151,8 @@ python3 -B scripts/test_aac_hotpaths.py
 ### 2027-01-01 · 独立终审通过、合入与归档（T-04～T-05，`archived`）
 
 - `stage: review` · `verdict: pass` · 终审文件 `docs/reviews/plan-1561.md`（独立复现 9/9 V-02、`aace-module-dependencies` 0 违规、48/48 + 7/7 单测、零导入重算 42/42 原始配对与全部 SHA-256 封口链；`nm -n` 精确核实 `mn_pio_clock_mono_ms` `1,850/6,166 (30.00%) → 1/4,481 (0.02%)`）。
-- `stage: merge` · 变基复验通过并快进合入 `master@00e480ea7f`，发布 `docs/reports/plan-1561.md`，更新 `docs/design/strategy/v06-ace-performance-roadmap.md` 与 `ace-middle-end-optimization.md`，移入 `docs/plans/archive/1561-aac-compile-hotpaths.md`。
+- `stage: merge` · 变基复验通过并快进合入 `master@00e480ea7f`，发布 `docs/reports/plan-1561.md`，更新 `docs/design/strategy/v06-ace-performance-roadmap.md` 与 `ace-middle-end-optimization.md`，移入 `docs/plans/archive/1561-aac-compile-hotpaths.md`（`e34aa23e4a`）。
+- `stage: cleanup` · 守卫清理 `.wt/lang-1561/{auto-lang,auto-parser,auto-down}`（0 符号链接，共 13.54 GB）、已合入分支 `plan-1561-dev` 及 `/home/zpm/autostack/plan-artifacts/plan-1561`（475.41 MB），`.retention/policy.json` 状态更新为 `cleaned`。
 
 ## 10. 待澄清事项
 

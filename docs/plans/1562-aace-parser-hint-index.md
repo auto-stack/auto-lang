@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1562
-status: drafted
+status: executing
 feature_name: aace-parser-hint-index
 author: [Antigravity]
 created_at: 2027-01-01
@@ -12,7 +12,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-ac/aac-service-boundary]
-current_step: 0
+current_step: 1
 total_steps: 6
 ---
 
@@ -88,6 +88,10 @@ total_steps: 6
 ## 9. 复审记录
 
 2027-01-01 · `stage: new` · `PLAN-1562` · `plan_revision: 1` · `outcome: pass`（基于 2027-01-01 Spark 画像与 `auto-parser` 源码确认编制）· `next: work`（接 PLAN-1561 归档后启动）。
+
+### 2027-01-01 · 启动执行（T-01）
+
+`stage: work` · `PLAN-1562` · `plan_revision: 1` · `executing` · T-01。PLAN-1561 已合入归档（`master@e34aa23e4a`）并清理完毕；现依 `/goal 完成计划1561，然后再完成计划1562` 启动跨仓专树 `/home/zpm/autostack/.wt/lang-1562/{auto-lang,auto-parser,auto-down}`（`auto-lang` 与 `auto-parser` 均建 `plan-1562-dev` 分支），唯一材料根 `P=/home/zpm/autostack/plan-artifacts/plan-1562` 已登记 `.retention/policy.json`。
 
 ## 10. 待澄清事项
 
