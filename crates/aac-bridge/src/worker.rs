@@ -261,6 +261,39 @@ impl Client {
         config_hash: [u8; 32],
         witness_path: &Path,
     ) -> Result<(Response, Vec<u8>, ExperimentWitness), Failure> {
+        self.run_experiment_inner(request, abc, config_path, config_hash, witness_path, None)
+    }
+
+    /// PLAN-1489: Cancellable variant of `run_experiment` sharing the exact
+    /// bounded process-tree reaping and cancellation semantics as `run_cancellable`.
+    pub fn run_experiment_cancellable(
+        &self,
+        request: &Request,
+        abc: &[u8],
+        config_path: &Path,
+        config_hash: [u8; 32],
+        witness_path: &Path,
+        cancel: &AtomicBool,
+    ) -> Result<(Response, Vec<u8>, ExperimentWitness), Failure> {
+        self.run_experiment_inner(
+            request,
+            abc,
+            config_path,
+            config_hash,
+            witness_path,
+            Some(cancel),
+        )
+    }
+
+    fn run_experiment_inner(
+        &self,
+        request: &Request,
+        abc: &[u8],
+        config_path: &Path,
+        config_hash: [u8; 32],
+        witness_path: &Path,
+        cancel: Option<&AtomicBool>,
+    ) -> Result<(Response, Vec<u8>, ExperimentWitness), Failure> {
         let admitted = ExperimentConfig::read(config_path, config_hash)?;
         let actual_bridge = blake3_file_hex(&self.bridge)?;
         if actual_bridge != admitted.config.bridge_blake3 {
@@ -306,7 +339,18 @@ impl Client {
             stdout_cap: Some(RESPONSE_CAP),
             stderr_cap: Some(STDERR_CAP),
         };
-        let proc_res = run_bounded(&spec, &policy).map_err(transport_failure)?;
+        let proc_res = match cancel {
+            Some(cancel) => run_bounded_cancellable(&spec, &policy, cancel),
+            None => run_bounded(&spec, &policy),
+        }
+        .map_err(transport_failure)?;
+        if proc_res.kind == ExitKind::Cancelled {
+            return Err(Failure::new(
+                crate::FailureKind::Cancelled,
+                "bridge.cancelled",
+                "owned experimental bridge request was cancelled and reaped",
+            ));
+        }
         if proc_res.kind != ExitKind::Success {
             return Err(Failure::tool(
                 "bridge.worker-exit",

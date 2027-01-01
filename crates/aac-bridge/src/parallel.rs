@@ -180,10 +180,13 @@ where
                     Ok(out) => {
                         let bytes = size_fn(&out);
                         if bytes > config.max_in_flight_bytes {
-                            // Oversize legal unit: drain all earlier work exclusively before depositing.
+                            // Oversize legal unit: wait until all earlier units (`< idx`)
+                            // have been committed (`idx == next_commit`), then deposit
+                            // immediately so the coordinator drains it without circular wait
+                            // on later items already buffered in `completed`.
                             while !st.abort
                                 && st.first_error_idx.is_none_or(|fe| idx < fe)
-                                && (idx != st.next_commit || !st.completed.is_empty())
+                                && idx != st.next_commit
                             {
                                 st = cvar.wait(st).expect("parallel oversize wait");
                             }
@@ -538,6 +541,53 @@ mod tests {
         assert_eq!(wit.exclusive_oversize_units, 1);
         eprintln!(
             "v02_backpressure_k_w_limits_and_exclusive_oversize_unit {:?}",
+            started.elapsed()
+        );
+    }
+
+    #[test]
+    fn v02_oversize_unit_never_deadlocks_when_later_unit_completes_first() {
+        let started = Instant::now();
+        // Deterministic F-01 regression: force unit 2 (<= W) to finish and sit in `completed`
+        // BEFORE oversize unit 1 (> W) finishes, proving unit 1 never deadlocks waiting on
+        // `completed.is_empty()`.
+        let unit2_done = Arc::new(AtomicBool::new(false));
+        let u2_flag = Arc::clone(&unit2_done);
+        let tasks: Vec<ParallelTask<usize, Vec<u8>>> = (0..4).map(ParallelTask::Emit).collect();
+        let mut committed = Vec::new();
+        let wit = run_bounded_parallel(
+            tasks,
+            ParallelConfig {
+                threads: 4,
+                max_in_flight_units: 4,
+                max_in_flight_bytes: 100,
+            },
+            |v| v.len(),
+            move |idx, _| -> Result<Vec<u8>, String> {
+                if idx == 1 {
+                    while !u2_flag.load(Ordering::SeqCst) {
+                        std::thread::sleep(Duration::from_millis(2));
+                    }
+                    // Give unit 2 a moment to deposit into `st.completed` before returning oversize unit 1.
+                    std::thread::sleep(Duration::from_millis(15));
+                    Ok(vec![1; 150])
+                } else if idx == 2 {
+                    u2_flag.store(true, Ordering::SeqCst);
+                    Ok(vec![2; 40])
+                } else {
+                    Ok(vec![idx as u8; 40])
+                }
+            },
+            |idx, out, _| {
+                committed.push((idx, out.len()));
+                Ok(())
+            },
+        )
+        .unwrap();
+        assert_eq!(committed, vec![(0, 40), (1, 150), (2, 40), (3, 40)]);
+        assert_eq!(wit.exclusive_oversize_units, 1);
+        eprintln!(
+            "v02_oversize_unit_never_deadlocks_when_later_unit_completes_first {:?}",
             started.elapsed()
         );
     }

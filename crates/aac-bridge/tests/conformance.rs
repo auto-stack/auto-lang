@@ -2002,6 +2002,67 @@ fn spark_parallel_emission_v01_v02_v03_parity_cache_fault_cancel() {
     assert_eq!(w_flt.status, "failure");
     assert!(w_flt.collection_units.is_empty());
 
+    // 5. V-03: External cancellation and short deadline on an active N=4 parallel worker
+    //    must reap the process tree, leave zero ok witness, and allow clean fresh retry.
+    {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        use std::sync::Arc;
+
+        let mut big_mir = collections_fixture_two_units();
+        let tpl = big_mir.funcs[0].clone();
+        for idx in 0..80 {
+            let mut f = tpl.clone();
+            f.name = format!("par_cancel_helper_{idx}");
+            big_mir.funcs.push(f);
+        }
+        let big_abc = ace_av_core::encode_abc(&big_mir).unwrap().to_flat();
+        let mut big_req = request(Mode::NativeHostedCollections, &big_mir, 212);
+        big_req.options.remaining_ms = 10_000;
+
+        let cfg_p4 = make_cfg(Some(4), None, None);
+        let cp_c = tmp.path().join("par-cancel.cfg.json");
+        let wp_c = tmp.path().join("par-cancel.wit.json");
+        let ch_c = cfg_p4.write_noclobber(&cp_c).unwrap();
+        let cancel = Arc::new(AtomicBool::new(false));
+        let cancel_bg = Arc::clone(&cancel);
+        let trigger = std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(25));
+            cancel_bg.store(true, Ordering::SeqCst);
+        });
+        let cancel_err = cli
+            .run_experiment_cancellable(&big_req, &big_abc, &cp_c, ch_c, &wp_c, &cancel)
+            .unwrap_err();
+        trigger.join().unwrap();
+        assert_eq!(cancel_err.kind, ace_aac_bridge::FailureKind::Cancelled);
+        assert_eq!(cancel_err.code, "bridge.cancelled");
+        assert!(
+            !wp_c.exists(),
+            "cancelled parallel worker must not leave an ok witness"
+        );
+
+        // Short wall deadline on active N=4 worker -> Resource / bridge.deadline + tree reaped.
+        let mut dl_req = big_req.clone();
+        dl_req.id = [213; 16];
+        dl_req.options.remaining_ms = 15;
+        let wp_dl = tmp.path().join("par-deadline.wit.json");
+        let dl_err = cli
+            .run_experiment(&dl_req, &big_abc, &cp_c, ch_c, &wp_dl)
+            .unwrap_err();
+        assert_eq!(dl_err.kind, ace_aac_bridge::FailureKind::Resource);
+        assert_eq!(dl_err.code, "bridge.deadline");
+        assert!(
+            !wp_dl.exists(),
+            "deadline-reaped parallel worker must not leave an ok witness"
+        );
+
+        // Fresh retry with N=4 succeeds byte-identically to default serial!
+        let wp_ok = tmp.path().join("par-after-cancel.wit.json");
+        let (r_ok, p_ok, w_ok) = cli.run_experiment(&req, &abc, &cp_c, ch_c, &wp_ok).unwrap();
+        assert_eq!(r_ok, def_resp);
+        assert_eq!(p_ok, def_pay);
+        assert_eq!(w_ok.status, "ok");
+    }
+
     // Subsequent default serial request succeeds byte-identically.
     let (after_resp, after_pay) = cli.run(&req, &abc).unwrap();
     assert_eq!(after_resp, def_resp);
