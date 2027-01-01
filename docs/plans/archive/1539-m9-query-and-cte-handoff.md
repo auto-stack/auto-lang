@@ -171,7 +171,9 @@ r1 确认且两线独立复审通过并合入后，从已核主线建 `~/autosta
 
 ### 2027-01-01 · T-08 合入、规范沉淀、关闭 `D-1529-01` 与归档回执（`master@e7dfabd691`）
 
-`stage: merge` · `outcome: pass`。`plan-1539-dev`（4/4 `git range-diff` 全 `=`，`git diff --check` 零告警，`aace-module-dependencies` 0 违例）变基至最新 `master@79ea4cc6ba` 并重建 `m8-aace-cli`（`6583c0b7766f…`）复跑 `service_authority` 6/6、`m8-aace-cli` 6/6 与 Gen2 SDK `1539/replay.py` 全通（日常 `5.603s`，总 `27.155s`）后快进合入 `master@e7dfabd691`。已发布规范增量 SD-01（`aac-instantiation-and-cte.md` §9）、SD-02（`aac-incremental-driver.md` 末节）、SD-03（`aac-service-boundary.md` 末节）、正式报告 [plan-1539.md](../../reports/plan-1539.md)、关闭 `D-1529-01`、更新路线与 Design 86 并归档至 `docs/plans/archive/1539-m9-query-and-cte-handoff.md`。守卫清理记录紧随其后补记。
+`stage: merge` · `outcome: pass`。`plan-1539-dev`（4/4 `git range-diff` 全 `=`，`git diff --check` 零告警，`aace-module-dependencies` 0 违例）变基至最新 `master@79ea4cc6ba` 并重建 `m8-aace-cli`（`6583c0b7766f…`）复跑 `service_authority` 6/6、`m8-aace-cli` 6/6 与 Gen2 SDK `1539/replay.py` 全通（日常 `5.603s`，总 `27.155s`）后快进合入 `master@e7dfabd691`。已发布规范增量 SD-01（`aac-instantiation-and-cte.md` §9）、SD-02（`aac-incremental-driver.md` 末节）、SD-03（`aac-service-boundary.md` 末节）、正式报告 [plan-1539.md](../../reports/plan-1539.md)、关闭 `D-1529-01`、更新路线与 Design 86 并归档至 `docs/plans/archive/1539-m9-query-and-cte-handoff.md`（`f9b766a513`）。
+
+- **守卫清理回执（2027-01-01）**：核对 `plan-1539-dev` 为 `master` 祖先且工作树干净后，移除 `/home/zpm/autostack/.wt/lang-1539/{auto-lang,auto-parser,auto-down}`（`auto-lang` 4.407s / `auto-parser` 0.009s / `auto-down` 0.016s，删除分支 `plan-1539-dev`）与 `/home/zpm/autostack/plan-artifacts/plan-1539`（2.667s），共回收 `181,846` 个文件 / `54,661,421,703 B`（约 50.91 GiB，0 符号链接；产物 `86,223` 文件 `6,474,064,560 B` + 工作树 `95,623` 文件 `48,187,357,143 B`），已更新 `plan-artifacts/.retention/policy.json` 状态为 `deleted`（报告 SHA-256 `b0fc053bf04e…`、复审 SHA-256 `c88735b2e4fb…`）。
 
 ## 10. 待澄清事项
 
