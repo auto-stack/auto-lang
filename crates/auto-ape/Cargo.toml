@@ -27,3 +27,6 @@ ace-av-core = { path = "../av-core", optional = true }
 ace-core = { path = "../core", optional = true }
 ace-lowering = { path = "../lowering", optional = true }
 ace-source-query = { path = "../source-query", optional = true }
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+libloading = "0.8"

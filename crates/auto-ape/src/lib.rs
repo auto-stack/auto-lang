@@ -15,6 +15,8 @@ pub mod marketplace;
 pub mod parser_point;
 pub mod pkg;
 pub mod preview;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod preview_host;
 pub mod remote;
 pub mod store;
 pub mod task;
@@ -76,6 +78,13 @@ pub use preview::{
     CAP_PREVIEW_FILE_READ, DEFAULT_NATIVE_TARGETS, EXPLORER_PREVIEW_POINT,
     MAX_APEPKG_NATIVE_BYTES, MAX_NATIVE_CDYLIB_ARTIFACTS, MAX_NATIVE_CDYLIB_BYTES,
     MAX_NATIVE_CDYLIB_MANIFEST_BYTES, NATIVE_CDYLIB_MANIFEST_SCHEMA,
+};
+#[cfg(not(target_arch = "wasm32"))]
+pub use preview_host::{
+    encode_service_response_frame, NativePreviewCdylib, PreviewDispatcher, PreviewRenderRequest,
+    PreviewRenderResult, PreviewRequestC, PreviewResponseC, PreviewStatusCode, PreviewSurface,
+    ServiceHostRequest, ServiceHostResponseMeta, ServicePreviewClient, APE_PREVIEW_CABI_V1,
+    MAX_SERVICE_FRAME_BYTES, MAX_SERVICE_REQUEST_BYTES,
 };
 pub use host_sdk::{
     ApeHostSdk, HARNESS_TOOL_POINT, HostMetricsSnapshot, HostPluginMetrics, TOOL_COMMAND_POINT,
