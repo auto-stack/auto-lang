@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1562
-status: execution_done
+status: archived
 feature_name: aace-parser-hint-index
 author: [Antigravity]
 created_at: 2027-01-01
@@ -12,7 +12,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-ac/aac-service-boundary]
-current_step: 4
+current_step: 6
 total_steps: 6
 ---
 
@@ -82,8 +82,8 @@ total_steps: 6
 - [✅] T-02 work · 在 `auto-parser` 同步实施 `gx_tpl_par.at` 与 `aace_codegen.rs`，通过 V-01 双生成器同源与回溯负控，AC-01。
 - [✅] T-03 work · 在 `auto-lang` 重生成锁定前端并更新校验摘要，完成 V-02 逐字节等价与隔离门禁，AC-02。
 - [✅] T-04 work · 执行 V-03 绑核配对计量与 100 Hz 采样复核，AC-03。
-- [ ] T-05 review · 跨仓独立终审并提交 `docs/reviews/plan-1562.md`，AC-04。
-- [ ] T-06 merge · 按序合入 `auto-parser` 与 `auto-lang`、复验固定组、发布报告、归档并守卫清理，AC-05。
+- [✅] T-05 review · 跨仓独立终审并提交 `docs/reviews/plan-1562.md`，AC-04。
+- [✅] T-06 merge · 按序合入 `auto-parser` 与 `auto-lang`、复验固定组、发布报告、归档并守卫清理，AC-05。
 
 ## 9. 复审记录
 
@@ -114,6 +114,11 @@ total_steps: 6
     - `m-slice`（`M_AA` 10 + `M_AB` 10）：`pin=dc245207e88815216f375f9ab44d6324d743250d1d903d90391f917591f71aff`，`seal=dc974436f36d55a670133826e3a0ac2fee2a39cb3bab218a129df75ee39797df`；`M_AB/aac` P50 **`43,904.9 → 41,084.9 ms`（`-6.42%`，超 `0.19%` 噪声 34×，`M_AA` `+0.06%`，RSS `-0.80%`）**；40/40 臂 `auto-parser-auto.abc` 逐字节一致（`df96a826412928cce1b1c3ab2695abb8befd14c771d83beb9b52ab781f19bc3a`，`776,169 B`）。（注：脚本沿用 1561 模板把 `M.pass_gate` 阈值设为 `>=15%`，而本案 AC-03 门禁为纯解析 `>=40%` + 全仓 `B_AB >=15%`，小文件 `M` 语料本身 `p_hint` 占比小但仍实现 `-6.42%` 净提速与 `-0.80%` 内存降幅。）
     - `b-slice`（`B_AB` 2 对平衡 AB+BA，与 PLAN-1561 同规格 42 对冻结套件，信噪比 137×）：`pin=4ad1a1ffee5fe3d36d84cc5e8f6736420bb12a0940030e33561fc785f99b6c81`，`seal=44cd7e5cfb5bbf84af13140dd45599cb45399205a2825cc95ec4296c505bc0bd`；`B_AB/s_project` P50 **`940.62 s → 643.42 s`（`-31.60%`，节省 `297.20 s`，P90 `-31.72%`，噪声 `0.23%`，RSS `-0.21%`，`pass_gate: true`，超 `≥15%` 门禁 2.1×）**；Pair 1 (AB) `942.80 → 643.15 s`（`-31.78%`），Pair 2 (BA) `938.46 → 643.71 s`（`-31.41%`）；4/4 臂 `s.abc` 逐字节一致（`c4a0650c809093161baef8e916dc06184c20c48d62697ba4fd0df70e9e80841d`，`7,975,084 B`）。
   - **负控验证**：严格模式交叉校核 `verify`（缺 `--pinned-cores`）拒收（`rc=1`）；篡改 seal 校验拒收（`rc=1`）。
+
+### 2027-01-01 · 独立终审与跨仓合并归档（T-05 / T-06）
+
+- `stage: review` · `verdict: pass` · 跨仓独立终审完成并提交 [docs/reviews/plan-1562.md](../../reviews/plan-1562.md)（`master@3a7549686c`）：零导入全量复算 42/42 密封对、`nm -n` 逐地址核对 `parse76_arm-{A,B}.tsv`、复跑 `plan1562_hint_index`（3/3）与 `plan022_pure_auto_generator`（6/6，40/40 同源）及 `auto-lang` 全部门禁，AC-01～AC-04 全通过。
+- `stage: merge` · 严格按依赖顺序快进合入：`auto-parser` `main@ff72b3c7535c8af1a329e06fcd7d10a488792e84` → `auto-lang` `master@3a7549686c`（实现提交 `f3035b300b`，变基后全量门禁复验通过），发布 [docs/reports/plan-1562.md](../../reports/plan-1562.md)，同步更新专项路线与中端优化设计并归档。
 
 ## 10. 待澄清事项
 

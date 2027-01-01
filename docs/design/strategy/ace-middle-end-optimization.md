@@ -55,9 +55,9 @@
 
 2027-01-01 在 Spark 上对完整 76 模块自编译（`301.13 s`、`28,569` 个 100 Hz 样本）采样确认：`lower_base`/`verify_base`/`base_abc` 合计仅占 **1.83%**，真正主导 AAC 自身编译耗时的是四处显式算法/系统调用瓶颈：
 1. **`desugar_source.at` 按模块全树扫描（35.22%，~106 s）**、`binding.at::take_step` / `domains.at` 每步 `mono_ms()` 系统调用（**11.11%**，~33.5 s；原生 Cranelift 小工程占 **29.0%**）与 **`core_hir.at::enum_item_named` 全树枚举线性查找（4.75%，~14.3 s）** → **[PLAN-1561](../../plans/archive/1561-aac-compile-hotpaths.md)** 已完成并归档（[报告](../../reports/plan-1561.md)）：Spark `cpu15-18` 42/42 绑核配对 `M_AB/aac` **-23.27%**、76 模块 `B_AB/s_project` **-37.25%**（1,477.9 → 927.5 s，RSS +0.00%）、ABC 100% 逐字节一致，`mn_pio_clock_mono_ms` 30.00% → 0.02%。
-2. **`aace_gen_parser.at::p_hint` $O(N^2)$ 线性去重（19.72%，~60 s，占解析 47.5%）** → 下一项推进 **[PLAN-1562](../../plans/1562-aace-parser-hint-index.md)**（`auto-parser` 生成器模板 + 重生成 `auto-lang` 前端，保持 CST/AST 与 ABC 逐字节一致）。
+2. **`aace_gen_parser.at::p_hint` $O(N^2)$ 线性去重（19.72%，~60 s，占解析 47.5%）** → **[PLAN-1562](../../plans/archive/1562-aace-parser-hint-index.md)** 已完成跨仓交付并归档（[报告](../../reports/plan-1562.md)，`auto-parser@ff72b3c7535c` → `auto-lang@3a7549686c`）：纯解析 76 模块 **-44.79%**（`622.70 → 343.77 s`，`p_hint` self `9.52% → 0.02%` / inclusive `51.48% → 0.19%`），Spark `cpu15-18` 42/42 绑核配对 `B_AB/s_project` **-31.60%**（`940.62 → 643.42 s`，RSS `-0.21%`）、`M_AB/aac` **-6.42%**（RSS `-0.80%`）、全量 ABC 100% 逐字节一致。
 
-两案完成后，再回到原后端路线 **1485 → 1486 → 1488 → 1489 → 1492 → 1522**。
+两案均已达标归档（76 模块自编译累计 `-56.5%` / `2.30×`），下一步回到原后端路线 **1485 → 1486 → 1488 → 1489 → 1492 → 1522**。
 
 ## 4. 最小验证矩阵
 
