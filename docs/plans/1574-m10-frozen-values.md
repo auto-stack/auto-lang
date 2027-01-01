@@ -153,6 +153,20 @@ Spark Linux ARM64 在 `~/autostack/.wt/lang-1574/auto-lang` 建 `plan-1574-dev`�
 
 `stage: work`，`next: work` T-03。1570 的 `cb4ef47b74` 此时尚未合入。先备独立验收输入，合入后同步最新主线再改共享驱动。未验完整 AC-01～03、SDK、固定组及独立复审。
 
+**2027-01-02 · 补充执行器验证及 T-03 输入准备，仍为 2/5。** `79c6912db2eff1eb6742d91b91eacb4eace69dcb` 新增 `aav_checks.py`。本树测试的真实降层入口和已制备的 rlib，经 `$P/tmp/compile-inputs.py` 产出三份 ABC，工具制备 1.505261 秒，生成 0.055113 秒。沿用 r08 AAV，`python3 -B tests/m10/product/1574/aav_checks.py --aav "$P/aav-r08/aav" --abc "$P/accept01/$name.abc" --entry d_sample --case "$name" --out "$P/accept02/$name"`。核三份 `observed.json`，各 11 次真实进程，均对照成功、足额、少一、超时、取消及恢复。整轮 0.542933 秒，未拆发现和清理。
+
+| 名称 | 步数、峰帧、堆分配、深度、节点、字节 | 整令秒 |
+|---|---|---:|
+| positive | 18 / 2 / 3 / 3 / 5 / 179 | 0.1857635 |
+| negative | 20 / 2 / 3 / 3 / 5 / 180 | 0.1763996 |
+| nominal | 18 / 2 / 3 / 3 / 5 / 171 | 0.1807464 |
+
+负例实物派生 13 份错序、漏项、重复、错标签、尾随、未知版本、截断、错归属、错长度、整数溢出、非法布尔、非规范整数、错字段数候选，待实际 AAC 接收端拒绝。
+
+`4016ee31bdc2cdb74baba1b1cd8d56daa3ffdaae` 增加 `cte_frozen_1574::interrupts_in_progress_freeze_without_publishing_prefixes`。11 个共享记录完整展开 4095 个节点，分别在冻结中超时及取消，均核节点数大于 0 且小于 4095、无部分结果、分配与释放相等。下一次按完整字节逐一比对。增量制备未单独计时。`"$EXE" --exact cte_frozen_1574::interrupts_in_progress_freeze_without_publishing_prefixes --nocapture --test-threads=1` 1/1，0.941726752 秒。去掉过滤全跑 `m7_aav_full_diff` 19/19，2.862707108 秒，无跳过。计时来自 `$P/time-r09.log`。
+
+**验收制备预查。** 在本案外部 `$P/t03-tools/` 保存分段制备命令。`bash -n` 和只读 `bash "$P/t03-tools/prepare.sh" r01 inspect` 通过，后者 0.05 秒。`python3 -B scripts/fixed-tests.py --select-only` 按 §6 原组名检查选择，未触发 Cargo 构建和运行。配置摘要 `505b712c725c671f3a59b0afb48b671bc5a9d4c4ae0434d10658844b08bcea5c`。双模式 Gen1 与三代认证分目录，认证目录写收据后不得添加兄弟文件。完整组还需单独制备 `AUTO_M7_CLOSURES_DIR` 和 `AUTO_PARSER_AUTO_NATIVE_BIN` 及清单。最终在最新候选核原组及各平台适用性，混合组不得将未执行部分计入 Spark 通过数。 选出 6 条 nextest 调用。另核 `M7_AAV_BIN`、`MN_LINUX_AV_RUNNER` 与触及的 AA2R 恢复路径。
+
 ## 10. 待澄清事项
 
 T-01 由本案核对 1539 交件中预算单位、取消点和可沿用的值表示。仅内部兼容扩展，若需公开协议变更则先回 Design 88。
