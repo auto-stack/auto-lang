@@ -385,7 +385,22 @@ impl Chain {
         let scope_name = scope.file_name().and_then(|s| s.to_str());
         if !matches!(
             scope_name,
-            Some("plan-1520" | "plan-1521" | "plan-1561" | "plan-1562")
+            Some(
+                "plan-1520"
+                    | "plan-1521"
+                    | "plan-1561"
+                    | "plan-1562"
+                    | "plan-1583"
+                    | "plan-1584"
+                    | "plan-1585"
+                    | "plan-1586"
+                    | "plan-1485"
+                    | "plan-1486"
+                    | "plan-1488"
+                    | "plan-1489"
+                    | "plan-1492"
+                    | "plan-1522"
+            )
         ) || !root.starts_with(&scope)
             || root == scope
         {

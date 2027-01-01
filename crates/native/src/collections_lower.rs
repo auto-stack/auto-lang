@@ -6,11 +6,11 @@ use crate::{emit, symbols, MnError};
 use ace_av_core::mir::*;
 use cranelift_codegen::ir::condcodes::{FloatCC, IntCC};
 use cranelift_codegen::ir::{
-    types, AbiParam, Block, FuncRef, InstBuilder, MemFlags, Signature, StackSlotData,
+    types, AbiParam, Block, FuncRef, InstBuilder, MemFlags, Signature, StackSlot, StackSlotData,
     StackSlotKind, TrapCode, Type, Value,
 };
 use cranelift_codegen::isa::CallConv;
-use cranelift_frontend::{FunctionBuilder, FunctionBuilderContext};
+use cranelift_frontend::{FunctionBuilder, FunctionBuilderContext, Variable};
 use cranelift_module::{default_libcall_names, DataDescription, Linkage, Module};
 use cranelift_object::{ObjectBuilder, ObjectModule};
 use std::collections::BTreeMap;
@@ -778,13 +778,51 @@ fn emit_admitted(
         fb.switch_to_block(entry);
         fb.append_block_params_for_function_params(entry);
         let params = fb.block_params(entry).to_vec();
-        let frame_slot =
-            // size_of::<runtime Frame>() = 5 × u64 (prev/cells/count/
-            // charge + the PLAN-919 activation `seq`) — keep in lockstep
-            // with collections-runtime's `Frame`.
-            fb.create_sized_stack_slot(StackSlotData::new(StackSlotKind::ExplicitSlot, 40, 3));
-        let frame = fb.ins().stack_addr(types::I64, frame_slot, 0);
         let zero = fb.ins().iconst(types::I64, 0);
+        // PLAN-1583: partition slots into read-only borrowed container params,
+        // SSA scalar variables, native-stack scalar cells, and compacted managed
+        // frame cells so pure scalars and non-escaping container params skip
+        // `mn_coll_share` and `mn_coll_frame_leave` sweep work.
+        let addr_taken = collect_addr_taken_slots(m, f);
+        let mut slot_locs = Vec::with_capacity(f.slots.len());
+        let mut managed_slot_count: u32 = 0;
+        for (i, slot) in f.slots.iter().enumerate() {
+            if can_borrow_container_param(m, f, i as SlotId) {
+                slot_locs.push(SlotLoc::BorrowedParam(params[i]));
+            } else if is_plain_scalar_type(&m.types[slot.ty as usize]) {
+                if !addr_taken[i] {
+                    let var = fb.declare_var(types::I64);
+                    fb.def_var(var, zero);
+                    slot_locs.push(SlotLoc::ScalarVar(var));
+                } else {
+                    let ss = fb.create_sized_stack_slot(StackSlotData::new(
+                        StackSlotKind::ExplicitSlot,
+                        16,
+                        3,
+                    ));
+                    let p = fb.ins().stack_addr(types::I64, ss, 0);
+                    fb.ins().store(MemFlags::new(), zero, p, 0);
+                    fb.ins().store(MemFlags::new(), zero, p, 8);
+                    slot_locs.push(SlotLoc::ScalarStack(ss));
+                }
+            } else {
+                let idx = managed_slot_count;
+                managed_slot_count += 1;
+                slot_locs.push(SlotLoc::Managed(idx));
+            }
+        }
+        let needed_scratch = needed_scratch_cells(m, f, lang_err);
+        let frameless = is_frameless_leaf(m, f, lang_err, managed_slot_count, needed_scratch);
+        let frame = if frameless {
+            None
+        } else {
+            let frame_slot =
+                // size_of::<runtime Frame>() = 5 × u64 (prev/cells/count/
+                // charge + the PLAN-919 activation `seq`) — keep in lockstep
+                // with collections-runtime's `Frame`.
+                fb.create_sized_stack_slot(StackSlotData::new(StackSlotKind::ExplicitSlot, 40, 3));
+            Some(fb.ins().stack_addr(types::I64, frame_slot, 0))
+        };
         let trap = fb.create_block();
         fb.append_block_param(trap, types::I32);
         // PLAN-1170 T-03: the failure return of a language-error unit (one
@@ -841,6 +879,8 @@ fn emit_admitted(
             literals: BTreeMap::new(),
             import_refs,
             scratch: f.slots.len() as u32,
+            managed_slot_count,
+            slot_locs,
             descriptors: layouts.to_vec(),
             lang_err: None,
             lang_fail,
@@ -848,27 +888,29 @@ fn emit_admitted(
             lang_lit: 0,
             lang_invoke_index: None,
             lang_under_invoke: false,
-            lang_frame: Some(frame),
+            lang_frame: frame,
             lang_raise: None,
             sched_callees,
             sched_callee_refs: BTreeMap::new(),
             may_be_sched_empty,
             verified_slots: vec![false; f.slots.len()],
         };
-        // PLAN-1170 T-03: a language-error unit stages the index-error
-        // message in five cells past the frame's own two.
-        let count = lower.i64(f.slots.len() as i64 + 2 + if lang_err { 5 } else { 0 });
-        let cells = lower
-            .call(
-                "mn_coll_frame_open",
-                &[(frame, types::I64), (count, types::I64)],
-                Some(types::I64),
-            )?
-            .unwrap();
-        lower.cells = cells;
-        let nonzero = lower.fb.ins().icmp_imm(IntCC::NotEqual, cells, 0);
-        let resource = lower.i32(-22);
-        lower.guard(nonzero, resource);
+        if let Some(frame) = frame {
+            // PLAN-1170 T-03: a language-error unit stages the index-error
+            // message in five cells past the frame's own two.
+            let count = lower.i64(i64::from(managed_slot_count + needed_scratch));
+            let cells = lower
+                .call(
+                    "mn_coll_frame_open",
+                    &[(frame, types::I64), (count, types::I64)],
+                    Some(types::I64),
+                )?
+                .unwrap();
+            lower.cells = cells;
+            let nonzero = lower.fb.ins().icmp_imm(IntCC::NotEqual, cells, 0);
+            let resource = lower.i32(-22);
+            lower.guard(nonzero, resource);
+        }
         if lang_err {
             lower.lang_err = Some(lower.lang_error_address()?);
         }
@@ -878,6 +920,22 @@ fn emit_admitted(
             .enumerate()
             .filter(|(_, s)| s.kind == SlotKind::Param)
         {
+            if matches!(lower.slot_locs[i], SlotLoc::BorrowedParam(_)) {
+                // PLAN-1583: read-only/forwarded container param aliases the
+                // caller's live cell directly (owned=1 preserved for callees).
+                lower.check_slot(i as u32, false)?;
+                continue;
+            }
+            if is_plain_scalar_type(&m.types[slot.ty as usize]) {
+                // PLAN-1583: plain scalars have owned=0 and zero runtime events.
+                let bits = lower
+                    .fb
+                    .ins()
+                    .load(types::I64, MemFlags::new(), params[i], 0);
+                lower.word_to(i as u32, bits);
+                lower.check_slot(i as u32, false)?;
+                continue;
+            }
             let dst = lower.addr(i as u32);
             if matches!(
                 m.types[slot.ty as usize],
@@ -971,18 +1029,29 @@ fn emit_admitted(
                     lower.check_slot(*value, false)?;
                     let result_ty = f.slots[*value as usize].ty;
                     if !matches!(m.types[result_ty as usize], MirType::Unit) {
-                        let src = lower.addr(*value);
-                        let name = if ace_av_core::ownership::type_is_owned(m, result_ty) {
-                            "mn_coll_move"
+                        if is_plain_scalar_type(&m.types[result_ty as usize]) {
+                            let bits = lower.bits(*value);
+                            let out = lower.output;
+                            lower.fb.ins().store(MemFlags::new(), bits, out, 0);
+                            let zero = lower.i64(0);
+                            lower.fb.ins().store(MemFlags::new(), zero, out, 8);
                         } else {
-                            "mn_coll_share"
-                        };
-                        lower.checked(name, &[(lower.output, types::I64), (src, types::I64)])?;
+                            let src = lower.addr(*value);
+                            let name = if ace_av_core::ownership::type_is_owned(m, result_ty) {
+                                "mn_coll_move"
+                            } else {
+                                "mn_coll_share"
+                            };
+                            lower
+                                .checked(name, &[(lower.output, types::I64), (src, types::I64)])?;
+                        }
                     }
-                    if TEST_OMIT_FRAME_FREE.with(|flag| flag.get()) {
-                        TEST_OMITTED_RETURNS.with(|count| count.set(count.get() + 1));
-                    } else {
-                        lower.checked("mn_coll_frame_leave", &[(frame, types::I64)])?;
+                    if let Some(frame) = frame {
+                        if TEST_OMIT_FRAME_FREE.with(|flag| flag.get()) {
+                            TEST_OMITTED_RETURNS.with(|count| count.set(count.get() + 1));
+                        } else {
+                            lower.checked("mn_coll_frame_leave", &[(frame, types::I64)])?;
+                        }
                     }
                     lower.fb.ins().return_(&[]);
                 }
@@ -1039,15 +1108,19 @@ fn emit_admitted(
                     // PLAN-1170 T-03: the message moves into the link's
                     // language-error record; the frame is swept without it.
                     lower.lang_put(*message)?;
-                    if !TEST_OMIT_FRAME_FREE.with(|flag| flag.get()) {
-                        lower.checked("mn_coll_frame_leave", &[(frame, types::I64)])?;
+                    if let Some(frame) = frame {
+                        if !TEST_OMIT_FRAME_FREE.with(|flag| flag.get()) {
+                            lower.checked("mn_coll_frame_leave", &[(frame, types::I64)])?;
+                        }
                     }
                     let fail = lower.lang_fail;
                     lower.fb.ins().jump(fail, &[]);
                 }
                 Terminator::LangFail { .. } => {
-                    if !TEST_OMIT_FRAME_FREE.with(|flag| flag.get()) {
-                        lower.checked("mn_coll_frame_leave", &[(frame, types::I64)])?;
+                    if let Some(frame) = frame {
+                        if !TEST_OMIT_FRAME_FREE.with(|flag| flag.get()) {
+                            lower.checked("mn_coll_frame_leave", &[(frame, types::I64)])?;
+                        }
                     }
                     let err = lower.fb.ins().iconst(types::I32, 9);
                     lower.fb.ins().jump(trap, &[err.into()]);
@@ -1091,6 +1164,500 @@ fn emit_admitted(
     })
 }
 
+#[derive(Clone, Copy)]
+enum SlotLoc {
+    Managed(u32),
+    ScalarStack(StackSlot),
+    ScalarVar(Variable),
+    BorrowedParam(Value),
+}
+
+/// PLAN-1583: non-owning scalar types whose `Cell.owned` is always 0 and
+/// which never participate in heap refcounts, frame sweeps, or observe events.
+pub fn is_plain_scalar_type(ty: &MirType) -> bool {
+    matches!(
+        ty,
+        MirType::I32
+            | MirType::Bool
+            | MirType::I64
+            | MirType::U64
+            | MirType::F32
+            | MirType::F64
+            | MirType::I8
+            | MirType::U8
+            | MirType::U32
+            | MirType::Char
+            | MirType::Unit
+            | MirType::Nil
+    )
+}
+
+/// PLAN-1583: exhaustive address-taken analysis for MIR slots. Any slot where
+/// `Lower::addr(slot)` may be invoked is marked `true` so it receives a real
+/// 16-byte stack/managed `Cell` rather than an SSA `Variable`.
+fn collect_addr_taken_slots(m: &MirModule, f: &MirFunction) -> Vec<bool> {
+    use MirInstr::*;
+    let mut taken = vec![false; f.slots.len()];
+    let mut mark = |s: SlotId| {
+        if let Some(flag) = taken.get_mut(s as usize) {
+            *flag = true;
+        }
+    };
+    let is_scalar_slot = |s: SlotId| {
+        f.slots
+            .get(s as usize)
+            .is_some_and(|sl| is_plain_scalar_type(&m.types[sl.ty as usize]))
+    };
+    for (bi, b) in f.blocks.iter().enumerate() {
+        for instr in &b.instrs {
+            match instr {
+                GlobalGet { dst, .. } | GlobalTake { dst, .. } => mark(*dst),
+                GlobalSet { src, .. } => mark(*src),
+                Const { dst, value } => {
+                    if matches!(m.consts[*value as usize], MirConst::Str(_)) {
+                        mark(*dst);
+                    }
+                }
+                Copy { dst, src } | Move { dst, src } | Clone { dst, src } => {
+                    if !(is_scalar_slot(*dst) && is_scalar_slot(*src)) {
+                        mark(*dst);
+                        mark(*src);
+                    }
+                }
+                Bin { .. } | Un { .. } | Conv { .. } => {}
+                CharToCodepoint { .. } | CharFromCodepoint { .. } => {}
+                StrLen { .. }
+                | StrLenBytes { .. }
+                | StrCharAt { .. }
+                | StrCmp { .. }
+                | StrFind { .. }
+                | Trace { .. } => {}
+                StrTrim { dst, .. }
+                | StrUpper { dst, .. }
+                | StrLower { dst, .. }
+                | StrSlice { dst, .. }
+                | StrConcat { dst, .. }
+                | StrToOwned { dst, .. }
+                | StrFromChar { dst, .. }
+                | TextDisplay { dst, .. } => mark(*dst),
+                View { dst, .. } => mark(*dst),
+                MutRef { dst, .. } => mark(*dst),
+                BorrowEnd { token } => {
+                    if !is_scalar_slot(*token) {
+                        mark(*token);
+                    }
+                }
+                Drop { slot } => {
+                    if !is_scalar_slot(*slot) {
+                        mark(*slot);
+                    }
+                }
+                Aggregate { dst, operands, .. } => {
+                    mark(*dst);
+                    for s in operands {
+                        mark(*s);
+                    }
+                }
+                FieldGet { dst, .. } | FieldMove { dst, .. } => mark(*dst),
+                FieldSet { value, .. } | ListFieldSet { value, .. } => mark(*value),
+                ListNew { dst, .. } => mark(*dst),
+                ArrayNew { dst, elems, .. } => {
+                    mark(*dst);
+                    for e in elems {
+                        mark(*e);
+                    }
+                }
+                ListLen { .. } | ListCap { .. } => {}
+                ListGet { dst, .. }
+                | ListRemove { dst, .. }
+                | ListFieldGet { dst, .. }
+                | ListFieldView { dst, .. }
+                | ListPlace { dst, .. }
+                | PlaceGet { dst, .. } => mark(*dst),
+                ListPush { value, .. } | ListInsert { value, .. } | ListSet { value, .. } => {
+                    mark(*value);
+                }
+                PlaceSet { place, value } => {
+                    mark(*place);
+                    mark(*value);
+                }
+                VariantPack { dst, payload, .. } => {
+                    mark(*dst);
+                    if let Some(p) = payload {
+                        mark(*p);
+                    }
+                }
+                VariantSwitch { root, payload, .. } => {
+                    mark(*root);
+                    if let Some(p) = payload {
+                        mark(*p);
+                    }
+                }
+                VariantDisc { .. } | VariantGuard { .. } => {}
+                VariantProject { dst, .. } => mark(*dst),
+                Call { dst, args, .. } => {
+                    mark(*dst);
+                    for s in args {
+                        mark(*s);
+                    }
+                }
+                CreateClosure { dst, captures, .. } => {
+                    if !captures.is_empty() {
+                        mark(*dst);
+                        for cap in captures {
+                            mark(cap.src);
+                        }
+                    }
+                }
+                CallClosure { dst, closure, args } => {
+                    mark(*dst);
+                    mark(*closure);
+                    for s in args {
+                        mark(*s);
+                    }
+                }
+                EnvGet { dst, .. } => mark(*dst),
+                DynPack { dst, src } => {
+                    mark(*dst);
+                    mark(*src);
+                }
+                DynIs { .. } => {}
+                DynTake { dst, .. } => mark(*dst),
+                ObjectNew { dst, keys, vals } => {
+                    mark(*dst);
+                    for k in keys {
+                        mark(*k);
+                    }
+                    for v in vals {
+                        mark(*v);
+                    }
+                }
+                ObjectGet { dst, key, .. } => {
+                    mark(*dst);
+                    mark(*key);
+                }
+                ObjectSet { key, value, .. } => {
+                    mark(*key);
+                    mark(*value);
+                }
+                ForeignCall { dst, args, .. }
+                | PlatformCall { dst, args, .. }
+                | HttpCall { dst, args, .. } => {
+                    mark(*dst);
+                    for s in args {
+                        mark(*s);
+                    }
+                }
+                HostCall { arg, .. } => mark(*arg),
+                SchedSpawn { dst, args, .. } => {
+                    mark(*dst);
+                    for s in args {
+                        mark(*s);
+                    }
+                }
+                SchedGo { args, .. } => {
+                    for s in args {
+                        mark(*s);
+                    }
+                }
+                SchedSend { msg, .. } => mark(*msg),
+                SchedAsk { dst, msg, .. } => {
+                    mark(*dst);
+                    mark(*msg);
+                }
+                SchedReply { value } => mark(*value),
+                SchedAwait { dst, .. }
+                | SchedFuture { dst, .. }
+                | SchedRecv { dst }
+                | SchedPort { dst }
+                | SchedStopping { dst } => mark(*dst),
+                SchedStop { .. } | SchedSleep { .. } | SchedDetach { .. } => {}
+            }
+        }
+        match &b.term {
+            Terminator::Jump { .. } | Terminator::Branch { .. } => {}
+            Terminator::Return { value } => {
+                if !is_scalar_slot(*value) {
+                    mark(*value);
+                }
+            }
+            Terminator::Invoke { message, .. } => {
+                mark(*message);
+                if let Some(res) = invoke_result_slot(m, bi) {
+                    mark(res);
+                }
+            }
+            Terminator::Raise {
+                message,
+                destination,
+                ..
+            } => {
+                mark(*message);
+                mark(*destination);
+            }
+            Terminator::LangFail { message, .. } => mark(*message),
+        }
+    }
+    taken
+}
+
+/// PLAN-1583: true when container param `param_slot` (`List`/`Array`/`Variant`)
+/// is never written, moved out, dropped, returned, captured, or sent inside
+/// `f`, so it can alias the caller's live `*const Cell` (`params[i]`) without
+/// `mn_coll_share` at entry or `mn_coll_frame_leave` decrement at exit.
+fn can_borrow_container_param(m: &MirModule, f: &MirFunction, param_slot: SlotId) -> bool {
+    use MirInstr::*;
+    let Some(slot) = f.slots.get(param_slot as usize) else {
+        return false;
+    };
+    if slot.kind != SlotKind::Param {
+        return false;
+    }
+    if !matches!(
+        m.types[slot.ty as usize],
+        MirType::List(_) | MirType::Array(_) | MirType::Variant(_)
+    ) {
+        return false;
+    }
+    for b in &f.blocks {
+        for instr in &b.instrs {
+            let ok = match instr {
+                ListLen { dst, .. } | ListCap { dst, .. } => *dst != param_slot,
+                ListGet { dst, index, .. }
+                | ListPlace { dst, index, .. }
+                | ListFieldGet { dst, index, .. }
+                | ListFieldView { dst, index, .. } => *dst != param_slot && *index != param_slot,
+                ListPush { value, .. } => *value != param_slot,
+                ListInsert { index, value, .. }
+                | ListSet { index, value, .. }
+                | ListFieldSet { index, value, .. } => *index != param_slot && *value != param_slot,
+                ListRemove { dst, index, .. } => *dst != param_slot && *index != param_slot,
+                VariantDisc { dst, .. } | VariantGuard { dst, .. } => *dst != param_slot,
+                Copy { dst, .. } | Clone { dst, .. } => *dst != param_slot,
+                Call { dst, .. } => {
+                    // Callees always receive List/Array/Variant params via
+                    // read-only `*const Cell` (`mn_coll_share` or borrowed).
+                    *dst != param_slot
+                }
+                // Any other instruction must NOT mention `param_slot` at all.
+                Move { dst, src } => *dst != param_slot && *src != param_slot,
+                GlobalGet { dst, .. } | GlobalTake { dst, .. } => *dst != param_slot,
+                GlobalSet { dst, src, .. } => *dst != param_slot && *src != param_slot,
+                Const { dst, .. } => *dst != param_slot,
+                Bin { dst, lhs, rhs, .. } => {
+                    *dst != param_slot && *lhs != param_slot && *rhs != param_slot
+                }
+                Un { dst, operand, .. } => *dst != param_slot && *operand != param_slot,
+                Conv { dst, src, .. }
+                | View { dst, src }
+                | MutRef { dst, src }
+                | DynPack { dst, src }
+                | DynIs { dst, src, .. }
+                | DynTake { dst, src, .. }
+                | TextDisplay { dst, src } => *dst != param_slot && *src != param_slot,
+                StrToOwned { dst, view } => *dst != param_slot && *view != param_slot,
+                StrFromChar { dst, ch } | CharToCodepoint { dst, ch } => {
+                    *dst != param_slot && *ch != param_slot
+                }
+                CharFromCodepoint { dst, code } => *dst != param_slot && *code != param_slot,
+                BorrowEnd { token } => *token != param_slot,
+                Drop { slot } => *slot != param_slot,
+                Trace { .. } => true,
+                StrLen { dst, view }
+                | StrLenBytes { dst, view }
+                | StrTrim { dst, view }
+                | StrUpper { dst, view }
+                | StrLower { dst, view } => *dst != param_slot && *view != param_slot,
+                StrCharAt { dst, view, index } => {
+                    *dst != param_slot && *view != param_slot && *index != param_slot
+                }
+                StrSlice {
+                    dst,
+                    view,
+                    start,
+                    end,
+                } => {
+                    *dst != param_slot
+                        && *view != param_slot
+                        && *start != param_slot
+                        && *end != param_slot
+                }
+                StrConcat { dst, lhs, rhs } | StrCmp { dst, lhs, rhs, .. } => {
+                    *dst != param_slot && *lhs != param_slot && *rhs != param_slot
+                }
+                StrFind {
+                    dst,
+                    text,
+                    pattern,
+                    start,
+                } => {
+                    *dst != param_slot
+                        && *text != param_slot
+                        && *pattern != param_slot
+                        && *start != param_slot
+                }
+                FieldGet { dst, base, .. } => *dst != param_slot && *base != param_slot,
+                FieldMove { dst, root, .. } => *dst != param_slot && *root != param_slot,
+                FieldSet { root, value, .. } => *root != param_slot && *value != param_slot,
+                Aggregate { dst, operands, .. } => {
+                    *dst != param_slot && !operands.contains(&param_slot)
+                }
+                ListNew { dst, .. } => *dst != param_slot,
+                ArrayNew { dst, elems, .. } => *dst != param_slot && !elems.contains(&param_slot),
+                PlaceGet { dst, src } => *dst != param_slot && *src != param_slot,
+                PlaceSet { place, value } => *place != param_slot && *value != param_slot,
+                VariantPack { dst, payload, .. } => {
+                    *dst != param_slot && *payload != Some(param_slot)
+                }
+                VariantSwitch { root, payload, .. } => {
+                    *root != param_slot && *payload != Some(param_slot)
+                }
+                VariantProject { dst, root, .. } => *dst != param_slot && *root != param_slot,
+                CreateClosure { dst, captures, .. } => {
+                    *dst != param_slot && captures.iter().all(|c| c.src != param_slot)
+                }
+                CallClosure { dst, closure, args } => {
+                    *dst != param_slot && *closure != param_slot && !args.contains(&param_slot)
+                }
+                EnvGet { dst, .. } => *dst != param_slot,
+                ObjectNew { dst, keys, vals } => {
+                    *dst != param_slot && !keys.contains(&param_slot) && !vals.contains(&param_slot)
+                }
+                ObjectGet { dst, obj, key, .. } => {
+                    *dst != param_slot && *obj != param_slot && *key != param_slot
+                }
+                ObjectSet { obj, key, value } => {
+                    *obj != param_slot && *key != param_slot && *value != param_slot
+                }
+                ForeignCall { dst, args, .. }
+                | PlatformCall { dst, args, .. }
+                | HttpCall { dst, args, .. } => *dst != param_slot && !args.contains(&param_slot),
+                HostCall { arg, .. } => *arg != param_slot,
+                SchedSpawn { dst, args, .. } => *dst != param_slot && !args.contains(&param_slot),
+                SchedGo { args, .. } => !args.contains(&param_slot),
+                SchedSend { handle, msg } => *handle != param_slot && *msg != param_slot,
+                SchedAsk { dst, handle, msg } => {
+                    *dst != param_slot && *handle != param_slot && *msg != param_slot
+                }
+                SchedReply { value } => *value != param_slot,
+                SchedStop { handle } => *handle != param_slot,
+                SchedDetach { future } => *future != param_slot,
+                SchedSleep { ms } => *ms != param_slot,
+                SchedAwait { dst, future } => *dst != param_slot && *future != param_slot,
+                SchedFuture { dst, closure } => *dst != param_slot && *closure != param_slot,
+                SchedRecv { dst } | SchedPort { dst } | SchedStopping { dst } => *dst != param_slot,
+            };
+            if !ok {
+                return false;
+            }
+        }
+        let term_ok = match &b.term {
+            Terminator::Jump { .. } => true,
+            Terminator::Branch { cond, .. } => *cond != param_slot,
+            Terminator::Return { value } => *value != param_slot,
+            Terminator::Invoke { message, .. } => *message != param_slot,
+            Terminator::Raise {
+                message,
+                destination,
+                ..
+            } => *message != param_slot && *destination != param_slot,
+            Terminator::LangFail { message, .. } => *message != param_slot,
+        };
+        if !term_ok {
+            return false;
+        }
+    }
+    true
+}
+
+/// PLAN-1583: exact scratch cell count needed in the managed frame.
+fn needed_scratch_cells(_m: &MirModule, f: &MirFunction, lang_err: bool) -> u32 {
+    use MirInstr::*;
+    if lang_err {
+        return 7;
+    }
+    for b in &f.blocks {
+        for instr in &b.instrs {
+            if matches!(
+                instr,
+                FieldGet { .. }
+                    | FieldMove { .. }
+                    | FieldSet { .. }
+                    | ListFieldGet { .. }
+                    | ListFieldView { .. }
+                    | ListFieldSet { .. }
+                    | ObjectNew { .. }
+                    | ObjectSet { .. }
+                    | DynPack { .. }
+                    | Aggregate { .. }
+                    | VariantPack { .. }
+                    | VariantSwitch { .. }
+                    | ListPush { .. }
+                    | ListInsert { .. }
+                    | ListSet { .. }
+                    | PlaceSet { .. }
+            ) {
+                return 2;
+            }
+        }
+    }
+    0
+}
+
+/// PLAN-1583: conservative frameless leaf predicate. Only true when the unit
+/// owns zero managed cells, uses zero scratch cells, has no `lang_err` edges,
+/// makes zero calls or heap allocations, and returns a plain scalar.
+fn is_frameless_leaf(
+    m: &MirModule,
+    f: &MirFunction,
+    lang_err: bool,
+    managed_slot_count: u32,
+    needed_scratch: u32,
+) -> bool {
+    use MirInstr::*;
+    if lang_err || managed_slot_count != 0 || needed_scratch != 0 {
+        return false;
+    }
+    if TEST_OMIT_FRAME_FREE.with(|flag| flag.get()) {
+        return false;
+    }
+    let is_scalar_slot = |s: SlotId| {
+        f.slots
+            .get(s as usize)
+            .is_some_and(|sl| is_plain_scalar_type(&m.types[sl.ty as usize]))
+    };
+    for b in &f.blocks {
+        for instr in &b.instrs {
+            let pure_leaf = match instr {
+                Const { value, .. } => !matches!(m.consts[*value as usize], MirConst::Str(_)),
+                Copy { dst, src } | Move { dst, src } | Clone { dst, src } => {
+                    is_scalar_slot(*dst) && is_scalar_slot(*src)
+                }
+                Bin { .. } | Un { .. } | Conv { .. } => true,
+                CharToCodepoint { .. } | CharFromCodepoint { .. } => true,
+                ListLen { .. } | ListCap { .. } | VariantDisc { .. } | VariantGuard { .. } => true,
+                Drop { slot } => is_scalar_slot(*slot),
+                BorrowEnd { token } => is_scalar_slot(*token),
+                _ => false,
+            };
+            if !pure_leaf {
+                return false;
+            }
+        }
+        let term_ok = match &b.term {
+            Terminator::Jump { .. } | Terminator::Branch { .. } => true,
+            Terminator::Return { value } => is_scalar_slot(*value),
+            Terminator::Invoke { .. } | Terminator::Raise { .. } | Terminator::LangFail { .. } => {
+                false
+            }
+        };
+        if !term_ok {
+            return false;
+        }
+    }
+    true
+}
+
 struct Lower<'a, 'b> {
     fb: FunctionBuilder<'a>,
     om: &'b mut ObjectModule,
@@ -1104,6 +1671,8 @@ struct Lower<'a, 'b> {
     literals: BTreeMap<u32, cranelift_module::DataId>,
     import_refs: Vec<FuncRef>,
     scratch: u32,
+    managed_slot_count: u32,
+    slot_locs: Vec<SlotLoc>,
     descriptors: Vec<crate::collections_layout::Descriptor>,
     /// PLAN-1170 T-03: the link's language-error record address (`None` on
     /// every frozen admission — that emission stays byte-identical).
@@ -1629,12 +2198,22 @@ impl Lower<'_, '_> {
         let flag = self.fb.ins().load(types::I32, MemFlags::new(), record, 0);
         self.fb.ins().icmp_imm(IntCC::NotEqual, flag, 0)
     }
+    fn managed_cell_index(&self, s: u32) -> u32 {
+        if s >= self.scratch {
+            self.managed_slot_count + (s - self.scratch)
+        } else {
+            match self.slot_locs[s as usize] {
+                SlotLoc::Managed(idx) => idx,
+                _ => unreachable!("slot {s} is not a managed frame cell"),
+            }
+        }
+    }
     /// Move the pending message into the handler slot as a fresh owned TEXT
     /// node (the record clears); the slot's own descriptor binds it.
     fn lang_take(&mut self, message: SlotId) -> Result<(), MnError> {
         let record = self.lang_err.expect("language-error unit");
         let cells = self.cells;
-        let index = self.i64(i64::from(message));
+        let index = self.i64(i64::from(self.managed_cell_index(message)));
         self.checked(
             "mn_coll_lang_take",
             &[
@@ -1649,7 +2228,7 @@ impl Lower<'_, '_> {
     fn lang_put(&mut self, message: SlotId) -> Result<(), MnError> {
         let record = self.lang_err.expect("language-error unit");
         let cells = self.cells;
-        let index = self.i64(i64::from(message));
+        let index = self.i64(i64::from(self.managed_cell_index(message)));
         self.checked(
             "mn_coll_lang_put",
             &[
@@ -1941,9 +2520,25 @@ impl Lower<'_, '_> {
         self.fb.ins().iconst(types::I32, n as i64)
     }
     fn addr(&mut self, s: u32) -> Value {
-        self.fb.ins().iadd_imm(self.cells, s as i64 * 16)
+        if s >= self.scratch {
+            let idx = self.managed_slot_count + (s - self.scratch);
+            return self.fb.ins().iadd_imm(self.cells, idx as i64 * 16);
+        }
+        match self.slot_locs[s as usize] {
+            SlotLoc::Managed(idx) => self.fb.ins().iadd_imm(self.cells, idx as i64 * 16),
+            SlotLoc::ScalarStack(ss) => self.fb.ins().stack_addr(types::I64, ss, 0),
+            SlotLoc::BorrowedParam(ptr) => ptr,
+            SlotLoc::ScalarVar(_) => {
+                unreachable!("PLAN-1583: addr() called on non-addr-taken ScalarVar slot {s}")
+            }
+        }
     }
     fn bits(&mut self, s: u32) -> Value {
+        if s < self.scratch {
+            if let SlotLoc::ScalarVar(var) = self.slot_locs[s as usize] {
+                return self.fb.use_var(var);
+            }
+        }
         let a = self.addr(s);
         self.fb.ins().load(types::I64, MemFlags::new(), a, 0)
     }
@@ -1952,13 +2547,25 @@ impl Lower<'_, '_> {
         self.fb.ins().ireduce(types::I32, v)
     }
     fn scalar_to(&mut self, s: u32, value: Value) {
-        let a = self.addr(s);
         let bits = self.fb.ins().uextend(types::I64, value);
+        if s < self.scratch {
+            if let SlotLoc::ScalarVar(var) = self.slot_locs[s as usize] {
+                self.fb.def_var(var, bits);
+                return;
+            }
+        }
+        let a = self.addr(s);
         self.fb.ins().store(MemFlags::new(), bits, a, 0);
     }
     /// PLAN-972 (T-03): full 64-bit cell-word store (typed scalar
     /// immediates wider than i32 — I64/U64 constants and typed results).
     fn word_to(&mut self, s: u32, value: Value) {
+        if s < self.scratch {
+            if let SlotLoc::ScalarVar(var) = self.slot_locs[s as usize] {
+                self.fb.def_var(var, value);
+                return;
+            }
+        }
         let a = self.addr(s);
         self.fb.ins().store(MemFlags::new(), value, a, 0);
     }
@@ -2252,13 +2859,24 @@ impl Lower<'_, '_> {
                 }
             },
             Copy { dst, src } | Move { dst, src } | Clone { dst, src } => {
-                let (dst, src) = (self.addr(*dst), self.addr(*src));
-                let name = match instruction {
-                    Clone { .. } => "mn_coll_clone",
-                    Move { .. } => "mn_coll_move",
-                    _ => "mn_coll_share",
-                };
-                self.checked(name, &[(dst, types::I64), (src, types::I64)])?;
+                let dst_ty = self.m.funcs[0].slots[*dst as usize].ty;
+                let src_ty = self.m.funcs[0].slots[*src as usize].ty;
+                if is_plain_scalar_type(&self.m.types[dst_ty as usize])
+                    && is_plain_scalar_type(&self.m.types[src_ty as usize])
+                {
+                    if dst != src {
+                        let bits = self.bits(*src);
+                        self.word_to(*dst, bits);
+                    }
+                } else {
+                    let (dst, src) = (self.addr(*dst), self.addr(*src));
+                    let name = match instruction {
+                        Clone { .. } => "mn_coll_clone",
+                        Move { .. } => "mn_coll_move",
+                        _ => "mn_coll_share",
+                    };
+                    self.checked(name, &[(dst, types::I64), (src, types::I64)])?;
+                }
             }
             DynPack { dst, src } => {
                 let ty = self.m.funcs[0].slots[*src as usize].ty;
@@ -2358,15 +2976,27 @@ impl Lower<'_, '_> {
                 self.fb.ins().store(MemFlags::new(), bits, dst, 0);
             }
             BorrowEnd { token } => {
-                let dst = self.addr(*token);
-                // A literal-backed view may own the native materialization.
-                // Dropping the cell releases that owner, while a true view
-                // has no destructor right and clears without a free.
-                self.call("mn_coll_drop", &[(dst, types::I64)], None)?;
+                let ty = self.m.funcs[0].slots[*token as usize].ty;
+                if is_plain_scalar_type(&self.m.types[ty as usize]) {
+                    let zero = self.i64(0);
+                    self.word_to(*token, zero);
+                } else {
+                    let dst = self.addr(*token);
+                    // A literal-backed view may own the native materialization.
+                    // Dropping the cell releases that owner, while a true view
+                    // has no destructor right and clears without a free.
+                    self.call("mn_coll_drop", &[(dst, types::I64)], None)?;
+                }
             }
             Drop { slot } => {
-                let p = self.addr(*slot);
-                self.call("mn_coll_drop", &[(p, types::I64)], None)?;
+                let ty = self.m.funcs[0].slots[*slot as usize].ty;
+                if is_plain_scalar_type(&self.m.types[ty as usize]) {
+                    let zero = self.i64(0);
+                    self.word_to(*slot, zero);
+                } else {
+                    let p = self.addr(*slot);
+                    self.call("mn_coll_drop", &[(p, types::I64)], None)?;
+                }
             }
             StrCmp { eq, dst, lhs, rhs } => {
                 let left = self.bits(*lhs);
@@ -4806,5 +5436,258 @@ mod checked_unit_tests {
         unit.funcs[0].blocks[0].term = ace_av_core::mir::Terminator::Return { value: 3 };
         let err = emit_unit_coff(&unit).expect_err("U32 shift remains named unsupported");
         assert_eq!(err.code(), "mn.unsupported.instruction");
+    }
+
+    #[test]
+    fn plan1583_scalar_leaf_frameless_and_zero_share() {
+        let mut unit = crate::collections_frontend::cold("fn main() int { return 42 }", "mn.at")
+            .unwrap()
+            .units
+            .remove(0);
+        let t_i32 = unit.intern_type(MirType::I32);
+        let t_i64 = unit.intern_type(MirType::I64);
+        let t_bool = unit.intern_type(MirType::Bool);
+        let t_f64 = unit.intern_type(MirType::F64);
+        let sig = unit.intern_type(MirType::Fn(FnSig {
+            params: vec![t_i32, t_i64, t_bool, t_f64],
+            result: t_i32,
+        }));
+        let c1 = unit.consts.len() as u32;
+        unit.consts.push(MirConst::I32(1));
+        unit.funcs[0].sig = sig;
+        unit.funcs[0].slots = vec![
+            MirSlot {
+                kind: SlotKind::Param,
+                ty: t_i32,
+                name: None,
+            },
+            MirSlot {
+                kind: SlotKind::Param,
+                ty: t_i64,
+                name: None,
+            },
+            MirSlot {
+                kind: SlotKind::Param,
+                ty: t_bool,
+                name: None,
+            },
+            MirSlot {
+                kind: SlotKind::Param,
+                ty: t_f64,
+                name: None,
+            },
+            MirSlot {
+                kind: SlotKind::Temp,
+                ty: t_i32,
+                name: None,
+            },
+            MirSlot {
+                kind: SlotKind::Temp,
+                ty: t_i32,
+                name: None,
+            },
+            MirSlot {
+                kind: SlotKind::Temp,
+                ty: t_i32,
+                name: None,
+            },
+        ];
+        unit.funcs[0].spans.clear();
+        unit.funcs[0].blocks = vec![MirBlock {
+            instrs: vec![
+                MirInstr::Const { dst: 4, value: c1 },
+                MirInstr::Copy { dst: 5, src: 0 },
+                MirInstr::Bin {
+                    op: BinOp::AddI32,
+                    dst: 6,
+                    lhs: 5,
+                    rhs: 4,
+                },
+            ],
+            term: Terminator::Return { value: 6 },
+        }];
+        let elf = emit_unit_elf_for(crate::mn_target::TargetDesc::LINUX_AARCH64, &unit, false)
+            .expect("scalar leaf emits ELF");
+        let raw = String::from_utf8_lossy(&elf.bytes);
+        assert!(
+            !raw.contains("mn_coll_frame_open"),
+            "pure scalar leaf must omit mn_coll_frame_open"
+        );
+        assert!(
+            !raw.contains("mn_coll_frame_leave"),
+            "pure scalar leaf must omit mn_coll_frame_leave"
+        );
+        assert!(
+            !raw.contains("mn_coll_share"),
+            "pure scalar leaf must omit mn_coll_share"
+        );
+
+        // Negative control 1: lang_err == true retains managed frame.
+        let elf_le = emit_unit_elf_for(crate::mn_target::TargetDesc::LINUX_AARCH64, &unit, true)
+            .expect("lang_err unit emits ELF");
+        let raw_le = String::from_utf8_lossy(&elf_le.bytes);
+        assert!(
+            raw_le.contains("mn_coll_frame_open"),
+            "lang_err must keep frame_open"
+        );
+        assert!(
+            raw_le.contains("mn_coll_frame_leave"),
+            "lang_err must keep frame_leave"
+        );
+        assert!(
+            !raw_le.contains("mn_coll_share"),
+            "lang_err scalar unit still avoids mn_coll_share"
+        );
+
+        // Negative control 2: TEST_OMIT_FRAME_FREE retains frame_open (non-frameless).
+        test_omit_frame_free(true);
+        let elf_omit = emit_unit_elf_for(crate::mn_target::TargetDesc::LINUX_AARCH64, &unit, false)
+            .expect("omit flag unit emits ELF");
+        let omitted_returns = test_omitted_returns();
+        test_omit_frame_free(false);
+        assert_eq!(
+            omitted_returns, 1,
+            "TEST_OMIT_FRAME_FREE probe must still count return"
+        );
+        assert!(String::from_utf8_lossy(&elf_omit.bytes).contains("mn_coll_frame_open"));
+    }
+
+    #[test]
+    fn plan1583_borrowed_list_param_and_negative_controls() {
+        let mut unit = crate::collections_frontend::cold("fn main() int { return 42 }", "mn.at")
+            .unwrap()
+            .units
+            .remove(0);
+        let t_i32 = unit.intern_type(MirType::I32);
+        let t_list = unit.intern_type(MirType::List(ListTypeRef { elem: t_i32 }));
+        let t_str = unit.intern_type(MirType::Str);
+        let sig_len = unit.intern_type(MirType::Fn(FnSig {
+            params: vec![t_list],
+            result: t_i32,
+        }));
+        unit.funcs[0].sig = sig_len;
+        unit.funcs[0].spans.clear();
+        unit.funcs[0].slots = vec![
+            MirSlot {
+                kind: SlotKind::Param,
+                ty: t_list,
+                name: None,
+            },
+            MirSlot {
+                kind: SlotKind::Temp,
+                ty: t_i32,
+                name: None,
+            },
+        ];
+        unit.funcs[0].blocks = vec![MirBlock {
+            instrs: vec![MirInstr::ListLen { dst: 1, src: 0 }],
+            term: Terminator::Return { value: 1 },
+        }];
+        assert!(can_borrow_container_param(&unit, &unit.funcs[0], 0));
+        let elf = emit_unit_elf_for(crate::mn_target::TargetDesc::LINUX_AARCH64, &unit, false)
+            .expect("list_len_leaf emits ELF");
+        let raw = String::from_utf8_lossy(&elf.bytes);
+        assert!(
+            !raw.contains("mn_coll_share"),
+            "read-only List param must skip mn_coll_share"
+        );
+        assert!(
+            !raw.contains("mn_coll_frame_open"),
+            "read-only ListLen leaf must skip frame_open"
+        );
+        assert!(
+            !raw.contains("mn_coll_frame_leave"),
+            "read-only ListLen leaf must skip frame_leave"
+        );
+
+        // Negative control 3: returning List param disables BorrowedParam & frameless.
+        let sig_id = unit.intern_type(MirType::Fn(FnSig {
+            params: vec![t_list],
+            result: t_list,
+        }));
+        unit.funcs[0].sig = sig_id;
+        unit.funcs[0].blocks[0].instrs.clear();
+        unit.funcs[0].blocks[0].term = Terminator::Return { value: 0 };
+        assert!(
+            !can_borrow_container_param(&unit, &unit.funcs[0], 0),
+            "returning a List param must not borrow caller cell"
+        );
+        let elf_ret = emit_unit_elf_for(crate::mn_target::TargetDesc::LINUX_AARCH64, &unit, false)
+            .expect("returning List emits ELF");
+        let raw_ret = String::from_utf8_lossy(&elf_ret.bytes);
+        assert!(raw_ret.contains("mn_coll_share"));
+        assert!(raw_ret.contains("mn_coll_frame_open"));
+
+        // Negative control 4: owned Str local disables frameless.
+        let c_str = unit.consts.len() as u32;
+        unit.consts
+            .push(MirConst::Str(b"hi".to_vec().into_boxed_slice()));
+        unit.funcs[0].sig = sig_len;
+        unit.funcs[0].slots.push(MirSlot {
+            kind: SlotKind::Temp,
+            ty: t_str,
+            name: None,
+        });
+        unit.funcs[0].blocks[0].instrs = vec![
+            MirInstr::Const {
+                dst: 2,
+                value: c_str,
+            },
+            MirInstr::ListLen { dst: 1, src: 0 },
+        ];
+        unit.funcs[0].blocks[0].term = Terminator::Return { value: 1 };
+        let elf_str = emit_unit_elf_for(crate::mn_target::TargetDesc::LINUX_AARCH64, &unit, false)
+            .expect("owned Str local emits ELF");
+        let raw_str = String::from_utf8_lossy(&elf_str.bytes);
+        assert!(
+            raw_str.contains("mn_coll_frame_open"),
+            "owned Str local must keep frame_open"
+        );
+        assert!(
+            raw_str.contains("mn_coll_frame_leave"),
+            "owned Str local must keep frame_leave"
+        );
+
+        // Negative control 5: Call instruction disables frameless (recursion budget).
+        let callee_sig = unit.intern_type(MirType::Fn(FnSig {
+            params: vec![t_i32],
+            result: t_i32,
+        }));
+        unit.imports.push(MirImport {
+            symbol: "fn:helper".into(),
+            sig: callee_sig,
+            effect: Effect::Pure,
+            env: None,
+        });
+        unit.funcs[0].sig = callee_sig;
+        unit.funcs[0].slots = vec![
+            MirSlot {
+                kind: SlotKind::Param,
+                ty: t_i32,
+                name: None,
+            },
+            MirSlot {
+                kind: SlotKind::Temp,
+                ty: t_i32,
+                name: None,
+            },
+        ];
+        unit.funcs[0].blocks[0].instrs = vec![MirInstr::Call {
+            callee: CalleeRef::Import(0),
+            dst: 1,
+            args: vec![0],
+        }];
+        unit.funcs[0].blocks[0].term = Terminator::Return { value: 1 };
+        let elf_call = emit_unit_elf_for(crate::mn_target::TargetDesc::LINUX_AARCH64, &unit, false)
+            .expect("scalar Call unit emits ELF");
+        let raw_call = String::from_utf8_lossy(&elf_call.bytes);
+        assert!(
+            raw_call.contains("mn_coll_frame_open"),
+            "Call must keep frame_open for recursion budget"
+        );
+        assert!(
+            !raw_call.contains("mn_coll_share"),
+            "scalar Call unit still avoids mn_coll_share"
+        );
     }
 }
