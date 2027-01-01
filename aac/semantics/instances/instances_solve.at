@@ -37,6 +37,7 @@ use app.instances_core.instance_inference_conflict
 use app.instances_core.instance_unsupported
 use app.instances_core.intern_record
 use app.instances_core.nominal_decl_code
+use app.instances_core.nominal_node_code
 use app.instances_core.resolve_type_code
 use app.instances_core.solve_arg_type
 use app.instances_core.template_module
@@ -575,7 +576,7 @@ fn solve_param_arg(pg List<int>, ast List<List<int>>, links List<List<int>>, src
     if (nk == "ctor-expr") {
         let ty_node = child_with_role(pg, ast, links, node, "ty")
         if (ty_node >= 0) {
-            let code = nominal_decl_code(pg, ast, links, src, dir, spelling(src, ast, ty_node), rec_dir, rec_args, rec_arena, fuel, deadline)
+            let code = nominal_node_code(pg, ast, links, src, dir, ty_node, rec_dir, rec_args, rec_arena, fuel, deadline)
             if (code == -100) { return -100 }
             if (code >= 0) { return descend_code(rec_dir, rec_args, code, path, 0) }
         }
@@ -617,14 +618,14 @@ fn solve_param_arg(pg List<int>, ast List<List<int>>, links List<List<int>>, src
                 if (inner >= 0 && kind_is(pg, ast, inner, "ident") && step >= 0 && kind_is(pg, ast, step, "postfix-step")) {
                     let member = child_with_role(pg, ast, links, step, "member")
                     if (member >= 0) {
-                        let code = nominal_decl_code(pg, ast, links, src, dir, spelling(src, ast, inner), rec_dir, rec_args, rec_arena, fuel, deadline)
+                        let code = nominal_node_code(pg, ast, links, src, dir, inner, rec_dir, rec_args, rec_arena, fuel, deadline)
                         if (code == -100) { return -100 }
                         if (code >= 0) { return descend_code(rec_dir, rec_args, code, path, 0) }
                     }
                 }
                 // A direct record/type constructor call (`Num()` or `Point(1, 2)`).
                 if (inner >= 0 && kind_is(pg, ast, inner, "ident") && step < 0) {
-                    let code = nominal_decl_code(pg, ast, links, src, dir, spelling(src, ast, inner), rec_dir, rec_args, rec_arena, fuel, deadline)
+                    let code = nominal_node_code(pg, ast, links, src, dir, inner, rec_dir, rec_args, rec_arena, fuel, deadline)
                     if (code == -100) { return -100 }
                     if (code >= 0) { return descend_code(rec_dir, rec_args, code, path, 0) }
                 }

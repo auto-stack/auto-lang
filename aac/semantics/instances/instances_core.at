@@ -760,6 +760,64 @@ pub fn typed_ctor_code(pg List<int>, ast List<List<int>>, links List<List<int>>,
     return application_code(spelling(src, ast, head), codes, rec_dir, rec_args, rec_arena, fuel, deadline)
 }
 
+// Resolve a `use <mod>.<Type> as <Alias>` import in `use_mod` to a non-template
+// type declaration row in `dir`, so same-name records from two modules can be
+// aliased cleanly into one generic callsite without colliding.
+fn imported_type_alias_decl(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, dir List<List<int>>, use_mod int, alias_name Str, fuel List<int>, deadline i64) int {
+    var row = 0
+    for (row < row_count(ast)) {
+        if (!take_step(fuel, deadline)) { return -100 }
+        if (source_id(ast, row) == use_mod) {
+            let tag = kind(pg, ast, row)
+            if (tag == "use-item-p" || tag == "use-tail-p") {
+                let alias_node = child_with_kind(pg, ast, links, row, "use-alias")
+                if (alias_node >= 0) {
+                    let al = child_with_role(pg, ast, links, alias_node, "alias")
+                    if (al >= 0 && spelling(src, ast, al) == alias_name) {
+                        let path = child_with_role(pg, ast, links, row, "path")
+                        var exported = -1
+                        if (path >= 0) {
+                            var item = first_child(links, path)
+                            for (item >= 0) {
+                                if (!take_step(fuel, deadline)) { return -100 }
+                                let part = child_with_role(pg, ast, links, item, "seg")
+                                if (part >= 0) { exported = part }
+                                item = next_sibling(links, item)
+                            }
+                        }
+                        if (exported >= 0) {
+                            let decl = type_decl_row(dir, src, ast, spelling(src, ast, exported), fuel, deadline)
+                            if (decl == -100) { return -100 }
+                            if (decl >= 0 && !type_decl_is_template(pg, ast, links, decl)) {
+                                return decl
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        row = row + 1
+    }
+    return -1
+}
+
+// The lane code of a declared non-template nominal type (or imported `use ... as Alias`
+// type in the node's own module), -1 when not one.
+pub fn nominal_node_code(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, dir List<List<int>>, node int, rec_dir List<List<int>>, rec_args List<List<int>>, rec_arena List<List<int>>, fuel List<int>, deadline i64) int {
+    let text = spelling(src, ast, node)
+    let direct = nominal_decl_code(pg, ast, links, src, dir, text.clone(), rec_dir, rec_args, rec_arena, fuel, deadline)
+    if (direct == -100 || direct >= 0) { return direct }
+    let aliased = imported_type_alias_decl(pg, ast, links, src, dir, source_id(ast, node), text.clone(), fuel, deadline)
+    if (aliased == -100) { return -100 }
+    if (aliased >= 0) {
+        let alias_node = alias_target_node(pg, ast, links, aliased)
+        if (alias_node >= 0) { return -1 }
+        var empty = paged_new()
+        return intern_record(rec_dir, rec_args, rec_arena, text, empty, fuel, deadline)
+    }
+    return -1
+}
+
 // The lane code of a declared non-template nominal type (record or enum
 // name), -1 when the name is not one.
 pub fn nominal_decl_code(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, dir List<List<int>>, nom_text Str, rec_dir List<List<int>>, rec_args List<List<int>>, rec_arena List<List<int>>, fuel List<int>, deadline i64) int {
@@ -840,6 +898,16 @@ pub fn resolve_type_code(pg List<int>, ast List<List<int>>, links List<List<int>
             return intern_record(rec_dir, rec_args, rec_arena, text, empty, fuel, deadline)
         }
         return -1
+    }
+    let imp_decl = imported_type_alias_decl(pg, ast, links, src, dir, source_id(ast, inner), text.clone(), fuel, deadline)
+    if (imp_decl == -100) { return -100 }
+    if (imp_decl >= 0) {
+        let imp_alias = alias_target_node(pg, ast, links, imp_decl)
+        if (imp_alias >= 0) {
+            return resolve_type_code(pg, ast, links, src, dir, imp_alias, tpls, tpl_stride, sub_tpl, sub_order, sub_names, sub_values, rec_dir, rec_args, rec_arena, depth + 1, fuel, deadline)
+        }
+        var empty2 = paged_new()
+        return intern_record(rec_dir, rec_args, rec_arena, text, empty2, fuel, deadline)
     }
     return -1
 }

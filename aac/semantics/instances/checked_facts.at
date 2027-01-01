@@ -746,6 +746,18 @@ fn resolve_checked_call(pg List<int>, ast List<List<int>>, links List<List<int>>
                         return -2
                     }
                 }
+                // Qualified cross-module function calls (`lib.make_i32(...)`) bind on
+                // the receiver module atom (`binding.at::qualified_ref`), not on `last_member`.
+                let qdirect = direct_callee(pg, ast, links, call)
+                if (qdirect >= 0) {
+                    let qtarget = paged_get(uses, qdirect)
+                    if (qtarget >= 0) {
+                        let qcat = decl_category(declarations, qtarget)
+                        if (qcat == function_decl() || qcat == method_decl() || qcat == prototype_decl() || qcat == type_decl()) {
+                            return qtarget
+                        }
+                    }
+                }
                 if (is_pure_builtin_method(msp.clone()) || is_mut_collection_method(msp.clone())) {
                     return -4
                 }

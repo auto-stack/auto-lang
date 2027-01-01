@@ -868,11 +868,25 @@ fn run_checked_cte_reader(live_page Str, pg List<int>, ast List<List<int>>, link
     return admit_checked_cte_eval(use_page, qmod, qspan, get("AAC1539_EXPECTED_TYPE"), tgt, get("AAC1539_BUDGET"), ret_ty, args_hash, arg_dep_hash, exec_id, get("AAC1539_PREV_SIG_KEY"), get("AAC1539_PREV_VAL_KEY"), get("AAC1539_PREV_DEP_HASH"))
 }
 
-fn append_wrapper_to_module(pg List<int>, src List<List<int>>, ast List<List<int>>, bases List<List<int>>, roots List<List<int>>, mod_id int, wrapper Str, new_src List<List<int>>, new_ast List<List<int>>, new_bases List<List<int>>, new_roots List<List<int>>, firsts List<List<int>>, nullable List<List<int>>) Str {
+fn cte_short_mod_name(full Str) Str {
+    var last = -1
+    var i = 0
+    for (i < full.len()) {
+        if (full.char_at(i).to_codepoint() == 46) { last = i }
+        i = i + 1
+    }
+    if (last >= 0 && last + 1 < full.len()) { return full.slice(last + 1, full.len()).clone() }
+    return full
+}
+
+fn append_wrapper_to_module(pg List<int>, src List<List<int>>, ast List<List<int>>, bases List<List<int>>, roots List<List<int>>, mod_id int, wrapper Str, root_bridge Str, new_src List<List<int>>, new_ast List<List<int>>, new_bases List<List<int>>, new_roots List<List<int>>, firsts List<List<int>>, nullable List<List<int>>) Str {
     let total = paged_len(roots)
     var m = 0
     for (m < total) {
-        if (m != mod_id) {
+        var extra = ""
+        if (m == mod_id) { extra = wrapper.clone() }
+        if (m == 0 && mod_id > 0 && root_bridge.len() > 0) { extra = root_bridge.clone() }
+        if (extra.len() == 0) {
             if (!copy_unchanged_module(src, ast, bases, roots, m, new_src, new_ast, new_bases, new_roots)) { return "ERROR resource.source\n" }
             m = m + 1
             continue
@@ -886,7 +900,7 @@ fn append_wrapper_to_module(pg List<int>, src List<List<int>>, ast List<List<int
             paged_push(bytes, paged_get(src, i))
             i = i + 1
         }
-        let wbytes = str_to_bytes(wrapper.clone())
+        let wbytes = str_to_bytes(extra)
         var wi = 0
         for (wi < wbytes.len()) {
             paged_push(bytes, wbytes.get(wi))
@@ -979,9 +993,6 @@ fn observe(source_trace List<Str>, pg List<int>, src List<List<int>>, ast List<L
 // to check transfers. Only a resource failure is definitive at this point:
 fn resolve_mir_entry_name(hir_mode Str, ct_deadline i64, modules List<List<int>>) Str {
     if (hir_mode == "checked-cte-emit") {
-        let qm = get("AAC1539_MOD")
-        let qm_id = find_module_name(modules, qm.clone())
-        if (qm_id > 0) { return qm + ".__aac_ct_eval" }
         return "__aac_ct_eval"
     }
     if (ct_deadline > 0i64 && get("AAC1055_CT_TARGET").len() > 0) { return ct_entry_name() }
@@ -1075,11 +1086,21 @@ fn run_checked_cte_emit_project(source_trace List<Str>, pg List<int>, src List<L
         if (w_err.len() > 0) { rcode = w_err.get(0).clone() }
         return "ERROR " + rcode + " 0 0..0 verify site-extract-failed\n"
     }
+    var w_text = w_code.get(0).clone()
+    var root_bridge = ""
+    if (qmod_id > 0) {
+        if (w_text.len() > 4 && w_text.slice(0, 4).clone() == "\nfn ") {
+            w_text = "\npub fn " + w_text.slice(4, w_text.len()).clone()
+        }
+        var rword = get("AAC1539_EXPECTED_TYPE")
+        if (rword.len() == 0 || rword == "i32") { rword = "int" }
+        root_bridge = "\nfn __aac_ct_eval() " + rword + " {\n    return " + cte_short_mod_name(qmod) + ".__aac_ct_eval()\n}\n"
+    }
     var e_src = paged_new()
     var e_ast = paged_new()
     var e_bases = paged_new()
     var e_roots = paged_new()
-    let app_err = append_wrapper_to_module(pg, src, ast, bases, roots, qmod_id, w_code.get(0).clone(), e_src, e_ast, e_bases, e_roots, firsts, nullable)
+    let app_err = append_wrapper_to_module(pg, src, ast, bases, roots, qmod_id, w_text, root_bridge, e_src, e_ast, e_bases, e_roots, firsts, nullable)
     if (app_err.len() > 0) { return app_err }
     return project_run(source_trace, pg, e_src, e_ast, e_bases, e_roots, names, package, target, directory, mode, steps, ct_deadline, firsts, nullable, source_snaps, inst_prov, full_span_origins, pre_res_facts, susp_facts)
 }

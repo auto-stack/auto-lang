@@ -678,7 +678,8 @@ pub fn extract_site_wrapper_and_args_hash(pg List<int>, ast List<List<int>>, lin
     var call_row = -1
     var r = 0
     for (r < row_count(ast)) {
-        if (source_id(ast, r) == mod_id && kind(pg, ast, r) == "call" && start_of(ast, r) == want_lo && end_of(ast, r) == want_hi) {
+        let rk_c = kind(pg, ast, r)
+        if (source_id(ast, r) == mod_id && (rk_c == "call" || rk_c == "generic-call") && start_of(ast, r) == want_lo && end_of(ast, r) == want_hi) {
             call_row = r
             break
         }

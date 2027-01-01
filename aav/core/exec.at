@@ -4,6 +4,7 @@
 // module globals, Objects/Maps/Dyn, ListField*, extended Strings, TextDisplay,
 // strict CT zero-external-call isolation, and all-exit LIVE_ALLOCS == 0.
 
+use std.bytes.decode_utf8
 use std.conv.from_int
 
 use app.abc_decode.ty_i8
@@ -224,6 +225,127 @@ pub fn trap_code_str(code int) Str {
     if (code == 22) { return "cte.foreign-forbidden" }
     if (code == 23) { return "av.resource.table-entries" }
     return "ok"
+}
+
+fn exec_platform_io_call(
+    pkind int,
+    argc int,
+    aoff int,
+    aux List<int>,
+    f_slots List<int>,
+    sbase int,
+    consts List<int>,
+    str_pool List<int>,
+    h_strs List<int>,
+    h_str_bytes List<int>,
+    h_views List<int>,
+    out_ret List<int>
+) int {
+    if (pkind == 3) {
+        out_ret.push(io_stdout())
+        return 0
+    }
+    if (pkind == 4) {
+        out_ret.push(io_stderr())
+        return 0
+    }
+    if ((pkind == 5 && argc == 2) || (pkind == 6 && argc == 4)) {
+        let hslot = aux.get(aoff)
+        let tslot = aux.get(aoff + 1)
+        let hb = (sbase + hslot) * 3
+        let tb = (sbase + tslot) * 3
+        if (f_slots.get(hb) != v_i32()) { return trap_invalid_handle() }
+        let handle = f_slots.get(hb + 1)
+        let ttag = f_slots.get(tb)
+        let tp0 = f_slots.get(tb + 1)
+        var tinfo = List<int>.new()
+        if (!resolve_text(ttag, tp0, consts, str_pool, h_strs, h_str_bytes, h_views, tinfo)) {
+            return trap_invalid_handle()
+        }
+        var bs = List<int>.new()
+        var bi = 0
+        for (bi < tinfo.get(2)) {
+            if (tinfo.get(0) == 0) { bs.push(str_pool.get(tinfo.get(1) + bi)) }
+            else { bs.push(h_str_bytes.get(tinfo.get(1) + bi)) }
+            bi = bi + 1
+        }
+        let dec = decode_utf8(bs)
+        var text = ""
+        is dec {
+            Some(s) -> { text = s.move }
+            None -> { return trap_invalid_handle() }
+        }
+        var off = 0
+        var len = text.len_bytes()
+        if (pkind == 6) {
+            let ob = (sbase + aux.get(aoff + 2)) * 3
+            let lb = (sbase + aux.get(aoff + 3)) * 3
+            off = f_slots.get(ob + 1)
+            len = f_slots.get(lb + 1)
+        }
+        let written = io_write_some_slice(handle, text, off, len)
+        out_ret.push(written)
+        return 0
+    }
+    return trap_unsupported()
+}
+
+fn exec_console_host_call(
+    stream int,
+    tag int,
+    p0 int,
+    p1 int,
+    consts List<int>,
+    str_pool List<int>,
+    h_strs List<int>,
+    h_str_bytes List<int>,
+    h_views List<int>
+) int {
+    var text = ""
+    if (tag == v_i32()) {
+        text = from_int(p0)
+    } else {
+        if (tag == v_bool()) {
+            if (p0 != 0) { text = "true" } else { text = "false" }
+        } else {
+            if (tag == v_str() || tag == v_strview()) {
+                var tinfo = List<int>.new()
+                if (!resolve_text(tag, p0, consts, str_pool, h_strs, h_str_bytes, h_views, tinfo)) {
+                    return trap_invalid_handle()
+                }
+                var bs = List<int>.new()
+                var bi = 0
+                for (bi < tinfo.get(2)) {
+                    if (tinfo.get(0) == 0) { bs.push(str_pool.get(tinfo.get(1) + bi)) }
+                    else { bs.push(h_str_bytes.get(tinfo.get(1) + bi)) }
+                    bi = bi + 1
+                }
+                let dec = decode_utf8(bs)
+                is dec {
+                    Some(s) -> { text = s.move }
+                    None -> { return trap_invalid_handle() }
+                }
+            } else {
+                if (tag == v_char()) {
+                    text = from_int(p0)
+                } else {
+                    return trap_unsupported()
+                }
+            }
+        }
+    }
+    let line = text + "\n"
+    var out = io_stdout()
+    if (stream == 2) { out = io_stderr() }
+    if (out < 0) { return trap_unsupported() }
+    var off = 0
+    let total = line.len_bytes()
+    for (off < total) {
+        let w = io_write_some_slice(out, line, off, total - off)
+        if (w <= 0) { return trap_unsupported() }
+        off = off + w
+    }
+    return 0
 }
 
 // Only the explicit trace-schedule command observes transitions. The default
@@ -1733,7 +1855,23 @@ pub fn exec_core_with_state(
                                                                 if (ct_mode == 1) {
                                                                     trapped = trap_cte_foreign_forbidden()
                                                                 } else {
-                                                                    trapped = trap_unsupported()
+                                                                    if (op == op_host_call() && (c == 1 || c == 2)) {
+                                                                        let hb = (sbase + b) * 3
+                                                                        let hrc = exec_console_host_call(c, f_slots.get(hb), f_slots.get(hb + 1), f_slots.get(hb + 2), consts, str_pool, h_strs, h_str_bytes, h_views)
+                                                                        if (hrc != 0) { trapped = hrc }
+                                                                    } else {
+                                                                        if (op == op_platform_call() && e >= 3 && e <= 6) {
+                                                                            var pret = List<int>.new()
+                                                                            let prc = exec_platform_io_call(e, c, d, aux, f_slots, sbase, consts, str_pool, h_strs, h_str_bytes, h_views, pret)
+                                                                            if (prc != 0) {
+                                                                                trapped = prc
+                                                                            } else {
+                                                                                slot_set(f_slots, sbase, a, v_i32(), pret.get(0), 0, h_stats, h_strs, h_views, h_recs, h_rec_fields, h_lists, h_list_elems, h_vars, h_clos, h_clos_fields, h_objs, h_obj_entries, h_dyns)
+                                                                            }
+                                                                        } else {
+                                                                            trapped = trap_unsupported()
+                                                                        }
+                                                                    }
                                                                 }
                                                             } else {
                                                                 if (op != op_trace()) {

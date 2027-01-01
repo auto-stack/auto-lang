@@ -713,6 +713,7 @@ pub fn decode_for_lane(
             has_host_section = true
         }
     }
+    var host_streams = List<int>.new()
     if (has_host_section) {
         let h0 = read_u8(bytes, cur)
         let h1 = read_u8(bytes, cur)
@@ -725,13 +726,41 @@ pub fn decode_for_lane(
         let n_hosts = read_u16(bytes, cur)
         var hi = 0
         for (hi < n_hosts && cur_ok(cur)) {
+            var stream = 0
             var fi = 0
             for (fi < 3 && cur_ok(cur)) {
                 let flen = read_u16(bytes, cur)
                 if (flen > 128) { return set_meta_err(meta, err_host_section()) }
+                let fstart = cur.get(0)
                 skip_bytes(bytes, cur, flen)
+                if (cur_ok(cur) && fi == 1) {
+                    if (bytes_starts_with_ascii(bytes, fstart, flen, "auto.console.print.")) {
+                        stream = 1
+                    } else {
+                        if (bytes_starts_with_ascii(bytes, fstart, flen, "auto.console.eprint.")) {
+                            stream = 2
+                        } else {
+                            if (bytes_eq_ascii(bytes, fstart, flen, "auto.platform.io.stdout.v1")) {
+                                stream = 3
+                            } else {
+                                if (bytes_eq_ascii(bytes, fstart, flen, "auto.platform.io.stderr.v1")) {
+                                    stream = 4
+                                } else {
+                                    if (bytes_eq_ascii(bytes, fstart, flen, "auto.platform.io.write_some.v1")) {
+                                        stream = 5
+                                    } else {
+                                        if (bytes_eq_ascii(bytes, fstart, flen, "auto.platform.io.write_some_slice.v1")) {
+                                            stream = 6
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
                 fi = fi + 1
             }
+            host_streams.push(stream)
             let _sig = read_u32_idx(bytes, cur)
             let _mcb = read_u32_i64(bytes, cur)
             hi = hi + 1
@@ -1034,7 +1063,7 @@ pub fn decode_for_lane(
                     if (!allow_sched || !allows_closures(fam)) { return set_meta_err(meta, err_opcode()) }
                     uses_sched = true
                 }
-                let rc = decode_one_instr(bytes, cur, fam, arrays_gen, elem_view_owned, elem_view_coll, has_host_section, op, instrs, aux)
+                let rc = decode_one_instr(bytes, cur, fam, arrays_gen, elem_view_owned, elem_view_coll, has_host_section, host_streams, op, instrs, aux)
                 if (rc != 0) { return set_meta_err(meta, rc) }
                 ki2 = ki2 + 1
             }
@@ -1179,6 +1208,7 @@ fn decode_one_instr(
     elem_view_owned bool,
     elem_view_coll bool,
     has_host_section bool,
+    host_streams List<int>,
     op int,
     instrs List<int>,
     aux List<int>
@@ -1584,7 +1614,9 @@ fn decode_one_instr(
     if (op == op_host_call() && (fam == fam_host_console() || fam == fam_closures() || (fam == fam_dynamic() && has_host_section))) {
         let host = read_u32_idx(bytes, cur)
         let arg = read_u32_idx(bytes, cur)
-        push_instr(instrs, op, host, arg, 0, 0, 0, 0, 0)
+        var stream = 0
+        if (host >= 0 && host < host_streams.len()) { stream = host_streams.get(host) }
+        push_instr(instrs, op, host, arg, stream, 0, 0, 0, 0)
         return 0
     }
     if (op == op_platform_call() && has_host_section) {
@@ -1599,7 +1631,9 @@ fn decode_one_instr(
             aux.push(read_u32_idx(bytes, cur))
             ai = ai + 1
         }
-        push_instr(instrs, op, dst, host, argc, aoff, 0, 0, 0)
+        var pkind = 0
+        if (host >= 0 && host < host_streams.len()) { pkind = host_streams.get(host) }
+        push_instr(instrs, op, dst, host, argc, aoff, pkind, 0, 0)
         return 0
     }
     if (op == op_http_call()) {
@@ -1910,7 +1944,8 @@ fn task_call(
     for (j < count) {
         let src = aux.get(instrs.get(ix + 5) + j)
         let want = types.get(aux.get(types.get(sig + 3) + j) * 4)
-        if (tags.get(src) != want || want == ty_closure()) { return err_sched_operand() }
+        let src_tag = tags.get(src)
+        if ((src_tag != want && !(src_tag == ty_record() && want == ty_recordview())) || want == ty_closure()) { return err_sched_operand() }
         let rc = task_read(live, src)
         if (rc != 0) { return rc }
         if (want == ty_str()) { live.set(src, -1) }
@@ -1937,6 +1972,85 @@ fn task_binary(
     return 0
 }
 
+fn task_record_or_console_step(
+    op int, a int, b int, c int, d int,
+    tags List<int>, live List<int>, aux List<int>
+) int {
+    if (op == op_aggregate()) {
+        if (tags.get(a) != ty_record()) { return err_sched_operand() }
+        var fi2 = 0
+        for (fi2 < d) {
+            let fsrc = aux.get(c + fi2)
+            let rc = task_read(live, fsrc)
+            if (rc != 0) { return rc }
+            if (tags.get(fsrc) == ty_str()) { live.set(fsrc, -1) }
+            fi2 = fi2 + 1
+        }
+        live.set(a, -2)
+        return 0
+    }
+    if (op == op_field_get()) {
+        let rtag = tags.get(b)
+        if (rtag != ty_record() && rtag != ty_recordview()) { return err_sched_operand() }
+        let rc = task_read(live, b)
+        if (rc != 0) { return rc }
+        live.set(a, -2)
+        return 0
+    }
+    if (op == op_text_display()) {
+        if (tags.get(a) != ty_str()) { return err_sched_operand() }
+        let rc = task_read(live, b)
+        if (rc != 0) { return rc }
+        live.set(a, -2)
+        return 0
+    }
+    if (op == op_host_call()) {
+        let htag = tags.get(b)
+        if (htag != ty_i32() && htag != ty_bool() && htag != ty_str() && htag != ty_strview() && htag != ty_char() && htag != ty_f32() && htag != ty_f64()) {
+            return err_sched_operand()
+        }
+        return task_read(live, b)
+    }
+    if (op == op_char_from_codepoint()) {
+        if (tags.get(a) != ty_char() || tags.get(b) != ty_i32()) { return err_sched_operand() }
+        let rc = task_read(live, b)
+        if (rc != 0) { return rc }
+        live.set(a, -2)
+        return 0
+    }
+    if (op == op_str_from_char()) {
+        if (tags.get(a) != ty_str() || tags.get(b) != ty_char()) { return err_sched_operand() }
+        let rc = task_read(live, b)
+        if (rc != 0) { return rc }
+        live.set(a, -2)
+        return 0
+    }
+    if (op == op_str_concat()) {
+        let bt = tags.get(b)
+        let ct = tags.get(c)
+        if (tags.get(a) != ty_str()) { return err_sched_operand() }
+        if ((bt != ty_strview() && bt != ty_str()) || (ct != ty_strview() && ct != ty_str())) { return err_sched_operand() }
+        let rc1 = task_read(live, b)
+        if (rc1 != 0) { return rc1 }
+        let rc2 = task_read(live, c)
+        if (rc2 != 0) { return rc2 }
+        live.set(a, -2)
+        return 0
+    }
+    if (op == op_platform_call()) {
+        var pi2 = 0
+        for (pi2 < c) {
+            let aslot = aux.get(d + pi2)
+            let rc = task_read(live, aslot)
+            if (rc != 0) { return rc }
+            pi2 = pi2 + 1
+        }
+        live.set(a, -2)
+        return 0
+    }
+    return err_sched_operand()
+}
+
 // All reads precede the destination update, including when slots alias.
 // Unsupported producers do not establish facts in this scalar task lane.
 fn task_step(
@@ -1950,6 +2064,9 @@ fn task_step(
     let c = instrs.get(ix + 3)
     let d = instrs.get(ix + 4)
     if (op == op_trace()) { return 0 }
+    if (op == op_aggregate() || op == op_field_get() || op == op_text_display() || op == op_host_call() || op == op_char_from_codepoint() || op == op_str_from_char() || op == op_str_concat() || op == op_platform_call()) {
+        return task_record_or_console_step(op, a, b, c, d, tags, live, aux)
+    }
     if (op == op_call()) { return task_call(ix, tags, live, types, funcs, instrs, aux, envs) }
     if (op == op_bin()) { return task_binary(d, a, b, c, tags, live) }
     if (op == op_create_closure()) {
@@ -2023,8 +2140,8 @@ fn task_step(
         return 0
     }
     if (op == op_borrow_end() || op == op_drop()) {
-        if (op == op_borrow_end() && tags.get(a) != ty_strview()) { return err_sched_operand() }
-        if (op == op_drop() && tags.get(a) != ty_str() && tags.get(a) != ty_closure()) { return err_sched_operand() }
+        if (op == op_borrow_end() && tags.get(a) != ty_strview() && tags.get(a) != ty_recordview()) { return err_sched_operand() }
+        if (op == op_drop() && tags.get(a) != ty_str() && tags.get(a) != ty_closure() && tags.get(a) != ty_record()) { return err_sched_operand() }
         if (live.get(a) == -1) { return err_sched_uninitialized() }
         if (tags.get(a) == ty_closure() && live.get(a) >= 0) {
             let origin = live.get(a)
@@ -2044,7 +2161,7 @@ fn task_step(
             if (types.get(dst_ty + 1) != 0 || types.get(dst_ty + 2) != types.get(src_ty + 2)) { return err_sched_operand() }
         }
         if (tag == ty_str() && op == op_copy()) { return err_sched_operand() }
-        if (op != op_copy() && tag != ty_str() && tag != ty_closure()) { return err_sched_operand() }
+        if (op != op_copy() && tag != ty_str() && tag != ty_closure() && tag != ty_record() && tag != ty_recordview()) { return err_sched_operand() }
         let fact = live.get(b)
         if (fact == -1 || fact < -2) { return err_sched_uninitialized() }
         if (op == op_move() && a == b) { return err_sched_borrow() }
@@ -2056,8 +2173,19 @@ fn task_step(
         var input = ty_strview()
         var output = ty_i32()
         if (op == op_view()) {
-            input = ty_str()
-            output = ty_strview()
+            let vtag = tags.get(b)
+            if (vtag == ty_record() || vtag == ty_recordview()) {
+                input = vtag
+                output = ty_recordview()
+            } else {
+                if (vtag == ty_strview()) {
+                    input = ty_strview()
+                    output = ty_strview()
+                } else {
+                    input = ty_str()
+                    output = ty_strview()
+                }
+            }
         }
         if (op == op_str_to_owned()) { output = ty_str() }
         if (op == op_un()) {
@@ -2196,7 +2324,21 @@ fn task_borrow_step(
     instrs List<int>, aux List<int>, budget List<int>
 ) int {
     let op = instrs.get(ix)
-    if (op == op_trace()) { return 0 }
+    if (op == op_trace() || op == op_host_call()) { return 0 }
+    if (op == op_aggregate()) {
+        let width_ag = tags.len()
+        var j_ag = 0
+        for (j_ag < instrs.get(ix + 4)) {
+            let src_ag = aux.get(instrs.get(ix + 3) + j_ag)
+            if (tags.get(src_ag) == ty_str()) {
+                if (pins.get(src_ag) >= 0) { return err_sched_borrow() }
+                let rc_ag = task_check_root(src_ag, width_ag, layout, live, budget)
+                if (rc_ag != 0) { return rc_ag }
+            }
+            j_ag = j_ag + 1
+        }
+        return 0
+    }
     let a = instrs.get(ix + 1)
     let b = instrs.get(ix + 2)
     let width = tags.len()
@@ -2327,7 +2469,7 @@ fn task_function(
         tags.push(tag)
         var fact = -1
         if (slots.get(pos) == 0) {
-            if (tag != ty_i32() && tag != ty_bool() && tag != ty_str() && tag != ty_strview()) { return err_sched_signature() }
+            if (tag != ty_i32() && tag != ty_bool() && tag != ty_str() && tag != ty_strview() && tag != ty_record() && tag != ty_recordview()) { return err_sched_signature() }
             fact = -2
         }
         live.push(fact)
