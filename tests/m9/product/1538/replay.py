@@ -665,9 +665,51 @@ def run_v03(cli: Path, sdk: Path, linker: Path, ident: dict, root: Path, edits: 
         b"fn inc(v int) int { return v + 1 }\n"
         b"fn main() int { return apply(inc, 41) }\n"
     )
-    uk_p, _, _ = check_case("unknown-dynamic", src_unk)
+    uk_p, uk_proj, uk_fpath = check_case("unknown-dynamic", src_unk)
     uk_eff = {e[4]: e for e in uk_p["records"]["EFFECT"]}["apply"]
     require(uk_eff[5] == "unknown" and uk_eff[6] == "unknown" and int(uk_eff[9]) >= 1, f"v03 unknown: {uk_eff}")
+
+    # 6b. F-01 regressions: `mut` param field write, `mut fn` receiver method, and pure local `var` control
+    src_mut_param = (
+        b"type Box { n int }\n"
+        b"fn write_box(mut b Box) { b.n = 99 }\n"
+        b"fn main() int { var b = Box { n: 1 }; write_box(b.mut); return b.n }\n"
+    )
+    mp_p, mp_proj, mp_fpath = check_case("mut-param-write", src_mut_param)
+    mp_effs = {e[4]: e for e in mp_p["records"]["EFFECT"]}
+    require(mp_effs["write_box"][5] == "impure" and "write" in mp_effs["write_box"][7], f"v03 mut-param write_box: {mp_effs['write_box']}")
+    require(mp_effs["main"][5] == "impure" and "write" in mp_effs["main"][7], f"v03 mut-param main: {mp_effs['main']}")
+    require(mp_p["meta"]["EVALUABLE"] == "false", f"v03 mut-param must not be evaluable: {mp_p['meta']}")
+    assert_admitted(sdk, mp_proj, ["main"], v03_dir / "admit-mut-param", mp_fpath, min_gen=1)
+
+    src_mut_recv = (
+        b"type Counter {\n"
+        b"    n int\n"
+        b"    mut fn bump() { .n = .n + 1 }\n"
+        b"    fn get_n() int { return .n }\n"
+        b"}\n"
+        b"fn step_counter(mut c Counter) int { c.bump(); return c.get_n() }\n"
+        b"fn main() int { var c = Counter { n: 41 }; return step_counter(c.mut) }\n"
+    )
+    mr_p, mr_proj, mr_fpath = check_case("mut-receiver-method", src_mut_recv)
+    mr_effs = {e[4]: e for e in mr_p["records"]["EFFECT"]}
+    require("Counter.bump" in mr_effs and mr_effs["Counter.bump"][5] == "impure" and "write" in mr_effs["Counter.bump"][7], f"v03 mut-recv bump: {mr_effs}")
+    require(mr_effs["step_counter"][5] == "impure" and "write" in mr_effs["step_counter"][7], f"v03 mut-recv step_counter: {mr_effs['step_counter']}")
+    require(mr_effs["main"][5] == "impure" and "write" in mr_effs["main"][7], f"v03 mut-recv main: {mr_effs['main']}")
+    require(mr_p["meta"]["EVALUABLE"] == "false", f"v03 mut-recv must not be evaluable: {mr_p['meta']}")
+    mr_raw = mr_fpath.read_text()
+    require("__mutm_" not in mr_raw and "__MpRet_" not in mr_raw, f"v03 mut-recv leaked synthetic desugar names: {mr_raw}")
+    assert_admitted(sdk, mr_proj, ["main"], v03_dir / "admit-mut-recv", mr_fpath, min_gen=1)
+
+    src_local_var = (
+        b"fn local_only(x int) int { var acc = x; acc = acc + 1; return acc }\n"
+        b"fn main() int { return local_only(41) }\n"
+    )
+    lv_p, lv_proj, lv_fpath = check_case("local-var-pure", src_local_var)
+    lv_effs = {e[4]: e for e in lv_p["records"]["EFFECT"]}
+    require(lv_effs["local_only"][5:8] == ["pure", "resolved", "none"], f"v03 local var pure: {lv_effs['local_only']}")
+    require(lv_p["meta"]["EVALUABLE"] == "true", f"v03 local var evaluable: {lv_p['meta']}")
+    assert_admitted(sdk, lv_proj, ["main"], v03_dir / "admit-local-var", lv_fpath, min_gen=1)
 
     # 7. Dependency cycle (valid runtime recursion NOT rejected!) vs legal acyclic neighbor
     src_cyc = (
@@ -698,12 +740,14 @@ def run_v03(cli: Path, sdk: Path, linker: Path, ident: dict, root: Path, edits: 
     require(len(bud_p["records"]["INSTANCE"]) == 2 and all(r[8] != "" and r[13] == "true" for r in bud_p["records"]["INSTANCE"]), "v03 budget erased resolved signatures!")
     require(any(e[5] == "unknown-budget" and e[6] == "budget" and e[10] == "1" for e in bud_p["records"]["EFFECT"]), f"v03 budget effect: {bud_p['records']['EFFECT']}")
 
-    # 9. Tamper controls at real consumer: forge `pure` AND delete an actual dependency
-    forged_pure = pr_fpath.read_text().replace(" impure resolved console ", " pure resolved none ", 1)
+    # 9. Tamper controls at real consumer (all with recomputed PAGE-DIGEST!):
+    #    forge `pure`, delete POS-DEP, plus F-02 bypasses (EVALUABLE, TARGET, EFFECT-CHAIN, NEG-DEP)
+    pr_text = pr_fpath.read_text()
+    forged_pure = pr_text.replace(" impure resolved console ", " pure resolved none ", 1)
     assert_rejected_at_consumer(sdk, pr_proj, ["main"], v03_dir / "tamper-forge-pure", resign_facts_page(forged_pure), "consumer.forged-purity")
-    # Also strip EFFECT-CHAIN & re-sign so only live cross-check catches forged pure!
+    # Also strip I0's EFFECT-CHAIN & re-sign (keeping other impure owners structurally valid) so live cross-check catches forged pure!
     forged_clean = "\n".join(
-        ln for ln in forged_pure.splitlines() if not ln.startswith("EFFECT-CHAIN ")
+        ln for ln in forged_pure.splitlines() if not ln.startswith("EFFECT-CHAIN I0 ")
     ) + "\n"
     assert_rejected_at_consumer(sdk, pr_proj, ["main"], v03_dir / "tamper-forge-pure-clean", resign_facts_page(forged_clean), "consumer.effect-mismatch")
     # Delete one POS-DEP (`Beta.second`) from pure 1364 (re-signed)
@@ -711,6 +755,18 @@ def run_v03(cli: Path, sdk: Path, linker: Path, ident: dict, root: Path, edits: 
         ln for ln in pure_fpath.read_text().splitlines() if "method app.main Beta.second " not in ln
     ) + "\n"
     assert_rejected_at_consumer(sdk, pure_proj, ["main"], v03_dir / "tamper-del-dep", resign_facts_page(del_dep), "consumer.missing-dependency")
+    # F-02 P-03g1: flip EVALUABLE false -> true on impure page (re-signed)
+    forged_eval = pr_text.replace("\nEVALUABLE false\n", "\nEVALUABLE true\n", 1)
+    assert_rejected_at_consumer(sdk, pr_proj, ["main"], v03_dir / "tamper-evaluable", resign_facts_page(forged_eval), "consumer.forged-evaluable")
+    # F-02 P-03g2: alter TARGET Linux -> Windows (re-signed)
+    forged_target = pr_text.replace("\nTARGET Linux\n", "\nTARGET Windows\n", 1)
+    assert_rejected_at_consumer(sdk, pr_proj, ["main"], v03_dir / "tamper-target", resign_facts_page(forged_target), "consumer.target-mismatch")
+    # F-02 P-03g3: strip all EFFECT-CHAIN lines from impure page (re-signed)
+    no_chains = "\n".join(ln for ln in pr_text.splitlines() if not ln.startswith("EFFECT-CHAIN ")) + "\n"
+    assert_rejected_at_consumer(sdk, pr_proj, ["main"], v03_dir / "tamper-strip-chains", resign_facts_page(no_chains), "consumer.missing-effect-chain")
+    # F-02 P-03g4: delete NEG-DEP from unknown-dynamic page (re-signed)
+    no_neg_dep = "\n".join(ln for ln in uk_fpath.read_text().splitlines() if not ln.startswith("NEG-DEP ")) + "\n"
+    assert_rejected_at_consumer(sdk, uk_proj, ["main"], v03_dir / "tamper-del-neg-dep", resign_facts_page(no_neg_dep), "consumer.missing-neg-dep")
 
     return {"ok": True, "elapsed_s": perf_counter() - t0}
 
@@ -729,6 +785,10 @@ def run_v04(cli: Path, sdk: Path, linker: Path, ident: dict, root: Path, cases_1
     exc_rows = [r for r in rp["records"]["RESOURCE-ACCESS"] if r[9] == "exclusive" and r[5] == "88..93"]
     require(len(exc_rows) == 1 and exc_rows[0][8] == "1" and exc_rows[0][12] == "resolved" and exc_rows[0][14] != "-", f"v04 reborrow access: {rp['records']['RESOURCE-ACCESS']}")
     require(any(lu[6] == "88..93" and lu[5] == "1" for lu in rp["records"]["LAST-USE"]), f"v04 reborrow last-use: {rp['records']['LAST-USE']}")
+    # F-01: 1086 mut-reborrow `bump(mut p P)` MUST be `impure/write` and page `EVALUABLE false`!
+    reb_effs = {e[4]: e for e in rp["records"]["EFFECT"]}
+    require(reb_effs["bump"][5] == "impure" and "write" in reb_effs["bump"][7], f"v04 reborrow bump effect: {reb_effs['bump']}")
+    require(rp["meta"]["EVALUABLE"] == "false", f"v04 reborrow evaluable: {rp['meta']}")
     assert_admitted(sdk, p_reb, ["main"], v04_dir / "admit-reborrow", f_reb, min_gen=1)
     rc_r, rec_r = run_cli(cli, sdk, linker, ident, "run", p_reb, v04_dir / "cli-reb", v04_dir / "out-reb")
     require(rc_r == 0 and rec_r["ok"] and rec_r["aav_status"] == "OK" and rec_r["aav_result"] == "i32:42", f"v04 reborrow CLI: {rec_r}")
@@ -789,6 +849,9 @@ def run_v04(cli: Path, sdk: Path, linker: Path, ident: dict, root: Path, cases_1
     assert_rejected_at_consumer(sdk, p_460, ["main"], v04_dir / "tamper-460-gen", resign_facts_page(bad_gen_460), "consumer.suspension-mismatch")
     no_lu_460 = "\n".join(ln for ln in text_460.splitlines() if not ln.startswith("LAST-USE ")) + "\n"
     assert_rejected_at_consumer(sdk, p_460, ["main"], v04_dir / "tamper-460-lastuse", resign_facts_page(no_lu_460), "consumer.missing-last-use")
+    # F-02 P-04d: alter SUSPEND-STATUS resolved true -> none true (re-signed)
+    bad_susp_st = text_460.replace("\nSUSPEND-STATUS resolved true\n", "\nSUSPEND-STATUS none true\n", 1)
+    assert_rejected_at_consumer(sdk, p_460, ["main"], v04_dir / "tamper-460-susp-status", resign_facts_page(bad_susp_st), "consumer.suspend-status-mismatch")
 
     return {"ok": True, "elapsed_s": perf_counter() - t0}
 
