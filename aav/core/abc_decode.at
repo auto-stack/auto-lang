@@ -1924,11 +1924,44 @@ fn task_signature(
     return 0
 }
 
+// Bounded structural & TypeId check for Record / RecordView operands.
+// Same-tag records/views require identical interned TypeId; when `allow_view`
+// is true, `Record -> RecordView` requires identical field count and recursively
+// matching field types (depth <= 8).
+fn record_types_match(
+    types List<int>, aux List<int>, got_ty int, want_ty int, allow_view bool, depth int
+) bool {
+    if (depth > 8) { return false }
+    let n_types = types.len() / 4
+    if (got_ty < 0 || got_ty >= n_types || want_ty < 0 || want_ty >= n_types) { return false }
+    let gt = types.get(got_ty * 4)
+    let wt = types.get(want_ty * 4)
+    if (gt == wt) {
+        if (got_ty == want_ty) { return true }
+        if (gt == ty_record() || gt == ty_recordview()) { return false }
+        return gt == ty_i32() || gt == ty_bool() || gt == ty_str() || gt == ty_strview() || gt == ty_char() || gt == ty_i64() || gt == ty_u64() || gt == ty_f32() || gt == ty_f64() || gt == ty_i8() || gt == ty_u8() || gt == ty_u32() || gt == ty_unit()
+    }
+    if (!(allow_view && gt == ty_record() && wt == ty_recordview())) { return false }
+    let nf = types.get(got_ty * 4 + 1)
+    if (nf != types.get(want_ty * 4 + 1)) { return false }
+    let goff = types.get(got_ty * 4 + 2)
+    let woff = types.get(want_ty * 4 + 2)
+    if (goff < 0 || woff < 0 || goff + nf > aux.len() || woff + nf > aux.len()) { return false }
+    var fi = 0
+    for (fi < nf) {
+        let gft = aux.get(goff + fi)
+        let wft = aux.get(woff + fi)
+        if (!record_types_match(types, aux, gft, wft, false, depth + 1)) { return false }
+        fi = fi + 1
+    }
+    return true
+}
+
 // Direct synchronous producers (e.g. a length helper) must receive actual
 // arguments and return a checked value. Every such callee is verified below.
 fn task_call(
-    ix int, tags List<int>, live List<int>, types List<int>, funcs List<int>,
-    instrs List<int>, aux List<int>, envs List<int>
+    ix int, slot_off int, tags List<int>, live List<int>, types List<int>, funcs List<int>,
+    slots List<int>, instrs List<int>, aux List<int>, envs List<int>
 ) int {
     if (instrs.get(ix + 3) != 0) { return err_callee_kind() }
     let dst = instrs.get(ix + 1)
@@ -1938,14 +1971,24 @@ fn task_call(
     if (decl >= 0 && aux.get(decl) != 0) { return err_sched_signature() }
     let sig = funcs.get(callee * 8) * 4
     if (types.get(sig + 1) != count) { return err_sched_signature() }
-    let result = types.get(types.get(sig + 2) * 4)
+    let res_ty = types.get(sig + 2)
+    let dst_ty = slots.get((slot_off + dst) * 2 + 1)
+    let result = types.get(res_ty * 4)
     if (tags.get(dst) != result || result == ty_closure()) { return err_sched_operand() }
+    if ((result == ty_record() || result == ty_recordview()) && !record_types_match(types, aux, res_ty, dst_ty, false, 0)) {
+        return err_sched_operand()
+    }
     var j = 0
     for (j < count) {
         let src = aux.get(instrs.get(ix + 5) + j)
-        let want = types.get(aux.get(types.get(sig + 3) + j) * 4)
+        let want_ty = aux.get(types.get(sig + 3) + j)
+        let src_ty = slots.get((slot_off + src) * 2 + 1)
+        let want = types.get(want_ty * 4)
         let src_tag = tags.get(src)
         if ((src_tag != want && !(src_tag == ty_record() && want == ty_recordview())) || want == ty_closure()) { return err_sched_operand() }
+        if ((want == ty_record() || want == ty_recordview()) && !record_types_match(types, aux, src_ty, want_ty, want == ty_recordview(), 0)) {
+            return err_sched_operand()
+        }
         let rc = task_read(live, src)
         if (rc != 0) { return rc }
         if (want == ty_str() || want == ty_record()) { live.set(src, -1) }
@@ -1986,9 +2029,11 @@ fn task_record_or_console_step(
 ) int {
     if (op == op_aggregate()) {
         if (tags.get(a) != ty_record()) { return err_sched_operand() }
+        if (b < 0 || b >= types.len() / 4) { return err_sched_operand() }
         if (slots.get((slot_off + a) * 2 + 1) != b) { return err_sched_operand() }
         if (types.get(b * 4) != ty_record() || types.get(b * 4 + 1) != d) { return err_sched_operand() }
         let foff = types.get(b * 4 + 2)
+        if (foff < 0 || foff + d > aux.len()) { return err_sched_operand() }
         var fi2 = 0
         for (fi2 < d) {
             let fsrc = aux.get(c + fi2)
@@ -2007,21 +2052,30 @@ fn task_record_or_console_step(
         let rtag = tags.get(b)
         if (rtag != ty_record() && rtag != ty_recordview()) { return err_sched_operand() }
         if (d <= 0) { return err_sched_operand() }
+        let n_types = types.len() / 4
         var cur_ty = slots.get((slot_off + b) * 2 + 1)
         var pi = 0
         for (pi < d) {
+            if (cur_ty < 0 || cur_ty >= n_types) { return err_sched_operand() }
             let ctag = types.get(cur_ty * 4)
             if (ctag != ty_record() && ctag != ty_recordview()) { return err_sched_operand() }
             let fidx = aux.get(c + pi)
             if (fidx < 0 || fidx >= types.get(cur_ty * 4 + 1)) { return err_sched_operand() }
-            cur_ty = aux.get(types.get(cur_ty * 4 + 2) + fidx)
+            let foff2 = types.get(cur_ty * 4 + 2)
+            if (foff2 < 0 || foff2 + fidx >= aux.len()) { return err_sched_operand() }
+            cur_ty = aux.get(foff2 + fidx)
             pi = pi + 1
         }
+        if (cur_ty < 0 || cur_ty >= n_types) { return err_sched_operand() }
         let ftag = types.get(cur_ty * 4)
         let dtag = tags.get(a)
         let exact = dtag == ftag && !(rtag == ty_recordview() && is_borrow_root(dtag))
         let view_proj = (ftag == ty_str() && dtag == ty_strview()) || (ftag == ty_record() && dtag == ty_recordview())
         if ((!exact && !view_proj) || dtag == ty_closure()) { return err_sched_operand() }
+        if (dtag == ty_record() || dtag == ty_recordview()) {
+            let dst_ty = slots.get((slot_off + a) * 2 + 1)
+            if (!record_types_match(types, aux, cur_ty, dst_ty, dtag == ty_recordview(), 0)) { return err_sched_operand() }
+        }
         let rc = task_read(live, b)
         if (rc != 0) { return rc }
         live.set(a, -2)
@@ -2029,6 +2083,10 @@ fn task_record_or_console_step(
     }
     if (op == op_text_display()) {
         if (tags.get(a) != ty_str()) { return err_sched_operand() }
+        let stag = tags.get(b)
+        if (stag != ty_i32() && stag != ty_bool() && stag != ty_char() && stag != ty_str() && stag != ty_strview()) {
+            return err_sched_operand()
+        }
         let rc = task_read(live, b)
         if (rc != 0) { return rc }
         live.set(a, -2)
@@ -2120,7 +2178,7 @@ fn task_step(
     if (op == op_aggregate() || op == op_field_get() || op == op_text_display() || op == op_host_call() || op == op_char_from_codepoint() || op == op_str_from_char() || op == op_str_concat() || op == op_platform_call()) {
         return task_record_or_console_step(op, a, b, c, d, instrs.get(ix + 5), funcs.get(fi * 8 + 3), tags, live, types, slots, aux)
     }
-    if (op == op_call()) { return task_call(ix, tags, live, types, funcs, instrs, aux, envs) }
+    if (op == op_call()) { return task_call(ix, funcs.get(fi * 8 + 3), tags, live, types, funcs, slots, instrs, aux, envs) }
     if (op == op_bin()) { return task_binary(d, a, b, c, tags, live) }
     if (op == op_create_closure()) {
         let rc = task_closure(ix, funcs.get(fi * 8 + 3), live, types, funcs, slots, instrs, aux, envs)
@@ -2207,11 +2265,16 @@ fn task_step(
     if (op == op_copy() || op == op_move() || op == op_clone()) {
         let tag = tags.get(a)
         if (tag != tags.get(b)) { return err_sched_operand() }
+        let off = funcs.get(fi * 8 + 3)
         if (tag == ty_closure()) {
-            let off = funcs.get(fi * 8 + 3)
             let dst_ty = slots.get((off + a) * 2 + 1) * 4
             let src_ty = slots.get((off + b) * 2 + 1) * 4
             if (types.get(dst_ty + 1) != 0 || types.get(dst_ty + 2) != types.get(src_ty + 2)) { return err_sched_operand() }
+        }
+        if (tag == ty_record() || tag == ty_recordview()) {
+            let dst_ty = slots.get((off + a) * 2 + 1)
+            let src_ty = slots.get((off + b) * 2 + 1)
+            if (!record_types_match(types, aux, src_ty, dst_ty, false, 0)) { return err_sched_operand() }
         }
         if (tag == ty_str() && op == op_copy()) { return err_sched_operand() }
         if (op != op_copy() && tag != ty_str() && tag != ty_closure() && tag != ty_record() && tag != ty_recordview()) { return err_sched_operand() }
@@ -2243,6 +2306,12 @@ fn task_step(
             output = input
         }
         if (tags.get(a) != output || tags.get(b) != input) { return err_sched_operand() }
+        if (op == op_view() && output == ty_recordview()) {
+            let off = funcs.get(fi * 8 + 3)
+            let dst_ty = slots.get((off + a) * 2 + 1)
+            let src_ty = slots.get((off + b) * 2 + 1)
+            if (!record_types_match(types, aux, src_ty, dst_ty, true, 0)) { return err_sched_operand() }
+        }
         let read = task_read(live, b)
         if (read != 0) { return read }
         live.set(a, -2)
@@ -2604,6 +2673,11 @@ fn task_function(
             var want = result
             if (term == term_branch()) { want = ty_bool() }
             if (tags.get(a) != want) { return err_sched_operand() }
+            if (term == term_return() && (want == ty_record() || want == ty_recordview())) {
+                let res_ty = types.get(funcs.get(base) * 4 + 2)
+                let ret_ty = slots.get((off + a) * 2 + 1)
+                if (!record_types_match(types, aux, ret_ty, res_ty, false, 0)) { return err_sched_operand() }
+            }
             let rc = task_read(live, a)
             if (rc != 0) { return rc }
             if (term == term_return()) {
