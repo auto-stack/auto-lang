@@ -527,6 +527,8 @@ impl Package {
         decl.host_api = None;
         decl.dependencies.clear();
         decl.settings.clear();
+        decl.state_model = None;
+        decl.hosting = None;
         Package {
             declaration: decl,
             digest: contrib.digest.clone(),
@@ -1957,6 +1959,7 @@ fn open_distribution_any(path: &Path) -> Result<(Package, BTreeMap<String, Vec<u
             .map_err(|err| Error::Manifest(err.to_string()))?;
         package.verify()?;
         let mut payloads = BTreeMap::new();
+        let mut declared_native_files = BTreeSet::new();
         for contrib in package.contributions() {
             let bytes = entries
                 .get(&contrib.file)
@@ -2009,10 +2012,18 @@ fn open_distribution_any(path: &Path) -> Result<(Package, BTreeMap<String, Vec<u
                     if digest(asset_bytes) != expected_sha256 {
                         return Err(Error::Integrity);
                     }
+                    declared_native_files.insert(entry_path.to_string());
                     payloads.insert(expected_sha256.to_string(), asset_bytes.clone());
                 }
             }
             payloads.insert(contrib.digest, bytes.clone());
+        }
+        for key in entries.keys() {
+            if key.starts_with("native/") && !declared_native_files.contains(key) {
+                return Err(Error::Manifest(format!(
+                    "unreferenced native entry {key} in apepkg"
+                )));
+            }
         }
         if package.schema() == "ape.plugin/v2"
             && package.digest() != root_digest_for_v2(&package.declaration)

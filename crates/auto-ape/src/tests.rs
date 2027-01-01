@@ -5933,6 +5933,103 @@ fn plan1587_v02_v03_native_cdylib_trust_tiered_budget_and_gc() {
         sdk_uninstalled.sideload(&signed_pkg),
         Err(Error::Permission(_))
     ));
+
+    // BF-02 negative controls:
+    // (a) Dummy 0-byte native/dummy.dll cannot lift the 2 MiB non-native total cap.
+    let mut bypass_total = BTreeMap::new();
+    bypass_total.insert("native/dummy.dll".to_string(), Vec::new());
+    let chunk2 = vec![3u8; 200 * 1024];
+    for i in 0..11 {
+        bypass_total.insert(format!("res_{i}.json"), chunk2.clone());
+    }
+    assert!(matches!(
+        write_apepkg(&bypass_total, &tmp.path().join("bypass_total.apepkg")),
+        Err(Error::Budget("apepkg total bytes"))
+    ));
+    // Also verify read_apepkg enforces the exact same cap on a hand-crafted archive.
+    {
+        let mut header_entries = Vec::new();
+        let mut body = Vec::new();
+        for (path, bytes) in &bypass_total {
+            header_entries.push(serde_json::json!({
+                "path": path,
+                "size": bytes.len(),
+                "sha256": sha256_hex(bytes),
+            }));
+            body.extend_from_slice(bytes);
+        }
+        let header = serde_json::to_vec(&serde_json::json!({
+            "schema": "ape.pkg/v2",
+            "entries": header_entries,
+        }))
+        .unwrap();
+        let mut raw = Vec::new();
+        raw.extend_from_slice(crate::pkg::APEPKG_MAGIC);
+        raw.extend_from_slice(&(header.len() as u32).to_le_bytes());
+        raw.extend_from_slice(&header);
+        raw.extend_from_slice(&body);
+        let crafted = tmp.path().join("crafted_bypass_total.apepkg");
+        std::fs::write(&crafted, raw).unwrap();
+        assert!(matches!(
+            read_apepkg(&crafted),
+            Err(Error::Budget("apepkg total bytes"))
+        ));
+    }
+
+    // (b) Non-binary file under native/ (e.g. native/fake.json) keeps the 256 KiB per-entry cap.
+    let mut fake_native_json = BTreeMap::new();
+    fake_native_json.insert(
+        "native/fake.json".to_string(),
+        vec![b'a'; MAX_APEPKG_ENTRY_BYTES + 1024],
+    );
+    assert!(matches!(
+        write_apepkg(&fake_native_json, &tmp.path().join("fake_native.apepkg")),
+        Err(Error::Budget("apepkg entry bytes"))
+    ));
+
+    // (c) Unsigned non-native .apepkg smuggling an unreferenced native/junk.dll is rejected.
+    let smuggle_dir = tmp.path().join("smuggle");
+    std::fs::create_dir_all(&smuggle_dir).unwrap();
+    std::fs::write(
+        smuggle_dir.join("preview.json"),
+        br#"{"kind":"image","asset_handle":"tok_ok","fit":"contain"}"#,
+    )
+    .unwrap();
+    let smuggle_pac = format!(
+        "{{\n\
+        schema: \"ape.plugin/v2\"\n\
+        id: \"acme.smuggle\"\n\
+        version: \"1.0.0\"\n\
+        host: \"autoexplorer\"\n\
+        host_api: \"1.0.0\"\n\
+        permissions: [\"ui.render\"]\n\
+        contributes: [{{ id: \"p\", point: \"{EXPLORER_PREVIEW_POINT}\", suffixes: [\".bmp\"], payload: \"resource\", file: \"preview.json\" }}]\n\
+        }}\n"
+    );
+    let smuggle_pac_path = smuggle_dir.join("plugin.atom");
+    std::fs::write(&smuggle_pac_path, smuggle_pac).unwrap();
+    let smuggle_pkg = tmp.path().join("smuggle.apepkg");
+    pack_apepkg(&smuggle_pac_path, &smuggle_dir, &smuggle_pkg).unwrap();
+    let mut smuggle_entries = read_apepkg(&smuggle_pkg).unwrap();
+    smuggle_entries.insert("native/junk.dll".to_string(), vec![0x90u8; 64 * 1024]);
+    write_apepkg(&smuggle_entries, &smuggle_pkg).unwrap();
+    assert!(matches!(
+        sdk_uninstalled.sideload(&smuggle_pkg),
+        Err(Error::Manifest(_))
+    ));
+
+    // Degenerate target triple (empty segment) rejected.
+    let bad_target_manifest = serde_json::json!({
+        "schema": NATIVE_CDYLIB_MANIFEST_SCHEMA,
+        "abi": "ape.preview.cabi/v1",
+        "artifacts": {
+            "a--": { "file": "native/x.dll", "sha256": sha256_hex(b"x") }
+        }
+    });
+    assert!(matches!(
+        crate::preview::parse_native_cdylib_manifest(&serde_json::to_vec(&bad_target_manifest).unwrap()),
+        Err(Error::Manifest(_))
+    ));
 }
 
 #[test]
@@ -5964,13 +6061,24 @@ fn plan1587_v04_ui_node_image_validation() {
         "",
         "http://evil.example/a.png",
         "https://evil.example/a.png",
+        "https:evil.com",
+        "HTTP:evil.com",
+        "http:evil.com",
+        "file:secret.png",
+        "about:blank",
+        "tauri:localhost",
         "file:///C:/secret.png",
         "data:image/png;base64,iVBORw0KGgo=",
         "blob:https://example.com/1",
         "javascript:alert(1)",
         "/api/preview/asset/../secret",
+        "/api/preview/asset/.",
+        "/api/preview/asset/.hidden",
         "/api/preview/asset/",
+        ".",
         "../escape.png",
+        ":leading",
+        "trailing:",
         "<script>alert(1)</script>",
     ] {
         let node = UiNode::Image {

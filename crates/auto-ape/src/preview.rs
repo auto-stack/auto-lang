@@ -347,6 +347,7 @@ fn valid_target_triple(target: &str) -> bool {
     !target.is_empty()
         && target.len() <= 64
         && target.bytes().filter(|&b| b == b'-').count() >= 2
+        && target.split('-').all(|seg| !seg.is_empty())
         && target.as_bytes()[0].is_ascii_alphanumeric()
         && target
             .bytes()

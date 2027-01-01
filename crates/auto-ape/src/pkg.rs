@@ -418,11 +418,16 @@ pub fn verify_host_api(constraint: &str, current: (u32, u32, u32)) -> Result<(),
     Ok(())
 }
 
+pub(crate) fn is_native_binary_entry(path: &str) -> bool {
+    path.starts_with("native/")
+        && (path.ends_with(".dll") || path.ends_with(".so") || path.ends_with(".dylib"))
+}
+
 pub fn write_apepkg(entries: &BTreeMap<String, Vec<u8>>, out_path: &Path) -> Result<(), Error> {
     if entries.len() > MAX_APEPKG_ENTRIES {
         return Err(Error::Budget("apepkg entries"));
     }
-    let has_native = entries.keys().any(|path| path.starts_with("native/"));
+    let has_native = entries.keys().any(|path| is_native_binary_entry(path));
     let total_limit = if has_native {
         crate::preview::MAX_APEPKG_NATIVE_BYTES
     } else {
@@ -430,11 +435,13 @@ pub fn write_apepkg(entries: &BTreeMap<String, Vec<u8>>, out_path: &Path) -> Res
     };
     let mut header_entries = Vec::with_capacity(entries.len());
     let mut total_payload = 0usize;
+    let mut non_native_payload = 0usize;
     for (path, bytes) in entries {
         if !is_safe_rel_path(path) {
             return Err(Error::Manifest(format!("unsafe apepkg path {path}")));
         }
-        let entry_limit = if path.starts_with("native/") {
+        let is_native = is_native_binary_entry(path);
+        let entry_limit = if is_native {
             crate::preview::MAX_NATIVE_CDYLIB_BYTES
         } else {
             MAX_APEPKG_ENTRY_BYTES
@@ -445,6 +452,11 @@ pub fn write_apepkg(entries: &BTreeMap<String, Vec<u8>>, out_path: &Path) -> Res
         total_payload = total_payload
             .checked_add(bytes.len())
             .ok_or(Error::Budget("apepkg bytes"))?;
+        if !is_native {
+            non_native_payload = non_native_payload
+                .checked_add(bytes.len())
+                .ok_or(Error::Budget("apepkg bytes"))?;
+        }
         header_entries.push(ApePkgEntry {
             path: path.clone(),
             size: bytes.len() as u64,
@@ -460,7 +472,21 @@ pub fn write_apepkg(entries: &BTreeMap<String, Vec<u8>>, out_path: &Path) -> Res
     if header_bytes.len() > MAX_APEPKG_HEADER {
         return Err(Error::Budget("apepkg header bytes"));
     }
-    let total_bytes = APEPKG_MAGIC.len() + 4 + header_bytes.len() + total_payload;
+    let non_native_total = APEPKG_MAGIC
+        .len()
+        .checked_add(4)
+        .and_then(|n| n.checked_add(header_bytes.len()))
+        .and_then(|n| n.checked_add(non_native_payload))
+        .ok_or(Error::Budget("apepkg bytes"))?;
+    if non_native_total > MAX_APEPKG_BYTES {
+        return Err(Error::Budget("apepkg total bytes"));
+    }
+    let total_bytes = APEPKG_MAGIC
+        .len()
+        .checked_add(4)
+        .and_then(|n| n.checked_add(header_bytes.len()))
+        .and_then(|n| n.checked_add(total_payload))
+        .ok_or(Error::Budget("apepkg bytes"))?;
     if total_bytes > total_limit {
         return Err(Error::Budget("apepkg total bytes"));
     }
@@ -475,45 +501,52 @@ pub fn write_apepkg(entries: &BTreeMap<String, Vec<u8>>, out_path: &Path) -> Res
 }
 
 pub fn read_apepkg(path: &Path) -> Result<BTreeMap<String, Vec<u8>>, Error> {
-    let mut raw = Vec::new();
-    File::open(path)?
-        .take((crate::preview::MAX_APEPKG_NATIVE_BYTES + 1) as u64)
-        .read_to_end(&mut raw)?;
-    if raw.len() > crate::preview::MAX_APEPKG_NATIVE_BYTES {
-        return Err(Error::Budget("apepkg total bytes"));
-    }
-    if raw.len() < APEPKG_MAGIC.len() + 4 || &raw[..8] != APEPKG_MAGIC {
+    let mut file = File::open(path)?;
+    let mut prefix = [0u8; 12];
+    file.read_exact(&mut prefix).map_err(|err| {
+        if err.kind() == std::io::ErrorKind::UnexpectedEof {
+            Error::Manifest("invalid apepkg magic".into())
+        } else {
+            Error::Io(err)
+        }
+    })?;
+    if &prefix[..8] != APEPKG_MAGIC {
         return Err(Error::Manifest("invalid apepkg magic".into()));
     }
-    let header_len = u32::from_le_bytes(raw[8..12].try_into().unwrap()) as usize;
+    let header_len = u32::from_le_bytes(prefix[8..12].try_into().unwrap()) as usize;
     if header_len == 0 || header_len > MAX_APEPKG_HEADER {
         return Err(Error::Budget("apepkg header bytes"));
     }
-    let header_end = 12 + header_len;
-    if raw.len() < header_end {
-        return Err(Error::Manifest("truncated apepkg header".into()));
-    }
-    let header: ApePkgHeader = serde_json::from_slice(&raw[12..header_end])
-        .map_err(|err| Error::Manifest(err.to_string()))?;
+    let mut header_bytes = vec![0u8; header_len];
+    file.read_exact(&mut header_bytes).map_err(|err| {
+        if err.kind() == std::io::ErrorKind::UnexpectedEof {
+            Error::Manifest("truncated apepkg header".into())
+        } else {
+            Error::Io(err)
+        }
+    })?;
+    let header: ApePkgHeader =
+        serde_json::from_slice(&header_bytes).map_err(|err| Error::Manifest(err.to_string()))?;
     if header.schema != "ape.pkg/v2" {
         return Err(Error::Compatibility(header.schema));
     }
     if header.entries.len() > MAX_APEPKG_ENTRIES {
         return Err(Error::Budget("apepkg entries"));
     }
-    let has_native = header.entries.iter().any(|e| e.path.starts_with("native/"));
+    let has_native = header
+        .entries
+        .iter()
+        .any(|e| is_native_binary_entry(&e.path));
     let total_limit = if has_native {
         crate::preview::MAX_APEPKG_NATIVE_BYTES
     } else {
         MAX_APEPKG_BYTES
     };
-    if raw.len() > total_limit {
-        return Err(Error::Budget("apepkg total bytes"));
-    }
     let mut seen = BTreeSet::new();
     let mut prev_path: Option<String> = None;
-    let mut cursor = header_end;
-    let mut out = BTreeMap::new();
+    let mut validated_entries = Vec::with_capacity(header.entries.len());
+    let mut total_payload = 0usize;
+    let mut non_native_payload = 0usize;
     for entry in header.entries {
         if !is_safe_rel_path(&entry.path) {
             return Err(Error::Manifest(format!("unsafe apepkg path {}", entry.path)));
@@ -528,7 +561,8 @@ pub fn read_apepkg(path: &Path) -> Result<BTreeMap<String, Vec<u8>>, Error> {
         }
         prev_path = Some(entry.path.clone());
         let size = usize::try_from(entry.size).map_err(|_| Error::Budget("apepkg entry bytes"))?;
-        let entry_limit = if entry.path.starts_with("native/") {
+        let is_native = is_native_binary_entry(&entry.path);
+        let entry_limit = if is_native {
             crate::preview::MAX_NATIVE_CDYLIB_BYTES
         } else {
             MAX_APEPKG_ENTRY_BYTES
@@ -536,22 +570,53 @@ pub fn read_apepkg(path: &Path) -> Result<BTreeMap<String, Vec<u8>>, Error> {
         if size > entry_limit {
             return Err(Error::Budget("apepkg entry bytes"));
         }
-        let end = cursor
+        total_payload = total_payload
             .checked_add(size)
             .ok_or(Error::Budget("apepkg bytes"))?;
-        if end > raw.len() {
-            return Err(Error::Manifest("truncated apepkg payload".into()));
+        if !is_native {
+            non_native_payload = non_native_payload
+                .checked_add(size)
+                .ok_or(Error::Budget("apepkg bytes"))?;
         }
-        let slice = &raw[cursor..end];
+        validated_entries.push((entry, size));
+    }
+    let header_total = APEPKG_MAGIC
+        .len()
+        .checked_add(4)
+        .and_then(|n| n.checked_add(header_len))
+        .ok_or(Error::Budget("apepkg bytes"))?;
+    let non_native_total = header_total
+        .checked_add(non_native_payload)
+        .ok_or(Error::Budget("apepkg bytes"))?;
+    if non_native_total > MAX_APEPKG_BYTES {
+        return Err(Error::Budget("apepkg total bytes"));
+    }
+    let expected_total = header_total
+        .checked_add(total_payload)
+        .ok_or(Error::Budget("apepkg bytes"))?;
+    if expected_total > total_limit {
+        return Err(Error::Budget("apepkg total bytes"));
+    }
+    let mut payload_buf = Vec::with_capacity(total_payload);
+    file.take((total_payload + 1) as u64)
+        .read_to_end(&mut payload_buf)?;
+    if payload_buf.len() > total_payload {
+        return Err(Error::Manifest("trailing bytes in apepkg".into()));
+    }
+    if payload_buf.len() < total_payload {
+        return Err(Error::Manifest("truncated apepkg payload".into()));
+    }
+    let mut cursor = 0usize;
+    let mut out = BTreeMap::new();
+    for (entry, size) in validated_entries {
+        let end = cursor + size;
+        let slice = &payload_buf[cursor..end];
         let actual = format!("{:x}", Sha256::digest(slice));
         if actual != entry.sha256 {
             return Err(Error::Integrity);
         }
         out.insert(entry.path, slice.to_vec());
         cursor = end;
-    }
-    if cursor != raw.len() {
-        return Err(Error::Manifest("trailing bytes in apepkg".into()));
     }
     Ok(out)
 }

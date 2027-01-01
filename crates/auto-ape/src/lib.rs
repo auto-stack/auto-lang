@@ -744,6 +744,11 @@ impl ExtensionRegistry {
                 contrib.payload,
                 package.permissions(),
             )?;
+            crate::preview::validate_preview_permissions(
+                &contrib.point,
+                contrib.payload,
+                package.permissions(),
+            )?;
         }
         Ok(())
     }

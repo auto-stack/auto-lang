@@ -336,6 +336,10 @@ fn validate_ui_node_inner(node: &UiNode, depth: usize, count: usize) -> Result<u
 fn valid_image_asset_handle(handle: &str) -> bool {
     if handle.is_empty()
         || handle.len() > 160
+        || handle == "."
+        || handle.starts_with('.')
+        || handle.starts_with(':')
+        || handle.ends_with(':')
         || handle.contains("..")
         || contains_unsafe_markup(handle)
         || handle
@@ -345,13 +349,32 @@ fn valid_image_asset_handle(handle: &str) -> bool {
         return false;
     }
     let lower = handle.to_ascii_lowercase();
-    for scheme in ["http://", "https://", "file://", "data:", "blob:", "vbscript:"] {
+    for scheme in [
+        "http:",
+        "https:",
+        "file:",
+        "ftp:",
+        "ws:",
+        "wss:",
+        "data:",
+        "blob:",
+        "vbscript:",
+        "javascript:",
+        "about:",
+        "chrome:",
+        "tauri:",
+        "filesystem:",
+        "mailto:",
+        "tel:",
+    ] {
         if lower.starts_with(scheme) {
             return false;
         }
     }
     if let Some(token) = handle.strip_prefix("/api/preview/asset/") {
         return !token.is_empty()
+            && token != "."
+            && !token.starts_with('.')
             && token
                 .bytes()
                 .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'));
