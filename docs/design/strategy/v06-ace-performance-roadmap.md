@@ -2,7 +2,7 @@
 
 2026-12-30 · [Design 85](../85-aace-native-optimization.md) · [版本路线](../../roadmap-v0.6.md#joint-m4-m13) · [后端](ace-cranelift-optimization.md) · [Auto 中端](ace-middle-end-optimization.md) · [实现分工](../78-v06-aace-and-product-architecture.md#ace-impl)
 
-**先做 Auto 中端，再考虑机器后端。** 1520 r3 已在 Spark 完成并归档，交零条规则给 1491 并冻结 AACE 真实基线。1540 r2 已完成 47/47 绑核对照并定量否决（生成器 AAC 降 2.80% < 10% 门槛，已移除 `base_abc.at` 候选并归档）。1521 r2 已完成 48/48 绑核单因素对照并归档（D/B 两场景均完整否决非默认代码生成选项、维持默认 `speed + backtracking`，合入隔离 `--worker-experiment` 与双宿主见证核验供 1485 复用）。1483、1490 已完成 `00e2119348` 的 r1。后续直接优化 AAC 的 Auto 实现与 AACE 实际调用的共享后端，当前推进 1485（请求内发射复用）。停止调度其余旧 r1。目标是缩短用户修改到正确结果的等待，降低真实自举和批量验证成本，并证明生成程序的收益。以 [§2](#order) 为唯一调度表。
+**先做 Auto 中端与前端热路径，再回到机器后端。** 1520 r3 已在 Spark 完成并归档，交零条规则给 1491 并冻结 AACE 真实基线。1540 r2 已完成 47/47 绑核对照并定量否决（生成器 AAC 降 2.80% < 10% 门槛，已移除 `base_abc.at` 候选并归档）。1521 r2 已完成 48/48 绑核单因素对照并归档（D/B 两场景均完整否决非默认代码生成选项、维持默认 `speed + backtracking`，合入隔离 `--worker-experiment` 与双宿主见证核验供 1485 复用）。2027-01-01 对完整 76 模块 AAC 自编译（301.13 s、28,569 个 100 Hz 样本）做全链路画像后确认：**解析 `41.5%`（其中 `p_hint` $O(N^2)$ 占 `19.7%`）+ 预脱糖 `35.2%`（`desugar_source` $O(M \cdot N)$ 全树扫描）+ `core_hir` `11.0%`（`enum_item_named` 线性扫占 `4.8%`）+ `take_step` 每步 `clock_gettime` 系统调用 `11.1%`** 是绝对主导瓶颈，而 MIR/ABC（`1.8%`）与 Bridge+LLD（`3.5%`）占比很小。按用户裁定，先依次完成 **PLAN-1560（AAC 编译热路径三件套）→ PLAN-1561（`auto-parser` 生成解析器 `p_hint` $O(N^2) \to O(1)$）**，再回到原后端路线 **1485 → 1486 → 1488 → 1489 → 1492 → 1522**。以 [§2](#order) 为唯一调度表。
 
 **桌面消费者。** [AC 与 A2R 交接](v06-m9-m13-delivery-roadmap.md#desktop-parity)负责三应用同源验证与具体优化候选。桌面原型的热点需要在 AAC 实际构建中重新采样，再交本专项判定。下列各案范围与调度不变。
 
@@ -48,9 +48,11 @@
 | [1520 AACE 真实基线](../../plans/archive/1520-aace-native-baseline.md) | 已归档 r3，P0 | [报告](../../reports/plan-1520.md)冻结 D/Boot/B 真实基线与噪声下限，1491 零规则，900 s 基线与 3600 s 独立制备分离 |
 | [1540 文本常量索引](../../plans/archive/1540-aac-mir-text-ordinal-index.md) | 已归档 r2，定量否决 | [报告](../../reports/plan-1540.md)实测生成器 1,675/1,675 命中但 AAC 仅降 2.80%（<10% 门槛、未超 3.01% 噪声底），已移除候选并恢复原路 |
 | [1521 Bridge 配置](../../plans/archive/1521-aace-bridge-codegen.md) | 已归档 r2，完整否决非默认选项 | [报告](../../reports/plan-1521.md) 48/48 绑核实测维持默认 `speed + backtracking`（`none` 纯 Bridge `-11.21%` 但端到端 `<0.2%`；`single_pass` `.text +41.39%` 全链路退化），保留隔离实验入口与 ISA 见证供 1485 复用 |
+| [1560 AAC 编译热路径](../../plans/1560-aac-compile-hotpaths.md) | 新增 r1，P0（优先级 1，下一项实施） | 纯 `auto-lang`：`desugar_source.at` 模块行区间 `[row_lo, row_hi)` 扫描、`binding/domains` `take_step` 时钟节流（每 1024 步查 `mono_ms()`）、`core_hir::enum_item_named` 枚举表预索引；保持 ABC 逐字节等价，预期整机自编译降 ~40%+ |
+| [1561 解析器 Hint 索引](../../plans/1561-aace-parser-hint-index.md) | 新增 r1，P0（优先级 2，接 1560） | `auto-parser`（`gx_tpl_par.at` + `aace_codegen.rs`）+ `auto-lang` 重生成 `aace_gen_parser.at`：将 `p_hint` $O(N^2)$ 线性去重改为 $O(1)$ 索引/窗口去重，保持前端 CST/AST 与 ABC 逐字节等价，预期解析降 ~45%、整机再降 ~18% |
 | [1522 自举与恢复](../../plans/1522-aace-optimized-bootstrap-recovery.md) | 新增 r1，收口 | 接 1492。同配置固定点、逐代回归、隔离 SDK、三路恢复与 M8.5 差异交接 |
 
-**2026-12-31 调度**　1520 已归档并冻结 AACE 真实路径基线；1540 已完成[中端](ace-middle-end-optimization.md#ordinal)文本常量索引实验并定量否决归档（验证器查表与位置表复制保留为后续独立线索），原 1491 不适用；1521 已完成共享 Bridge 单因素配置对照并归档（D/B 维持默认 `speed + backtracking`，隔离实验入口已沉淀至规范）。当前按顺序推进 **1485 → 1486 → 1488 → 1489 → 1492 → 1522**（并同步关注 AACE 前端自编译 `compile ≈ 254 s` 占冷建 90% 的主导热点）。不得将 Rust 的 1484、1487 直接迁入 AAC。
+**2027-01-01 调度**　1520 / 1540 / 1521 均已归档。基于 2027-01-01 Spark 全仓 76 模块自编译采样画像（见 §4），当前按用户确认的新顺序串行推进：**1560（优先级 1）→ 1561（优先级 2）→ 1485 → 1486 → 1488 → 1489 → 1492 → 1522**。不得将 Rust 的 1484、1487 直接迁入 AAC。
 
 **出口**　依赖要求可复建的结论，允许实测否决。1490 无合法候选，或 1520 证明在 AAC 不命中、已被消除或不合法时，记录理由和反例，1491 保留未实施。上界明确不足时允许仅交定量否决与原路重放。缺观察、正确性未闭或样本不足保持待验，不能当作否决。即使全部否决，1492、1522 仍要验证原配置。两份拟撤文件保留原编号、Git 快照和 drafting，不进入交付分母。
 
@@ -88,6 +90,10 @@
 - **PLAN-1540 r2 定量否决实测（Spark `cpu15-18`，47/47 配对，[报告](../../reports/plan-1540.md)）：** 在 `aac/mir/base_abc.at` 中为 ≥32 条文本常量建立请求内降序二分索引，生成器工程 1,675/1,675 真命中（行比较 1,492,395 → 19,789），但 `M_AB/aac` P50 仅由 `71.249 s` 降至 `69.256 s`（`-2.798%`，噪声底 `3.011%`），`M_AB/e2e` `-2.399%`（噪声底 `3.307%`），远低于 `≥10.0%` 门槛；`D_AB` 10 例均在噪声内，`Boot_AB/cold` `-0.806%`，`B_AB/cold` `-1.504%`（`255,328 → 255,498 KiB`）。已按机械判决 `retain: false` 移除候选代码并重放原路验证零回归。
 
 - **PLAN-1521 r2 单因素配置对照实测（Spark `cpu15-18`，48/48 配对，[报告](../../reports/plan-1521.md)）：** 核实托管集合默认 `speed + backtracking`、普通集合默认 `none + backtracking`（Cranelift `0.126.2` / regalloc2 `0.13.5`）。对照默认 `speed + backtracking`：`opt_level=none` 令自举纯 Bridge 发射明确下降 **`-11.21%`**（`8.079 → 7.174 s`，`.text +4.12%`），但因 `compile`（`~254 s`）占冷建 89.8%，`cold_plus_1` 仅 `-0.14%`、`cold_plus_4` 仅 `-0.09%`（噪声底 `0.90%`/`0.58%`），`D/body` P90 仅 `-0.47%`（噪声底 `0.50%`）；`regalloc=single_pass` 因 spill/reload 令 `compiler-1` `.text` 膨胀 **`+41.39%`**（`12.30 → 17.39 MB`）、`object_bytes +22.94%`，致使纯 Bridge 反退化 **`+16.72%`**、链接 **`+18.33%`**、暖批 **`+2.27%～+2.60%`**、`cold_plus_4 +1.16%`，`D/body` P90 仅 `-1.29%`。两项非默认选项在 D/B 均否决，维持默认 `speed + backtracking`，保留隔离 `--worker-experiment` 与双宿主见证核验供 1485 复用。
+
+- **2027-01-01 AAC 全仓自编译热点画像（Spark `cpu15-18`，`previous-ace.exe` 编 76 模块 `s-project`，301.13 s，28,569 个 100 Hz 样本；及原生 Cranelift 80 ms 小工程对照）：**
+  - 阶段占比：语法解析+语义树 **41.54%**（~125.1 s）、`desugar_source` 预脱糖 **35.22%**（~106.1 s）、`core_hir` **11.02%**（~33.2 s）、`binding` **7.54%**（~22.7 s）、`typecheck` **3.20%**（~9.6 s）、`lower_base/verify_base/base_abc` 合计仅 **1.83%**（~5.5 s）。
+  - 四大源码级热点：(1) `aac/semantics/desugar_source.at` 4 个外层按模块循环及其 ~10 个 `*_mod` 子函数对全部 76 模块逐一全扫 `0..row_count(ast)`（$O(M \cdot N)$，占 **35.2%**）；(2) 生成解析器 `aace_gen_parser.at::p_hint` 线性去重（$O(N^2)$，占总耗时 **19.72%**、解析 **47.5%**）；(3) `aac/semantics/binding.at::take_step` 每步调用 `mono_ms()` 触发 `clock_gettime` 系统调用（占总耗时 **11.11%**，原生 Cranelift 小工程占 **29.0%**）；(4) `aac/hir/core_hir.at::enum_item_named` 每次枚举查名全扫 `0..row_count(ast)`（占总耗时 **4.75%**）。四项交由 **PLAN-1560** 与 **PLAN-1561** 先行实施，再回原后端路线。
 
 **1483、1490 原案。** 以下取自[路线 §5.4](auto-native-backend-evolution.md#ace-perf-metrics)，作为 1481 校准的**建议筛选值**。各案 T-01 先依同机实测冻结主指标与上限，再看候选。改动已确认的验收口径需先修订计划。比较相同工作量下 `(基线−候选)/基线`，收益须超出对照波动，非正分母单列绝对差。
 
