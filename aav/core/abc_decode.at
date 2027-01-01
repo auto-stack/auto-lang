@@ -523,6 +523,16 @@ fn bytes_eq_ascii(bytes List<int>, start int, len int, text Str) bool {
     return true
 }
 
+fn mix_bytes_hash(h i64, mult i64, mod_p i64, bytes List<int>, start int, len int) i64 {
+    var acc = (h * mult + len.to(i64) + 1i64) % mod_p
+    var i = 0
+    for (i < len) {
+        acc = (acc * mult + bytes.get(start + i).to(i64) + 1i64) % mod_p
+        i = i + 1
+    }
+    return acc
+}
+
 fn set_meta_err(meta List<int>, code int) int {
     if (meta.len() == 0) {
         var k = 0
@@ -808,11 +818,20 @@ pub fn decode_for_lane(
                         } else {
                             if ((tag == ty_record() && allows_data(fam)) || (tag == ty_recordview() && allows_owned(fam))) {
                                 let olen = read_u16(bytes, cur)
+                                let ostart = cur.get(0)
                                 skip_bytes(bytes, cur, olen)
                                 let nlen = read_u16(bytes, cur)
                                 let nstart = cur.get(0)
                                 skip_bytes(bytes, cur, nlen)
                                 let is_mutret = tag == ty_record() && cur_ok(cur) && bytes_starts_with_ascii(bytes, nstart, nlen, "t_MutRet_")
+                                var nh1 = 17i64
+                                var nh2 = 31i64
+                                if (cur_ok(cur)) {
+                                    nh1 = mix_bytes_hash(nh1, 131i64, 2147483647i64, bytes, ostart, olen)
+                                    nh1 = mix_bytes_hash(nh1, 131i64, 2147483647i64, bytes, nstart, nlen)
+                                    nh2 = mix_bytes_hash(nh2, 257i64, 2147483629i64, bytes, ostart, olen)
+                                    nh2 = mix_bytes_hash(nh2, 257i64, 2147483629i64, bytes, nstart, nlen)
+                                }
                                 let nfields = read_u16(bytes, cur)
                                 let foff = aux.len()
                                 var wb_params = List<int>.new()
@@ -823,6 +842,10 @@ pub fn decode_for_lane(
                                     skip_bytes(bytes, cur, flen)
                                     let fty = read_u32_idx(bytes, cur)
                                     aux.push(fty)
+                                    if (cur_ok(cur)) {
+                                        nh1 = mix_bytes_hash(nh1, 131i64, 2147483647i64, bytes, fstart, flen)
+                                        nh2 = mix_bytes_hash(nh2, 257i64, 2147483629i64, bytes, fstart, flen)
+                                    }
                                     if (is_mutret && cur_ok(cur)) {
                                         let wpi = parse_wb_param_idx(bytes, fstart, flen)
                                         if (wpi >= 0) {
@@ -831,6 +854,8 @@ pub fn decode_for_lane(
                                     }
                                     fi = fi + 1
                                 }
+                                aux.push(nh1.to(i32))
+                                aux.push(nh2.to(i32))
                                 var wb_meta = 0
                                 if (is_mutret && wb_params.len() > 0) {
                                     wb_meta = aux.len() + 1
@@ -1924,10 +1949,49 @@ fn task_signature(
     return 0
 }
 
-// Bounded structural & TypeId check for Record / RecordView operands.
+fn record_leaf_allowed(tag int) bool {
+    return tag == ty_i32() || tag == ty_bool() || tag == ty_char() || tag == ty_str() || tag == ty_i64() || tag == ty_u64() || tag == ty_f32() || tag == ty_f64() || tag == ty_i8() || tag == ty_u8() || tag == ty_u32() || tag == ty_unit()
+}
+
+// Validate that a Record / RecordView type graph is acyclic and contains ONLY
+// owned/value fields — never borrowed views/tokens (`StrView`, `RecordView`,
+// `MutRef`, `Place`) or function/closure types (matching `mir.field-borrow`).
+fn record_fields_valid(
+    types List<int>, aux List<int>, ty int, is_root bool, state List<int>, budget List<int>, depth int
+) bool {
+    if (depth > 32) { return false }
+    let n_types = types.len() / 4
+    if (ty < 0 || ty >= n_types) { return false }
+    budget.set(0, budget.get(0) - 1)
+    if (budget.get(0) < 0) { return false }
+    let tag = types.get(ty * 4)
+    if (tag == ty_recordview() && !is_root) { return false }
+    if (tag != ty_record() && tag != ty_recordview()) {
+        if (is_root) { return false }
+        return record_leaf_allowed(tag)
+    }
+    let st = state.get(ty)
+    if (st == 2) { return true }
+    if (st == 1) { return false }
+    state.set(ty, 1)
+    let nf = types.get(ty * 4 + 1)
+    let foff = types.get(ty * 4 + 2)
+    if (nf < 0 || foff < 0 || foff + nf > aux.len()) { return false }
+    var fi = 0
+    for (fi < nf) {
+        let fty = aux.get(foff + fi)
+        if (!record_fields_valid(types, aux, fty, false, state, budget, depth + 1)) { return false }
+        fi = fi + 1
+    }
+    state.set(ty, 2)
+    return true
+}
+
+// Bounded structural, nominal & TypeId check for Record / RecordView operands.
 // Same-tag records/views require identical interned TypeId; when `allow_view`
-// is true, `Record -> RecordView` requires identical field count and recursively
-// matching field types (depth <= 8).
+// is true, `Record -> RecordView` requires matching nominal identity (owner,
+// record name, field names), identical field count, and recursively matching
+// field types (depth <= 8).
 fn record_types_match(
     types List<int>, aux List<int>, got_ty int, want_ty int, allow_view bool, depth int
 ) bool {
@@ -1946,7 +2010,10 @@ fn record_types_match(
     if (nf != types.get(want_ty * 4 + 1)) { return false }
     let goff = types.get(got_ty * 4 + 2)
     let woff = types.get(want_ty * 4 + 2)
-    if (goff < 0 || woff < 0 || goff + nf > aux.len() || woff + nf > aux.len()) { return false }
+    if (goff < 0 || woff < 0 || goff + nf + 2 > aux.len() || woff + nf + 2 > aux.len()) { return false }
+    if (aux.get(goff + nf) != aux.get(woff + nf) || aux.get(goff + nf + 1) != aux.get(woff + nf + 1)) {
+        return false
+    }
     var fi = 0
     for (fi < nf) {
         let gft = aux.get(goff + fi)
@@ -2025,13 +2092,15 @@ fn task_binary(
 
 fn task_record_or_console_step(
     op int, a int, b int, c int, d int, e int, slot_off int,
-    tags List<int>, live List<int>, types List<int>, slots List<int>, aux List<int>
+    tags List<int>, live List<int>, types List<int>, slots List<int>, aux List<int>,
+    rec_ok List<int>, budget List<int>
 ) int {
     if (op == op_aggregate()) {
         if (tags.get(a) != ty_record()) { return err_sched_operand() }
         if (b < 0 || b >= types.len() / 4) { return err_sched_operand() }
         if (slots.get((slot_off + a) * 2 + 1) != b) { return err_sched_operand() }
         if (types.get(b * 4) != ty_record() || types.get(b * 4 + 1) != d) { return err_sched_operand() }
+        if (!record_fields_valid(types, aux, b, true, rec_ok, budget, 0)) { return err_sched_operand() }
         let foff = types.get(b * 4 + 2)
         if (foff < 0 || foff + d > aux.len()) { return err_sched_operand() }
         var fi2 = 0
@@ -2039,10 +2108,11 @@ fn task_record_or_console_step(
             let fsrc = aux.get(c + fi2)
             let want_fty = aux.get(foff + fi2)
             if (slots.get((slot_off + fsrc) * 2 + 1) != want_fty) { return err_sched_operand() }
-            if (tags.get(fsrc) == ty_closure()) { return err_sched_operand() }
+            let ftag = tags.get(fsrc)
+            if (ftag != ty_record() && !record_leaf_allowed(ftag)) { return err_sched_operand() }
             let rc = task_read(live, fsrc)
             if (rc != 0) { return rc }
-            if (is_borrow_root(tags.get(fsrc))) { live.set(fsrc, -1) }
+            if (is_borrow_root(ftag)) { live.set(fsrc, -1) }
             fi2 = fi2 + 1
         }
         live.set(a, -2)
@@ -2167,7 +2237,7 @@ fn task_record_or_console_step(
 fn task_step(
     ix int, fi int, tags List<int>, live List<int>, types List<int>,
     consts List<int>, funcs List<int>, slots List<int>, instrs List<int>,
-    aux List<int>, envs List<int>, budget List<int>
+    aux List<int>, envs List<int>, rec_ok List<int>, budget List<int>
 ) int {
     let op = instrs.get(ix)
     let a = instrs.get(ix + 1)
@@ -2176,7 +2246,7 @@ fn task_step(
     let d = instrs.get(ix + 4)
     if (op == op_trace()) { return 0 }
     if (op == op_aggregate() || op == op_field_get() || op == op_text_display() || op == op_host_call() || op == op_char_from_codepoint() || op == op_str_from_char() || op == op_str_concat() || op == op_platform_call()) {
-        return task_record_or_console_step(op, a, b, c, d, instrs.get(ix + 5), funcs.get(fi * 8 + 3), tags, live, types, slots, aux)
+        return task_record_or_console_step(op, a, b, c, d, instrs.get(ix + 5), funcs.get(fi * 8 + 3), tags, live, types, slots, aux, rec_ok, budget)
     }
     if (op == op_call()) { return task_call(ix, funcs.get(fi * 8 + 3), tags, live, types, funcs, slots, instrs, aux, envs) }
     if (op == op_bin()) { return task_binary(d, a, b, c, tags, live) }
@@ -2587,10 +2657,14 @@ fn task_join(
 
 fn task_function(
     fi int, types List<int>, consts List<int>, funcs List<int>, slots List<int>,
-    blocks List<int>, instrs List<int>, aux List<int>, envs List<int>, budget List<int>
+    blocks List<int>, instrs List<int>, aux List<int>, envs List<int>, rec_ok List<int>, budget List<int>
 ) int {
     let base = fi * 8
-    let result = types.get(types.get(funcs.get(base) * 4 + 2) * 4)
+    let res_ty = types.get(funcs.get(base) * 4 + 2)
+    let result = types.get(res_ty * 4)
+    if ((result == ty_record() || result == ty_recordview()) && !record_fields_valid(types, aux, res_ty, true, rec_ok, budget, 0)) {
+        return err_sched_signature()
+    }
     let off = funcs.get(base + 3)
     let width = funcs.get(base + 4)
     let entry = funcs.get(base + 5)
@@ -2606,7 +2680,12 @@ fn task_function(
     var si = 0
     for (si < width) {
         let pos = (off + si) * 2
-        let tag = types.get(slots.get(pos + 1) * 4)
+        let sty = slots.get(pos + 1)
+        let tag = types.get(sty * 4)
+        if ((tag == ty_record() || tag == ty_recordview()) && !record_fields_valid(types, aux, sty, true, rec_ok, budget, 0)) {
+            if (slots.get(pos) == 0) { return err_sched_signature() }
+            return err_sched_operand()
+        }
         tags.push(tag)
         var fact = -1
         if (slots.get(pos) == 0) {
@@ -2659,7 +2738,7 @@ fn task_function(
         var ix = blocks.get(bb) * 8
         let end = ix + n * 8
         for (ix < end) {
-            let rc = task_step(ix, fi, tags, live, types, consts, funcs, slots, instrs, aux, envs, budget)
+            let rc = task_step(ix, fi, tags, live, types, consts, funcs, slots, instrs, aux, envs, rec_ok, budget)
             if (rc != 0) { return rc }
             if (layout.get(width) > 0) {
                 let br = task_borrow_step(ix, tags, live, layout, pins, types, funcs, instrs, aux, budget)
@@ -2674,7 +2753,6 @@ fn task_function(
             if (term == term_branch()) { want = ty_bool() }
             if (tags.get(a) != want) { return err_sched_operand() }
             if (term == term_return() && (want == ty_record() || want == ty_recordview())) {
-                let res_ty = types.get(funcs.get(base) * 4 + 2)
                 let ret_ty = slots.get((off + a) * 2 + 1)
                 if (!record_types_match(types, aux, ret_ty, res_ty, false, 0)) { return err_sched_operand() }
             }
@@ -2763,9 +2841,11 @@ fn validate_tasks(
     // Same work ceiling as MAX_VERIFY_WORK_STEPS; no execution fuel is spent.
     var budget = List<int>.new()
     budget.push(2000000)
+    var rec_ok = List<int>.new()
+    for (rec_ok.len() < types.len() / 4) { rec_ok.push(0) }
     var i = 0
     for (i < pending.len()) {
-        let rc = task_function(pending.get(i), types, consts, funcs, slots, blocks, instrs, aux, envs, budget)
+        let rc = task_function(pending.get(i), types, consts, funcs, slots, blocks, instrs, aux, envs, rec_ok, budget)
         if (rc != 0) { return rc }
         i = i + 1
     }
