@@ -1,8 +1,8 @@
 # v0.6 · M9～M13 研发与交付路线
 
-2027-01-01 · 预研已复验 · 产品前三波（1533、1535、1537、1534、1536、1538）共 6 案全部合入归档，终章 1539 全部前置已解除 · [版本总表](../../roadmap-v0.6.md#joint-m4-m13) · [Design 86](../86-v06-typed-instances-and-task-lifetimes.md) · [各期平台责任](v06-m4-m13-platforms.md#stage)
+2027-01-01 · 预研已复验 · 产品前三波（1533、1535、1537、1534、1536、1538）共 6 案全部合入归档，首批终章 1539 执行中 · [版本总表](../../roadmap-v0.6.md#joint-m4-m13) · [Design 86](../86-v06-typed-instances-and-task-lifetimes.md) · [各期平台责任](v06-m4-m13-platforms.md#stage)
 
-**[M8.5-E 已签收](../../plans/archive/1532-m85-final-closure-and-dual-track-signoff.md)，M9 首批四案在各自原分支完成[签收后复验](#post-e)和独立复审。** 保留 RACE 默认、RACE/AACE 双轨及五份手写语法源码。[M9 产品第一批](#m9-product)七案已获确认，按依赖实施。预研分支尚未合入，M9 正式产品能力尚未签收。M10～M13 尚未立项。独立性能专项 [1520](../../plans/archive/1520-aace-native-baseline.md) 已归档，不阻塞 M9。
+**[M8.5-E 已签收](../../plans/archive/1532-m85-final-closure-and-dual-track-signoff.md)，M9 首批四案在各自原分支完成[签收后复验](#post-e)和独立复审。** 保留 RACE 默认、RACE/AACE 双轨及五份手写语法源码。[M9 产品第一批](#m9-product)七案已获确认，按依赖实施。预研分支尚未合入，M9 正式产品能力尚未签收。[M9 收官五案](#m9-final)和 [M10 八案](#m10)均为 r1 草案，待确认。M11～M13 维持路线规划。[AACE 优化](v06-ace-performance-roadmap.md#parallel)贯穿五期，单独排期。
 
 <a id="order"></a>
 
@@ -13,7 +13,7 @@
 | 时段 | 由谁推进 | 可独立交付 | 下一步的条件 |
 |---|---|---|---|
 | C/D 复验期间（已完成） | Windows 与 OS 负责人 | 同版 Windows x64、VMware Aunix x64 的实测和修复 | [原五站条件](v06-m85-delivery-roadmap.md#station-e)不变；E 完成四站双轨联合签收（`v0.6-M8.5`）并保留 RACE 默认与双轨并行 |
-| 独立排期 | Spark 性能专项 | 1520 独立测 SDK 用户工程和编译器自举，按[专项顺序](v06-ace-performance-roadmap.md#order)评估后续 | 1520 不提供 M9 的种子或认证。正式计量独占机器，窗口不足时先跳过，不阻塞 M9 |
+| M9～M13 全程并行 | AACE 编译器优化 | 按[专项顺序](v06-ace-performance-roadmap.md#order)串行推进，按期接收真实样本，独立复审与合入 | 计量按各案冻结的独占或绑核模式执行，资源冲突时另约窗口。各期按候选实测正确性，不等待性能目标。专项不签发产品种子 |
 | 预研首批（已复验） | Spark 语言仓 | 仅在独立分支研究约束、实例、借用和受检事实，交模型、同源语料、实测差距 | 三项基础研究可以并行。第四项取三案独立复审核定的结果，验证跨案组合 |
 | E 签收之后 | 语言仓主办，各后端及宿主复验 | 在 M8.5-E 双轨签收基线上保持 **RACE/AACE 双轨并行**，同步推进 AACE 的库级能力、`AA2R` 转 Rust 对齐与真实应用（`auto-ui` 示例、`auto-os` 桌面、`auto-edit` 等）齐平，按 M9 → M10 → M11 → M12 → M13 交付 | 每期在正式候选上完成受影响的自举和真实消费者复验。平台交接依各期 Mx-W、Mx-A 办理；正式切默认与删 RACE 仅在齐平达标或 **v0.6 终局收官**时执行 |
 
@@ -114,7 +114,7 @@ flowchart LR
 ### 共用制备与验收约定
 
 1. **取件。** 用户确认的 r1 文本和提交是计划依据。T-01 记录专树、父提交、工具链、编译器种子、Parser、Down、锁文件、语料与目标身份。版本参照为 `v0.6-M8.5`，此前预研核对的组内依赖是 `auto-parser@ec94e23571`、`auto-down@ec81459e1b`。变动先按影响补验。以 Spark 主检出已提交的 `master` 建每案 `~/autostack/.wt/lang-<编号>/auto-lang` 与 `plan-<编号>-dev`，组内只读依赖用 detached 同级检出，禁止链接。主检出只做计划和文档簿记，不携入未提交修改。
-2. **隔离。** 开工即登记本案 `P="$HOME/autostack/plan-artifacts/plan-<编号>"` 的 owner、用途、状态与缓存。导出 `AUTO_PLAN_ARTIFACTS="$P"`、`TMPDIR="$P/tmp"`、`CARGO_TARGET_DIR="$PWD/target"`、`AUTO_PARSER_DIR` 的组内绝对路径，准备临时目录。制备、拒绝、恢复各用新输出根。禁止改签收件、共享缓存或读其他案的在途产物。1520 的独占计量不作为种子、性能门或依赖。无法独占就跳过该项，保持续跑点。
+2. **隔离。** 开工即登记本案 `P="$HOME/autostack/plan-artifacts/plan-<编号>"` 的 owner、用途、状态与缓存。导出 `AUTO_PLAN_ARTIFACTS="$P"`、`TMPDIR="$P/tmp"`、`CARGO_TARGET_DIR="$PWD/target"`、`AUTO_PARSER_DIR` 的组内绝对路径，准备临时目录。制备、拒绝、恢复各用新输出根。禁止改签收件、共享缓存或读其他案的在途产物。专项计量不作为种子、性能门或依赖。按案核独占或绑核条件，资源不足另排计量。
 3. **用改过的源码制备。** 参照 [1508 §6](../../plans/archive/1508-m8-a2-gen1-generated-frontend-and-autoparser-self-compile.md) 与 [SDK 指南 §3](../../guides/m8-aace-cli-and-sdk.md)，按案将所有输入、目标、缓存、链接器及输出改为本树/本案绝对路径。先用已验种子构建可用过渡代，再让新编译器源码使用新增能力。显式构建运行库，指定 `ACE_AAC_COLLECTIONS_LIB`、`ACE_AAC_TEXT_LIB` 和 `ACE_LINUX_ELF_LINKER`。触及 AAC 时按适用路径选择下列显式入口。先创建父目录，制备输出使用未用过的绝对路径。
 
 ```bash
@@ -131,6 +131,41 @@ cargo test --offline --locked -p ace-aac-gen1-conformance --features spark-integ
 4. **真实入口。** 新 CLI 用 `cargo build --offline --locked -p auto-lang-ace-host --example m8-aace-cli`。指定 `CLI="$PWD/target/debug/examples/m8-aace-cli"`。每案显式重建受影响的静态工具，未变依赖逐件核来源。用 `scripts/m8_sdk_package.py --build-sdk --target aarch64-unknown-linux-gnu` 显式传 `--aac --bridge --aav --aa2r --auto-parser-auto --runtime-dir --out` 各自路径，`SDK` 指向独立新包，执行 `python3 -B scripts/m8_sdk_package.py --validate-sdk "$SDK"`。核工具摘要对应本次编译、生成式前端五模块，盘上手写源码不动。旧 1510 七件重包仅作差分。用 `"$CLI" --ace-impl=auto --sdk-root "$SDK" --cache-dir "$CACHE"` 加各案 check/run/build/emit-rust 参数，核 AACE 实调次数、RACE 和 project.rs 零回落、错误阶段、原文位置、ABC、实际消费者退出与新产物。默认 RACE 单独核。显式 AACE 不准由其他后端代跑。
 5. **分层验证。** work 与独立 review 跑各案的定向用例、负控、受影响完整组与实际集成，登记首败、修复、重放、列出/执行/跳过数量及原因。新增自动用例及包装含子进程、清理分别 ≤10 秒，冷制备与显式集成单列。核 `python3 -B scripts/aace-module-dependencies.py --check --check-m8-isolation` 和改动范围的格式与告警。Windows 专属或 ignored 项不得计入 Spark 通过数。merge 在冻结候选上按实际触面执行 `cargo t <组名…>` 并集和必需消费者，输入未变的证据按身份复用。整十或里程碑批量另核收据，不因立项、分支复验或 1530 未交付触发。合入后依仓规沉淀、归档，核对外部输出、登记与守卫清理。
 6. **同版交接。** 1539 在同一冻结提交重建所需工具，核上一代 → 过渡代 → 当前代、Boot 与 compiler 的 Gen2/Gen3 固定点，按[三路恢复](../../guides/m8-three-path-recovery.md)核受影响的种子、隔离与恢复结果。使用当前候选输入，不能把历史摘要当作新候选通过值。按每个原样本的适用面实跑 AAV、原生、AA2R 及生成 Rust 的编译执行，区分程序值、进程退出和标准输出。正式排除/后端拒绝逐项列出，新增差异须归因并处理。交接包括版本、命令、同源输入、预期、实测和未覆盖项。不能把单次脚本返回 0、静态模型或模拟命中记作产品成功。
+
+<a id="m9-final"></a>
+
+## M9 最终收官批次 · 五案
+
+[Design 86 §2.2](../86-v06-typed-instances-and-task-lifetimes.md#m9-final) 定义边界。1539 关闭首批七案的内部消费与联合复验。M9 整期还要完成下面五案。各案均为 **drafting r1**，下列前置以已验合入为准，未取得的证据保留待验。沿用[共用制备](#m9-gates)和[分站交接](#platforms)。
+
+| 计划 | 接收 | 独立交付与判据 |
+|---|---|---|
+| [1569](../../plans/1569-m9-type-combinations.md) 类型组合 | 1539 | 交叉约束、含所有权字段的实例和方法分派。只变选中方法的效果，核调用位置、读集和执行资格 |
+| [1570](../../plans/1570-m9-thread-transfer.md) 线程转交 | 1569 | 对照真实交接、拒绝后原主仍可用、接收后只释放一次。复验首批与组合，冻结 Spark 候选 |
+| [1571](../../plans/1571-m9-windows-validation.md) M9-W | 1570 | Windows x64 实跑同源输入，核 Win64、服务、FFI、诊断和恢复 |
+| [1572](../../plans/1572-m9-aunix-validation.md) M9-A | 1570 | Aunix AMD64 来宾实跑 ELF，核 SysV、平台选择、值和拒绝位置 |
+| [1573](../../plans/1573-m9-joint-signoff.md) 联合签收 | 1570、1571、1572 | 对账三站及逐代恢复，逐项处置差异。交 M10 已决事实、M11/M12 持有与释放边界，更新 M9 结论 |
+
+<a id="m10"></a>
+
+## M10 架构与分案 · 六项交付、八案
+
+以 [Design 88](../88-v06-amp-comptime-and-generation.md#m10) 为设计基线。前五项在 Spark 实施，第六项拆为两站独立验收及联合签收。全部为 **drafting r1**。下表描述拟交付结果，不提前改变当前规范。
+
+| 计划 | 接收 | 独立交付与判据 |
+|---|---|---|
+| [1574](../../plans/1574-m10-frozen-values.md) 复合值冻结 | 1539 | AAV 受限执行，嵌套记录可重开消费。非法句柄、错误类型与超限不发布 |
+| [1575](../../plans/1575-m10-instance-reflection.md) 实例反射 | 1539 | 只读当前可见字段及方法签名，区分空集合、缺项与无权。缺项后来出现须失效 |
+| [1576](../../plans/1576-m10-controlled-generation.md) 受控生成 | 1574、1575 | 生成带来源的私有函数，限定引用和作用域。缺映射、重名和越界拒绝 |
+| [1577](../../plans/1577-m10-generated-recheck.md) 普通回检 | 1576、1570 | 生成与手写走相同检查。合法执行、非法借用拒绝、定位到当前原文 |
+| [1578](../../plans/1578-m10-target-cache.md) 跨目标缓存 | 1577 | 在 Spark 对比冷建、命中、编辑、重开和失败恢复。轮换三种 ABI，重建 1574～1577 联合候选 |
+| [1579](../../plans/1579-m10-windows-validation.md) M10-W | 1578 | Windows x64 验路径、撤权、Win64 库、PE 及逐代重建 |
+| [1580](../../plans/1580-m10-aunix-validation.md) M10-A | 1578 | Aunix AMD64 验目标布局、库选择、真实 ELF 执行及拒绝恢复 |
+| [1581](../../plans/1581-m10-joint-signoff.md) 联合签收 | 1573、1578、1579、1580 | 合同、三站与三代同版，核对受影响的恢复路径。交 M11 普通受检生成项、来源、活值与清理事实 |
+
+**并行与写入顺序。** 方案确认且 1539 合入后，1569、1574、1575 可各建专树。M9 优先写入共享语义与驱动，1570 先冻结 M9。1574、1575 的独立部分可提前实施，合入顺序为 1570 → 1574 → 1575，逐案吸收最新主线并重验。1571 与 1572 可并行，不占用 M10 的独立实现窗口。1579 与 1580 同理。1573 约束 M10 最终签收。若 M9 修复改变基础事实，沿影响链重制、重验，不能沿用旧通过记录。
+
+**同版的含义。** 各站从交接的已提交源码、锁、语法、工具版本和同源样本复建，记各目标实际工具、SDK、库与产物摘要。站点脚本单列其版本，禁止把较新主线产品静默带入旧候选。上一案归档后不依赖其暂存件。平台缺测、目标错配、错误产物发布或必要消费者回退须先闭合。两期均不改变默认实现，不授权打标、发布或删除 RACE。真实应用齐平与[编译器专项](v06-ace-performance-roadmap.md#parallel)分别记账。
 
 <a id="delivery"></a>
 

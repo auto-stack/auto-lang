@@ -1,6 +1,6 @@
 # Design 85 · AACE 原生优化的分层与自举验证
 
-2026-12-30 · **已定方向**　1483、1490 已按确认的 r1 交付，其后直接优化 AACE，不为手写 RACE 单独实现优化。1520 r2 处于长批次待测阶段。先做 Auto 中端，再考虑机器后端。实施边界、指标和顺序见[专项路线 §2](strategy/v06-ace-performance-roadmap.md#order)。本文不改变产品默认、公开模式、认证或 M8.5 的任何签收条件。
+2027-01-01 · **已定方向**　1483、1490 已按确认的 r1 交付，其后直接优化 AACE，不为手写 RACE 单独实现优化。[专项独立于 M9～M13](strategy/v06-ace-performance-roadmap.md#parallel)，先优化 Auto 中端与前端热路径，再评估机器后端。实施边界、指标和顺序见[专项路线 §2](strategy/v06-ace-performance-roadmap.md#order)。本文不改变产品默认、公开模式、认证或 M8.5 的任何签收条件。
 
 ## 1. 优化谁，量什么
 

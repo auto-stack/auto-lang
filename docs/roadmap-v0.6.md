@@ -192,7 +192,9 @@ M3～M5 可提前整理 FFI 使用清单、测试输入和性能基线。M2 的 
 
 **2027-01-01 · [M9～M13 总体研发路线](design/strategy/v06-m9-m13-delivery-roadmap.md)**　[1532](plans/archive/1532-m85-final-closure-and-dual-track-signoff.md) 已完成 M8.5-E 四站双轨签收并打标 `v0.6-M8.5`。Spark 已在该标签上完成 1527～1530 的[首批复验与独立复审](design/strategy/v06-m9-m13-delivery-roadmap.md#post-e)，保留四个独立分支。[M9 产品首批 1533～1539](design/strategy/v06-m9-m13-delivery-roadmap.md#m9-product)接续已有实现，七案 r1 已确认。前三波六案（[1537](reports/plan-1537.md) `28cc4acaee`、[1533](reports/plan-1533.md) 与 [1535](reports/plan-1535.md) 联合合入 `4a92bb82f2`、[1534](reports/plan-1534.md) `8265cfb869`、[1536](reports/plan-1536.md) `2a795be2d5`、[1538](reports/plan-1538.md) `3409573af8`）均已独立复审通过、合入主线并归档；终章 **PLAN-1539** 全部前置已解除，进入内部消费接入与同候选联合复验收口。M9+ 并行推进 AACE 与 RACE 的库级、`AA2R` 与真实应用齐平。
 
-**2026-12-30 · [AACE 原生优化专项](design/strategy/v06-ace-performance-roadmap.md#order)。** 1483、1490 已归档。[1520](plans/1520-aace-native-baseline.md) 已完成热点复核，长批次待独占。先做 [Auto 中端](design/strategy/ace-middle-end-optimization.md#ordinal)，拟从 [1540](plans/1540-aac-mir-text-ordinal-index.md) 的 MIR 文本常量查表开始。待中端结论明确后再考虑共享机器后端。保留 1492 组合复验和 1522 三代固定点、隔离工程及恢复的边界，维持 M8.5 双轨签收与 RACE 默认。
+**2027-01-01 · [M9 最终收官](design/strategy/v06-m9-m13-delivery-roadmap.md#m9-final)与 [M10 架构](design/88-v06-amp-comptime-and-generation.md#m10)**　1539 完成首批交接后，M9 以 1569～1573 验类型组合、线程转交和三站同版。M10 [1574～1581](design/strategy/v06-m9-m13-delivery-roadmap.md#m10)从复合值冻结、实例反射推进至受控生成、普通回检、跨目标缓存和联合签收。两批为拟实施草案。
+
+**2027-01-01 · [AACE 编译器优化专项](design/strategy/v06-ace-performance-roadmap.md#parallel)**　与 M9～M13 并行。1520、1540、1521、[1561](reports/plan-1561.md) 已归档，1562 执行中。按[专项顺序](design/strategy/v06-ace-performance-roadmap.md#order)接续机器后端、组合验证与逐代恢复，不改变 RACE 默认和双轨签收。
 
 <a id="v06-joint-acceptance"></a>
 

@@ -1,53 +1,110 @@
 ---
 plan_id: PLAN-1570
-status: drafting               # drafting → executing → execution_done → reviewed → archived
+status: drafting
 feature_name: m9-thread-transfer
-author: []
+author: [Codex]
 created_at: 2027-01-01
 updated_at: 2027-01-01
-
-# /auto-plan:review 逐项核过 §5 的 SD-* 后定稿（无契约变化则保持为空）：
+plan_revision: 1
+priority: P1
+milestone: v0.6-M9
+depends_on: [PLAN-1569]
 supersedes_spec_components: []
 new_spec_components: []
-touched_goals: []             # 引用 docs/specs/goals.md 的 GOAL-NNN
-
-affects: []                   # 受影响的 specs 路径，如 [auto-lang/vm]
+touched_goals: []
+affects: [auto-ac/aac-complete-semantics, auto-ac/native-async-scheduler]
 current_step: 0
-total_steps: 0
+total_steps: 6
 ---
 
-# [PLAN-1570] m9-thread-transfer
+# [PLAN-1570] M9 · 线程转交、亲和与 Spark 候选冻结
 
 ## 0. 变更摘要
 
+在首批借用、效果和 1569 类型组合基础上检查任务提交与消息转交。冻结供 Windows、Aunix 复验的同版 Spark 候选。
+
 ## 1. 目标
+
+合法交接让接收者取得唯一可用的独占值。活动借用、重复移动或线程亲和冲突须在违规位置被拒绝。提交前失败时发送方保留责任，成功后由接收方完成最后释放。
 
 ## 2. 架构方案
 
+在调度降糖前读取绑定、具体类型、资源代次和已选宿主能力。沿字段、包装和捕获追溯来源。把静态判断、实际提交结果和资源清理分开观测。沿用现有调度器，M12 负责线程池、任务树和取消策略。
+
 ## 3. 技术栈
 
+Spark Linux ARM64，Auto AAC、AAV、Rust 宿主、原生调度运行库，Linux 线程与 FFI。
+
 ## 4. 需求分析与背景调查
-（承接哪条路线或已接受 Design；调用方今天能依赖什么：引用 docs/specs/overview.md 与相关 module Spec；
-缺 Spec 时记明并核源码、测试与调用者）
+
+依据 [Design 86 §2.2](../design/86-v06-typed-instances-and-task-lifetimes.md#m9-final)、[最终批路线](../design/strategy/v06-m9-m13-delivery-roadmap.md#m9-final)和[模块总览](../specs/overview.md)。
+
+- [语义规范 §7～9](../specs/auto-ac/aac-complete-semantics.md)已覆盖同步和挂起。`scheduler_source_edges` 记录捕获，[go 语句](../../aac/semantics/desugar_sched.at#L2095)会改写为内部调用，必须提前保留实参和作用域。出现 `.wait` 不能证明另起线程。
+- [原生运行库](../../crates/sched-runtime/src/lib.rs#L1390)用 `mn_sched_go/spawn/send` 提交，`thread_main` 消费，`mn_sched_drain` 收尾。[现行合同](../specs/auto-ac/native-async-scheduler.md)允许物化文本。[回调桥](../../crates/av-core/src/callback_bridge.rs#L827)按线程、可存储能力和快照派发。它们是实现依据，需另证本案 Auto 路径实际抵达。
+- 只接 1569 合入候选。M10 可并行使用 1539 的稳定输入，最终组合和线程事实交 1577 回检，避免相互等待。
 
 ## 5. 详细设计
 
-### 规范增量
-（每项已交付的契约变化一行，用稳定 SD-* ID；无契约变化时在此写明原因，表中不留占位行。
-Design/Roadmap 状态更新单列在上方正文，不要求合成 Spec 增量）
+1. 在 `aac/semantics/resources/resources.at::before_resource_rewrite` 串联原文和已绑定交接点。对具体实参及嵌套成员区分值复制、受证只读共享、独占移动、受主线程约束的外部句柄。追溯变量重赋、别名和捕获。以声明及宿主能力为准，不按短名或裸整数猜测亲和。保留未决与预算失败，禁止签发安全事实。
+2. 交接前整组核实读写与借用，拒绝时不提交半组。成功只消费对应代次，提交失败撤销临时持有。对活动资源沿 1538 受检事实和真实降层检查到接收、退出。申请许可、委托外调和释放都有可核对的所有者。保持既有复制语义，物理副本与逻辑所有权分别核算。
+3. 冻结已验实现提交、依赖锁、Parser/Down、SDK/运行库/前端身份、源样本及变体、目标 ABI、适用后端、预期与实测。可复建说明和摘要随计划及报告保存，1571/1572 各自复建。站端不依赖本案待删材料。合入后更新最终批路线，留待 1573 整期签收。
 
-| delta_id | add/modify/retire | target | before/after | rationale | acceptance IDs |
-|---|---|---|---|---|---|
+### 规范增量
+
+| delta_id | 操作 | 目标 | 行为变化与理由 | 验收 |
+|---|---|---|---|---|
+| SD-01 | modify | `docs/specs/auto-ac/aac-complete-semantics.md` | 在挂起检查之外记录线程交接的身份、访问、亲和冲突与未决拒绝 | AC-01 |
+| SD-02 | modify | `docs/specs/auto-ac/native-async-scheduler.md` | 补充受检转交与提交成败、物化、最后释放间的对应，防双重消费 | AC-02 |
 
 ## 6. 测试设计
 
+均未执行。按[共同门禁](../design/strategy/v06-m9-m13-delivery-roadmap.md#m9-gates)制备本案同源 CLI、SDK、双模式 Gen1、三代收据及原生运行库。T-01 新增定向入口，Linux 回调对照沿 [1480 §6](archive/1480-m6-aace-callback-cancellation.md)显式制备。
+
+```bash
+export AV_CALLBACK_FIXTURES="$P/callbacks"
+cargo build --offline --locked -p ace-av --example prepare_1405
+target/debug/examples/prepare_1405 "$AV_CALLBACK_FIXTURES" aarch64-unknown-linux-gnu
+cargo test --offline --locked -p ace-av --features test-toolchain --test plan1405_callbacks -- --test-threads=1
+python3 -B tests/m9/product/1570/replay.py --cli "$CLI" --sdk "$SDK" --out "$P/transfers"
+python3 -B tests/m9/product/1569/replay.py --cli "$CLI" --sdk "$SDK" --out "$P/combinations"
+python3 -B scripts/aace-module-dependencies.py --check --check-m8-isolation
+cargo t ace-aac-syntax ace-aac-gen1 ace-semantics ace-spark-av
+```
+
+工作、复审核定向反例和受影响完整组。触及降层、原生或外调时分别加 `ace-lowering ace-native`、`ace-foreign-contract ace-av` 适用项，合入复核冻结并集及批量到期。新增日常单例与包装含子进程、清理各 ≤10 秒，制备及显式集成分列。
+
+| 项 | 正例、反控和观察点 | 验收 |
+|---|---|---|
+| V-01 | [任务原例](../../crates/auto-lang/test/cases/language/17_async/tasks-actors.case.ad) 010 ask/reply 返回 42，210 go worker 打印 42。另造运行期拼接的独占 Str，接收方核完整内容和一次消费。记录实际下发载荷、发送与接收线程身份、join 和零残留。独立 AAV 调度结果单列。 | AC-02 |
+| V-02 | 动态值交接后重读或再次交接、仍活跃的读借用和独占访问、借用闭包逃逸，分别核原文首次冲突，禁止执行与新成功产物。改为借用末用后转交、重新赋值后的新代次及标量复制仍合法。重复 1536 的 460/470。 | AC-01 |
+| V-03 | 亲和句柄在原线程使用、经泛型包装或捕获跨线程使用、同形可交接值三组对照。受限项拒绝定位到交接实参，调用计数零。删除来源或替换代次不能转为通过。独立核 [1405](../../crates/av/tests/plan1405_callbacks.rs#L82) 获准快照得 63，普通同步回调跨线程拒绝，撤权后不可沿旧租约使用。 | AC-01/02 |
+| V-04 | 取 260 已关闭邮箱及受控提交失败，核未接收、临时副本释放和发送方清理一次。成功投递后 stop 仍按合同消费已入队消息，不重复释放。以受检调用和运行库的真实结果判断，必要时用测试侧受控失败注入，保持生产 ABI。 | AC-02 |
+| V-05 | 在同一提交按 1539 §6 的 V-01～06 和 1569 全例重放，核 1533～1538 及新组合、实际许可与拒绝、自举固定点和受影响恢复入口。变更源码、目标或 SDK 的副本不能沿用原结果。登记未支持的原生与 AA2R 项，区分跨编译与真机。 | AC-03 |
+| V-06 | 由[既有平台选择例](../../tests/aac-syntax/tests/semantic_conformance.rs#L28)派生同一泛型调用，`#in sys is current` 两支导入同名方法，Linux 返回 41、Windows 返回 42。核所选模块、真实值、当前目标重复分支原位拒绝。Spark 实跑 Linux 分支，Windows 与 Aunix 原文交两站分别实跑。 | AC-03 |
+
 ## 7. 验收标准
-（每条用稳定 AC-* ID，并标明由 work、review 还是 merge 核验）
+
+- AC-01 work · V-02/03 静态拒绝在原处，合法近邻通过，无缺证放行或部分转移。
+- AC-02 work · V-01/03/04 有真实工作线程和受检提交见证，许可与回收可独立核对。
+- AC-03 work · V-05/06 在同一候选重放，站端按说明可重新取得输入并识别错版。
+- AC-04 review · 独立核代码、实际派发、拒绝与清理、冻结清单、剩余边界和 SD-01/02。
+- AC-05 merge · 冻结并集合回、沉淀规范和站端交件、守卫清理，M9 仍待两站实跑。
 
 ## 8. 执行步骤
-（原子任务：精确文件路径 + 确切操作 + 验证命令；每步完成后追加 [✅ 已完成] 一行证据）
+
+确认后由含 1569 的 Spark `master` 建 `~/autostack/.wt/lang-1570/auto-lang`、`plan-1570-dev`，登记 `P=$HOME/autostack/plan-artifacts/plan-1570` 和组内依赖。
+
+- [ ] T-01 work · 接 1569。核 §10，建 `tests/m9/product/1570/replay.py`，以 V-01～04 定位现有生产边界，AC-01/02。
+- [ ] T-02 work · 接 T-01。沿 `desugar_sched.at`、`resources.at` 和 `checked_facts.at` 实现具体值及交接点核验。重放 V-02/03，AC-01。
+- [ ] T-03 work · 接 T-02。跟至真实调度、回调和释放路径，补齐必要接线。验证 V-01/03/04，AC-02。
+- [ ] T-04 work · 接 T-03。重建 SDK，执行 §6，冻结 V-05/06 候选及交件，AC-03。
+- [ ] T-05 review · 接 T-04。停写独审，核临时副本、迟到使用及实际线程，AC-04。
+- [ ] T-06 merge · 接 T-05 通过。核合入差异及证据身份后交两站，归档清理，AC-05。
 
 ## 9. 复审记录
-（本次计划的结果、数字、限制与来源写在这里，不写入 current-state Spec）
+
+2027-01-01 · `stage: new` · PLAN-1570 r1 · `outcome: pass`（仅草案编制）。设计基面 `abb849267f`，Spark 取号 `73193942df`。已获规划授权，尚未实施或验收。`next: work` 须确认本案范围并核实前置交付。
 
 ## 10. 待澄清事项
+
+T-01 由资源和宿主负责人分别追踪一条可转交值和一条受限句柄，确认当前宿主声明及调度后端能保留身份。缺信息时先补现有内部关联再接入，无法表达的公开契约另交设计裁定。未能观察真实线程或同形对照时不得关闭 AC-01/02。

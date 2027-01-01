@@ -1,53 +1,107 @@
 ---
 plan_id: PLAN-1575
-status: drafting               # drafting → executing → execution_done → reviewed → archived
+status: drafting
 feature_name: m10-instance-reflection
-author: []
+author: [Codex]
 created_at: 2027-01-01
 updated_at: 2027-01-01
-
-# /auto-plan:review 逐项核过 §5 的 SD-* 后定稿（无契约变化则保持为空）：
+plan_revision: 1
+priority: P1
+milestone: v0.6-M10
+depends_on: [PLAN-1539]
 supersedes_spec_components: []
 new_spec_components: []
-touched_goals: []             # 引用 docs/specs/goals.md 的 GOAL-NNN
-
-affects: []                   # 受影响的 specs 路径，如 [auto-lang/vm]
+touched_goals: []
+affects: [auto-ac/aac-instantiation-and-cte, auto-ac/aac-incremental-driver]
 current_step: 0
-total_steps: 0
+total_steps: 5
 ---
 
-# [PLAN-1575] m10-instance-reflection
+# [PLAN-1575] M10 · 实例只读反射与依赖环
 
 ## 0. 变更摘要
 
+r1 · 沿用 1539 受检签名查询，向普通 Auto 编译期辅助函数提供当前实例可见的只读描述。先独立开发，待 1574 合入后同步共享入口。
+
 ## 1. 目标
+
+从已决实例读取有序字段、代换后类型和可用签名，记录实际读取、未命中及可见性依赖。递归查询可诊断，普通递归声明和无关查询仍可用。
 
 ## 2. 架构方案
 
+在 AAC 内以当前调用者和已核实例为输入，按用途投影只读描述，再交给受限的 Auto 读者。签名读取不需要函数体执行，反射本身不得授予求值、生成或发布权限。
+
 ## 3. 技术栈
 
+Spark Linux ARM64，AAC 受检实例、元数据与增量查询，Auto 编译期读者。仅规划 auto-lang，显式启用 AACE，保持 RACE 默认、五份手写语法和双轨兼容。
+
 ## 4. 需求分析与背景调查
-（承接哪条路线或已接受 Design；调用方今天能依赖什么：引用 docs/specs/overview.md 与相关 module Spec；
-缺 Spec 时记明并核源码、测试与调用者）
+
+[总览](../specs/overview.md) · [Design 88](../design/88-v06-amp-comptime-and-generation.md#m10) · [M10 分案与依赖](../design/strategy/v06-m9-m13-delivery-roadmap.md#m10) · [M9 语义交接](../design/42-semantic-metadata-inference-and-comptime.md#amp-m9-m10)。
+
+[1538](../reports/plan-1538.md) 的 [checked_facts.at](../../aac/semantics/instances/checked_facts.at) 已区分实例、位置、可用签名及依赖。[元数据](../../aac/semantics/meta/meta.at) 的 `fn_signature_line` 和 `record_shape_line` 处理静态投影。[原字段计数用例](../../crates/auto-lang/test/cases/language/16_comptime/evaluation-macros.case.ad#L554) 对 `T { x int; y int }` 返回 2，不能证明带实参、跨模块可见性或环检测。
+
+[实例规范](../specs/auto-ac/aac-instantiation-and-cte.md) 与 [查询规范](../specs/auto-ac/aac-incremental-driver.md) 约束实际读取。1539 交付后先核签名查询和负依赖，再扩展字段描述。
 
 ## 5. 详细设计
 
-### 规范增量
-（每项已交付的契约变化一行，用稳定 SD-* ID；无契约变化时在此写明原因，表中不留占位行。
-Design/Roadmap 状态更新单列在上方正文，不要求合成 Spec 增量）
+1. 在 `aac/semantics/meta/` 按当前模块、已选声明、有序类型实参与代换结果投影稳定有序的可见字段和可读方法签名。读取权限按调用位置核验。隐藏字段不得泄漏名称、计数、类型或值，拒绝越界读取和未决元数据。保持已有字段查询语义和能力门槛。
+2. 在 `aac/driver/query.at` 记录实际请求。整表依赖可见集合及顺序，指定字段依赖对应绑定和类型，缺失和空集合依赖相应查找范围。方法区分本体、扩展及已选泛型实例。签名读取不虚构函数体依赖。只读结果不携带可写句柄和执行许可，调用辅助函数仍走独立求值准入。
+3. 类型依赖编译期结果时先检查实际用到的子图，结果可用再回填。按活动查询种类、实例和语义上下文判环。记录可复现的请求链及位置，拒绝未完成值回流，不缓存半页。成功、失败和取消均退出活动链。相同实例的已完成共享读取、可解析的合法递归声明及其他独立查询不构成依赖环。
+4. 1574 合入前仅改本案模块与定向测试。同步后再接 `semantic_driver.at`、模块登记和 SDK 读者，复验两案。交 1576 只读结果，交 1578 实际读集及失效边界。
 
-| delta_id | add/modify/retire | target | before/after | rationale | acceptance IDs |
-|---|---|---|---|---|---|
+合入时回填 [M10 进度](../design/strategy/v06-m9-m13-delivery-roadmap.md#m10)和 Design 88 的实交边界，单列未验项。
+
+### 规范增量
+
+| delta_id | 操作 | 目标 | 变化与理由 | 验收 |
+|---|---|---|---|---|
+| SD-01 | modify | [docs/specs/auto-ac/aac-instantiation-and-cte.md](../specs/auto-ac/aac-instantiation-and-cte.md) | 由静态形状与签名查询扩至按调用者投影的实例描述，防止模板原型或私有字段误入 | AC-01 |
+| SD-02 | modify | [docs/specs/auto-ac/aac-incremental-driver.md](../specs/auto-ac/aac-incremental-driver.md) | 区分集合、成员、缺失和活动依赖，保证查询可失效、可中止 | AC-02、03 |
 
 ## 6. 测试设计
 
+以下均未执行。T-01 在专树按[共用制备约定](../design/strategy/v06-m9-m13-delivery-roadmap.md#m9-gates)核定源版、依赖锁、前端、目标、工具及语料。每轮显式制备同源离线 SDK、CLI 和所需双模式 Gen1，绑定 `M7_C1_DIR`、`AAC1053_GEN1_DIR` 与本案绝对路径。专测拟新增于 `tests/m10/product/1575/`，`OUT` 每轮取 P 下新目录。制备和显式集成分列，新日常单例及包装含子进程与清理各 ≤10 秒。
+
+```bash
+python3 -B scripts/m8_sdk_package.py --validate-sdk "$SDK"
+python3 -B tests/m10/product/1575/replay.py --cli "$CLI" --sdk "$SDK" --out "$OUT"
+python3 -B tests/m9/product/1538/replay.py --cli "$CLI" --sdk "$SDK" --out "$P/facts"
+cargo t ace-aac-syntax ace-aac-gen1 ace-semantics ace-aac-incremental ace-facade
+python3 -B scripts/aace-module-dependencies.py --check --check-m8-isolation
+```
+
+记录输入、实际子进程、返回码、产物摘要、各阶段次数与耗时。零用例、缺观察或回退 RACE 不能通过。首败与重放分记，条件跳过单列。work 与独立 review 均核定向用例、受影响完整组及必要集成。
+
+| 用例 | 输入、实际入口与独立判据 | 验收 |
+|---|---|---|
+| V-01 | 同源重放 1091 字段数 2 与缺反射权限拒绝。以外部模块查询 `Doc<T>` 的 `T=int` 实例，核 pages、edits 两个可见 int 字段的顺序与签名，隐藏字段不出现。只改类型实参，核字段和方法代换结果随之变化。以同名本体与扩展方法核实际选择。 | AC-01 |
+| V-02 | 对照当前模块和外部模块读者。区分合法空集合、未找到成员和无反射权限。遮蔽成员、撤去能力、替换实例身份，核可见性与诊断无泄漏。合法只读签名在不授执行许可时仍返回，真实执行与生成次数均为零。 | AC-01 |
+| V-03 | 分别枚举、单读 pages、查询缺失 revision，随后新增公开 revision。对照实际依赖边和冷建，集合与缺失结论改变，pages 绑定保持。只移调用位置须重绑位置，体变签名不变。 | AC-02 |
+| V-04 | 在真实查询调度器制造自环及两请求互等，核请求链、位置与无半页。再读独立实例并修复重试。类型依赖已决子图、菱形共享、合法递归声明均成功。未决、冲突、取消和耗尽分记，结束后活动链清空。 | AC-03 |
+
 ## 7. 验收标准
-（每条用稳定 AC-* ID，并标明由 work、review 还是 merge 核验）
+
+- AC-01 work · V-01、02 证明描述随实例和调用者变化，权限独立。
+- AC-02 work · V-03 证明正负读集能区分集合与成员读取。
+- AC-03 work · V-04 覆盖真环、非环、取消和恢复，诊断可追到源码。
+- AC-04 review · 停写后独立复核冻结提交、V-01～04、SD-01～02 与 AC-01～03，核对实跑、遗漏、回退和告警，定稿规范影响。
+- AC-05 merge · 在最新共同候选复核 §6 适用固定组并集与集成，核周期批验是否到期，更新规范和交接记录，归档并核清理。
 
 ## 8. 执行步骤
-（原子任务：精确文件路径 + 确切操作 + 验证命令；每步完成后追加 [✅ 已完成] 一行证据）
+
+获准实施且前置合入后，从 Spark 已提交主线建 `~/autostack/.wt/lang-1575/auto-lang` 与 `plan-1575-dev`。登记 `P=$HOME/autostack/plan-artifacts/plan-1575`、用途与在途状态，组内只读兄弟仓不建链接。主检出只做簿记。
+
+- [ ] T-01 work · 接 1539。核 1539 已落地的读者与 1538 数据，拟定 `tests/m10/product/1575/` 的 V-01～04 语料、模块边界与可见性对照。
+- [ ] T-02 work · 接 T-01。在 `aac/semantics/meta/` 实现独立投影与读集，定向复验 V-01～03。
+- [ ] T-03 work · 接 T-02。同步已合入 1574 的主线，在 `aac/driver/query.at`、共享驱动与 SDK 接编译期读者和判环。完成 replay.py，实跑 V-01～04、1574 兼容用例及 §6。
+- [ ] T-04 review · 接 T-03。独立重放 §6，按 AC-04 记录结论和复现依据。修复回原树，重核受影响项。
+- [ ] T-05 merge · 接 T-04。按 AC-05 复验、合入、沉淀、归档，核材料去向和专树守卫后清理。
 
 ## 9. 复审记录
-（本次计划的结果、数字、限制与来源写在这里，不写入 current-state Spec）
+
+2027-01-01 · `stage: new` · PLAN-1575 r1 · `outcome: pass`（规划）。以 `abb849267f` 的 Design 86 §2.2～3 与 Design 88 §1～2 为起点。用户已确认规划方向，尚未实施或验收。`next: work` 待 r1 获准并核 §8 前置交件。
 
 ## 10. 待澄清事项
+
+T-01 由本案核当前可用的跨模块可见性表示及查询身份。优先沿用声明和模块规则，不增加公开反射语法。

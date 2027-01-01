@@ -1,53 +1,107 @@
 ---
 plan_id: PLAN-1574
-status: drafting               # drafting → executing → execution_done → reviewed → archived
+status: drafting
 feature_name: m10-frozen-values
-author: []
+author: [Codex]
 created_at: 2027-01-01
 updated_at: 2027-01-01
-
-# /auto-plan:review 逐项核过 §5 的 SD-* 后定稿（无契约变化则保持为空）：
+plan_revision: 1
+priority: P1
+milestone: v0.6-M10
+depends_on: [PLAN-1539]
 supersedes_spec_components: []
 new_spec_components: []
-touched_goals: []             # 引用 docs/specs/goals.md 的 GOAL-NNN
-
-affects: []                   # 受影响的 specs 路径，如 [auto-lang/vm]
+touched_goals: []
+affects: [auto-ac/aac-instantiation-and-cte, auto-ac/aac-service-boundary]
 current_step: 0
-total_steps: 0
+total_steps: 5
 ---
 
-# [PLAN-1574] m10-frozen-values
+# [PLAN-1574] M10 · 复合值冻结与 AAV 受限求值
 
 ## 0. 变更摘要
 
+r1 · 沿用 1539 的准入，将 AAV 返回的嵌套记录冻结为可复核的编译期值，交给 1576。与 1575 分树准备，1570 冻结 M9 语义后，本案先于 1575 接共享驱动。
+
 ## 1. 目标
+
+让真实 Auto 函数算出含 int、bool 的嵌套记录。执行帧和堆释放后，AAC 仍能按声明和字段次序读回相同的类型与值。拒绝越权、超限和悬空引用。
 
 ## 2. 架构方案
 
+AAC 提供受检入口、预期类型和本次预算，宿主核权，严格模式 AAV 在释放值前冻结，AAC 复核后才交给内部调用者。维持既有标量入口。
+
 ## 3. 技术栈
 
+Spark Linux ARM64，AAC、Auto AAV、SDK 与宿主授权登记。仅规划 auto-lang，显式启用 AACE，保持 RACE 默认、五份手写语法和双轨兼容。
+
 ## 4. 需求分析与背景调查
-（承接哪条路线或已接受 Design；调用方今天能依赖什么：引用 docs/specs/overview.md 与相关 module Spec；
-缺 Spec 时记明并核源码、测试与调用者）
+
+[总览](../specs/overview.md) · [Design 88](../design/88-v06-amp-comptime-and-generation.md#m10) · [M10 分案与依赖](../design/strategy/v06-m9-m13-delivery-roadmap.md#m10) · [M9 语义交接](../design/42-semantic-metadata-inference-and-comptime.md#amp-m9-m10)。
+
+[1514](../reports/plan-1514.md) 的 [AMP 重放](../../scripts/m8_b4_safety_amp_verify.py) 已有 `AR01/OK/i32:42` 对照。[静态展开](../../aac/semantics/ct_expand.at) 的结果与 [AAV 执行](../../aav/host/cte_exec.at) 要分开观察。[执行核心](../../aav/core/exec.at) 的 `exec_core_with_state` 经 `format_value` 交出结果文本，显示值无法证明类型归属及堆上记录在退出后可用。
+
+[实例与求值](../specs/auto-ac/aac-instantiation-and-cte.md) 与 [宿主许可](../specs/auto-ac/aac-service-boundary.md) 是当前基面。T-01 核 1539 的实际受检闭包、派发和撤权路径，禁止由反射读者或脚本授予执行权。
 
 ## 5. 详细设计
 
-### 规范增量
-（每项已交付的契约变化一行，用稳定 SD-* ID；无契约变化时在此写明原因，表中不留占位行。
-Design/Roadmap 状态更新单列在上方正文，不要求合成 Spec 增量）
+1. 保留已有标量，首批复合值支持由 int、bool 递归组成的具名记录。按预期实例和已代换字段校验，按定义版本、声明和字段身份、字段顺序、标量标签、长度与格式版本确定性编码。拒绝多余、缺失、重复、错型、借用、外部句柄及环。不得编码堆地址、宿主对象或许可。
+2. 在 `aac/semantics/cte/cte.at` 由受检结果确定值域和预算。在 `m8-aace-cli.rs` 走 1539 的许可消费和发布复核。只允许受检纯调用，未决依赖或效果不得派发。限定步数、调用深度、分配和冻结输出的节点、深度、字节数，同一请求嵌套调用累计用量，先检查再扩展，计数溢出按拒绝处理。
+3. 在 AAV 仍拥有返回值时复制成有界、独立的内部表示。成功、拒绝、超限和取消均释放本轮帧、堆与暂存。AAC 对应当前请求复核类型、完整性和授权，失败丢弃整个候选，保留上一良品。沿用标量协议，旧读者拒绝未知格式，暂不公开复合值格式。
 
-| delta_id | add/modify/retire | target | before/after | rationale | acceptance IDs |
-|---|---|---|---|---|---|
+合入时回填 [M10 进度](../design/strategy/v06-m9-m13-delivery-roadmap.md#m10)和 Design 88 的实交边界，单列未验项。
+
+### 规范增量
+
+| delta_id | 操作 | 目标 | 变化与理由 | 验收 |
+|---|---|---|---|---|
+| SD-01 | modify | [docs/specs/auto-ac/aac-instantiation-and-cte.md](../specs/auto-ac/aac-instantiation-and-cte.md) | 由标量扩至有限嵌套记录，明确所有权、类型核对和资源上限，防止堆引用逸出 | AC-01、02 |
+| SD-02 | modify | [docs/specs/auto-ac/aac-service-boundary.md](../specs/auto-ac/aac-service-boundary.md) | 将派发和使用时的授权复核覆盖复合值，防止过期结果被消费 | AC-03 |
 
 ## 6. 测试设计
 
+以下均未执行。T-01 在专树按[共用制备约定](../design/strategy/v06-m9-m13-delivery-roadmap.md#m9-gates)核定源版、依赖锁、前端、目标、工具及语料。每轮显式制备同源离线 SDK、CLI 和所需双模式 Gen1，绑定 `M7_C1_DIR`、`AAC1053_GEN1_DIR` 与本案绝对路径。专测拟新增于 `tests/m10/product/1574/`，`OUT` 每轮取 P 下新目录。制备和显式集成分列，新日常单例及包装含子进程与清理各 ≤10 秒。
+
+```bash
+python3 -B scripts/m8_sdk_package.py --validate-sdk "$SDK"
+python3 -B tests/m10/product/1574/replay.py --cli "$CLI" --sdk "$SDK" --out "$OUT"
+python3 -B scripts/m8_b4_safety_amp_verify.py --run --replay-only --sdk "$SDK" --cli "$CLI" --out "$P/b4"
+cargo test --offline --locked -p auto-host-runtime --lib service_authority
+cargo t ace-aac-syntax ace-aac-gen1 ace-comptime ace-spark-av ace-av ace-facade
+python3 -B scripts/aace-module-dependencies.py --check --check-m8-isolation
+```
+
+记录输入、实际子进程、返回码、产物摘要、各阶段次数与耗时。零用例、缺观察或回退 RACE 不能通过。首败与重放分记，条件跳过单列。work 与独立 review 均核定向用例、受影响完整组及必要集成。
+
+| 用例 | 输入、实际入口与独立判据 | 验收 |
+|---|---|---|
+| V-01 | 重放 1514 标量 42。另以泛型实例计算内层整数 40+2 与布尔比较，外层再含整数 0。核真实 ABC 派发，退出后由新进程解码并逐字段读回 42、true、0。改用负数使比较翻转，与手写预期及独立冷建对照。 | AC-01 |
+| V-02 | 在实际冻结入口送同形异名记录、借用、句柄、环，在 AAC 接收端用错序、漏字段、0 替换 false、尾随内容、未知版本和截断载荷逐项变异。应在相应边界拒绝，无半值交付。合法嵌套仍通过。 | AC-01、02 |
+| V-03 | 同一入口按实测用量设足额与少一单位，分别覆盖指令、分配和冻结输出，再试嵌套累计超限、超时和取消。区分执行耗尽与冻结拒绝，核真实释放、无新增发布及下一轮正常成功。 | AC-02 |
+| V-04 | 无许可、撤权、间接外调和不可决效果进入实际准入。前置拒绝零派发，执行后撤权零新返回。沿 1514 的 `aav cte-eval "$ABC" - strict` 直测外调拒绝（退出 3，`cte.foreign-forbidden`），核真实宿主分派边界与允许的对照，不能只读 `EXTERNAL_CALLS` 文本。 | AC-03 |
+
 ## 7. 验收标准
-（每条用稳定 AC-* ID，并标明由 work、review 还是 merge 核验）
+
+- AC-01 work · V-01、02 证明标量兼容及复合值在退出后按原类型可用，错值被阻断。
+- AC-02 work · V-02、03 覆盖预算边界与释放，失败后可继续执行。
+- AC-03 work · V-04 证明仅在本次有效权限内执行和交付。
+- AC-04 review · 停写后独立复核冻结提交、V-01～04、SD-01～02 与 AC-01～03，核对实跑、遗漏、回退和告警，定稿规范影响。
+- AC-05 merge · 在最新共同候选复核 §6 适用固定组并集与集成，核周期批验是否到期，更新规范和交接记录，归档并核清理。
 
 ## 8. 执行步骤
-（原子任务：精确文件路径 + 确切操作 + 验证命令；每步完成后追加 [✅ 已完成] 一行证据）
+
+获准实施且前置合入后，从 Spark 已提交主线建 `~/autostack/.wt/lang-1574/auto-lang` 与 `plan-1574-dev`。登记 `P=$HOME/autostack/plan-artifacts/plan-1574`、用途与在途状态，组内只读兄弟仓不建链接。主检出只做簿记。
+
+- [ ] T-01 work · 接 1539。核 1539 交件及 1514 标量基线，在 `tests/m10/product/1574/` 固定 V-01～04 输入、状态观测和预算单位。
+- [ ] T-02 work · 接 T-01。在 `aav/core/exec.at` 与 `aav/host/cte_exec.at` 接入有界冻结和释放，跑 V-01～03 的执行器部分。
+- [ ] T-03 work · 接 T-02 及 1570 合入。同步最新主线后在 `aac/semantics/cte/`、驱动和显式 CLI 接入授权、载荷校验与复合读回。完成 replay.py，联跑 V-01～04 和 §6，交 1575 接线基面与 1576 值域。
+- [ ] T-04 review · 接 T-03。独立重放 §6，按 AC-04 记录结论和复现依据。修复回原树，重核受影响项。
+- [ ] T-05 merge · 接 T-04。按 AC-05 复验、合入、沉淀、归档，核材料去向和专树守卫后清理。
 
 ## 9. 复审记录
-（本次计划的结果、数字、限制与来源写在这里，不写入 current-state Spec）
+
+2027-01-01 · `stage: new` · PLAN-1574 r1 · `outcome: pass`（规划）。以 `abb849267f` 的 Design 86 §2.2～3 与 Design 88 §1～2 为起点。用户已确认规划方向，尚未实施或验收。`next: work` 待 r1 获准并核 §8 前置交件。
 
 ## 10. 待澄清事项
+
+T-01 由本案核对 1539 交件中预算单位、取消点和可沿用的值表示。仅内部兼容扩展，若需公开协议变更则先回 Design 88。
