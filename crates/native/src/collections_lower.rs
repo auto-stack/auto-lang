@@ -1594,8 +1594,10 @@ fn needed_scratch_cells(m: &MirModule, f: &MirFunction, lang_err: bool) -> u32 {
                 | ListFieldSet { .. }
                 | ObjectNew { .. }
                 | DynPack { .. } => true,
-                FieldSet { value, .. }
-                | ListPush { value, .. }
+                FieldSet { path, value, .. } => {
+                    path.len() > 1 || transfer_uses_scratch(m, f, *value)
+                }
+                ListPush { value, .. }
                 | ListInsert { value, .. }
                 | ListSet { value, .. }
                 | PlaceSet { value, .. }
@@ -1603,6 +1605,7 @@ fn needed_scratch_cells(m: &MirModule, f: &MirFunction, lang_err: bool) -> u32 {
                 Aggregate { operands, .. } => {
                     operands.iter().any(|s| transfer_uses_scratch(m, f, *s))
                 }
+                ArrayNew { elems, .. } => elems.iter().any(|s| transfer_uses_scratch(m, f, *s)),
                 VariantPack { payload, .. } | VariantSwitch { payload, .. } => {
                     payload.is_some_and(|s| transfer_uses_scratch(m, f, s))
                 }
@@ -5689,6 +5692,172 @@ mod checked_unit_tests {
         assert!(
             !raw_call.contains("mn_coll_share"),
             "scalar Call unit avoids mn_coll_share"
+        );
+    }
+
+    #[test]
+    fn plan1583_needed_scratch_cells_array_new_and_nested_field_set() {
+        let mut unit = crate::collections_frontend::cold("fn main() int { return 42 }", "mn.at")
+            .unwrap()
+            .units
+            .remove(0);
+        let t_i32 = unit.intern_type(MirType::I32);
+        let t_pt = unit.intern_type(MirType::Record(ace_av_core::mir::RecordTypeRef {
+            owner_module: "mn".into(),
+            name: "Pt".into(),
+            fields: vec![ace_av_core::mir::MirFieldDef {
+                name: "x".into(),
+                ty: t_i32,
+            }],
+        }));
+        let t_outer = unit.intern_type(MirType::Record(ace_av_core::mir::RecordTypeRef {
+            owner_module: "mn".into(),
+            name: "Outer".into(),
+            fields: vec![ace_av_core::mir::MirFieldDef {
+                name: "inner".into(),
+                ty: t_pt,
+            }],
+        }));
+        let t_arr_pt = unit.intern_type(MirType::Array(ace_av_core::mir::ArrayTypeRef {
+            elem: t_pt,
+            len: 1,
+        }));
+        let t_arr_i32 = unit.intern_type(MirType::Array(ace_av_core::mir::ArrayTypeRef {
+            elem: t_i32,
+            len: 1,
+        }));
+
+        // F-01: ArrayNew with non-owned Record element needs scratch cells (transfer_arg stages scratch+1).
+        let sig_arr_pt = unit.intern_type(MirType::Fn(FnSig {
+            params: vec![t_pt],
+            result: t_arr_pt,
+        }));
+        unit.funcs[0].sig = sig_arr_pt;
+        unit.funcs[0].spans.clear();
+        unit.funcs[0].slots = vec![
+            MirSlot {
+                kind: SlotKind::Param,
+                ty: t_pt,
+                name: None,
+            },
+            MirSlot {
+                kind: SlotKind::Temp,
+                ty: t_arr_pt,
+                name: None,
+            },
+        ];
+        unit.funcs[0].blocks = vec![MirBlock {
+            instrs: vec![MirInstr::ArrayNew {
+                dst: 1,
+                array_ty: t_arr_pt,
+                elems: vec![0],
+            }],
+            term: Terminator::Return { value: 1 },
+        }];
+        assert_eq!(
+            needed_scratch_cells(&unit, &unit.funcs[0], false),
+            2,
+            "ArrayNew of non-owned Record must reserve 2 scratch cells"
+        );
+        emit_unit_elf_for(crate::mn_target::TargetDesc::LINUX_AARCH64, &unit, false)
+            .expect("ArrayNew<Pt> emits ELF cleanly");
+
+        // Positive contrast: ArrayNew<I32> needs 0 scratch cells.
+        let sig_arr_i32 = unit.intern_type(MirType::Fn(FnSig {
+            params: vec![t_i32],
+            result: t_arr_i32,
+        }));
+        unit.funcs[0].sig = sig_arr_i32;
+        unit.funcs[0].slots = vec![
+            MirSlot {
+                kind: SlotKind::Param,
+                ty: t_i32,
+                name: None,
+            },
+            MirSlot {
+                kind: SlotKind::Temp,
+                ty: t_arr_i32,
+                name: None,
+            },
+        ];
+        unit.funcs[0].blocks = vec![MirBlock {
+            instrs: vec![MirInstr::ArrayNew {
+                dst: 1,
+                array_ty: t_arr_i32,
+                elems: vec![0],
+            }],
+            term: Terminator::Return { value: 1 },
+        }];
+        assert_eq!(
+            needed_scratch_cells(&unit, &unit.funcs[0], false),
+            0,
+            "ArrayNew of plain scalar I32 needs 0 scratch cells"
+        );
+
+        // F-02: nested FieldSet (path.len() > 1) with scalar value must reserve 2 scratch cells.
+        let sig_fset = unit.intern_type(MirType::Fn(FnSig {
+            params: vec![t_outer, t_i32],
+            result: t_i32,
+        }));
+        unit.funcs[0].sig = sig_fset;
+        unit.funcs[0].slots = vec![
+            MirSlot {
+                kind: SlotKind::Param,
+                ty: t_outer,
+                name: None,
+            },
+            MirSlot {
+                kind: SlotKind::Param,
+                ty: t_i32,
+                name: None,
+            },
+        ];
+        unit.funcs[0].blocks = vec![MirBlock {
+            instrs: vec![MirInstr::FieldSet {
+                root: 0,
+                path: vec![0, 0],
+                value: 1,
+            }],
+            term: Terminator::Return { value: 1 },
+        }];
+        assert_eq!(
+            needed_scratch_cells(&unit, &unit.funcs[0], false),
+            2,
+            "nested FieldSet (path.len() > 1) must reserve 2 scratch cells"
+        );
+        emit_unit_elf_for(crate::mn_target::TargetDesc::LINUX_AARCH64, &unit, false)
+            .expect("nested FieldSet emits ELF cleanly");
+
+        // Positive contrast: single-hop FieldSet (path.len() == 1) with scalar value needs 0 scratch cells.
+        let sig_fset1 = unit.intern_type(MirType::Fn(FnSig {
+            params: vec![t_pt, t_i32],
+            result: t_i32,
+        }));
+        unit.funcs[0].sig = sig_fset1;
+        unit.funcs[0].slots = vec![
+            MirSlot {
+                kind: SlotKind::Param,
+                ty: t_pt,
+                name: None,
+            },
+            MirSlot {
+                kind: SlotKind::Param,
+                ty: t_i32,
+                name: None,
+            },
+        ];
+        unit.funcs[0].blocks = vec![MirBlock {
+            instrs: vec![MirInstr::FieldSet {
+                root: 0,
+                path: vec![0],
+                value: 1,
+            }],
+            term: Terminator::Return { value: 1 },
+        }];
+        assert_eq!(
+            needed_scratch_cells(&unit, &unit.funcs[0], false),
+            0,
+            "single-hop FieldSet with scalar value needs 0 scratch cells"
         );
     }
 }
