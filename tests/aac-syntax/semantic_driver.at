@@ -136,6 +136,7 @@ use app.instances_expand.run_instance_pass_with_sites
 use app.checked_facts.admit_checked_facts_page
 use app.checked_facts.build_checked_facts_page
 use app.checked_facts.build_diagnostic_only_page
+use app.checked_facts.capture_pre_rewrite_mut_facts
 use app.checked_facts.capture_resource_access_facts
 use app.checked_facts.capture_suspension_facts
 use app.checked_facts.facts_cancelled
@@ -1896,6 +1897,7 @@ fn project(steps int) Str {
             var susp_st = List<int>.new()
             var susp_err = List<Str>.new()
             capture_suspension_facts(pg, ast, susp_links, src, bases, susp_facts, susp_st, susp_err, susp_fuel, susp_deadline)
+            capture_pre_rewrite_mut_facts(pg, ast, susp_links, src, names, inst_prov)
         }
     }
     let out = project_run(source_trace, pg, src, ast, bases, roots, names, package.clone(), target.clone(), directory.clone(), mode.clone(), steps, ct_deadline, firsts, nullable, source_snaps, inst_prov, full_span_origins, pre_res_facts, susp_facts)
@@ -2246,6 +2248,12 @@ fn run_resource_stage(source_trace List<Str>, pg List<int>, src List<List<int>>,
 }
 
 fn desugar_and_observe(source_trace List<Str>, pg List<int>, src List<List<int>>, ast List<List<int>>, bases List<List<int>>, roots List<List<int>>, names List<List<int>>, package_source bool, steps int, ct_deadline i64, firsts List<List<int>>, nullable List<List<int>>, origins List<List<int>>, resource_checked bool, package Str, target Str, source_snaps List<Str>, inst_prov List<Str>, full_span_origins List<List<int>>, pre_res_facts List<Str>, susp_facts List<Str>) Str {
+    if (facts_active()) {
+        var pre_mut_links = paged_new()
+        if (build_child_index(ast, pre_mut_links)) {
+            capture_pre_rewrite_mut_facts(pg, ast, pre_mut_links, src, names, inst_prov)
+        }
+    }
     if (!resource_checked) {
         var r_flags = List<int>.new()
         r_flags.push(0)

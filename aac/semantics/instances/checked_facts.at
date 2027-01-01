@@ -556,6 +556,126 @@ pub fn capture_resource_access_facts(pg List<int>, ast List<List<int>>, links Li
     return 0
 }
 
+// Capture pre-rewrite mutable parameter functions and `mut fn` receiver
+// methods BEFORE `run_resource_stage` (1535 mut-param writeback) and
+// `desugar_mir_sources` (`mut fn` -> `__mutm_<Type>_<method>`) erase them.
+fn body_has_self_assign(pg List<int>, ast List<List<int>>, body int) bool {
+    if (body < 0) { return false }
+    let b_hi = end_of(ast, body)
+    var r = body + 1
+    for (r < row_count(ast) && start_of(ast, r) < b_hi) {
+        if (kind_is(pg, ast, r, "self-place-assign-stmt")) { return true }
+        r = r + 1
+    }
+    return false
+}
+
+fn collect_mut_param_names(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, sig_row int, body_row int) Str {
+    var limit = end_of(ast, sig_row)
+    if (body_row >= 0) { limit = start_of(ast, body_row) }
+    var out = ""
+    var r = sig_row + 1
+    for (r < row_count(ast) && start_of(ast, r) < limit) {
+        if (kind_is(pg, ast, r, "param") && param_is_mut(pg, ast, links, r)) {
+            let pnm = child_with_role(pg, ast, links, r, "name")
+            var ps = "mut"
+            if (pnm >= 0) { ps = spelling(src, ast, pnm) }
+            if (out.len() > 0) { out = out + "," }
+            out = out + ps
+        }
+        r = r + 1
+    }
+    return out
+}
+
+pub fn capture_pre_rewrite_mut_facts(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, names List<List<int>>, out List<Str>) int {
+    var r = 0
+    for (r < row_count(ast)) {
+        let rk = kind(pg, ast, r)
+        if (rk == "fn-item") {
+            var sig = r
+            let tail = child_with_kind(pg, ast, links, r, "fn-tail")
+            if (tail >= 0) { sig = tail }
+            let nm = child_with_role(pg, ast, links, sig, "name")
+            if (nm >= 0) {
+                let body = child_with_role(pg, ast, links, sig, "body")
+                let mut_ps = collect_mut_param_names(pg, ast, links, src, sig, body)
+                if (mut_ps.len() > 0) {
+                    let mod_name = module_name_at(names, source_id(ast, r))
+                    let fn_name = spelling(src, ast, nm)
+                    push_unique_str(out, "PMUT-FN|" + mod_name + "|" + fn_name + "|" + mut_ps)
+                }
+            }
+        }
+        if (rk == "view-method" || rk == "method-item") {
+            var tail = child_with_kind(pg, ast, links, r, "fn-tail")
+            if (tail < 0) { tail = r }
+            let mnm = child_with_role(pg, ast, links, tail, "name")
+            let owner_nm = decl_owner_type_name(pg, ast, links, src, r)
+            if (mnm >= 0 && owner_nm.len() > 0) {
+                let m_name = spelling(src, ast, mnm)
+                let body = child_with_role(pg, ast, links, tail, "body")
+                let mod_name = module_name_at(names, source_id(ast, r))
+                let is_mut = child_with_role(pg, ast, links, r, "mut_receiver") >= 0 || body_has_self_assign(pg, ast, body)
+                if (is_mut) {
+                    push_unique_str(out, "PMUT-METHOD|" + mod_name + "|" + owner_nm + "." + m_name + "|" + owner_nm + "|" + m_name)
+                }
+                let mut_ps = collect_mut_param_names(pg, ast, links, src, tail, body)
+                if (mut_ps.len() > 0) {
+                    push_unique_str(out, "PMUT-FN|" + mod_name + "|" + owner_nm + "." + m_name + "|" + mut_ps)
+                }
+            }
+        }
+        r = r + 1
+    }
+    return 0
+}
+
+fn str_ends_with(hay Str, suffix Str) bool {
+    if (hay.len() < suffix.len()) { return false }
+    return hay.slice(hay.len() - suffix.len(), hay.len()).clone() == suffix
+}
+
+fn resolve_pre_mut_method_name(pre_mut_facts List<Str>, mod_name Str, raw_name Str) Str {
+    var i = 0
+    for (i < pre_mut_facts.len()) {
+        let rec = pre_mut_facts.get(i).clone()
+        if (starts_with(rec.clone(), "PMUT-METHOD|")) {
+            let f = split(rec.clone(), "|")
+            if (f.len() >= 5 && f.get(1).clone() == mod_name) {
+                let canonical = f.get(2).clone()
+                if (raw_name == canonical) { return canonical }
+                let sfx = "mutm_" + f.get(3).clone() + "_" + f.get(4).clone()
+                if (starts_with(raw_name.clone(), "__") && str_ends_with(raw_name.clone(), sfx)) {
+                    return canonical
+                }
+            }
+        }
+        i = i + 1
+    }
+    return ""
+}
+
+fn find_pre_mut_fn_params(pre_mut_facts List<Str>, mod_name Str, def_name Str) Str {
+    var i = 0
+    for (i < pre_mut_facts.len()) {
+        let rec = pre_mut_facts.get(i).clone()
+        if (starts_with(rec.clone(), "PMUT-FN|")) {
+            let f = split(rec.clone(), "|")
+            if (f.len() >= 4 && f.get(1).clone() == mod_name && f.get(2).clone() == def_name) {
+                return f.get(3).clone()
+            }
+        }
+        i = i + 1
+    }
+    return ""
+}
+
+fn is_synthetic_desugar_type(name Str) bool {
+    if (!starts_with(name.clone(), "__")) { return false }
+    return str_contains(name.clone(), "MpRet_") || str_contains(name.clone(), "MutResult_") || str_contains(name.clone(), "mutr_")
+}
+
 // ---------------------------------------------------------------------------
 // Section 3: Bounded Transitive Effect Analysis & Positive/Negative Deps
 // ---------------------------------------------------------------------------
@@ -592,7 +712,8 @@ fn is_pure_builtin_fn(name Str) bool {
 // Resolve a call AST node in the checked post-expansion AST:
 //   >= 0 : bound AST declaration row (function_decl, method_decl, prototype_decl, type_decl)
 //   -2   : dynamic / closure / spec-dispatch / unknown indirect call
-//   -3   : unresolved builtin / special call (inspect spelling via `out_name`)
+//   -3   : unresolved direct builtin / special call (inspect spelling via `out_name`)
+//   -4   : unresolved postfix member builtin call (inspect spelling via `out_name`)
 fn resolve_checked_call(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, declarations List<List<int>>, uses List<List<int>>, call int, out_name List<Str>) int {
     // Check postfix member calls (`a.first()`, `helper.foo()`) BEFORE
     // `direct_callee`, because `direct_callee` on a postfix call returns the
@@ -626,7 +747,7 @@ fn resolve_checked_call(pg List<int>, ast List<List<int>>, links List<List<int>>
                     }
                 }
                 if (is_pure_builtin_method(msp.clone()) || is_mut_collection_method(msp.clone())) {
-                    return -3
+                    return -4
                 }
                 return -2
             }
@@ -695,7 +816,7 @@ fn is_foreign_target(foreign_decls List<List<int>>, decl_row int) bool {
 // Walks ALL syntactic branches (including unexecuted conditional branches).
 // Preserves back-edges/cycles without certifying `pure` and without rejecting
 // valid runtime recursion.
-fn walk_fn_effects(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, modules List<List<int>>, declarations List<List<int>>, uses List<List<int>>, foreign_decls List<List<int>>, owner_id Str, cur_fn int, chain_prefix Str, path List<int>, visited List<int>, effects List<Str>, chains List<Str>, cycles List<Str>, pos_deps List<Str>, neg_deps List<Str>, counters List<int>, fuel List<int>, deadline i64) int {
+fn walk_fn_effects(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, modules List<List<int>>, declarations List<List<int>>, uses List<List<int>>, foreign_decls List<List<int>>, pre_mut_facts List<Str>, owner_id Str, cur_fn int, chain_prefix Str, path List<int>, visited List<int>, effects List<Str>, chains List<Str>, cycles List<Str>, pos_deps List<Str>, neg_deps List<Str>, counters List<int>, fuel List<int>, deadline i64) int {
     if (!take_step(fuel, deadline)) {
         counters.set(2, 1)
         return bind_budget()
@@ -709,10 +830,21 @@ fn walk_fn_effects(pg List<int>, ast List<List<int>>, links List<List<int>>, src
     }
     let body_lo = brange.get(0)
     let body_hi = brange.get(1)
-    // Check if this method itself declares a mutable receiver
+    let cur_mod_name = module_name_at(modules, source_id(ast, cur_fn))
+    let cur_raw_name = canonical_def_name(pg, ast, links, src, declarations, cur_fn)
+    let cur_orig_mut_method = resolve_pre_mut_method_name(pre_mut_facts, cur_mod_name.clone(), cur_raw_name.clone())
+    var cur_disp_name = cur_raw_name.clone()
+    if (cur_orig_mut_method.len() > 0) {
+        cur_disp_name = cur_orig_mut_method.clone()
+        record_effect_hit(owner_id.clone(), "write", chain_prefix.clone(), "mut-receiver:" + cur_orig_mut_method, effects, chains)
+    }
+    let cur_mut_params = find_pre_mut_fn_params(pre_mut_facts, cur_mod_name.clone(), cur_disp_name.clone())
+    if (cur_mut_params.len() > 0) {
+        record_effect_hit(owner_id.clone(), "write", chain_prefix.clone(), "mut-param:" + cur_mut_params, effects, chains)
+    }
+    // Check if this method itself declares a mutable receiver (non-desugared path)
     if (decl_category(declarations, cur_fn) == method_decl() && method_has_mut_receiver(pg, ast, links, cur_fn)) {
-        let mname = canonical_def_name(pg, ast, links, src, declarations, cur_fn)
-        record_effect_hit(owner_id.clone(), "write", chain_prefix.clone(), "mut-receiver:" + mname, effects, chains)
+        record_effect_hit(owner_id.clone(), "write", chain_prefix.clone(), "mut-receiver:" + cur_disp_name, effects, chains)
     }
     var row = cur_fn + 1
     for (row < row_count(ast) && start_of(ast, row) < body_hi) {
@@ -776,9 +908,11 @@ fn walk_fn_effects(pg List<int>, ast List<List<int>>, links List<List<int>>, src
                 if (cat == field_decl()) {
                     let fmod = module_name_at(modules, source_id(ast, target))
                     let fty = decl_owner_type_name(pg, ast, links, src, target)
-                    var fname = spelling(src, ast, row)
-                    if (fty.len() > 0) { fname = fty + "." + fname }
-                    push_unique_str(pos_deps, "POS-DEP " + owner_id + " field " + fmod + " " + fname + " " + version_hash_of_row(src, ast, target))
+                    if (!is_synthetic_desugar_type(fty.clone())) {
+                        var fname = spelling(src, ast, row)
+                        if (fty.len() > 0) { fname = fty + "." + fname }
+                        push_unique_str(pos_deps, "POS-DEP " + owner_id + " field " + fmod + " " + fname + " " + version_hash_of_row(src, ast, target))
+                    }
                 }
             }
         }
@@ -791,48 +925,64 @@ fn walk_fn_effects(pg List<int>, ast List<List<int>>, links List<List<int>>, src
             if (target >= 0) {
                 let cat = decl_category(declarations, target)
                 let tmod = module_name_at(modules, source_id(ast, target))
-                let def_label = canonical_def_name(pg, ast, links, src, declarations, target)
+                let raw_def_label = canonical_def_name(pg, ast, links, src, declarations, target)
                 if (cat == type_decl()) {
-                    push_unique_str(pos_deps, "POS-DEP " + owner_id + " type " + tmod + " " + def_label + " " + version_hash_of_row(src, ast, target))
+                    if (!is_synthetic_desugar_type(raw_def_label.clone())) {
+                        push_unique_str(pos_deps, "POS-DEP " + owner_id + " type " + tmod + " " + raw_def_label + " " + version_hash_of_row(src, ast, target))
+                    }
                 } else {
                     if (cat == prototype_decl() || is_foreign_target(foreign_decls, target)) {
-                        push_unique_str(pos_deps, "POS-DEP " + owner_id + " foreign " + tmod + " " + def_label + " " + version_hash_of_row(src, ast, target))
-                        record_effect_hit(owner_id.clone(), "foreign", chain_prefix.clone(), def_label.clone(), effects, chains)
+                        push_unique_str(pos_deps, "POS-DEP " + owner_id + " foreign " + tmod + " " + raw_def_label + " " + version_hash_of_row(src, ast, target))
+                        record_effect_hit(owner_id.clone(), "foreign", chain_prefix.clone(), raw_def_label.clone(), effects, chains)
                     } else {
+                        let orig_tm = resolve_pre_mut_method_name(pre_mut_facts, tmod.clone(), raw_def_label.clone())
                         var dep_kind = "fn"
-                        if (cat == method_decl()) { dep_kind = "method" }
+                        var def_label = raw_def_label.clone()
+                        if (cat == method_decl() || orig_tm.len() > 0) { dep_kind = "method" }
+                        if (orig_tm.len() > 0) { def_label = orig_tm }
                         push_unique_str(pos_deps, "POS-DEP " + owner_id + " " + dep_kind + " " + tmod + " " + def_label + " " + version_hash_of_row(src, ast, target))
                         if (has_int_item(path, target)) {
-                            let from_label = canonical_def_name(pg, ast, links, src, declarations, cur_fn)
                             counters.set(0, counters.get(0) + 1)
-                            push_unique_str(cycles, "CYCLE " + owner_id + " " + from_label + " " + def_label)
+                            push_unique_str(cycles, "CYCLE " + owner_id + " " + cur_disp_name + " " + def_label)
                             record_effect_hit(owner_id.clone(), "cycle", chain_prefix.clone(), def_label.clone(), effects, chains)
                         } else {
                             path.push(target)
                             let next_chain = chain_prefix.clone() + "->" + def_label
-                            let sub = walk_fn_effects(pg, ast, links, src, modules, declarations, uses, foreign_decls, owner_id.clone(), target, next_chain, path, visited, effects, chains, cycles, pos_deps, neg_deps, counters, fuel, deadline)
+                            let sub = walk_fn_effects(pg, ast, links, src, modules, declarations, uses, foreign_decls, pre_mut_facts, owner_id.clone(), target, next_chain, path, visited, effects, chains, cycles, pos_deps, neg_deps, counters, fuel, deadline)
                             path.remove(path.len() - 1)
                             if (sub != 0) { return sub }
                         }
                     }
                 }
             } else {
-                if (target == -3) {
-                    if (is_console_name(call_label.clone())) {
-                        record_effect_hit(owner_id.clone(), "console", chain_prefix.clone(), call_label.clone(), effects, chains)
+                if (target == -4) {
+                    // Unresolved postfix member builtin call (separate from direct calls!)
+                    if (is_mut_collection_method(call_label.clone())) {
+                        record_effect_hit(owner_id.clone(), "write", chain_prefix.clone(), "mut-method:" + call_label, effects, chains)
                     } else {
-                        if (is_suspend_name(call_label.clone())) {
-                            record_effect_hit(owner_id.clone(), "suspend", chain_prefix.clone(), call_label.clone(), effects, chains)
+                        if (is_pure_builtin_method(call_label.clone())) {
+                            // Pure builtin member method; no effect
                         } else {
-                            if (is_mut_collection_method(call_label.clone())) {
-                                record_effect_hit(owner_id.clone(), "write", chain_prefix.clone(), "mut-method:" + call_label, effects, chains)
+                            counters.set(1, counters.get(1) + 1)
+                            push_unique_str(neg_deps, "NEG-DEP " + owner_id + " method " + call_label + " unresolved-method")
+                            record_effect_hit(owner_id.clone(), "unknown", chain_prefix.clone(), call_label.clone(), effects, chains)
+                        }
+                    }
+                } else {
+                    if (target == -3) {
+                        // Unresolved direct builtin/platform call (never shadowed by member methods like `.get()`)
+                        if (is_console_name(call_label.clone())) {
+                            record_effect_hit(owner_id.clone(), "console", chain_prefix.clone(), call_label.clone(), effects, chains)
+                        } else {
+                            if (is_suspend_name(call_label.clone())) {
+                                record_effect_hit(owner_id.clone(), "suspend", chain_prefix.clone(), call_label.clone(), effects, chains)
                             } else {
-                                if (is_pure_builtin_fn(call_label.clone()) || is_pure_builtin_method(call_label.clone())) {
-                                    // Pure builtin; no effect
+                                if (is_platform_io_name(call_label.clone())) {
+                                    push_unique_str(pos_deps, "POS-DEP " + owner_id + " platform std " + call_label + " builtin")
+                                    record_effect_hit(owner_id.clone(), "platform", chain_prefix.clone(), call_label.clone(), effects, chains)
                                 } else {
-                                    if (is_platform_io_name(call_label.clone())) {
-                                        push_unique_str(pos_deps, "POS-DEP " + owner_id + " platform std " + call_label + " builtin")
-                                        record_effect_hit(owner_id.clone(), "platform", chain_prefix.clone(), call_label.clone(), effects, chains)
+                                    if (is_pure_builtin_fn(call_label.clone())) {
+                                        // Pure builtin function; no effect
                                     } else {
                                         counters.set(1, counters.get(1) + 1)
                                         push_unique_str(neg_deps, "NEG-DEP " + owner_id + " callee " + call_label + " unresolved-builtin")
@@ -841,12 +991,12 @@ fn walk_fn_effects(pg List<int>, ast List<List<int>>, links List<List<int>>, src
                                 }
                             }
                         }
+                    } else {
+                        // Dynamic / closure / spec-dispatch edge -> unknown (never certified pure)
+                        counters.set(1, counters.get(1) + 1)
+                        push_unique_str(neg_deps, "NEG-DEP " + owner_id + " dynamic " + call_label + " dynamic-edge")
+                        record_effect_hit(owner_id.clone(), "unknown", chain_prefix.clone(), "dynamic:" + call_label, effects, chains)
                     }
-                } else {
-                    // Dynamic / closure / spec-dispatch edge -> unknown (never certified pure)
-                    counters.set(1, counters.get(1) + 1)
-                    push_unique_str(neg_deps, "NEG-DEP " + owner_id + " dynamic " + call_label + " dynamic-edge")
-                    record_effect_hit(owner_id.clone(), "unknown", chain_prefix.clone(), "dynamic:" + call_label, effects, chains)
                 }
             }
         }
@@ -868,9 +1018,12 @@ fn join_csv(items List<Str>) Str {
     return out
 }
 
-fn analyze_owner_effects(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, modules List<List<int>>, declarations List<List<int>>, uses List<List<int>>, foreign_decls List<List<int>>, owner_id Str, owner_kind Str, fn_row int, extra_deps List<Str>, out_lines List<Str>, out_dep_ver List<Str>, out_purity List<Str>, fuel List<int>, deadline i64) int {
+fn analyze_owner_effects(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, modules List<List<int>>, declarations List<List<int>>, uses List<List<int>>, foreign_decls List<List<int>>, pre_mut_facts List<Str>, owner_id Str, owner_kind Str, fn_row int, extra_deps List<Str>, out_lines List<Str>, out_dep_ver List<Str>, out_purity List<Str>, fuel List<int>, deadline i64) int {
     let mod_name = module_name_at(modules, source_id(ast, fn_row))
-    let def_name = canonical_def_name(pg, ast, links, src, declarations, fn_row)
+    let raw_def_name = canonical_def_name(pg, ast, links, src, declarations, fn_row)
+    let orig_mut_m = resolve_pre_mut_method_name(pre_mut_facts, mod_name.clone(), raw_def_name.clone())
+    var def_name = raw_def_name
+    if (orig_mut_m.len() > 0) { def_name = orig_mut_m }
     var path = List<int>.new()
     var visited = List<int>.new()
     var effects = List<Str>.new()
@@ -889,7 +1042,7 @@ fn analyze_owner_effects(pg List<int>, ast List<List<int>>, links List<List<int>
     counters.push(0)
     counters.push(0)
     path.push(fn_row)
-    let st = walk_fn_effects(pg, ast, links, src, modules, declarations, uses, foreign_decls, owner_id.clone(), fn_row, def_name.clone(), path, visited, effects, chains, cycles, pos_deps, neg_deps, counters, fuel, deadline)
+    let st = walk_fn_effects(pg, ast, links, src, modules, declarations, uses, foreign_decls, pre_mut_facts, owner_id.clone(), fn_row, def_name.clone(), path, visited, effects, chains, cycles, pos_deps, neg_deps, counters, fuel, deadline)
     var purity = "pure"
     var eff_status = "resolved"
     if (st != 0 || counters.get(2) > 0) {
@@ -1173,6 +1326,15 @@ pub fn build_checked_facts_page(pg List<int>, ast List<List<int>>, links List<Li
         i = i + 1
     }
     // Bounded transitive effect analysis over every concrete instance (and non-generic fns when no instances exist)
+    var pre_mut_facts = List<Str>.new()
+    var pm_i = 0
+    for (pm_i < inst_prov.len()) {
+        let pm_rec = inst_prov.get(pm_i).clone()
+        if (starts_with(pm_rec.clone(), "PMUT-")) {
+            pre_mut_facts.push(pm_rec.move)
+        }
+        pm_i = pm_i + 1
+    }
     var effect_lines = List<Str>.new()
     var final_inst_lines = List<Str>.new()
     var budget_hit = false
@@ -1194,7 +1356,7 @@ pub fn build_checked_facts_page(pg List<int>, ast List<List<int>>, links List<Li
         var dep_ver_out = List<Str>.new()
         var purity_out = List<Str>.new()
         if (fn_row >= 0) {
-            let est = analyze_owner_effects(pg, ast, links, src, modules, declarations, uses, foreign_decls, iid.clone(), "instance", fn_row, extra, effect_lines, dep_ver_out, purity_out, effect_fuel, deadline)
+            let est = analyze_owner_effects(pg, ast, links, src, modules, declarations, uses, foreign_decls, pre_mut_facts, iid.clone(), "instance", fn_row, extra, effect_lines, dep_ver_out, purity_out, effect_fuel, deadline)
             if (est != 0) { budget_hit = true }
             if (purity_out.len() > 0) {
                 if (purity_out.get(0).clone() == "pure") { any_pure = true } else { any_non_pure = true }
@@ -1218,7 +1380,7 @@ pub fn build_checked_facts_page(pg List<int>, ast List<List<int>>, links List<Li
                 fidx = fidx + 1
                 var dv_out = List<Str>.new()
                 var pu_out = List<Str>.new()
-                let est = analyze_owner_effects(pg, ast, links, src, modules, declarations, uses, foreign_decls, fid, "fn", r, List<Str>.new(), effect_lines, dv_out, pu_out, effect_fuel, deadline)
+                let est = analyze_owner_effects(pg, ast, links, src, modules, declarations, uses, foreign_decls, pre_mut_facts, fid, "fn", r, List<Str>.new(), effect_lines, dv_out, pu_out, effect_fuel, deadline)
                 if (est != 0) { budget_hit = true }
                 if (inst_lines.len() == 0 && pu_out.len() > 0) {
                     if (pu_out.get(0).clone() == "pure") { any_pure = true } else { any_non_pure = true }
@@ -1349,11 +1511,37 @@ fn same_line_list(a List<Str>, b List<Str>) bool {
     return true
 }
 
+fn require_live_prefix_match(lines List<Str>, live_lines List<Str>, prefix Str, code Str, out_reason List<Str>) bool {
+    var p_list = List<Str>.new()
+    var l_list = List<Str>.new()
+    collect_prefixed_lines(lines, prefix.clone(), p_list)
+    collect_prefixed_lines(live_lines, prefix, l_list)
+    if (!same_line_list(p_list, l_list)) {
+        out_reason.push(code.clone())
+        return false
+    }
+    return true
+}
+
+fn collect_canonical_payload(lines List<Str>, out List<Str>) int {
+    var i = 0
+    for (i < lines.len()) {
+        let ln = lines.get(i).clone()
+        if (ln.len() > 0 && !starts_with(ln.clone(), "GENERATION ") && !starts_with(ln.clone(), "PAGE-DIGEST ")) {
+            out.push(ln.move)
+        }
+        i = i + 1
+    }
+    return 0
+}
+
 // Real consumer/reader admission gate (`AAC1047_HIR=admit-checked-facts`).
-// Rejects raw tamper, forged purity, deleted dependencies, tampered slots,
-// swapped callsite provenance, missing HIR definitions, stale source versions,
-// stale generations, mutated resource generations, deleted last-use records,
-// and diagnostic-only pages — even if the attacker recomputed PAGE-DIGEST.
+// Rejects raw tamper, forged purity/evaluable, target/package/frontend tamper,
+// deleted positive or negative dependencies, stripped effect chains/cycles,
+// tampered slots, swapped callsite provenance, missing HIR definitions, stale
+// source versions, stale generations, mutated resource/suspension facts or
+// statuses, deleted last-use records, and diagnostic-only pages — even if the
+// attacker recomputed PAGE-DIGEST.
 pub fn admit_checked_facts_page(page_text Str, live_page_text Str, expected_min_gen int, out_reason List<Str>) int {
     if (!starts_with(page_text.clone(), "HEADER aac.checked-instance-facts/1\n")) {
         out_reason.push("consumer.bad-header")
@@ -1385,12 +1573,16 @@ pub fn admit_checked_facts_page(page_text Str, live_page_text Str, expected_min_
     }
     let lines = split(payload.clone(), "\n")
     // Structural self-checks (independent of live cross-check)
+    var stated_evaluable = ""
     var inst_ids = List<Str>.new()
     var site_spans = List<Str>.new()
     var last_use_keys = List<Str>.new()
     var i = 0
     for (i < lines.len()) {
         let ln = lines.get(i).clone()
+        if (starts_with(ln.clone(), "EVALUABLE ")) {
+            stated_evaluable = ln.slice(10, ln.len()).clone()
+        }
         if (starts_with(ln.clone(), "INSTANCE ")) {
             let f = split(ln.clone(), " ")
             if (f.len() < 15 || f.get(13).clone() != "true" || f.get(12).clone() == "unverified") {
@@ -1452,7 +1644,16 @@ pub fn admit_checked_facts_page(page_text Str, live_page_text Str, expected_min_
         }
         i = i + 1
     }
-    // Check EFFECT purity & dependency counts + RESOURCE-ACCESS last-use presence
+    if (stated_evaluable != "true" && stated_evaluable != "false") {
+        out_reason.push("consumer.bad-evaluable")
+        return facts_consumer_rejected()
+    }
+    // Check EFFECT purity, chains, cycles, neg-deps, EVALUABLE consistency & RESOURCE last-use presence
+    var eff_inst_total = 0
+    var eff_inst_pure = 0
+    var eff_inst_non_pure = 0
+    var eff_fn_pure = 0
+    var eff_fn_non_pure = 0
     i = 0
     for (i < lines.len()) {
         let ln = lines.get(i).clone()
@@ -1463,6 +1664,7 @@ pub fn admit_checked_facts_page(page_text Str, live_page_text Str, expected_min_
                 return facts_consumer_rejected()
             }
             let oid = f.get(1).clone()
+            let okind = f.get(2).clone()
             let purity = f.get(5).clone()
             let eff_st = f.get(6).clone()
             let effs = f.get(7).clone()
@@ -1473,21 +1675,47 @@ pub fn admit_checked_facts_page(page_text Str, live_page_text Str, expected_min_
             var actual_deps = 0
             var actual_chains = 0
             var actual_cycles = 0
+            var actual_neg_deps = 0
             var j = 0
             for (j < lines.len()) {
                 let l2 = lines.get(j).clone()
                 if (starts_with(l2.clone(), "POS-DEP " + oid + " ")) { actual_deps = actual_deps + 1 }
                 if (starts_with(l2.clone(), "EFFECT-CHAIN " + oid + " ")) { actual_chains = actual_chains + 1 }
                 if (starts_with(l2.clone(), "CYCLE " + oid + " ")) { actual_cycles = actual_cycles + 1 }
+                if (starts_with(l2.clone(), "NEG-DEP " + oid + " ")) { actual_neg_deps = actual_neg_deps + 1 }
                 j = j + 1
             }
             if (actual_deps != dep_cnt) {
                 out_reason.push("consumer.missing-dependency")
                 return facts_consumer_rejected()
             }
+            if (okind == "instance") {
+                eff_inst_total = eff_inst_total + 1
+                if (purity == "pure") { eff_inst_pure = eff_inst_pure + 1 } else { eff_inst_non_pure = eff_inst_non_pure + 1 }
+            } else {
+                if (purity == "pure") { eff_fn_pure = eff_fn_pure + 1 } else { eff_fn_non_pure = eff_fn_non_pure + 1 }
+            }
             if (purity == "pure") {
                 if (eff_st != "resolved" || effs != "none" || cyc != 0 || unk != 0 || bud != 0 || actual_chains != 0 || actual_cycles != 0) {
                     out_reason.push("consumer.forged-purity")
+                    return facts_consumer_rejected()
+                }
+            }
+            if (purity == "impure") {
+                if (actual_chains == 0) {
+                    out_reason.push("consumer.missing-effect-chain")
+                    return facts_consumer_rejected()
+                }
+            }
+            if (purity == "unproved-cycle") {
+                if (cyc < 1 || actual_cycles == 0 || actual_chains == 0) {
+                    out_reason.push("consumer.missing-cycle")
+                    return facts_consumer_rejected()
+                }
+            }
+            if (purity == "unknown") {
+                if (unk < 1 || actual_chains == 0 || actual_neg_deps == 0) {
+                    out_reason.push("consumer.missing-neg-dep")
                     return facts_consumer_rejected()
                 }
             }
@@ -1528,88 +1756,54 @@ pub fn admit_checked_facts_page(page_text Str, live_page_text Str, expected_min_
         }
         i = i + 1
     }
+    var struct_eval = false
+    if (eff_inst_total > 0) {
+        struct_eval = eff_inst_pure > 0 && eff_inst_non_pure == 0
+    } else {
+        struct_eval = eff_fn_pure > 0 && eff_fn_non_pure == 0
+    }
+    if (stated_evaluable == "true" && !struct_eval) {
+        out_reason.push("consumer.forged-evaluable")
+        return facts_consumer_rejected()
+    }
     // Live cross-verification against real live compilation of the current project
     if (live_page_text.len() == 0 || !str_contains(live_page_text.clone(), "\nCLASS published\n")) {
         out_reason.push("consumer.live-source-invalid")
         return facts_consumer_rejected()
     }
     let live_lines = split(live_page_text.clone(), "\n")
-    // 1. SOURCE hashes must match live source snapshot
-    var p_src = List<Str>.new()
-    var l_src = List<Str>.new()
-    collect_prefixed_lines(lines, "SOURCE ", p_src)
-    collect_prefixed_lines(live_lines, "SOURCE ", l_src)
-    if (!same_line_list(p_src, l_src)) {
-        out_reason.push("consumer.stale-source-version")
-        return facts_consumer_rejected()
-    }
-    // 2. INSTANCE records must match live checked HIR definitions & versions
-    var p_inst = List<Str>.new()
-    var l_inst = List<Str>.new()
-    collect_prefixed_lines(lines, "INSTANCE ", p_inst)
-    collect_prefixed_lines(live_lines, "INSTANCE ", l_inst)
-    if (!same_line_list(p_inst, l_inst)) {
-        out_reason.push("consumer.instance-mismatch")
-        return facts_consumer_rejected()
-    }
-    // 3. CALLSITE provenance must match live provenanced callsites (catches swapped callsites!)
-    var p_site = List<Str>.new()
-    var l_site = List<Str>.new()
-    collect_prefixed_lines(lines, "CALLSITE ", p_site)
-    collect_prefixed_lines(live_lines, "CALLSITE ", l_site)
-    if (!same_line_list(p_site, l_site)) {
-        out_reason.push("consumer.callsite-provenance-mismatch")
-        return facts_consumer_rejected()
-    }
-    // 4. SLOT records must match live checked bound slots
-    var p_slot = List<Str>.new()
-    var l_slot = List<Str>.new()
-    collect_prefixed_lines(lines, "SLOT ", p_slot)
-    collect_prefixed_lines(live_lines, "SLOT ", l_slot)
-    if (!same_line_list(p_slot, l_slot)) {
-        out_reason.push("consumer.slot-mismatch")
-        return facts_consumer_rejected()
-    }
-    // 5. EFFECT, POS-DEP, NEG-DEP must match live bounded transitive analysis
-    var p_eff = List<Str>.new()
-    var l_eff = List<Str>.new()
-    collect_prefixed_lines(lines, "EFFECT ", p_eff)
-    collect_prefixed_lines(live_lines, "EFFECT ", l_eff)
-    if (!same_line_list(p_eff, l_eff)) {
-        out_reason.push("consumer.effect-mismatch")
-        return facts_consumer_rejected()
-    }
-    var p_dep = List<Str>.new()
-    var l_dep = List<Str>.new()
-    collect_prefixed_lines(lines, "POS-DEP ", p_dep)
-    collect_prefixed_lines(live_lines, "POS-DEP ", l_dep)
-    if (!same_line_list(p_dep, l_dep)) {
-        out_reason.push("consumer.missing-dependency")
-        return facts_consumer_rejected()
-    }
-    // 6. RESOURCE-ACCESS, LAST-USE, SUSPEND-FACT must match live 1535/1536 checks
-    var p_res = List<Str>.new()
-    var l_res = List<Str>.new()
-    collect_prefixed_lines(lines, "RESOURCE-ACCESS ", p_res)
-    collect_prefixed_lines(live_lines, "RESOURCE-ACCESS ", l_res)
-    if (!same_line_list(p_res, l_res)) {
-        out_reason.push("consumer.resource-gen-mismatch")
-        return facts_consumer_rejected()
-    }
-    var p_lu = List<Str>.new()
-    var l_lu = List<Str>.new()
-    collect_prefixed_lines(lines, "LAST-USE ", p_lu)
-    collect_prefixed_lines(live_lines, "LAST-USE ", l_lu)
-    if (!same_line_list(p_lu, l_lu)) {
-        out_reason.push("consumer.missing-last-use")
-        return facts_consumer_rejected()
-    }
-    var p_su = List<Str>.new()
-    var l_su = List<Str>.new()
-    collect_prefixed_lines(lines, "SUSPEND-FACT ", p_su)
-    collect_prefixed_lines(live_lines, "SUSPEND-FACT ", l_su)
-    if (!same_line_list(p_su, l_su)) {
-        out_reason.push("consumer.suspension-mismatch")
+    // 1. Header metadata (PACKAGE, TARGET, FRONTEND, EVALUABLE)
+    if (!require_live_prefix_match(lines, live_lines, "PACKAGE ", "consumer.package-mismatch", out_reason)) { return facts_consumer_rejected() }
+    if (!require_live_prefix_match(lines, live_lines, "TARGET ", "consumer.target-mismatch", out_reason)) { return facts_consumer_rejected() }
+    if (!require_live_prefix_match(lines, live_lines, "FRONTEND ", "consumer.frontend-mismatch", out_reason)) { return facts_consumer_rejected() }
+    if (!require_live_prefix_match(lines, live_lines, "EVALUABLE ", "consumer.evaluable-mismatch", out_reason)) { return facts_consumer_rejected() }
+    // 2. SOURCE hashes must match live source snapshot
+    if (!require_live_prefix_match(lines, live_lines, "SOURCE ", "consumer.stale-source-version", out_reason)) { return facts_consumer_rejected() }
+    // 3. TEMPLATE, INSTANCE, CALLSITE, SLOT provenance & checked HIR definitions
+    if (!require_live_prefix_match(lines, live_lines, "TEMPLATE ", "consumer.template-mismatch", out_reason)) { return facts_consumer_rejected() }
+    if (!require_live_prefix_match(lines, live_lines, "INSTANCE ", "consumer.instance-mismatch", out_reason)) { return facts_consumer_rejected() }
+    if (!require_live_prefix_match(lines, live_lines, "CALLSITE ", "consumer.callsite-provenance-mismatch", out_reason)) { return facts_consumer_rejected() }
+    if (!require_live_prefix_match(lines, live_lines, "SLOT ", "consumer.slot-mismatch", out_reason)) { return facts_consumer_rejected() }
+    // 4. EFFECT, EFFECT-CHAIN, CYCLE, POS-DEP, NEG-DEP must match live bounded transitive analysis
+    if (!require_live_prefix_match(lines, live_lines, "EFFECT ", "consumer.effect-mismatch", out_reason)) { return facts_consumer_rejected() }
+    if (!require_live_prefix_match(lines, live_lines, "EFFECT-CHAIN ", "consumer.effect-chain-mismatch", out_reason)) { return facts_consumer_rejected() }
+    if (!require_live_prefix_match(lines, live_lines, "CYCLE ", "consumer.cycle-mismatch", out_reason)) { return facts_consumer_rejected() }
+    if (!require_live_prefix_match(lines, live_lines, "POS-DEP ", "consumer.missing-dependency", out_reason)) { return facts_consumer_rejected() }
+    if (!require_live_prefix_match(lines, live_lines, "NEG-DEP ", "consumer.missing-neg-dep", out_reason)) { return facts_consumer_rejected() }
+    // 5. RESOURCE-ACCESS, RESOURCE-RESET, RESOURCE-CLEANUP, LAST-USE, SUSPEND-FACT, SUSPEND-STATUS
+    if (!require_live_prefix_match(lines, live_lines, "RESOURCE-ACCESS ", "consumer.resource-gen-mismatch", out_reason)) { return facts_consumer_rejected() }
+    if (!require_live_prefix_match(lines, live_lines, "RESOURCE-RESET ", "consumer.resource-reset-mismatch", out_reason)) { return facts_consumer_rejected() }
+    if (!require_live_prefix_match(lines, live_lines, "RESOURCE-CLEANUP ", "consumer.resource-cleanup-mismatch", out_reason)) { return facts_consumer_rejected() }
+    if (!require_live_prefix_match(lines, live_lines, "LAST-USE ", "consumer.missing-last-use", out_reason)) { return facts_consumer_rejected() }
+    if (!require_live_prefix_match(lines, live_lines, "SUSPEND-FACT ", "consumer.suspension-mismatch", out_reason)) { return facts_consumer_rejected() }
+    if (!require_live_prefix_match(lines, live_lines, "SUSPEND-STATUS ", "consumer.suspend-status-mismatch", out_reason)) { return facts_consumer_rejected() }
+    // 6. Fail-closed full canonical payload match (every line except GENERATION and PAGE-DIGEST)
+    var p_canon = List<Str>.new()
+    var l_canon = List<Str>.new()
+    collect_canonical_payload(lines, p_canon)
+    collect_canonical_payload(live_lines, l_canon)
+    if (!same_line_list(p_canon, l_canon)) {
+        out_reason.push("consumer.payload-mismatch")
         return facts_consumer_rejected()
     }
     return 0
