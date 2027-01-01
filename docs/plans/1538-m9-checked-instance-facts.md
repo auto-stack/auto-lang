@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1538
-status: executing
+status: execution_done
 feature_name: m9-checked-instance-facts
 author: [Codex]
 created_at: 2026-12-30
@@ -13,7 +13,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-ac/aac-instantiation-and-cte, auto-ac/aac-semantic-authority, auto-ac/aac-complete-semantics]
-current_step: 0
+current_step: 5
 total_steps: 7
 ---
 
@@ -120,11 +120,11 @@ work 跑定向和受影响完整组，独立 review 在同树新目录复核。�
 
 r1 确认且前置交付后，从含两案的已核主线建 `~/autostack/.wt/lang-1538/auto-lang`、`plan-1538-dev`，登记 `P="$HOME/autostack/plan-artifacts/plan-1538"`。各阶段共用专树，主检出仅簿记。
 
-- [ ] T-01 work · 接 1534、1536。核 §4 输入和 `semantic_driver.at` 的真实编译路径，在新 `tests/m9/product/1538/replay.py` 固定 V-01/02 原文及缺证基线，AC-01。
-- [ ] T-02 work · 接 T-01。在 `instances_expand.at`、`semantic_driver.at` 和拟增 `checked_facts.at` 关联重写前后调用与定义，跑 §6 V-01/02，AC-01。
-- [ ] T-03 work · 接 T-02。在 `checked_facts.at` 绑定上游资源代次、末用与挂起结论，跑 V-04，AC-02。
-- [ ] T-04 work · 接 T-03。沿受检 HIR 选择补效果闭包、依赖与发布控制，核 `tests/aac-syntax/src/native.rs`、`tests/aac-gen1/src/lib.rs`、`crates/av/examples/prepare_m7_aa2r_closure_native.rs` 装配，跑 V-02～05，AC-02/03。
-- [ ] T-05 work · 接 T-04。冻结提交，执行 §6 定向与适用固定组，记录失败与修复、交接 1539，AC-01～03。
+- [x] T-01 work · 接 1534、1536。核 §4 输入和 `semantic_driver.at` 的真实编译路径，在新 `tests/m9/product/1538/replay.py` 固定 V-01/02 原文及缺证基线，AC-01。
+- [x] T-02 work · 接 T-01。在 `instances_expand.at`、`semantic_driver.at` 和拟增 `checked_facts.at` 关联重写前后调用与定义，跑 §6 V-01/02，AC-01。
+- [x] T-03 work · 接 T-02。在 `checked_facts.at` 绑定上游资源代次、末用与挂起结论，跑 V-04，AC-02。
+- [x] T-04 work · 接 T-03。沿受检 HIR 选择补效果闭包、依赖与发布控制，核 `tests/aac-syntax/src/native.rs`、`tests/aac-gen1/src/lib.rs`、`crates/av/examples/prepare_m7_aa2r_closure_native.rs` 装配，跑 V-02～05，AC-02/03。
+- [x] T-05 work · 接 T-04。冻结提交，执行 §6 定向与适用固定组，记录失败与修复、交接 1539，AC-01～03。
 - [ ] T-06 review · 接 T-05。独立核查同一冻结提交及 §5～7，填写规范影响和 §9，AC-04。
 - [ ] T-07 merge · 接 T-06 通过。按共同门禁复核、合回、沉淀 SD-01～03、更新进度并归档清理，AC-05。
 
@@ -133,6 +133,14 @@ r1 确认且前置交付后，从含两案的已核主线建 `~/autostack/.wt/la
 2026-12-30 · `stage: new` · PLAN-1538 r1 · `outcome: pass`（仅计划编制）。用户同意首批产品立项。`next: work` 待用户确认 r1 与上游交付。未建树、未运行产品测试。
 
 2026-12-31 · r1 验收输入整理。在 `0aa502be09` 从 Git 只读核对 1530 清单及预研输入。1527/28/29 的 4+4+3 个文件在实现与复审版本均符合摘要，6 个 host 文件一致。逐版重建 6 份源码并核对摘要、18 个位置和预研预期，另取 1086、1370 各两例核原文，共 0.113856 s。仅核对输入，未建实施树、未执行产品验证或计入步骤。用户已确认首批 r1，执行仍待上游交付。
+
+### 2027-01-01 · T-01..T-05 候选冻结与验证回执（`plan-1538-dev@2565be8630`）
+
+`stage: work` · `outcome: pass`（T-01～T-05 冻结，待 T-06 独立复审）。专树 `/home/zpm/autostack/.wt/lang-1538/auto-lang`，`plan-1538-dev@2565be863098316e9d86c94b31f077271b7a3e5b`（基于 `master@7e7b0cb5cc`，3 个提交：`1716b60ae0` -> `af4ddaf219` -> `2565be8630`；同级只读 `auto-parser@58dfaa8437`、`auto-down@ec81459e1b`）。
+
+- **实现与边界**：新增 `aac/semantics/instances/checked_facts.at`（74,315 B），在 `instances_expand.at`（保留 1534 `run_instance_pass_with_sites`）与 `tests/aac-syntax/semantic_driver.at` 中串通原调用来源、逐槽约束、1535/1536 资源代次与挂起事实、有界传递效果/正负依赖分析、失败零提交与保旧原子发布及真实消费端准入门（`AAC1047_HIR=admit-checked-facts`），并同步登记至 `tests/aac-syntax/src/native.rs`、`crates/av/examples/prepare_m7_aa2r_closure_native.rs` 与 `crates/a2x-rust/tests/m7_aa2r_full_closure_recovery.rs`。首败修复：`prepare-gen1 --mode release` A2R 编译暴露递归 `project_tail` 中 `next_span_origins` 借用冲突，经 `2565be8630` 消除后通过。边界核对：`aac/hir/core_hir.at` = `524,184 B <= 524,288 B`（未改），`aac/semantics/desugar_source.at` = `427,833 B < 429,632 B`（未改），`scripts/aace-module-dependencies.py --check --check-m8-isolation` **0 违例**，RACE 默认保持 `ace_impl=rust, sdk_probed=false, 1/0`（100ms），无 `specs.json` 写入。
+- **冻结产物摘要（`P=/home/zpm/autostack/plan-artifacts/plan-1538`）**：post-1537 `aav` `378635900d33…`；Debug SDK（`$P/pair01/sdk`，`sdk_digest=01da2d3611ef…`，manifest `474394b620a4…`）；静态 Gen2 SDK（`$P/gen2-v1/sdk`，`sdk_digest=2c9089f22a38…`，manifest `426e51c864c2…`）；三代 C1（`$P/m7-c1-v1`，`--fresh`，大核 `5-9,15-19`，rustup `ld.lld`，`3020.20s`，收据 `68f1d7c5d072…`），**Gen2 == Gen3 4/4 + generator 5/5 逐字节一致**（Compiler `98bd57b31bb9…` / `s.abc` `70c7a90a9de0…`，Boot `8671b9302a96…` / `s.abc` `d8ace387fd0b…`，`boot_exit=1128033384`，CL 821/821 零差 `647 PASS / 101 named_gap [67 python] / 4 FAIL / 0 adapter_error / 69 no_paired`）。
+- **专测、上游回归与固定组**：`1538/replay.py --self-test` PASS（`0.00067s`）；Debug/Gen2 双 SDK `1538/replay.py`（V-01..V-05）全通过（`8.775s` / `4.471s <= 10s`，40 份 `.facts` 文件 **0 字节差异**）；上游双 SDK 回归 `1536/replay.py` **63/63**（`3.853s`/`3.458s`）、`1535/replay.py` **114/114**（`8.543s`/`7.093s`）、`1534/replay.py` **32/32**（`4.335s`/`3.794s`）；`m7_c1_three_gen_certification` **4/4**（`9.10s`）、`spark_gen1` **5/5**（`11.61s`）、`spec_param_hir` **4/4**（`1.32s`）、`m7_generated_frontend_default` **6/6**（`1.53s`）；`cargo t`：`ace-aac-syntax` **13/13**、`ace-aac-gen1` **89/89**（13 excluded）、`ace-semantics` **310/310**、`ace-aac-incremental` **41/41**；`ace-aac-frontend` `136/167`（31 项失败为需单独 `$P/generated-replay/native-generated-auto` 制备包的 `m4::checked_events` / `m4::consumer_replay`，待独审核实）。停止在冻结态，转 T-06 独立复审。
 
 ## 10. 待澄清事项
 
