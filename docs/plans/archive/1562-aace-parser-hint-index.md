@@ -118,7 +118,8 @@ total_steps: 6
 ### 2027-01-01 · 独立终审与跨仓合并归档（T-05 / T-06）
 
 - `stage: review` · `verdict: pass` · 跨仓独立终审完成并提交 [docs/reviews/plan-1562.md](../../reviews/plan-1562.md)（`master@3a7549686c`）：零导入全量复算 42/42 密封对、`nm -n` 逐地址核对 `parse76_arm-{A,B}.tsv`、复跑 `plan1562_hint_index`（3/3）与 `plan022_pure_auto_generator`（6/6，40/40 同源）及 `auto-lang` 全部门禁，AC-01～AC-04 全通过。
-- `stage: merge` · 严格按依赖顺序快进合入：`auto-parser` `main@ff72b3c7535c8af1a329e06fcd7d10a488792e84` → `auto-lang` `master@3a7549686c`（实现提交 `f3035b300b`，变基后全量门禁复验通过），发布 [docs/reports/plan-1562.md](../../reports/plan-1562.md)，同步更新专项路线与中端优化设计并归档。
+- `stage: merge` · 严格按依赖顺序快进合入：`auto-parser` `main@ff72b3c7535c8af1a329e06fcd7d10a488792e84` → `auto-lang` `master@3a7549686c`（实现提交 `f3035b300b`，变基后全量门禁复验通过），发布 [docs/reports/plan-1562.md](../../reports/plan-1562.md)，同步更新专项路线与中端优化设计并归档（`master@6b2181bbe3`）。
+- `stage: cleanup` · `2027-01-01T18:45:21+08:00` 双仓守卫清理完毕：移除 `.wt/lang-1562/{auto-lang,auto-parser,auto-down}`（`54,490` 文件、`22.04 GB`、`0` 符号链接）、双仓 `plan-1562-dev` 分支及 `/home/zpm/autostack/plan-artifacts/plan-1562`（`2,138` 文件、`1.04 GB`、`0` 符号链接），更新 `.retention/policy.json`（`status: cleaned`, `holds: []`）。
 
 ## 10. 待澄清事项
 
