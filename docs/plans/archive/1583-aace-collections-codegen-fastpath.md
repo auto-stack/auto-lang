@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1583
-status: execution_done
+status: done
 feature_name: aace-collections-codegen-fastpath
 author: [Antigravity]
 created_at: 2027-01-01
@@ -12,7 +12,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-ac/aac-service-boundary]
-current_step: 4
+current_step: 6
 total_steps: 6
 ---
 
@@ -100,14 +100,16 @@ python3 -B scripts/aace-module-dependencies.py --check --check-m8-isolation
 - [x] T-02 work · 实现标量槽位内联读写与 `is_frameless_scalar_leaf` 免帧降级，编写并跑通 V-01 单测与反控，AC-01。
 - [x] T-03 work · 制备 A/B 同源 `compiler-1`（`runtime-release`）并完成 V-02 全量 ABC/诊断/错误传播与固定组回归，AC-02。
 - [x] T-04 work · 执行 V-03 Spark `cpu15-18` 42 对绑核计量与 100 Hz 采样复核，AC-03。
-- [ ] T-05 review · 独立终审并提交 `docs/reviews/plan-1583.md`，AC-04。
-- [ ] T-06 merge · 合入 `master`、发布报告、更新路线、归档并守卫清理，AC-05。
+- [x] T-05 review · 独立终审并提交 `docs/reviews/plan-1583.md`，AC-04。
+- [x] T-06 merge · 合入 `master`、发布报告、更新路线、归档并守卫清理，AC-05。
 
 ## 9. 复审记录
 
 - 2027-01-01 · `stage: new` · `PLAN-1583` · `plan_revision: 1` · `outcome: pass`（基于 PLAN-1562 实测 100 Hz 画像与 `collections_lower.rs:860-988` 源码审计编制）· `next: work`（待用户授权启动执行）。
 - 2027-01-01 · `stage: work` · `PLAN-1583` · `plan_revision: 1` · `executing` · T-01。用户授权 `/goal` 按序执行 `1583 → 1485..1489 / 1584..1585 → 1586 → 1492 → 1522`；建立专树 `/home/zpm/autostack/.wt/lang-1583/auto-lang`（分支 `plan-1583-dev`）与唯一材料根 `P=/home/zpm/autostack/plan-artifacts/plan-1583` 并登记 `.retention/policy.json`。
 - 2027-01-02 · `stage: work` · `PLAN-1583` · `plan_revision: 1` · `execution_done` · T-01～T-04（冻结提交 `plan-1583-dev@8ecca2bfa3`）。在 `crates/native/src/collections_lower.rs` 实现：(1) 纯标量槽位内联 `load/store` 与 Cranelift SSA `Variable` / 原生 `StackSlot` 槽位分区；(2) 只读/透传容器参数 `SlotLoc::BorrowedParam` 直接借用调用方细胞免 `mn_coll_share`；(3) 零托管槽零 scratch 无 `lang_err` 单元免 `mn_coll_frame_open/leave`。V-01 单测 5/5、`spark_object_1390`、`ace-aac-bridge --lib`、`ace-aac-gen1-conformance --lib` 48/48、`aace-module-dependencies --check --check-m8-isolation` 全绿；V-02 全部 D 10 例、6 语法错误用例、15 模块 `auto-parser-auto`（`a6a1dea62af00b44...`）与 79 模块 `s-project`（`68ac80b47b8cf491...`）ABC 逐字节一致且 0 `MN-COLL` 泄漏；V-03 Spark `cpu15-18` 42/42 密封配对（0 排除、双负控 `rc=1`）：`B_AB/s_project` `666.62 s → 382.24 s`（**-42.66%** ≥35%，MaxRSS `-0.16%`）、`M_AB/aac` `41.71 s → 24.08 s`（**-42.27%** ≥30%，MaxRSS `-1.48%`）、`D_AB/batch_total` `+0.25%`（噪声内无退化）；100 Hz 画像（`apa_arm-A.tsv` vs `apa_arm-B-v2.tsv`）三桩合计 `1,733 → 272`（**-84.3%**）。交付 T-05 独立终审。
+- 2027-01-02 · `stage: review` · `PLAN-1583` · Round 1 `needs_fix`（发现 `needed_scratch_cells` 遗漏 `ArrayNew` 与多跳 `FieldSet`）→ 修复提交 `adb30b1203`（合入后 `55e31bf61a`）并证明 `compiler.elf` 100% 逐字节一致 → Round 2 `verdict: pass`（[docs/reviews/plan-1583.md](../reviews/plan-1583.md)，合入后 `4803f0c72e`）。
+- 2027-01-02 · `stage: merge` · `PLAN-1583` · `done` · fast-forward 合入 `master@4803f0c72e`，发布 [docs/reports/plan-1583.md](../reports/plan-1583.md)，更新专项路线与 Design 85，归档至 `docs/plans/archive/1583-aace-collections-codegen-fastpath.md`，并完成专树、分支与材料目录守卫清理。
 
 ## 10. 待澄清事项
 
