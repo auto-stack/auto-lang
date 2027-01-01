@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1591
-status: executing               # drafting → executing → execution_done → reviewed → archived
+status: archived
 feature_name: aace-aa2c-espidf-examples-wave24
 author: []
 created_at: 2027-01-02
@@ -73,3 +73,8 @@ No contract change — test-only plan (new test file + report).
 ## 9. 复审记录
 
 ## 10. 待澄清事项
+
+### 执行证据
+- [✅ 已完成] Wave 24 套件 `aa2c_espidf_examples_wave24` 7/7 通过（4 路精确等价 + RV32 零泄漏，`.text` 3,156 B vs 5,712 B）。
+- [✅ 已完成] Waves 1–24 全量回归 25 目标 173/173 通过（`plan-artifacts/plan-1591/regress.log`）。
+- [✅ 已完成] 报告 `docs/reports/plan-1591.md`，`--ff-only` 合并至 `master` 并推送 `origin/master`。
