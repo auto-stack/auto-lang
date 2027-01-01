@@ -349,5 +349,13 @@ Windows r9 在 4 个原始示例上检查了三路共 12 个程序，含 12 次�
 - **`auto-media-core` 精简图像解码集（`crates/auto-media-core/Cargo.toml`）**：将可选 `image` 依赖由默认全量改为 `default-features = false, features = ["png", "jpeg", "gif", "webp", "bmp", "ico"]`，彻底消除经 `auto-media-core` 传递引入的 `rav1e`/`ravif`/`exr`/`tiff`；`cargo test --offline -p auto-media-core --features image-codec --lib` 全绿通过。
 - **跨仓联合验收**：配合 `auto-ui` `ui-slim` + `--profile compact`，独立桌面包体积较标准 Release 收缩 **51.3%–53.6%**（`002-counter` `40.37 → 18.75 MiB`，`AutoCalc` `41.31 → 19.43 MiB`，`auto-calendar` `44.56 → 21.69 MiB`，`aace-shell-client` `21.42 → 12.98 MiB`），无 Vulkan 纯 `tiny-skia` 真 X11 首帧降至 `101–118 ms`；三路 `aace-shell-client`（AAV/AAC/AA2R）经 `AUTO_UI_TOOL_BIN` 在真实 `ui-desktop` 合成器 4K 桌面全数挂载渲染通过。
 
+### 2027-01-02 · Spark Linux ARM64 试点（r19：跨单元操作码 `op >= 1000` 隔离 + AutoOS 31/32 注册应用全量三路收官）
+
+配合 `auto-ui` 工作树（`aace-spark-ui@570fc638`，零修改应用源码与 Cranelift，仅本地提交未推送），在语言侧补齐通用宿主与本地服务能力（`aace-spark-lang@96bdea69ad`）：
+
+- **跨单元分派操作码迁移至 `op >= 1000`（`scripts/{aace_app_ir.py,aace_app_codegen.py}`）**：将跨单元函数桩 `ahost(100 + index, ...)` 与分派表 `op < 100` / `op - 100` 统一迁移至 `1000 + index` / `op < 1000` / `op - 1000`，彻底消除与扩展宿主操作码 `100..=103`（`clipboard`/`rand`/`local_data_dir`/`sqlite`/`term`/`zip`）的碰撞（此前导致 `013-todo` 等应用调用 `op 101` 时误派发至 `au1` 引发栈溢出）。
+- **本地 REST 服务绑定扩展（`scripts/aace_store_service.py`）**：支持 `Http.get`、`Http.post_json`、裸记录对象与动态 JSON 载荷以及标量字符串（`str`/`Str`）动态路径/查询参数，同步保留字面量体与非标量参数拒收契约（`test_aace_app_ir.py` 与 `test_aace_store_service.py` 21/21 全通）。
+- **跨仓全量验收**：配合 `auto-ui` 5 波次实机验证，完成 `auto-os/apps.manifest` 全部已检出 **31/31 款注册应用**（新验 28 款 × 3 路 = **84/84 PASS** + 前序 4 款产品应用与 5 面桌面壳 + `op >= 1000` 抽检 9/9 PASS）在 AAV / AAC Release / AA2R Release 的真实 X11 渲染与交互闭环；仅 Spark 未检出的 `auto-musk`（`1/32`）如实记为未覆盖。
+
 ## 10. 待澄清事项
 正式取号、跨平台及纳入默认入口后置。Hello 的 AV 结果不用于认定 Calc、通用 UI 或 Release 性能已通过。
