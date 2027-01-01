@@ -170,6 +170,17 @@ Spark Linux ARM64 在 `~/autostack/.wt/lang-1575/auto-lang` 建 `plan-1575-dev`�
 
 **验收制备预查。** 在本案外部 `$P/t03-tools/` 保存分段制备命令。`bash -n` 和只读 `bash "$P/t03-tools/prepare.sh" r01 inspect` 通过，后者 0.05 秒。`python3 -B scripts/fixed-tests.py --select-only` 按 §6 原组名检查选择，未触发 Cargo 构建和运行。配置摘要 `505b712c725c671f3a59b0afb48b671bc5a9d4c4ae0434d10658844b08bcea5c`。双模式 Gen1 与三代认证分目录，认证目录写收据后不得添加兄弟文件。完整组还需单独制备 `AUTO_M7_CLOSURES_DIR` 和 `AUTO_PARSER_AUTO_NATIVE_BIN` 及清单。最终在最新候选核原组及各平台适用性，混合组不得将未执行部分计入 Spark 通过数。 选出 5 条 nextest 调用。
 
+**2027-01-02 · 上游复审后的未决读集对照，T-03 仍待同步。** 1570 第一轮复审（主线记录 `4c2148c1f9`）的 F-1570-02 涉及转交事实冲突未被上报。`plan-1575-dev@f1e3cdda40191853ea20ed2aca536c4bfd0084c5` 只补本案测试。在四版语料中，`Doc` 与 `make` 都有模板 `PENDING 1`。字段类型缺失时，即使调用点末项为 `resolved`，定义仍未核准、实例不可用且只生成诊断页。临时驱动此时可能回到旧 1539 签名入口，`aac.meta-signature/1 STATUS ANSWERED` 不能充当字段答复。无关的动态调用有未知效果时，可读字段仍能正常返回。末字段引用外部不可见类型时，枚举和点读该字段均拒绝，不输出半页，单读 `pages` 仍正常，修复后恢复完整字段。正式 T-03 必须使用 `resolution_batch` 与 `assert_resolution_batch` 核同会话无错误复用、无签名兜底及恢复。
+
+沿用 `$P/t02-6/native/aac1047-driver.exe`，校验 SHA-256 同上。`test_projection.py` SHA-256 `7eb05fa12eeec48088fa5bddec78f7a79499028e86ac71db1376e1b17aac9b19`。按 T-02 同命令用新输出目录实测，均计入启动和清理，未另拆发现。仅为分进程定向检查，未计入正式 SDK、同进程判环或合入验收。
+
+| 定向检查 | 结果 | 整令秒 |
+|---|---|---:|
+| `--case pending --out "$P/t02-6-pending/pending"` | 14/14，4 次 facts、4 次 mir、6 次 checked-meta，单次最长 0.665338 秒，测试内 5.440313 秒 | 5.489 |
+| `--case binding --out "$P/t02-6-pending-binding/binding"` | 5/5，复核普通绑定 | 1.561 |
+| `python3 -B tests/m10/product/1575/test_corpus.py` | 5/5，V-01、02、03、04 cycle_inputs、04 requests 依次 0.000281041、0.000135824、0.000034032、0.000137952、0.000020992 秒 | 0.048 |
+| `$P/t03-pending/` 下的四个快照和 `assert_no_partial` | 每版 3 个实际请求输入，10 种部分结果泄露反控，子项未单计 | 0.027 |
+
 ## 10. 待澄清事项
 
 T-01 由本案核当前可用的跨模块可见性表示及查询身份。优先沿用声明和模块规则，不增加公开反射语法。
