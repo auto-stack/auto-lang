@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1587
-status: executing
+status: execution_done
 feature_name: ape-hosting-mode-and-explorer-preview
 author: [Antigravity]
 created_at: 2027-01-01
@@ -12,7 +12,7 @@ new_spec_components: []
 touched_goals: []
 
 affects: [auto-ape]
-current_step: 1
+current_step: 5
 total_steps: 7
 ---
 
@@ -99,16 +99,17 @@ total_steps: 7
 
 工作树：`D:/autostack/.wt/lang-1587/auto-lang`，分支：`plan-1587-dev`（基于 `origin/master`）。
 
-- [ ] **T-01**（work）：新增 `crates/auto-ape/src/preview.rs`。
-- [ ] **T-02**（work，依赖 T-01）：更新 `crates/auto-ape/src/{pkg.rs, store.rs, trust.rs}`。
-- [ ] **T-03**（work，依赖 T-01）：更新 `crates/auto-ape/src/{ui.rs, host_sdk.rs, lib.rs}` 及相关穷尽匹配点。
-- [ ] **T-04**（work，依赖 T-02、T-03）：在 `crates/auto-ape/src/tests.rs` 补齐 V-01..V-06 并运行 `cargo test -p auto-ape`、`cargo test -p auto-ape --features av`、`cargo check -p auto-ape-wasm`。
-- [ ] **T-05**（work，依赖 T-04）：更新 `docs/specs/ace-migration/ape-host.md`（SD-01）并更新本计划 §9。
+- [x] **T-01**（work）：新增 `crates/auto-ape/src/preview.rs`。
+- [x] **T-02**（work，依赖 T-01）：更新 `crates/auto-ape/src/{pkg.rs, store.rs, trust.rs}`。
+- [x] **T-03**（work，依赖 T-01）：更新 `crates/auto-ape/src/{ui.rs, host_sdk.rs, lib.rs}` 及相关穷尽匹配点。
+- [x] **T-04**（work，依赖 T-02、T-03）：在 `crates/auto-ape/src/tests.rs` 补齐 V-01..V-06 并运行 `cargo test -p auto-ape`、`cargo test -p auto-ape --features av`、`cargo check -p auto-ape-wasm`。
+- [x] **T-05**（work，依赖 T-04）：更新 `docs/specs/ace-migration/ape-host.md`（SD-01）并更新本计划 §9。
 - [ ] **T-06**（review）：独立复审 AC-01..AC-05、既有包签名兼容性与负控用例。
 - [ ] **T-07**（merge）：按 `auto-lang` merge 流程合入 `master`、归档计划并清 worktree（先跑 `wt-guard.ps1`）。
 
 ## 9. 复审记录
 
+- `stage: work` · `PLAN-1587 r1` · `outcome: execution_done` · `next: review T-06` · 在隔离 worktree `D:/autostack/.wt/lang-1587/auto-lang`（分支 `plan-1587-dev`，基线 `1516a22c83`）完成 T-01..T-05：`crates/auto-ape/src/preview.rs` 新增承载形态模型/裁决器、`NativeCdylibManifest`、`explorer.preview/v1` 常量与权限校验；`pkg.rs`/`store.rs`/`trust.rs` 接入 `Payload::NativeCdylib`、条件追加 `ape.sig/v2` 原象、分级 `.apepkg` 预算（`native/` ≤ 16 MiB / 整包 32 MiB，非原生维持 256 KiB / 2 MiB）、强制 Ed25519 信任门控与卸载 GC；`ui.rs` 新增受检 `ImageFit` / `UiNode::Image`；`host_sdk.rs` 新增 `ExtensionRegistry::autoexplorer_default()` 与 `ApeHostSdk::for_autoexplorer()`；同步更新 `diff.rs`/`editor_tab.rs`/`editor_view.rs`/`lib.rs` 穷尽匹配与再导出，并更新 `docs/specs/ace-migration/ape-host.md`（SD-01）。实测：`cargo test -p auto-ape` **45/45 passed**（0 failed，0 ignored，0.44s；仅基线既有 `spawn_test_http_server` dead_code 警告）；`cargo test -p auto-ape --features av` **59/59 passed**（0 failed，0 ignored，2.50s）；`cargo check -p auto-ape-wasm` **passed**（0 warnings in `auto-ape-wasm`，3 pre-existing warnings in `ace-av-core`）。
 - `stage: new` · `PLAN-1587 r1` · `outcome: pass` · `next: work` · Spark 主检出（`6f63d6b09c`）经 `scripts/new-plan.sh ape-hosting-mode-and-explorer-preview` 分配 `PLAN-1587`（`.next-id` 1587 → 1588），经用户授权立即推送 `origin/master` 后回到 Windows 创建隔离 worktree `D:/autostack/.wt/lang-1587/auto-lang`（`plan-1587-dev`）执行 T-01..T-05。
 
 ## 10. 待澄清事项
