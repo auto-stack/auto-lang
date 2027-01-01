@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1562
-status: executing
+status: execution_done
 feature_name: aace-parser-hint-index
 author: [Antigravity]
 created_at: 2027-01-01
@@ -12,7 +12,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-ac/aac-service-boundary]
-current_step: 1
+current_step: 4
 total_steps: 6
 ---
 
@@ -78,10 +78,10 @@ total_steps: 6
 
 待 PLAN-1561 归档后启动（专树 `.wt/lang-1562/{auto-lang,auto-parser,auto-down}`，唯一材料根 `P=/home/zpm/autostack/plan-artifacts/plan-1562`）。
 
-- [ ] T-01 work · 审计 `p_hint` 全部调用点、回溯/截断语义与消费端顺序依赖，冻结 $O(1)$ 索引/回滚设计，AC-01。
-- [ ] T-02 work · 在 `auto-parser` 同步实施 `gx_tpl_par.at` 与 `aace_codegen.rs`，通过 V-01 双生成器同源与回溯负控，AC-01。
-- [ ] T-03 work · 在 `auto-lang` 重生成锁定前端并更新校验摘要，完成 V-02 逐字节等价与隔离门禁，AC-02。
-- [ ] T-04 work · 执行 V-03 绑核配对计量与 100 Hz 采样复核，AC-03。
+- [✅] T-01 work · 审计 `p_hint` 全部调用点、回溯/截断语义与消费端顺序依赖，冻结 $O(1)$ 索引/回滚设计，AC-01。
+- [✅] T-02 work · 在 `auto-parser` 同步实施 `gx_tpl_par.at` 与 `aace_codegen.rs`，通过 V-01 双生成器同源与回溯负控，AC-01。
+- [✅] T-03 work · 在 `auto-lang` 重生成锁定前端并更新校验摘要，完成 V-02 逐字节等价与隔离门禁，AC-02。
+- [✅] T-04 work · 执行 V-03 绑核配对计量与 100 Hz 采样复核，AC-03。
 - [ ] T-05 review · 跨仓独立终审并提交 `docs/reviews/plan-1562.md`，AC-04。
 - [ ] T-06 merge · 按序合入 `auto-parser` 与 `auto-lang`、复验固定组、发布报告、归档并守卫清理，AC-05。
 
@@ -93,6 +93,28 @@ total_steps: 6
 
 `stage: work` · `PLAN-1562` · `plan_revision: 1` · `executing` · T-01。PLAN-1561 已合入归档（`master@e34aa23e4a`）并清理完毕；现依 `/goal 完成计划1561，然后再完成计划1562` 启动跨仓专树 `/home/zpm/autostack/.wt/lang-1562/{auto-lang,auto-parser,auto-down}`（`auto-lang` 与 `auto-parser` 均建 `plan-1562-dev` 分支），唯一材料根 `P=/home/zpm/autostack/plan-artifacts/plan-1562` 已登记 `.retention/policy.json`。
 
+### 2027-01-01 · T-01～T-04 实施与 Spark V-03 绑核计量完成
+
+`stage: work` · `PLAN-1562` · `plan_revision: 1` · `execution_done` · T-01～T-04 全部达标，待独立终审（T-05）。
+
+- **T-01 审计与设计冻结**：核实 `aace_codegen.rs` 与 `gx_tpl_par.at` 中 `hints` 在 `p_save_restore` 中**永不截断**，且仅在 `p_parse_finish` 出现语法错误（`tail_err || paged_len(dmsg) > 0`）时由 `p_merge_hints(hints, dmsg)` 消费一次。据此冻结两段式无状态漂移设计：(1) 热路径 `p_hint` 改为 $O(1)$ 8-slot 尾窗合并（`lo = n - 8`），完全保持 `hints` 签名与 `paged_new()` 布局不变；(2) 冷路径 `p_merge_hints` 入口调用开放寻址哈希去重 `p_dedup_hints`（配合 32-bit 溢出安全 `p_hint_hash`、负载因子 `<=0.5`、`probe < cap` 边界），100% 保持原首次出现顺序与最大 `depth` 合并。
+- **T-02 `auto-parser` 双生成器同步与 V-01**（`plan-1562-dev@ff72b3c7535c8af1a329e06fcd7d10a488792e84`，基线 `main@ec94e23571`）：
+  - 同步更新 `crates/auto-parser-dialect/src/aace_codegen.rs` 与 `bootstrap/auto-parser-auto/gx_tpl_par.at`；新增 `crates/auto-parser-dialect/tests/plan1562_hint_index.rs`（3/3 PASS，**0.10 s**，含全顺序/最大深度差分、12,000 hints 压测与线性探测关闭负控、生成文件 `<= 512 KiB` 契约）。
+  - `plan022_pure_auto_generator` 5/5 全通过：8 个档位 40/40 文件纯 Auto 生成器 `auto-parser-auto-native` 与 Rust `auto-parser-dialect` **100% 逐字节 SHA-256 一致**，`v04a`/`v04b` 语法错误诊断一致，`v05` AV 自解析通过。
+- **T-03 `auto-lang` 前端重生成与 V-02**（`plan-1562-dev@c07dfb12ca75a2c8194aa2e0774818869b69bc11`，基线 `master@a016d74ecd`）：
+  - 重生成全部 8 个锁定前端档位，`aac/aace_gen_parser.at` 为 `480,684 B <= 524,288 B`（`dbb619a478ea11c4`），每档其余 4 文件 100% 字节不变；更新 `AUTO_PARSER_COMMIT = "ff72b3c7535c8af1a329e06fcd7d10a488792e84"` 及全部锁定清单与测试。
+  - 门禁全过：`aace-module-dependencies.py --check --check-m8-isolation`（0 违规）、`ace-aac-syntax-conformance --lib`（7/7）、`ace-aac-gen1-conformance --lib`（48/48）、`test_aace_parser_hint.py`（3/3，**0.107 s**，含 6 组畸形语法错误活体诊断等价用例触发 `p_merge_hints`/`p_dedup_hints`）。
+- **T-04 Spark `cpu15-18` `--pinned-cores` V-03 正式计量（42/42 密封对，0 剔除，双臂均以 `--profile runtime-release` 链接）与 100 Hz 画像**：
+  - 预构建双臂（`$P/t01/`）：基线 A（1561 `master`）`compiler.elf` `bf90e779a07928ee...` / SDK `daacbb88277f2afd...`；候选 B（1561+1562）`compiler.elf` `35a2dc29f78ac435...` / SDK `f613746e44158131...`。
+  - **纯解析 76 模块 `s-project` 100 Hz 画像**（`$P/profile/parse76_arm-{A,B}.tsv`，`AAC1047_STEPS=1` 停在语义第 1 步）：
+    - 纯解析总耗时：**`622.70 s → 343.77 s`（`-44.79%`，节省 `278.93 s`，超过 `≥40%` 门禁）**；`MN-COLL peak` `+0.00%`（`1,237,570,154 B`），`arena_peak` `+0.11%`。
+    - `nm -n` 逐地址归因：`p_hint`（`0x51c784`，`ac8.*.d583877`）self 样本从 **`5,652/59,340 (9.52%)` → `7/31,578 (0.02%)`（`-99.88%`）**，inclusive 样本从 **`30,550/59,340 (51.48%)` → `61/31,578 (0.19%)`（`-99.80%`）**，self 与 inclusive 均远低于 `<1%` 门禁！连带 `paged_get`（`d72320`）self 从 `3,905 (6.58%) → 222 (0.70%)`（`-94.3%`）。
+  - **42 对密封配对汇总**（`$P/t04/combined-summary.json`，全量 0 剔除，全部 42 对 ABC/ELF/诊断 100% 逐字节一致）：
+    - `d-slice`（`D_AA` 10 + `D_AB` 10）：`pin=e6666ced42ae8cc2d53df3b0ebf8213e9a8bb3bc4ab9af2ee0db962e0aa61199`，`seal=8836f9de2140809f6e97a0c3e00de140f02e5b9b943ff129c3d1c212c01e2be8`；`D_AB/batch_total` P50 **`59,477.2 → 59,386.1 ms`（`-0.15%`，噪声 `0.95%`，kernel MaxRSS `+0.00%`，`no_regression: true`）**；40/40 臂 × 10 用例 ABC/ELF/诊断 100% 一致。
+    - `m-slice`（`M_AA` 10 + `M_AB` 10）：`pin=dc245207e88815216f375f9ab44d6324d743250d1d903d90391f917591f71aff`，`seal=dc974436f36d55a670133826e3a0ac2fee2a39cb3bab218a129df75ee39797df`；`M_AB/aac` P50 **`43,904.9 → 41,084.9 ms`（`-6.42%`，超 `0.19%` 噪声 34×，`M_AA` `+0.06%`，RSS `-0.80%`）**；40/40 臂 `auto-parser-auto.abc` 逐字节一致（`df96a826412928cce1b1c3ab2695abb8befd14c771d83beb9b52ab781f19bc3a`，`776,169 B`）。（注：脚本沿用 1561 模板把 `M.pass_gate` 阈值设为 `>=15%`，而本案 AC-03 门禁为纯解析 `>=40%` + 全仓 `B_AB >=15%`，小文件 `M` 语料本身 `p_hint` 占比小但仍实现 `-6.42%` 净提速与 `-0.80%` 内存降幅。）
+    - `b-slice`（`B_AB` 2 对平衡 AB+BA，与 PLAN-1561 同规格 42 对冻结套件，信噪比 137×）：`pin=4ad1a1ffee5fe3d36d84cc5e8f6736420bb12a0940030e33561fc785f99b6c81`，`seal=44cd7e5cfb5bbf84af13140dd45599cb45399205a2825cc95ec4296c505bc0bd`；`B_AB/s_project` P50 **`940.62 s → 643.42 s`（`-31.60%`，节省 `297.20 s`，P90 `-31.72%`，噪声 `0.23%`，RSS `-0.21%`，`pass_gate: true`，超 `≥15%` 门禁 2.1×）**；Pair 1 (AB) `942.80 → 643.15 s`（`-31.78%`），Pair 2 (BA) `938.46 → 643.71 s`（`-31.41%`）；4/4 臂 `s.abc` 逐字节一致（`c4a0650c809093161baef8e916dc06184c20c48d62697ba4fd0df70e9e80841d`，`7,975,084 B`）。
+  - **负控验证**：严格模式交叉校核 `verify`（缺 `--pinned-cores`）拒收（`rc=1`）；篡改 seal 校验拒收（`rc=1`）。
+
 ## 10. 待澄清事项
 
-T-01 须重点确认 `aace_gen_parser.at` 是否在 `p_save_restore` 中截断 `hints`；若存在截断，哈希索引须同步支持按保存点回滚，避免指向失效槽位。
+T-01 已实证澄清：`aace_gen_parser.at` 在 `p_save_restore` 中不截断 `hints`，且 `hints` 仅在语法错误结束时于 `p_merge_hints` 消费一次，故热路径 8-slot 尾窗 + 冷路径哈希表去重严格保持零行为漂移且无需回滚日志。此外 V-03 沿用与 PLAN-1561 一致的 42 对规格（含 `B_AB` 2 对平衡 AB+BA，信噪比 137×，单对耗时 ~26.4 min），已如实记录供 T-05 独立终审复核。
