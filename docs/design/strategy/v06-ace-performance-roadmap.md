@@ -2,7 +2,7 @@
 
 2027-01-01 · [Design 85](../85-aace-native-optimization.md) · [版本路线](../../roadmap-v0.6.md#joint-m4-m13) · [后端](ace-cranelift-optimization.md) · [Auto 中端](ace-middle-end-optimization.md) · [实现分工](../78-v06-aace-and-product-architecture.md#ace-impl)
 
-**先做 Auto 中端与前端热路径，再回到机器后端。** 1520 r3 已在 Spark 完成并归档，交零条规则给 1491 并冻结 AACE 真实基线。1540 r2 已完成 47/47 绑核对照并定量否决（生成器 AAC 降 2.80% < 10% 门槛，已移除 `base_abc.at` 候选并归档）。1521 r2 已完成 48/48 绑核单因素对照并归档（D/B 两场景均完整否决非默认代码生成选项、维持默认 `speed + backtracking`，合入隔离 `--worker-experiment` 与双宿主见证核验供 1485 复用）。2027-01-01 对完整 76 模块 AAC 自编译（301.13 s、28,569 个 100 Hz 样本）做全链路画像后确认：**解析 `41.5%`（其中 `p_hint` $O(N^2)$ 占 `19.7%`）+ 预脱糖 `35.2%`（`desugar_source` $O(M \cdot N)$ 全树扫描）+ `core_hir` `11.0%`（`enum_item_named` 线性扫占 `4.8%`）+ `take_step` 每步 `clock_gettime` 系统调用 `11.1%`** 是绝对主导瓶颈，而 MIR/ABC（`1.8%`）与 Bridge+LLD（`3.5%`）占比很小。按用户裁定，先依次完成 **PLAN-1561（AAC 编译热路径三件套）→ PLAN-1562（`auto-parser` 生成解析器 `p_hint` $O(N^2) \to O(1)$）**，再回到原后端路线 **1485 → 1486 → 1488 → 1489 → 1492 → 1522**。以 [§2](#order) 为唯一调度表。
+**先降冷编自耗时，再贯通 Design 40 四级原子增量缓存与机器后端。** 1520 r3 已在 Spark 完成并归档，交零条规则给 1491 并冻结 AACE 真实基线。1540 r2 已完成 47/47 绑核对照并定量否决（生成器 AAC 降 2.80% < 10% 门槛，已移除 `base_abc.at` 候选并归档）。1521 r2 已完成 48/48 绑核单因素对照并归档（D/B 两场景均完整否决非默认代码生成选项、维持默认 `speed + backtracking`，合入隔离 `--worker-experiment` 与双宿主见证核验供 1485 复用）。2027-01-01 优先级 1（**PLAN-1561**，AAC 编译热路径三件套）与优先级 2（**PLAN-1562**，`auto-parser` 生成解析器 `p_hint` $O(N^2) \to O(1)$）均已达标合入归档，76 模块全仓自编译已由 `1,477.9 s` 压降至 **`643.4 s`**（**-56.5% / 2.30×**）。1562 后的 100 Hz 画像进一步证实：剩余纯 CPU 自耗时的 **52.9%** 集中于 `collections_lower.rs` 对每函数每标量发射的 `mn_coll_frame_leave`（24.5%）/`mn_coll_share`（15.2%）/`mn_coll_frame_open`（13.1%）；同时 AACE 生产主路径尚未接通 [Design 40](../40-compiler-artifacts-and-cache-lifecycle.md) 四级多粒缓存。按 2027-01-01 用户确认的新路线，先实施 **PLAN-1583（托管集合代码生成减桩）** 打掉 52.9% 冷编热点，再协同推进 **机器后端复用与 L3 函数 `.o` 缓存（1485 → 1486 → 1488 → 1489）** 与 **前端/中端 L1～L2 原子增量缓存（1584 → 1585）**，最终由 **PLAN-1586（常驻会话四级贯通）** 恢复 `P90 ≤ 2000ms` 编辑周转硬门，再由 **1492 → 1522** 收口。以 [§2](#order) 为唯一调度表。
 
 **桌面消费者。** [AC 与 A2R 交接](v06-m9-m13-delivery-roadmap.md#desktop-parity)负责三应用同源验证与具体优化候选。桌面原型的热点需要在 AAC 实际构建中重新采样，再交本专项判定。下列各案范围与调度不变。
 
@@ -37,22 +37,32 @@
 | [1482 配置身份](../../plans/archive/1482-ace-cranelift-config-identity.md) | 保留，已归档 | [报告](../../reports/plan-1482.md)仅证明 Gen1 函数对象，复用错件与准入反例 |
 | [1483 配置对照](../../plans/archive/1483-ace-cranelift-config-trials.md) | 已归档 | [实测](../../reports/plan-1483.md)保留 none + backtracking。选型不直接套给 Bridge |
 | [1484 降级扫描](../../plans/1484-ace-unit-lowering-reuse.md) | 拟取消 | Rust 闭包捕获与重复扫描不在 AAC 降级入口。撤掉独立实现，保留问题和反例 |
-| [1485 发射复用](../../plans/1485-ace-native-emission-reuse.md) | 调整 r2 | 承接 1521 结论，排在 1562 之后，在 Bridge 逐项验证 ISA、布局与上下文复用 |
-| [1486 函数对象缓存](../../plans/1486-ace-gen1-function-cache.md) | 调整 r2 | 接 1485 结论，以用户编辑和跨进程重开证明实际少发射、精确失效及恢复 |
+| [1485 发射复用](../../plans/1485-ace-native-emission-reuse.md) | 调整 r2 | 承接 1521 结论，排在 1583 之后，在 Bridge 逐项验证 ISA、布局与上下文复用 |
+| [1486 函数对象缓存](../../plans/1486-ace-gen1-function-cache.md) | 调整 r2 | 接 1485 结论，打通 L3 Bridge 函数级 ELF `.o` 缓存，以用户编辑和跨进程重开证明实际少发射、精确失效及恢复 |
 | [1487 按需降级](../../plans/1487-ace-demand-lowering.md) | 拟取消 | 依赖已撤的 Rust 二次降级。AAC 自有可达性逻辑，需以新证据另立题 |
 | [1488 单线程释放](../../plans/1488-ace-streaming-objects.md) | 调整 r2 | 接 1486 结论，核 Bridge 驻留峰值、响应整包与可证上界 |
 | [1489 有界并行](../../plans/1489-ace-bounded-emission.md) | 调整 r2，条件实施 | 接 1488 结论，有内存上界和足够并行收益空间才试验，保原序提交与取消回收 |
 | [1490 中端调查](../../plans/archive/1490-ace-mir-hotspots.md) | 已归档 | [两臂全量核验](../../reports/plan-1490.md)，同视图重复为零，未选变换 |
 | [1491 Auto 中端](../../plans/1491-ace-mir-local-transform.md) | r2 未入围 | 1490 与 1520 T-03 的同块同视图重复求长均为零，不启动该变换 |
-| [1492 组合复验](../../plans/1492-ace-gen1-combined-evaluation.md) | 调整 r2 | 在同一 AACE 版本验证单项、组合、回退，明确不适用项，交 1522 |
+| [1492 组合复验](../../plans/1492-ace-gen1-combined-evaluation.md) | 调整 r2 | 在同一 AACE 版本验证单项、组合、回退（含 1583～1586 与 1485～1489 保留项），明确不适用项，交 1522 |
 | [1520 AACE 真实基线](../../plans/archive/1520-aace-native-baseline.md) | 已归档 r3，P0 | [报告](../../reports/plan-1520.md)冻结 D/Boot/B 真实基线与噪声下限，1491 零规则，900 s 基线与 3600 s 独立制备分离 |
 | [1540 文本常量索引](../../plans/archive/1540-aac-mir-text-ordinal-index.md) | 已归档 r2，定量否决 | [报告](../../reports/plan-1540.md)实测生成器 1,675/1,675 命中但 AAC 仅降 2.80%（<10% 门槛、未超 3.01% 噪声底），已移除候选并恢复原路 |
 | [1521 Bridge 配置](../../plans/archive/1521-aace-bridge-codegen.md) | 已归档 r2，完整否决非默认选项 | [报告](../../reports/plan-1521.md) 48/48 绑核实测维持默认 `speed + backtracking`（`none` 纯 Bridge `-11.21%` 但端到端 `<0.2%`；`single_pass` `.text +41.39%` 全链路退化），保留隔离实验入口与 ISA 见证供 1485 复用 |
 | [1561 AAC 编译热路径](../../plans/archive/1561-aac-compile-hotpaths.md) | 已归档 r1，P0（达标合入） | [报告](../../reports/plan-1561.md) 42/42 绑核配对 0 排除、`M_AB/aac` **-23.27%**（52×噪声）、76 模块自编译 `B_AB` **-37.25%**（1,477.9→927.5 s，省 550.5 s，RSS +0.00%）、`D_AB` -0.36% 无退化、全量 ABC 逐字节一致、`mn_pio_clock_mono_ms` 30.00%→0.02% |
 | [1562 解析器 Hint 索引](../../plans/archive/1562-aace-parser-hint-index.md) | 已归档 r1，P0（达标合入） | [报告](../../reports/plan-1562.md) 跨仓 `auto-parser@ff72b3c7535c` → `auto-lang@3a7549686c`：双生成器同源 40/40 一致、纯解析 76 模块 **-44.79%**（622.70→343.77 s，`p_hint` self 9.52%→0.02% / incl 51.48%→0.19%）、42/42 绑核配对 76 模块自编译 `B_AB` **-31.60%**（940.62→643.42 s，省 297.20 s，RSS -0.21%）、`M_AB/aac` **-6.42%**（34×噪声，RSS -0.80%）、`D_AB` -0.15% 无退化、全量 ABC 逐字节一致 |
+| [1583 托管集合代码生成减桩](../../plans/1583-aace-collections-codegen-fastpath.md) | 新增 r1，P0（接 1562） | 针对 1562 暴露的 52.9% 运行库桩热点，在 `collections_lower.rs` 实施标量直接读写（替代 `mn_coll_share`）与纯标量叶函数免帧（跳过 `mn_coll_frame_open/leave`），目标 `B_AB` 再降 ≥35%、`M_AB` 再降 ≥30%，ABC 与所有权语义 100% 等价 |
+| [1584 L1 文件级解析缓存](../../plans/1584-aace-incremental-parse-cache.md) | 新增 r1，P0（接 1562，可与 1485 并行） | 将 `m8-aace-cli` 接入持久 `ManagedStore`，把 `frontend_cache.at` 相对偏移文件页接入 `source_catalog.at::catalog_project` 并支持冷建有界并行解析，目标 76 模块改 1 文件解析阶段降至 ≤2 s |
+| [1585 L2 模块接口与函数查询缓存](../../plans/1585-aace-module-interface-and-query-cache.md) | 新增 r1，P0（接 1584） | 拆解 `aac` 全工程单表批处理为 Pass 1 模块导出摘要（`A-06`）+ Pass 2 函数体正负依赖查询（`query.at`）与分片 ABC 合成，与 M10 `1578` 共用底座，目标改 1 函数体语义+HIR+MIR+ABC 降至 ≤1 s |
+| [1586 常驻会话与 2s 周转硬门](../../plans/1586-aace-resident-session-2s-turnaround.md) | 新增 r1，P0（接 1583/1584/1585/1486） | 以 `project_session.at` + 宿主常驻会话贯通 L1→L2→L3→L4 单事务流与 `ManagedStore` 水位 GC，在 Spark 正式恢复 Design 40 / PLAN-858 单函数体编辑端到端 **`P90 ≤ 2000ms`** 硬门 |
 | [1522 自举与恢复](../../plans/1522-aace-optimized-bootstrap-recovery.md) | 新增 r1，收口 | 接 1492。同配置固定点、逐代回归、隔离 SDK、三路恢复与 M8.5 差异交接 |
 
-**2027-01-01 调度**　1520 / 1540 / 1521 / 1561 / 1562 均已归档。基于 2027-01-01 Spark 全仓 76 模块自编译采样画像（见 §4），优先级 1（1561）与优先级 2（1562）已全部达标合入，76 模块自编译累计由 `1,477.9 s` 压降至 `643.4 s`（**-56.5% / 2.30×**）；现按用户确认的新顺序转入原后端路线：**1485 → 1486 → 1488 → 1489 → 1492 → 1522**。不得将 Rust 的 1484、1487 直接迁入 AAC。
+**2027-01-01 调度（四级缓存回归与冷编减桩并轨）**　1520 / 1540 / 1521 / 1561 / 1562 均已归档，76 模块自编译已由 `1,477.9 s` 压降至 `643.4 s`（**-56.5% / 2.30×**）。后续推进顺序如下（写面独立处可并行）：
+1. **冷编降本先行**：**`1583`**（打掉 52.9% `mn_coll_frame_leave/share/open` 热点，显著压缩冷建与后续所有试验周期）；
+2. **后端线（`crates/native` + `crates/aac-bridge`）**：**`1485`（发射复用）→ `1486`（L3 Bridge 函数级 `.o` 缓存）→ `1488`（流式内存释放）→ `1489`（有界并行发射）**；
+3. **前端/中端原子增量线（`aac/` + `m8-aace-cli`，与 `1485/1486` 写面基本解耦，可并行推进）**：**`1584`（L1 文件级 CST 缓存与 `ManagedStore`）→ `1585`（L2 模块导出接口 + `query.at` 函数体分片 ABC，协同 M10 `1578`）**；
+4. **端到端 2s 收口与自举验收**：**`1586`（常驻会话四级缓存贯通，`P90 ≤ 2000ms` 硬门）→ `1492`（组合复验）→ `1522`（三代自举与三路恢复）**。
+
+不得将 Rust 的 1484、1487 直接迁入 AAC。
 
 **出口**　依赖要求可复建的结论，允许实测否决。1490 无合法候选，或 1520 证明在 AAC 不命中、已被消除或不合法时，记录理由和反例，1491 保留未实施。上界明确不足时允许仅交定量否决与原路重放。缺观察、正确性未闭或样本不足保持待验，不能当作否决。即使全部否决，1492、1522 仍要验证原配置。两份拟撤文件保留原编号、Git 快照和 drafting，不进入交付分母。
 

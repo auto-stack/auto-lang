@@ -1,6 +1,6 @@
 # Design 85 · AACE 原生优化的分层与自举验证
 
-2027-01-01 · **已定方向**　1483、1490 已按确认的 r1 交付，其后直接优化 AACE，不为手写 RACE 单独实现优化。[专项独立于 M9～M13](strategy/v06-ace-performance-roadmap.md#parallel)，先优化 Auto 中端与前端热路径，再评估机器后端。实施边界、指标和顺序见[专项路线 §2](strategy/v06-ace-performance-roadmap.md#order)。本文不改变产品默认、公开模式、认证或 M8.5 的任何签收条件。
+2027-01-01 · **已定方向**　1483、1490 已按确认的 r1 交付，其后直接优化 AACE，不为手写 RACE 单独实现优化。[专项独立于 M9～M13](strategy/v06-ace-performance-roadmap.md#parallel)，分为**冷编译算法/代码生成降本**与**回归 [Design 40](40-compiler-artifacts-and-cache-lifecycle.md) 四级原子增量缓存（恢复 `P90 ≤ 2000ms` 编辑周转）**两条协同主线。实施边界、指标和顺序见[专项路线 §2](strategy/v06-ace-performance-roadmap.md#order)。本文不改变产品默认、公开模式、认证或 M8.5 的任何签收条件。
 
 ## 1. 优化谁，量什么
 
@@ -48,3 +48,15 @@ Rust 调度器、ABC 消费重验、Cranelift 和 LLD 均可保留。应用和�
 2. 在同一配置内用试验 Gen1 产生 Gen2，再以 Gen2 产生 Gen3。记录真实父子摘要、生成式前端、规则实际命中、ABC、对象和 ELF。禁用种子及分层缓存做一次独立冷重建，比较 Gen2 与 Gen3。跨配置核行为及诊断，允许合法代码生成差异。
 3. 重放 M7/M8 的逐代语料、负控、三路恢复与净仓 SDK。检查 AA2R 无 Auto 种子恢复是否真实重建新增 Auto 模块。历史 RACE 仅作第三路恢复输入。以新版本重做对照，不改历史标签、验收结果或默认值。
 4. 分别建议采用、限定实验或否决。未覆盖平台、未重建产物和未交付能力逐项列出。若影响 M8.5 已冻结的源码、配置、工具或 SDK，提交差异与重验范围给对应站点；未重验前不得替换冻结件。选择默认、公开新选项或放宽合同另行裁定。
+
+<a id="four-level-cache"></a>
+
+## 5. 回归 Design 40 四级原子增量缓存与 1～2 秒开发周转（2027-01-01 补充）
+
+**现状诊断（已交付 vs 待接线）。** 既有 RACE / Rust ACE 体系（`D828 + PLAN-818/858/1390`）已实证基于 `ManagedStore` 的四级缓存与 `P90 ≤ 2000ms` 编辑周转硬门。迁移至纯 Auto AACE（M4～M8）时，策略与协议原语已迁入 Auto（`aac/store/{store,frontend_cache}.at`、`aac/driver/{query,project_session}.at`、`aac/syntax/syntax_incremental.at`），但生产编译主路径（`m8-aace-cli` → `source_catalog.at` → `core_hir.at` → `aac-bridge`）先以整工程批处理落地以闭环自举，四条缓存接缝尚未贯通；同时 PLAN-1562 后的 100 Hz 画像揭示 `collections_lower.rs` 对每函数每标量无条件发射 `mn_coll_frame_leave`（24.5%）/`mn_coll_share`（15.2%）/`mn_coll_frame_open`（13.1%）合计占 52.9% 自耗时，直接抬高冷建与单次未命中成本。
+
+**拟议架构闭环（`drafting`，待逐案授权实施，见[专项路线 §2](strategy/v06-ace-performance-roadmap.md#order)）：**
+1. **冷编与单次未命中降本（[PLAN-1583](../plans/1583-aace-collections-codegen-fastpath.md)）**：在 `collections_lower.rs` 实施无所有权标量内联读写与纯标量叶函数免帧降级，保持跨函数细胞 ABI 与所有权/错误语义 100% 等价，先压低单次重算基线。
+2. **L1 文件级持久解析缓存（[PLAN-1584](../plans/1584-aace-incremental-parse-cache.md)）**：将 `m8-aace-cli` 从单次 `new_scratch_dir` 升级为受管持久化 `ManagedStore`（保持 RACE 命名空间隔离），把 `frontend_cache.at` 的相对偏移单文件解析页接入 `source_catalog.at::catalog_project`，并支持冷建有界并行解析。
+3. **L2 模块导出接口 + 函数体原子查询/分片 ABC（[PLAN-1585](../plans/1585-aace-module-interface-and-query-cache.md)）**：把 `aac` 从全工程单表批处理拆为 Pass 1 模块导出摘要（`A-06` / `sig_axis`）与 Pass 2 函数体正负依赖查询（`query.at`）及分片 ABC 合成；只改函数体时下游零级联重算，并与 M10 [PLAN-1578](../plans/1578-m10-target-cache.md) 共享同一套正负依赖与跨目标隔离底座。
+4. **L3 函数级 `.o` 缓存 + 常驻会话贯通（[PLAN-1486](../plans/1486-ace-gen1-function-cache.md) → [PLAN-1586](../plans/1586-aace-resident-session-2s-turnaround.md)）**：1486 在 `aac-bridge` 接回函数级 ELF `.o` 缓存；1586 经 `project_session.at` 接入常驻编译会话与 `ManagedStore` 水位 GC，贯通 L1→L2→L3→L4 单事务流，在 Spark Linux ARM64 正式恢复 `P90 ≤ 2000ms` 端到端编辑周转硬门。
