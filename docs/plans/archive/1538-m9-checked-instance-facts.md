@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1538
-status: execution_done
+status: archived
 feature_name: m9-checked-instance-facts
 author: [Codex]
 created_at: 2026-12-30
@@ -9,11 +9,11 @@ plan_revision: 1
 priority: P1
 milestone: v0.6-M9
 depends_on: [PLAN-1534, PLAN-1536]
-supersedes_spec_components: []
+supersedes_spec_components: [docs/specs/auto-ac/aac-instantiation-and-cte.md, docs/specs/auto-ac/aac-complete-semantics.md, docs/specs/auto-ac/aac-semantic-authority.md]
 new_spec_components: []
 touched_goals: []
 affects: [auto-ac/aac-instantiation-and-cte, auto-ac/aac-semantic-authority, auto-ac/aac-complete-semantics]
-current_step: 5
+current_step: 7
 total_steps: 7
 ---
 
@@ -125,8 +125,8 @@ r1 确认且前置交付后，从含两案的已核主线建 `~/autostack/.wt/la
 - [x] T-03 work · 接 T-02。在 `checked_facts.at` 绑定上游资源代次、末用与挂起结论，跑 V-04，AC-02。
 - [x] T-04 work · 接 T-03。沿受检 HIR 选择补效果闭包、依赖与发布控制，核 `tests/aac-syntax/src/native.rs`、`tests/aac-gen1/src/lib.rs`、`crates/av/examples/prepare_m7_aa2r_closure_native.rs` 装配，跑 V-02～05，AC-02/03。
 - [x] T-05 work · 接 T-04。冻结提交，执行 §6 定向与适用固定组，记录失败与修复、交接 1539，AC-01～03。
-- [ ] T-06 review · 接 T-05。独立核查同一冻结提交及 §5～7，填写规范影响和 §9，AC-04。
-- [ ] T-07 merge · 接 T-06 通过。按共同门禁复核、合回、沉淀 SD-01～03、更新进度并归档清理，AC-05。
+- [x] T-06 review · 接 T-05。独立核查同一冻结提交及 §5～7，填写规范影响和 §9，AC-04。
+- [x] T-07 merge · 接 T-06 通过。按共同门禁复核、合回、沉淀 SD-01～03、更新进度并归档清理，AC-05。
 
 ## 9. 复审记录
 
@@ -149,6 +149,12 @@ r1 确认且前置交付后，从含两案的已核主线建 `~/autostack/.wt/la
 - **冻结提交与修复要点**：在 `plan-1538-dev`（保留一轮评审 `ea1e2169b3`）上冻结 v2 候选提交 `7f169f2d40`（`dc05ceac71` -> `b434471be5` -> `7f169f2d40`，工作树干净）：**F-01** 在改写前与泛型展开后、资源/降糖前采集 `capture_pre_rewrite_mut_facts`（`PMUT-FN`/`PMUT-METHOD`），传播 `mut` 形参与 `mut fn` 接收者写入为 `impure/write` 并还原 `<Type>.<method>` 名称、过滤 `__MpRet_*`/`__MutResult_*`/`__mutr_*` 合成名（局部 `var` 保持 `pure`）；**F-02** 收紧并拆分 `admit_checked_facts_page`（保持在 16 MiB 所有权分析预算内），补全结构不变式与全记录族逐行 live 交叉校验（除 `GENERATION`/`PAGE-DIGEST` 外全量核验）；**NB-01** 分离未解析后缀方法（`-4`）与直接调用（`-3`），消除 `get` 遮蔽。边界核对：`core_hir.at = 524,184 B`（未改）、`desugar_source.at = 427,833 B`（未改）、`checked_facts.at = 84,910 B`、`aace-module-dependencies` 0 违例。
 - **v2 产物摘要（`P=/home/zpm/autostack/plan-artifacts/plan-1538`）**：post-1537 `aav` `378635900d33…`；Debug SDK（`$P/pair02/sdk`，`sdk_digest=de09f072a044…`，manifest `75adc4e8c9b1…`）；静态 Gen2 SDK（`$P/gen2-v2/sdk`，`sdk_digest=29b33221524f…`，manifest `31814d8b0848…`）；三代 C1 v2（`$P/m7-c1-v2`，`--fresh`，`2700.16s`，收据 `62c607ae6f0d…`），**Gen2 == Gen3 4/4 + 生成器 5/5 逐字节一致**（Compiler `9e6b63c53c27…` / `s.abc` `66a3b54ae536…`，Boot `9856ae72a7e5…` / `s.abc` `4e9ccf8b22b6…`，CL 821/821 零差 `647 PASS / 101 named_gap [67 python] / 4 FAIL / 0 adapter_error / 69 no_paired`）。
 - **v2 全量门禁结果**：`1538/replay.py --self-test` PASS（`0.00062s`）；Debug/Gen2 双 SDK `1538/replay.py`（V-01..V-05 + F-01/F-02 全正反控）全通过（`6.811s` / `4.436s <= 10s`，**48/48 份 `.facts` 文件 0 字节差异**）；上游双 SDK 回归 `1536` **63/63**（`3.847s`/`3.252s`）、`1535` **114/114**（`8.456s`/`6.708s`）、`1534` **32/32**（`4.361s`/`3.642s`）；`m7_c1_three_gen_certification` **4/4**、`spark_gen1` **5/5**、`spec_param_hir` **4/4**、`m7_generated_frontend_default` **6/6**、`m4::checked_events` **17/17**、`cargo t` `ace-aac-syntax` **13/13** / `ace-aac-gen1` **89/89** / `ace-semantics` **310/310** / `ace-aac-incremental` **41/41**，默认 RACE clean（`43ms`）。停止在 v2 冻结态，转第二轮独立复审。
+
+**2027-01-01 · T-06 第二轮独审 `pass`。** [第二轮独审](../../reviews/plan-1538.md#round2)（`plan-1538-dev@cbbb4772b2`）核冻结 v2 候选 `7f169f2d40`：零阻断缺陷，F-01（含泛型/扩展/跨模块/死分支 `mut` 写探针与局部 `var` 纯正控）、F-02（18/18 重签名篡改控制全部拒绝）与 NB-01 全部闭合；Debug/Gen2 双 SDK `1538`（`6.652s`/`4.225s`，48/48 `.facts` 零字节差）、`1536` 63/63、`1535` 114/114、`1534` 32/32、三代固定点 4/4 + 生成器 5/5 零字节差、CL 821/821 零差（647 PASS）、`m7_c1_three_gen_certification` 4/4、默认 RACE 与硬边界全通过；定稿 SD-01～SD-03。
+
+### 2027-01-01 · T-07 合入、规范沉淀与归档回执（`master@3409573af8`）
+
+`stage: merge` · `outcome: pass`。`plan-1538-dev`（8/8 `git range-diff` 全 `=`，`git diff --check` 零告警，`aace-module-dependencies` 0 违例）变基至最新 `master@2e0343e53e` 并复跑 Gen2 SDK `1538/replay.py` 全通（`4.213s`）后快进合入 `master@3409573af8`。已发布规范增量 SD-01（`aac-instantiation-and-cte.md` §8）、SD-02（`aac-complete-semantics.md` §9）、SD-03（`aac-semantic-authority.md` 末节）、正式报告 [plan-1538.md](../../reports/plan-1538.md)、路线与 `1539` 归档链接并归档至 `docs/plans/archive/1538-m9-checked-instance-facts.md`。守卫清理记录紧随其后补记。
 
 ## 10. 待澄清事项
 

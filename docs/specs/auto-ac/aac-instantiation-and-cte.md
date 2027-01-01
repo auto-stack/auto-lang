@@ -95,3 +95,8 @@ Spec 归 PLAN-1048 (SD-01) 交付。描述已落地的 Auto 侧实例化/身份�
 - **共享名义约束求解与状态区分**：函数与类型两条模板路径共用名义声明与继承求解，按本模块及显式导入作用域解析声明，严格区分成立、明确冲突（`resolve/source.instances-bound`）、未知（`type.unresolved`）、继承环未决与燃料耗尽（`resource.semantic`），缺证、环或耗尽均不发布成功工作表或产物。
 - **四入口一致拒绝与首诊格式**：`semantic_driver.at` 对支持的模板在 `verify`（`check`/`emit-rust`）与 `mir`（`run`/`build`）统一阶段次序（先展开与约束校验，再做展开后资源检查），首诊输出 `ERROR source.instances-bound <mod> <lo>..<hi> resolve type argument \`<concrete>\` does not satisfy \`<bound>\` (slot <slot>, arg <arg_mod> <arg_lo>..<arg_hi>)`，保持既有 `m8-aace-cli` 包络字段、`AAC1047_NO_DESUGAR=1`、显式 `AAC1048_INSTANCES=1` 工作表、未决 CT/foreign `aac.pending-work/1` 交接与 RACE 默认轨道不变；拒绝时零新产物、零后端子进程启动且不覆盖既有成功输出。
 
+## 8. PLAN-1538 更新（受检实例与原始调用来源关联，SD-01，2027-01-01）
+
+- **逻辑实例与调用点分离身份**：`aac/semantics/instances/instances_expand.at` 新增 `run_instance_pass_with_provenance`（完整保留 PLAN-1534 的 `run_instance_pass_with_sites`），沿 `expand_instances → project_tail → observe` 向 `aac/semantics/instances/checked_facts.at` 传递模板、实例与逐出现点来源。逻辑实例由 `(package, module, decl, ordered typed args)` 唯一确定，并独立记录 `signature_version`、`body_version`、`dep_versions` 与目标；每次调用出现点独立记录源版本、模块、原文 UTF-8 半开字节跨度、贡献实参范围、声明槽位、约束依据与所选受检 HIR 定义（支持跨模块同名声明、中文/多字节 UTF-8 位移与多层嵌套泛型转发），禁止凭生成名、行号或展开后偏移猜测关联。
+- **编辑版本精确区分**：1364 六版编辑对照验证 `base`（2 逻辑实例、3 调用点，首尾同键、第二处实参反序）、`shift`（仅重定位跨度，签名与体版本不变）、`body`（体版本变化、签名版本保持）、`signature`（签名版本变化）、`missing`（仅第二处冲突，首尾仅留诊断局部事实，整体不发布成功页）与 `restore`（与独立冷建逐字节一致）。
+

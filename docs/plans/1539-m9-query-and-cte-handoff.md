@@ -1,10 +1,10 @@
 ---
 plan_id: PLAN-1539
-status: drafting
+status: executing
 feature_name: m9-query-and-cte-handoff
 author: [Codex]
 created_at: 2026-12-30
-updated_at: 2026-12-31
+updated_at: 2027-01-01
 plan_revision: 1
 priority: P1
 milestone: v0.6-M9
@@ -48,7 +48,7 @@ Spark Linux ARM64，AAC、Auto AAV、显式 AACE CLI、中立宿主许可与本�
 
 签收后预研专树的**代码 → 复审**为 [1527](1527-m9-spark-constraint-prototype.md) `3b8c7c3649 → f184a29439`、[1528](1528-m9-spark-instance-edits.md) `ad2ea38388 → 2d58ec9aa8`、[1529](1529-m9-spark-borrow-boundaries.md) `c65faf209c → 763ed5ec93`、[1530 §9](1530-m9-spark-fact-handoff.md#9-复审记录) `6db5486f87 → caa1ebeacd`。从 Git 核 `tests/m9/facts/{sources,queries}.json` 所指输入，取六版语料和冷暖反例。模型给出 42、43、42，旧 AAC 的 18 项求值均缺证，旧 AAV 在 1364 第 19 步中止。禁止沿用人工纯度、借用、脚本缓存或旧 SDK 作为产品结果。
 
-待 [1537](archive/1537-m9-aav-borrowed-task-execution.md) 的纯 Auto 等待执行与 [1538](1538-m9-checked-instance-facts.md) 的实际事实落到同一已核主线。只改语言仓，不动预研树、签收包、五份手写语法、RACE 默认和双轨策略。
+待 [1537](archive/1537-m9-aav-borrowed-task-execution.md) 的纯 Auto 等待执行与 [1538](archive/1538-m9-checked-instance-facts.md) 的实际事实落到同一已核主线。只改语言仓，不动预研树、签收包、五份手写语法、RACE 默认和双轨策略。
 
 ## 5. 详细设计
 
@@ -69,7 +69,7 @@ Spark Linux ARM64，AAC、Auto AAV、显式 AACE CLI、中立宿主许可与本�
 
 ### 预先整理的消费与故障输入
 
-复用 [1538 的六版源文及位置表](1538-m9-checked-instance-facts.md#edit-inputs)，从 `6db5486f87:tests/m9/facts/{queries.json,test_facts.py}` 核读集与反例。只取输入和独立预期，禁止复用其许可、缓存命中或模拟事实。对六版各比连续编辑、全新进程重开、独立冷建，共 18 组。每组分别记三处调用的签名、值或拒绝、实际求解/执行/命中/发布增量。冷建给出同源参照，复用证据取真实热路径。
+复用 [1538 的六版源文及位置表](archive/1538-m9-checked-instance-facts.md#edit-inputs)，从 `6db5486f87:tests/m9/facts/{queries.json,test_facts.py}` 核读集与反例。只取输入和独立预期，禁止复用其许可、缓存命中或模拟事实。对六版各比连续编辑、全新进程重开、独立冷建，共 18 组。每组分别记三处调用的签名、值或拒绝、实际求解/执行/命中/发布增量。冷建给出同源参照，复用证据取真实热路径。
 
 | 入口 | 正常输入与单项变更 | 观察点 |
 |---|---|---|
