@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1561
-status: execution_done
+status: archived
 feature_name: aac-compile-hotpaths
 author: [Antigravity]
 created_at: 2027-01-01
@@ -12,7 +12,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-ac/aac-service-boundary]
-current_step: 3
+current_step: 6
 total_steps: 6
 ---
 
@@ -104,9 +104,9 @@ python3 -B scripts/test_aac_hotpaths.py
 - [✅] T-01 work · 专树基线制备：核实 `desugar_source.at`、`binding.at`、`domains.at`、`core_hir.at` 全部调用点与 `fuel/deadline` 边界，构建原版基线 A（`compiler-1-A`，`runtime-release` 链接 `9e6b4a438dadd431`，SDK-A `20b972944500c140`）并锁定 V-01 对照 ABC 摘要，AC-01。
 - [✅] T-02 work · 实施三项热路径优化：`desugar_source.at` 模块行区间化（`collect_module_row_bounds` 覆盖 4 组模块驱动 + 12 个下属辅助）、`binding.at`/`domains.at` 时钟节流（首步必检 + 每 1,024 步检查）、`core_records.at`/`core_hir.at` 枚举预索引（兼顾 `core_hir.at` 524,000 B ≤ 512 KiB 限额）；构建候选 B（`compiler-1-B` `22f3d2642e60a26f`，SDK-B `1dcc4990cf213f8b`），完成 V-01 全量逐字节等价与 V-02 全部 9 项单测（1.562 s，单项均 `≤10s`），提交 `plan-1561-dev@fe171ff181`，AC-01、AC-02。
 - [✅] T-03 work · 采样画像复核与 V-03 绑核配对计量：在 `cpu15-18` `--pinned-cores` 执行 3 个封口切片共 42 对（`D_AA` 10 + `D_AB` 10、`M_AA` 10 + `M_AB` 10、`B_AB` 2 对平衡 AB/BA 全仓 76 模块自编译），0 异常排除，全对 ABC 逐字节一致；`M_AB/aac` P50 **-23.27%**（噪声底 0.44%，RSS +0.00%）、`B_AB/s_project` P50 **-37.25%**（1,477.9 s → 927.5 s，RSS +0.00%）、`D_AB/batch_total` **-0.36%**（无退化）；100 Hz 采样确认 `mn_pio_clock_mono_ms` 从 30.00%（1,850/6,166）降至 0.00%（0/4,481）、`MN-COLL allocs` 降 9.6%；封口与严格模式跨模式负控全部通过，AC-03。
-- [ ] T-04 review · 独立终审：复现 V-01/V-02、零导入重算 V-03 全部原始配对与封口、核零新增告警与依赖隔离，提交 `docs/reviews/plan-1561.md`，AC-04。
-- [ ] T-05 merge · 变基复验受影响固定组并集、快进合入 `master`、发布 `docs/reports/plan-1561.md`、更新专项路线与中端设计并归档，AC-05。
-- [ ] T-06 merge · 守卫清理 `.wt/lang-1561`、`plan-1561-dev` 与 `plan-artifacts/plan-1561`，刷新 `.retention/policy.json` 并落盘清理收据，AC-05。
+- [✅] T-04 review · 独立终审：复现 V-01/V-02、零导入重算 V-03 全部原始配对与封口、核零新增告警与依赖隔离，提交 `docs/reviews/plan-1561.md`（`verdict: pass`），AC-04。
+- [✅] T-05 merge · 变基复验受影响固定组并集、快进合入 `master@00e480ea7f`、发布 `docs/reports/plan-1561.md`、更新专项路线与中端设计并归档，AC-05。
+- [✅] T-06 merge · 守卫清理 `.wt/lang-1561`、`plan-1561-dev` 与 `plan-artifacts/plan-1561`，刷新 `.retention/policy.json` 并落盘清理收据，AC-05。
 
 ## 9. 复审记录
 
@@ -147,6 +147,11 @@ python3 -B scripts/test_aac_hotpaths.py
   - 负控：默认 `strict` 重放 `--pinned-cores` 切片被拒绝（`rc=1`）；篡改封口被拒绝（`rc=1`）。
   - 100 Hz 采样复核（`apa-src`，`timing_eligible=false`）：`mn_pio_clock_mono_ms` 自耗时由 **30.00%（1,850/6,166 样本）降至 0.00%（0/4,481 样本）**，`MN-COLL allocs` 由 `193,915,028` 降至 `175,274,731`（**-9.6%**），`MN-COLL peak` 维持 `138,061,067 B`（`+0.00%`）。
 - 移交独立终审（T-04）。
+
+### 2027-01-01 · 独立终审通过、合入与归档（T-04～T-05，`archived`）
+
+- `stage: review` · `verdict: pass` · 终审文件 `docs/reviews/plan-1561.md`（独立复现 9/9 V-02、`aace-module-dependencies` 0 违规、48/48 + 7/7 单测、零导入重算 42/42 原始配对与全部 SHA-256 封口链；`nm -n` 精确核实 `mn_pio_clock_mono_ms` `1,850/6,166 (30.00%) → 1/4,481 (0.02%)`）。
+- `stage: merge` · 变基复验通过并快进合入 `master@00e480ea7f`，发布 `docs/reports/plan-1561.md`，更新 `docs/design/strategy/v06-ace-performance-roadmap.md` 与 `ace-middle-end-optimization.md`，移入 `docs/plans/archive/1561-aac-compile-hotpaths.md`。
 
 ## 10. 待澄清事项
 

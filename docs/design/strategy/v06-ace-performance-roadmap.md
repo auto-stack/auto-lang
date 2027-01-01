@@ -48,8 +48,8 @@
 | [1520 AACE 真实基线](../../plans/archive/1520-aace-native-baseline.md) | 已归档 r3，P0 | [报告](../../reports/plan-1520.md)冻结 D/Boot/B 真实基线与噪声下限，1491 零规则，900 s 基线与 3600 s 独立制备分离 |
 | [1540 文本常量索引](../../plans/archive/1540-aac-mir-text-ordinal-index.md) | 已归档 r2，定量否决 | [报告](../../reports/plan-1540.md)实测生成器 1,675/1,675 命中但 AAC 仅降 2.80%（<10% 门槛、未超 3.01% 噪声底），已移除候选并恢复原路 |
 | [1521 Bridge 配置](../../plans/archive/1521-aace-bridge-codegen.md) | 已归档 r2，完整否决非默认选项 | [报告](../../reports/plan-1521.md) 48/48 绑核实测维持默认 `speed + backtracking`（`none` 纯 Bridge `-11.21%` 但端到端 `<0.2%`；`single_pass` `.text +41.39%` 全链路退化），保留隔离实验入口与 ISA 见证供 1485 复用 |
-| [1561 AAC 编译热路径](../../plans/1561-aac-compile-hotpaths.md) | 新增 r1，P0（优先级 1，下一项实施） | 纯 `auto-lang`：`desugar_source.at` 模块行区间 `[row_lo, row_hi)` 扫描、`binding/domains` `take_step` 时钟节流（每 1024 步查 `mono_ms()`）、`core_hir::enum_item_named` 枚举表预索引；保持 ABC 逐字节等价，预期整机自编译降 ~40%+ |
-| [1562 解析器 Hint 索引](../../plans/1562-aace-parser-hint-index.md) | 新增 r1，P0（优先级 2，接 1561） | `auto-parser`（`gx_tpl_par.at` + `aace_codegen.rs`）+ `auto-lang` 重生成 `aace_gen_parser.at`：将 `p_hint` $O(N^2)$ 线性去重改为 $O(1)$ 索引/窗口去重，保持前端 CST/AST 与 ABC 逐字节等价，预期解析降 ~45%、整机再降 ~18% |
+| [1561 AAC 编译热路径](../../plans/archive/1561-aac-compile-hotpaths.md) | 已归档 r1，P0（达标合入） | [报告](../../reports/plan-1561.md) 42/42 绑核配对 0 排除、`M_AB/aac` **-23.27%**（52×噪声）、76 模块自编译 `B_AB` **-37.25%**（1,477.9→927.5 s，省 550.5 s，RSS +0.00%）、`D_AB` -0.36% 无退化、全量 ABC 逐字节一致、`mn_pio_clock_mono_ms` 30.00%→0.02% |
+| [1562 解析器 Hint 索引](../../plans/1562-aace-parser-hint-index.md) | 新增 r1，P0（优先级 2，下一项实施） | `auto-parser`（`gx_tpl_par.at` + `aace_codegen.rs`）+ `auto-lang` 重生成 `aace_gen_parser.at`：将 `p_hint` $O(N^2)$ 线性去重改为 $O(1)$ 索引/窗口去重，保持前端 CST/AST 与 ABC 逐字节等价，预期解析降 ~45%、整机再降 ~18% |
 | [1522 自举与恢复](../../plans/1522-aace-optimized-bootstrap-recovery.md) | 新增 r1，收口 | 接 1492。同配置固定点、逐代回归、隔离 SDK、三路恢复与 M8.5 差异交接 |
 
 **2027-01-01 调度**　1520 / 1540 / 1521 均已归档。基于 2027-01-01 Spark 全仓 76 模块自编译采样画像（见 §4），当前按用户确认的新顺序串行推进：**1561（优先级 1）→ 1562（优先级 2）→ 1485 → 1486 → 1488 → 1489 → 1492 → 1522**。不得将 Rust 的 1484、1487 直接迁入 AAC。
@@ -94,6 +94,8 @@
 - **2027-01-01 AAC 全仓自编译热点画像（Spark `cpu15-18`，`previous-ace.exe` 编 76 模块 `s-project`，301.13 s，28,569 个 100 Hz 样本；及原生 Cranelift 80 ms 小工程对照）：**
   - 阶段占比：语法解析+语义树 **41.54%**（~125.1 s）、`desugar_source` 预脱糖 **35.22%**（~106.1 s）、`core_hir` **11.02%**（~33.2 s）、`binding` **7.54%**（~22.7 s）、`typecheck` **3.20%**（~9.6 s）、`lower_base/verify_base/base_abc` 合计仅 **1.83%**（~5.5 s）。
   - 四大源码级热点：(1) `aac/semantics/desugar_source.at` 4 个外层按模块循环及其 ~10 个 `*_mod` 子函数对全部 76 模块逐一全扫 `0..row_count(ast)`（$O(M \cdot N)$，占 **35.2%**）；(2) 生成解析器 `aace_gen_parser.at::p_hint` 线性去重（$O(N^2)$，占总耗时 **19.72%**、解析 **47.5%**）；(3) `aac/semantics/binding.at::take_step` 每步调用 `mono_ms()` 触发 `clock_gettime` 系统调用（占总耗时 **11.11%**，原生 Cranelift 小工程占 **29.0%**）；(4) `aac/hir/core_hir.at::enum_item_named` 每次枚举查名全扫 `0..row_count(ast)`（占总耗时 **4.75%**）。四项交由 **PLAN-1561** 与 **PLAN-1562** 先行实施，再回原后端路线。
+
+- **PLAN-1561 r1 热路径三件套实测（Spark `cpu15-18`，42/42 配对 0 排除，[报告](../../reports/plan-1561.md)）：** 实施 `desugar_source.at` 模块行区间 `[row_lo, row_hi)`、`binding/domains::take_step` 首步+每 1,024 步时钟节流及 `core_records/core_hir` 枚举预索引。A/B 同源 `runtime-release` 链接下全量 D/糖例/M/76 模块 `s-project` ABC 100% 逐字节一致；`M_AB/aac` P50 **-23.27%**（`58.58 → 44.95 s`，噪声底 `0.44%`，RSS `+0.00%`）、76 模块 `B_AB/s_project` P50 **-37.25%**（`1,477.9 → 927.5 s`，单次净省 550.5 s，RSS `+0.00%`）、`D_AB/batch_total` `-0.36%` 无退化；100 Hz 采样证实 `mn_pio_clock_mono_ms` 自耗时由 `30.00%`（1,850/6,166）降至 `0.02%`（1/4,481），`MN-COLL allocs` 降 `9.61%`。已合入归档，下一项转 **PLAN-1562**。
 
 **1483、1490 原案。** 以下取自[路线 §5.4](auto-native-backend-evolution.md#ace-perf-metrics)，作为 1481 校准的**建议筛选值**。各案 T-01 先依同机实测冻结主指标与上限，再看候选。改动已确认的验收口径需先修订计划。比较相同工作量下 `(基线−候选)/基线`，收益须超出对照波动，非正分母单列绝对差。
 
