@@ -1,10 +1,10 @@
 ---
 plan_id: PLAN-1574
-status: drafting
+status: executing
 feature_name: m10-frozen-values
 author: [Codex]
 created_at: 2027-01-01
-updated_at: 2027-01-01
+updated_at: 2027-01-02
 plan_revision: 1
 priority: P1
 milestone: v0.6-M10
@@ -60,7 +60,7 @@ Spark Linux ARM64，AAC、Auto AAV、SDK 与宿主授权登记。仅规划 auto-
 
 ## 6. 测试设计
 
-以下均未执行。T-01 在专树按[共用制备约定](../design/strategy/v06-m9-m13-delivery-roadmap.md#m9-gates)核定源版、依赖锁、前端、目标、工具及语料。每轮显式制备同源离线 SDK、CLI 和所需双模式 Gen1，绑定 `M7_C1_DIR`、`AAC1053_GEN1_DIR` 与本案绝对路径。专测拟新增于 `tests/m10/product/1574/`，`OUT` 每轮取 P 下新目录。制备和显式集成分列，新日常单例及包装含子进程与清理各 ≤10 秒。
+以下为计划命令，实测进展见 §9。T-01 在专树按[共用制备约定](../design/strategy/v06-m9-m13-delivery-roadmap.md#m9-gates)核定源版、依赖锁、前端、目标、工具及语料。每轮显式制备同源离线 SDK、CLI 和所需双模式 Gen1，绑定 `M7_C1_DIR`、`AAC1053_GEN1_DIR` 与本案绝对路径。专测拟新增于 `tests/m10/product/1574/`，`OUT` 每轮取 P 下新目录。制备和显式集成分列，新日常单例及包装含子进程与清理各 ≤10 秒。
 
 ```bash
 python3 -B scripts/m8_sdk_package.py --validate-sdk "$SDK"
@@ -101,6 +101,12 @@ python3 -B scripts/aace-module-dependencies.py --check --check-m8-isolation
 ## 9. 复审记录
 
 2027-01-01 · `stage: new` · PLAN-1574 r1 · `outcome: pass`（规划）。以 `abb849267f` 的 Design 86 §2.2～3 与 Design 88 §1～2 为起点。用户已确认规划方向，尚未实施或验收。`next: work` 待 r1 获准并核 §8 前置交件。
+
+2027-01-02 · 用户确认 M9 收官与 M10 分案，PLAN-1574 r1 按 `9fcbd43757` 的 §5～8 实施。`stage: work` · 1539 已通过[第二轮复审](../reviews/plan-1539.md#round2)并于 `e7dfabd691` 合入，[1569](../reports/plan-1569.md) 的交付记录 `adb09a1704` 对应现行主线 `9c466fd572`。`git range-diff adb09a1704~8..adb09a1704 9c466fd572~8..9c466fd572` 八项全部等价，核 13 个涉及文件与开工基面零差异。`e7dfabd691` 与 `9c466fd572` 均为本案基面 `568d0bf1e2c5113238ee6949283148f8d8ed071d` 的祖先。
+
+Spark Linux ARM64 在 `~/autostack/.wt/lang-1574/auto-lang` 建 `plan-1574-dev`，同组只读 `auto-parser@ff72b3c7535c`、`auto-down@ec81459e1beb` 均 detached，`Cargo.lock` Git 对象 `38819bc88e42`。组内无链接。`~/autostack/plan-artifacts/plan-1574` 已按在途登记，主检出未提交的代码未带入。T-01 与 1575 并行，T-03 待 1570 合入后同步。
+
+**开工核验。** `aarch64-unknown-linux-gnu`，rustc / Cargo 1.100.1，Python 3.12.3。AAC 前端目录 `tests/aac-syntax/fixtures/aace-frontend/aac` 的 Git 树 `f5b2dfc52648`，`grammars/auto-source.at` 对象 `05a84d78f16f`。在专树指定本组 `AUTO_PARSER_DIR`、本树 `CARGO_TARGET_DIR`、本案 `AUTO_PLAN_ARTIFACTS` 和 `TMPDIR`，执行 `python3 -B scripts/aace-module-dependencies.py --check --check-m8-isolation`，1/1 退出 0，整命令 3.376297 秒，未另拆阶段。`ace-source-cte` 依赖边 40/40 一致，M8 隔离零违规。本轮不含 SDK 制备、产品执行或固定组。
 
 ## 10. 待澄清事项
 

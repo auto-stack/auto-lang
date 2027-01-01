@@ -4,7 +4,7 @@ status: drafting
 feature_name: m10-target-cache
 author: [Codex]
 created_at: 2027-01-01
-updated_at: 2027-01-01
+updated_at: 2027-01-02
 plan_revision: 1
 priority: P1
 milestone: v0.6-M10
@@ -113,6 +113,8 @@ python3 -B scripts/aace-module-dependencies.py --check --check-m8-isolation
 ## 9. 复审记录
 
 2027-01-01 · `stage: new` · PLAN-1578 r1 · `outcome: pass`（规划）。以 `abb849267f` 的 Design 86 §2.2～3 与 Design 88 §1～2 为起点。用户已确认规划方向，尚未实施或验收。`next: work` 待 r1 获准并核 §8 前置交件。
+
+2027-01-02 · 用户确认 M9 收官与 M10 分案，PLAN-1578 r1 按 `9fcbd43757` 的 §5～8 实施。`next: work` 待 1577 合入并核实交件。当前未开工。
 
 ## 10. 待澄清事项
 

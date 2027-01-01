@@ -4,7 +4,7 @@ status: drafting
 feature_name: m9-aunix-validation
 author: [Codex]
 created_at: 2027-01-01
-updated_at: 2027-01-01
+updated_at: 2027-01-02
 plan_revision: 1
 priority: P1
 milestone: v0.6-M9
@@ -96,6 +96,8 @@ AV_CALLBACK_FIXTURES="$BUNDLE/callbacks" "$CALLBACK_TEST" --exact checked_callba
 ## 9. 复审记录
 
 2027-01-01 · `stage: new` · PLAN-1572 r1 · `outcome: pass`（仅草案编制）。设计基面 `abb849267f`，Spark 取号 `6b6570cf47`。已获规划授权，尚未实施或验收。`next: work` 须确认本案范围并核实前置交付。
+
+2027-01-02 · 用户确认 M9 收官与 M10 分案，PLAN-1572 r1 按 `9fcbd43757` 的 §5～8 实施。`next: work` 待 1570 合入并核实交件。当前未开工。
 
 ## 10. 待澄清事项
 

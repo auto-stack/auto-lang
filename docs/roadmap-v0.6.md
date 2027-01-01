@@ -192,9 +192,9 @@ M3～M5 可提前整理 FFI 使用清单、测试输入和性能基线。M2 的 
 
 **2027-01-01 · [M9～M13 总体研发路线](design/strategy/v06-m9-m13-delivery-roadmap.md)**　[1532](plans/archive/1532-m85-final-closure-and-dual-track-signoff.md) 已完成 M8.5-E 四站双轨签收并打标 `v0.6-M8.5`。Spark 已在该标签上完成 1527～1530 的[首批复验与独立复审](design/strategy/v06-m9-m13-delivery-roadmap.md#post-e)，保留四个独立分支。[M9 产品首批 1533～1539](design/strategy/v06-m9-m13-delivery-roadmap.md#m9-product) **7/7 已全部在 Spark Linux ARM64 独立复审通过、合入主线并归档**（[1537](reports/plan-1537.md) `28cc4acaee`、[1533](reports/plan-1533.md) & [1535](reports/plan-1535.md) `4a92bb82f2`、[1534](reports/plan-1534.md) `8265cfb869`、[1536](reports/plan-1536.md) `2a795be2d5`、[1538](reports/plan-1538.md) `3409573af8`、[1539](reports/plan-1539.md) `e7dfabd691`，关闭 `D-1527-01`/`D-1528-01`/`D-1529-01`，三代固定点与完整三路恢复零字节收敛），交 M10 内部查询/求值契约与 M9-W/M9-A 平台复验清单（整期 M9 签收待 M9 最终批与两站实跑）。M9+ 并行推进 AACE 与 RACE 的库级、`AA2R` 与真实应用齐平。
 
-**2027-01-01 · [M9 最终收官](design/strategy/v06-m9-m13-delivery-roadmap.md#m9-final)与 [M10 架构](design/88-v06-amp-comptime-and-generation.md#m10)**　1539 完成首批交接后，M9 最终收官批 [1569 类型组合](plans/archive/1569-m9-type-combinations.md)（[报告](reports/plan-1569.md)，`adb09a1704`，4 轮独审 pass）已合入归档，接续 1570 线程转交与 1571～1573 三站同版。M10 [1574～1581](design/strategy/v06-m9-m13-delivery-roadmap.md#m10)从复合值冻结、实例反射推进至受控生成、普通回检、跨目标缓存和联合签收。
+**2027-01-02 · [M9 最终收官](design/strategy/v06-m9-m13-delivery-roadmap.md#m9-final)与 [M10 架构](design/88-v06-amp-comptime-and-generation.md#m10)**　两批方案 r1 已获确认。1539 完成首批交接后，M9 最终收官批 [1569 类型组合](plans/archive/1569-m9-type-combinations.md)（[报告](reports/plan-1569.md)，现行主线 `9c466fd572`，4 轮独审 pass）已合入归档，1570 正在实施，1571～1573 待交站。1574、1575 已分别开工。M10 [1574～1581](design/strategy/v06-m9-m13-delivery-roadmap.md#m10)从复合值冻结、实例反射推进至受控生成、普通回检、跨目标缓存和联合签收。
 
-**2027-01-01 · [AACE 编译器优化专项](design/strategy/v06-ace-performance-roadmap.md#parallel)**　与 M9～M13 并行。1520、1540、1521、[1561](reports/plan-1561.md) 已归档，1562 执行中。按[专项顺序](design/strategy/v06-ace-performance-roadmap.md#order)接续机器后端、组合验证与逐代恢复，不改变 RACE 默认和双轨签收。
+**2027-01-02 · [AACE 编译器优化专项](design/strategy/v06-ace-performance-roadmap.md#parallel)**　与 M9～M13 并行。1520、1540、1521、[1561](reports/plan-1561.md)、[1562](reports/plan-1562.md) 已归档，1583 正在优化托管集合代码生成。按[专项顺序](design/strategy/v06-ace-performance-roadmap.md#order)接续前中端增量、机器后端、组合验证与逐代恢复，不改变 RACE 默认和双轨签收。
 
 <a id="v06-joint-acceptance"></a>
 

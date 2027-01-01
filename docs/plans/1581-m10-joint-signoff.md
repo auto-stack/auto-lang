@@ -4,7 +4,7 @@ status: drafting
 feature_name: m10-joint-signoff
 author: [Codex]
 created_at: 2027-01-01
-updated_at: 2027-01-01
+updated_at: 2027-01-02
 plan_revision: 1
 priority: P1
 milestone: v0.6-M10
@@ -99,6 +99,8 @@ done
 ## 9. 复审记录
 
 2027-01-01 · `stage: new` · PLAN-1581 r1 · `outcome: pass` 仅草案编制。`next: work` 待确认与四案合入。未执行、未复审、未签收。
+
+2027-01-02 · 用户确认 M9 收官与 M10 分案，PLAN-1581 r1 按 `9fcbd43757` 的 §5～8 实施。`next: work` 待 1573、1578、1579、1580 合入并核实交件。当前未开工。
 
 ## 10. 待澄清事项
 

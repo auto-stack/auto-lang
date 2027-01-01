@@ -4,11 +4,11 @@
 
 ## 1. 交付边界与依赖
 
-2027-01-01。用户确认规划 M10，并行推进 M9 收官与 AACE 优化。本文是 **M10 架构提案**，按 [Design 42 §8.1](42-semantic-metadata-inference-and-comptime.md#amp-m9-m10)、[Design 79](79-amp-unified-meta-programming.md) 与 [Design 86 §3](86-v06-typed-instances-and-task-lifetimes.md#generation) 细化 AMP L0～L2。分案与进度以[总路线](strategy/v06-m9-m13-delivery-roadmap.md#m10)为准。保留 RACE 默认、显式 AACE 和已有标量调用。现有调用者无需启用反射或生成。通用可写 AST、证明语言、任意宿主调用和默认切换均不在本期。
+2027-01-02。用户确认 M10 架构与八案 r1（`9fcbd43757`），与 M9 收官、AACE 优化专项并行。本文是 **M10 实施设计**，按 [Design 42 §8.1](42-semantic-metadata-inference-and-comptime.md#amp-m9-m10)、[Design 79](79-amp-unified-meta-programming.md) 与 [Design 86 §3](86-v06-typed-instances-and-task-lifetimes.md#generation) 细化 AMP L0～L2。分案与进度以[总路线](strategy/v06-m9-m13-delivery-roadmap.md#m10)为准。保留 RACE 默认、显式 AACE 和已有标量调用。现有调用者无需启用反射或生成。通用可写 AST、证明语言、任意宿主调用和默认切换均不在本期。
 
 **用户可见目标。** 让普通 Auto 辅助函数在受限的 AAV 中读取当前泛型实例允许公开的字段与签名，冻结复合结果，生成一个有来源的普通声明。生成物与手写等价代码使用同一套检查。在编辑、撤权、切换目标、重开工程后，使用缓存与干净重建所得的值、可见性、失败阶段和当前位置应一致。
 
-**已交与待交。** [1514](../reports/plan-1514.md) 提供既有 AMP、执行和恢复对照。[1538](../reports/plan-1538.md) 已有受检实例、可用签名、传递效果和正负依赖，未决效果不能授权求值。[1539](../plans/1539-m9-query-and-cte-handoff.md) 正在接入真实只读查询、求值准入、撤权和联合复验。先按其计划设计输入；工作阶段必须核已合入的实现与收据，不将其在途改动视作合同。生成项回检还需 [M9 最终语义](86-v06-typed-instances-and-task-lifetimes.md#m9-final)。两站验收可以各自准备，M10 签收在 M9 签收之后。
+**已交与待交。** [1514](../reports/plan-1514.md) 提供既有 AMP、执行和恢复对照。[1538](../reports/plan-1538.md) 已有受检实例、可用签名、传递效果和正负依赖，未决效果不能授权求值。[1539](../reports/plan-1539.md) 已于 `e7dfabd691` 合入。只读签名由 `query_checked_signature` 提供，受检标量求值经 `admit_checked_cte_eval` 和显式 `cte-query` 核权。1574、1575 从包含 [1569](../reports/plan-1569.md) 的同一版本分别扩展值域与可见描述。生成项回检还需 [M9 最终语义](86-v06-typed-instances-and-task-lifetimes.md#m9-final)。两站验收可以各自准备，M10 签收在 M9 签收之后。
 
 ## 2. 数据流与写入职责
 
