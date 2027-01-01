@@ -111,7 +111,7 @@ Spark Linux ARM64 在 `~/autostack/.wt/lang-1575/auto-lang` 建 `plan-1575-dev`�
 
 **T-01 · 2027-01-02 · `plan-1575-dev@5881d346cb` → `351e9f0e638e91dc459c2cbbcd4b90f596433adc`。** 在 `tests/m10/product/1575/` 提交两模块 `Doc<T>`、七版编辑、1088/1091/1362 既有语料、1539 `signature` 操作输入与原文字节区间。另备七组可见性对照、五版各三种读取（字段集合、pages、revision）、自环、互等、修复与菱形依赖样本。
 
-**§10 核对。** [已有读者](../../aac/semantics/meta/meta.at#L481) 从受检调用和实例读取签名。签名键包含模块、声明、有序代换、签名、可见性与前端。返回的 `visible` 只证明签名可读。[语法](../../grammars/auto-source.at#L3373) 的字段 `pub` 仅在 auto 与 auto-packages 配置下可选。[字段枚举](../../aac/semantics/binding.at#L1212) 未按调用者裁剪。`internal` 是测试中的普通字段名，不表达权限。T-02 需从受检依据取得逐字段的可见范围，不能以样本预期、字段名或签名可见替代。若不能证明读取资格，保留未决或明确拒绝，禁止默认公开。
+**§10 核对。** [已有读者](../../aac/semantics/meta/meta.at#L481) 从受检调用和实例读取签名。签名键包含模块、声明、有序代换、签名、可见性与前端。返回的 `visible` 只证明签名可读。初查只看了[字段规则](../../grammars/auto-source.at#L3373)的显式配置，遗漏了 AAC 的配置继承，见下方校正。[字段枚举](../../aac/semantics/binding.at#L1212) 未按调用者裁剪。`internal` 是测试中的普通字段名，不表达权限。T-02 需从受检依据取得逐字段的可见范围，不能以样本预期、字段名或签名可见替代。若不能证明读取资格，保留未决或明确拒绝，禁止默认公开。
 
 **专树验证。** Python 3.12.3，`-B`，以下为最终提交复跑，新增 4 项全过，无排除，无编译制备或等待。发现、启动与清理未单列。只验证语料及独立预期，实际投影、查询调度与产品 V-01～04、AC-01～03 未验。
 
@@ -126,6 +126,8 @@ Spark Linux ARM64 在 `~/autostack/.wt/lang-1575/auto-lang` 建 `plan-1575-dev`�
 `python3 -B tests/m9/product/1538/replay.py --self-test` 1/1，0.061503 秒。`python3 -B tests/m9/product/1539/replay.py --self-test` 1/1，0.075461 秒。新增检查和包装均在 10 秒内。`next: work` T-02。
 
 **T-02 启动 · 2027-01-02。** 用户确认两案持续并行推进至独立复审、修复、合入和归档。保持 1570 → 1574 → 1575 的共享接线与合入顺序。基于本树 `351e9f0e63` 在 `target` 制备 `cargo build --jobs 2 --offline --locked -p ace-aac-syntax-conformance --features portable-frontend,m4-generated-driver,aac-semantics --bin prepare-native`（低优先级，CPU 8～10）。退出 0，74.096712 秒。`prepare-native` SHA-256 `5bc1a4dbab7703e15420dc269fdc1edaa4626d703569cb904a662b0249a7cf75`。后续按当前源码重制嵌入输入，定向验证投影与读集，等 1574 合入再同步共享驱动。制备日志位于本案 `$P/t02-dev-tools/`。以上为定向工具制备，包含既有依赖告警，需对照最终增量。未据此勾选 T-02 或验收项。
+
+**T-02 · 2027-01-02 · 字段可见性依据校正。** [AAC 配置](../../grammars/auto-source.at#L128) 继承 `auto`。开工基面锁定的 [AAC 生成解析器](../../tests/aac-syntax/fixtures/aace-frontend/aac/aace_gen_parser.at#L9690) 中，规则 336 的分支为 880，步骤 1699～1704 中的 1700 解码为可选词元 75、字段 24，分别对应 [r-pub](../../tests/aac-syntax/fixtures/aace-frontend/aac/aace_gen_kinds.at#L1539) 和 [pub](../../tests/aac-syntax/fixtures/aace-frontend/aac/aace_gen_kinds.at#L5060)。因此可沿用声明字段自身的 `pub`。须以真实受检声明、调用者和当前读权限交叉验证。保留原裸字段作外部空集对照，加入显式公开 pages、edits 和新增 revision 的用例。未改变普通字段访问和现有语法。以上是静态核对，动态投影和权限拒绝仍待实测。
 
 ## 10. 待澄清事项
 
