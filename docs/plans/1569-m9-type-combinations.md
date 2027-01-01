@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1569
-status: drafting
+status: executing
 feature_name: m9-type-combinations
 author: [Codex]
 created_at: 2027-01-01
