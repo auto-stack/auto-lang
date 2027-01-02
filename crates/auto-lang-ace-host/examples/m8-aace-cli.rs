@@ -682,6 +682,35 @@ fn run_aac_compile_l2(
     abc_out: &Path,
     aace_invocations: &mut u64,
 ) -> Result<(String, Option<serde_json::Value>, Option<serde_json::Value>), AaceCliError> {
+    run_aac_compile_l2_with_leases(
+        sdk,
+        cache_ns,
+        work,
+        opts,
+        project_dir,
+        package,
+        inventory,
+        report_out,
+        abc_out,
+        aace_invocations,
+        None,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn run_aac_compile_l2_with_leases(
+    sdk: &ValidatedAaceSdk,
+    cache_ns: &AaceCacheNamespace,
+    work: &Path,
+    opts: &CliOpts,
+    project_dir: &Path,
+    package: &str,
+    inventory: &str,
+    report_out: &Path,
+    abc_out: &Path,
+    aace_invocations: &mut u64,
+    mut leases_out: Option<&mut auto_lang_ace_host::resident_session::StoreLeaseSet>,
+) -> Result<(String, Option<serde_json::Value>, Option<serde_json::Value>), AaceCliError> {
     if opts.no_cache {
         let (report, l1_sum) = run_aac_compile_l1(
             sdk,
@@ -789,7 +818,8 @@ fn run_aac_compile_l2(
     } else {
         "Linux"
     };
-    let sys_target_code: i32 = if sys_target_str == "Windows" { 2 } else { 1 };
+    // Matches `aac/semantics/domains/domains.at::system_target`: Windows=1, Linux=2.
+    let sys_target_code: i32 = if sys_target_str == "Windows" { 1 } else { 2 };
     let meta_mode: i32 = i32::from(std::env::var("AAC1048_META").ok().as_deref() == Some("1"));
     let caps_env = std::env::var("AAC1047_CAPS").unwrap_or_default();
     let caps_axis = format!("{build_key}|{sys_target_str}|{caps_env}|{meta_mode}");
@@ -842,8 +872,13 @@ fn run_aac_compile_l2(
     let mut solver_runs = 0u64;
 
     let mut raw_sources: Vec<Vec<u8>> = Vec::with_capacity(n_mods);
+    let mut src_b3s: Vec<String> = Vec::with_capacity(n_mods);
+    let mut l1_keys: Vec<String> = Vec::with_capacity(n_mods);
+    let mut l1_statuses: Vec<auto_lang_ace_host::resident_session::L1PageStatus> =
+        Vec::with_capacity(n_mods);
     let mut ifaces: Vec<ModuleIface> = Vec::with_capacity(n_mods);
     let mut pending_ifaces: Vec<bool> = Vec::with_capacity(n_mods);
+    let mut l1_pre_rejections = 0u64;
 
     for i in 0..n_mods {
         let bytes = match fs::read(&mod_paths[i]) {
@@ -851,6 +886,25 @@ fn run_aac_compile_l2(
             Err(_) => return Ok(("ERROR os.read\n".to_string(), None, None)),
         };
         let src_b3 = blake3_hex(&bytes);
+        let l1_key = auto_lang_ace_host::l2_cache::frontend_l1_page_key(
+            &fid,
+            "aac",
+            sys_target_code,
+            meta_mode,
+            &build_key,
+            &src_b3,
+        );
+        let mut l1_st = auto_lang_ace_host::resident_session::verify_l1_parse_page(
+            &l1_dir,
+            &l1_key,
+            &src_b3,
+            bytes.len(),
+        );
+        if l1_st == auto_lang_ace_host::resident_session::L1PageStatus::Corrupt {
+            let _ = fs::remove_file(l1_dir.join(format!("{l1_key}.ast1")));
+            l1_pre_rejections += 1;
+            l1_st = auto_lang_ace_host::resident_session::L1PageStatus::Corrupt;
+        }
         let ikey = l2_iface_key(
             &fid,
             &mod_names[i],
@@ -882,6 +936,9 @@ fn run_aac_compile_l2(
                 pending_ifaces.push(true);
             }
         }
+        src_b3s.push(src_b3);
+        l1_keys.push(l1_key);
+        l1_statuses.push(l1_st);
         raw_sources.push(bytes);
     }
 
@@ -895,7 +952,8 @@ fn run_aac_compile_l2(
         let qk = l2_compute_module_query_keys(i, &mod_names, &ifaces, &caps_axis, &fid);
         let fnc = ifaces[i].fn_count as u64;
         total_fns += fnc;
-        let adm = if qk.has_missing_import || ifaces[i].syntax_uncertain {
+        let l1_corrupt = l1_statuses[i] == auto_lang_ace_host::resident_session::L1PageStatus::Corrupt;
+        let adm = if l1_corrupt || qk.has_missing_import || ifaces[i].syntax_uncertain {
             FragAdmit::Miss
         } else {
             l2_frag_admit(&l2_frag_dir, &qk, &caps_axis)
@@ -928,9 +986,15 @@ fn run_aac_compile_l2(
 
     let mut l1_hits = 0u64;
     let mut l1_misses = 0u64;
-    let mut l1_rejections = 0u64;
+    let mut l1_rejections = l1_pre_rejections;
     let mut l1_writes = 0u64;
     let mut l1_parse_ms = 0u64;
+    // Count L1 hits for unchanged modules whose L2 fragment hit (never re-parsed).
+    for i in 0..n_mods {
+        if !dirty_flags[i] {
+            l1_hits += 1;
+        }
+    }
     let mut parallel_warm_jobs = 0usize;
     let mut warm_misses = 0u64;
     let mut warm_writes = 0u64;
@@ -1169,6 +1233,7 @@ fn run_aac_compile_l2(
             stg_abc: PathBuf,
             filtered_sym: String,
             base_fkey: Option<String>,
+            l1_stage: Option<PathBuf>,
         }
         let mut staged: Vec<StagedDirty> = Vec::new();
         for di in 0..n_mods {
@@ -1220,7 +1285,10 @@ fn run_aac_compile_l2(
             } else {
                 full_deps.clone()
             };
-            let compile_mini = |use_patch: bool| -> Result<(String, PathBuf, PathBuf, usize), AaceCliError> {
+            let compile_mini = |use_patch: bool| -> Result<
+                (String, PathBuf, PathBuf, usize, PathBuf, Option<PathBuf>),
+                AaceCliError,
+            > {
                 let seq = WORK_SEQ.fetch_add(1, Ordering::Relaxed);
                 let mini_dir = work.join(format!("l2_mini_{di}_{seq}"));
                 fs::create_dir_all(&mini_dir).map_err(|e| {
@@ -1286,11 +1354,36 @@ fn run_aac_compile_l2(
                 let stg_sym = l2_tmp_dir.join(format!("tx_{}_{di}_{seq}.sym", std::process::id()));
                 let mini_rep = work.join(format!("l2_mini_rep_{di}_{seq}.txt"));
                 let mini_l1_stats = work.join(format!("l2_mini_l1_{di}_{seq}.txt"));
+                let mini_l1_stage = work.join(format!("l2_mini_l1_dir_{di}_{seq}"));
+                let l1_use_stage = !opts.parse_cache_forbid_parse;
+                if l1_use_stage {
+                    let _ = fs::create_dir_all(&mini_l1_stage);
+                    if l1_statuses[di]
+                        == auto_lang_ace_host::resident_session::L1PageStatus::Valid
+                    {
+                        let fname = format!("{}.ast1", l1_keys[di]);
+                        let src_p = l1_dir.join(&fname);
+                        let dst_p = mini_l1_stage.join(&fname);
+                        if fs::hard_link(&src_p, &dst_p).is_err() {
+                            let _ = fs::copy(&src_p, &dst_p);
+                        }
+                    }
+                }
+                let active_l1_dir = if l1_use_stage {
+                    &mini_l1_stage
+                } else {
+                    &l1_dir
+                };
                 let mut extra = vec![
                     (
                         "AAC1585_SYM_OUT",
                         auto_path(&stg_sym).to_string_lossy().into_owned(),
                     ),
+                    (
+                        "AAC1584_PARSE_CACHE_DIR",
+                        auto_path(active_l1_dir).to_string_lossy().into_owned(),
+                    ),
+                    ("AAC1584_BUILD_KEY", build_key.clone()),
                     (
                         "AAC1584_PARSE_STATS_OUT",
                         auto_path(&mini_l1_stats).to_string_lossy().into_owned(),
@@ -1309,35 +1402,75 @@ fn run_aac_compile_l2(
                     Some(&stg_abc),
                     &extra,
                 )?;
-                Ok((rep, stg_abc, stg_sym, mini_di))
+                Ok((
+                    rep,
+                    stg_abc,
+                    stg_sym,
+                    mini_di,
+                    mini_l1_stats,
+                    l1_use_stage.then_some(mini_l1_stage),
+                ))
             };
 
             *aace_invocations += 1;
-            let mut used_patch = patch_opt.is_some();
-            let (mut rep, mut stg_abc, mut stg_sym, mut mini_di) = compile_mini(used_patch)?;
+            let mut used_patch = patch_opt.is_some()
+                && l1_statuses[di]
+                    != auto_lang_ace_host::resident_session::L1PageStatus::Corrupt;
+            let (mut rep, mut stg_abc, mut stg_sym, mut mini_di, mut mini_l1_stats, mut l1_stage_opt) =
+                compile_mini(used_patch)?;
             if rep.trim_start().starts_with("ERROR ") {
                 let _ = fs::remove_file(&stg_abc);
                 let _ = fs::remove_file(&stg_sym);
+                if let Some(ref sd) = l1_stage_opt {
+                    let _ = fs::remove_dir_all(sd);
+                }
                 if used_patch {
                     // Fallback to unpatched full-module compile: if it succeeds, consume it;
                     // if it also errors, diagnostic byte spans match `--no-cache` verbatim!
                     used_patch = false;
                     *aace_invocations += 1;
-                    let (r2, a2, s2, m2) = compile_mini(false)?;
+                    let (r2, a2, s2, m2, l2_st, l2_sd) = compile_mini(false)?;
                     rep = r2;
                     stg_abc = a2;
                     stg_sym = s2;
                     mini_di = m2;
+                    mini_l1_stats = l2_st;
+                    l1_stage_opt = l2_sd;
                 }
                 if rep.trim_start().starts_with("ERROR ") {
                     let _ = fs::remove_file(&stg_abc);
                     let _ = fs::remove_file(&stg_sym);
+                    if let Some(ref sd) = l1_stage_opt {
+                        let _ = fs::remove_dir_all(sd);
+                    }
                     for st in &staged {
                         let _ = fs::remove_file(&st.stg_abc);
+                        if let Some(ref sd) = st.l1_stage {
+                            let _ = fs::remove_dir_all(sd);
+                        }
                     }
                     let remapped = l2_remap_error_module_id(&rep, mini_di, di);
                     let _ = fs::write(report_out, &remapped);
                     return Ok((remapped, None, None));
+                }
+            }
+            // Accumulate L1 parse stats for this dirty module (counting 1 real module miss
+            // when the module's own `.ast1` page was absent/corrupt rather than inflating
+            // counts with synthetic stub parses).
+            let mut mh = 0u64;
+            let mut mm = 0u64;
+            let mut mr = 0u64;
+            let mut mw = 0u64;
+            let mut mms = 0u64;
+            read_l1_stats(&mini_l1_stats, &mut mh, &mut mm, &mut mr, &mut mw, &mut mms);
+            l1_parse_ms += mms;
+            l1_rejections += mr;
+            if l1_statuses[di] == auto_lang_ace_host::resident_session::L1PageStatus::Valid {
+                l1_hits += 1;
+            } else {
+                l1_misses += 1;
+                if mw > 0 {
+                    l1_writes += 1;
                 }
             }
 
@@ -1365,12 +1498,21 @@ fn run_aac_compile_l2(
                 stg_abc,
                 filtered_sym,
                 base_fkey,
+                l1_stage: l1_stage_opt,
             });
         }
 
         // All dirty modules verified clean -> atomically commit transaction!
         let commit_t0 = Instant::now();
         for st in staged {
+            if let Some(ref sd) = st.l1_stage {
+                let fname = format!("{}.ast1", l1_keys[st.di]);
+                let src_p = sd.join(&fname);
+                if src_p.is_file() {
+                    let _ = atomic_move_file(&src_p, &l1_dir.join(&fname));
+                }
+                let _ = fs::remove_dir_all(sd);
+            }
             let fkey = &qkeys[st.di].frag_key;
             atomic_move_file(&st.stg_abc, &l2_frag_dir.join(format!("{fkey}.abc")))
                 .map_err(|e| AaceCliError::new("aace.l2/commit", e))?;
@@ -1435,6 +1577,18 @@ fn run_aac_compile_l2(
     let sum = auto_lang_ace_host::abc_link::link_module_fragments(&manifest, abc_out)
         .map_err(|e| AaceCliError::new("aace.l2/link", e))?;
     let link_ms = link_t0.elapsed().as_millis() as u64;
+
+    if let Some(leases) = leases_out.as_deref_mut() {
+        for i in 0..n_mods {
+            leases.l1_keys.insert(l1_keys[i].clone());
+            leases.l2_iface_keys.insert(ifaces[i].iface_key.clone());
+            leases.l2_frag_keys.insert(qkeys[i].frag_key.clone());
+            if let Some(ref bk) = base_fkeys[i] {
+                leases.l2_frag_keys.insert(bk.clone());
+            }
+        }
+    }
+    let _ = &src_b3s;
 
     let total_l2_ms = l2_t0.elapsed().as_millis() as u64;
     let l1_summary = Some(serde_json::json!({
@@ -1618,7 +1772,10 @@ fn route_abc_header(
 fn record_capabilities(abc: &[u8]) -> Result<Vec<String>, AaceCliError> {
     let invalid = || AaceCliError::new("aace.abc/capabilities", "invalid record capability table");
     let header = abc.get(..8).ok_or_else(invalid)?;
-    if !matches!(&header[4..], [2, 0, 3, 0] | [3, 0, 4, 0]) {
+    if !matches!(
+        &header[4..],
+        [2, 0, 3, 0] | [3, 0, 4, 0] | [4, 0, 5, 0] | [5, 0, 6, 0]
+    ) {
         return Ok(Vec::new());
     }
     if &header[..4] != b"AVAD" {
@@ -1636,11 +1793,26 @@ fn record_capabilities(abc: &[u8]) -> Result<Vec<String>, AaceCliError> {
         let len = word(&mut table)?;
         let (name, rest) = table.split_at_checked(len).ok_or_else(invalid)?;
         table = rest;
-        let cap = match name {
-            b"ac.runtime.text.v1" => "ac.runtime.text.v1",
-            b"av.aggregates/1" => "av.aggregates/1",
-            _ => return Err(invalid()),
-        };
+        let cap = std::str::from_utf8(name).map_err(|_| invalid())?;
+        let allowed = matches!(
+            cap,
+            "ac.runtime.text.v1"
+                | "av.aggregates/1"
+                | "platform.mem"
+                | "platform.file"
+                | "platform.file.path"
+                | "platform.clock"
+                | "platform.env"
+                | "platform.stdout"
+                | "platform.stderr"
+                | "platform.process"
+                | "platform.fs"
+                | "platform.time"
+                | "platform.args"
+        );
+        if !allowed {
+            return Err(invalid());
+        }
         if caps.iter().any(|old| old == cap) {
             return Err(invalid());
         }
@@ -3311,6 +3483,9 @@ struct CliOpts {
     l2_forbid_solve: bool,
     emit_abc_only: bool,
     parse_jobs: usize,
+    gc_high_bytes: Option<u64>,
+    gc_low_bytes: Option<u64>,
+    session_parallel_threads: Option<usize>,
 }
 
 // ---------------------------------------------------------------------------
@@ -4743,6 +4918,1328 @@ fn run_aace_cte_query(origin: AceImplOrigin, opts: CliOpts, started: Instant) ->
     rec.emit(started, if all_ok { EXIT_OK } else { EXIT_DIAGNOSTICS })
 }
 
+// ---------------------------------------------------------------------------
+// PLAN-1586: Resident editing session (`m8-aace-cli --ace-impl=auto session`)
+// Unifies L1 parse cache, L2 export-interface/query fragment cache, persistent
+// `--worker-session` L3 Bridge fn_cache, incremental L4 LLD staging, and
+// lease-protected high/low watermark GC.
+// ---------------------------------------------------------------------------
+
+struct SessionBridgeWorker {
+    child: std::process::Child,
+    stdin: Option<std::io::BufWriter<std::process::ChildStdin>>,
+    stdout: std::io::BufReader<std::process::ChildStdout>,
+    bridge_b3: String,
+    rt_b3: String,
+    cfg_b3: String,
+    parallel_threads: usize,
+    requests_served: u64,
+}
+
+impl Drop for SessionBridgeWorker {
+    fn drop(&mut self) {
+        // Closing stdin triggers clean EOF exit in `ace-aac-bridge --worker-session`.
+        self.stdin.take();
+        for _ in 0..50 {
+            if let Ok(Some(_)) = self.child.try_wait() {
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+impl SessionBridgeWorker {
+    fn spawn(
+        sdk: &ValidatedAaceSdk,
+        fn_cache_dir: &Path,
+        work_dir: &Path,
+        bridge_b3: &str,
+        rt_b3: &str,
+        parallel_threads: usize,
+    ) -> Result<Self, AaceCliError> {
+        fs::create_dir_all(fn_cache_dir)
+            .map_err(|e| AaceCliError::new("aace.session/io", e.to_string()))?;
+        let mut cfg_json = serde_json::json!({
+            "schema": "aace.bridge-codegen-experiment/1",
+            "purpose": "m8-aace-cli-session",
+            "target": AACE_HOST_TARGET,
+            "abi": "mn.collections.cell/3",
+            "mode": "native_hosted_collections",
+            "opt_level": "speed",
+            "regalloc_algorithm": "backtracking",
+            "mir_rules_version": "off",
+            "bridge_blake3": bridge_b3,
+            "tool_digest": sdk.manifest.sdk_digest,
+            "runtime_blake3": rt_b3,
+            "fn_cache": {
+                "cache_dir": fn_cache_dir.to_string_lossy(),
+                "max_bytes": 536870912u64,
+                "forbid_emit": false,
+            },
+            "parallel_threads": parallel_threads,
+        });
+        let _ = &mut cfg_json;
+        let cfg_bytes = serde_json::to_vec_pretty(&cfg_json)
+            .map_err(|e| AaceCliError::new("aace.bridge/encode", e.to_string()))?;
+        let cfg_b3 = hex_bytes(&blake3_hash_bytes(&cfg_bytes));
+        let cfg_path = work_dir.join(format!(
+            "session-bridge-cfg-{}.json",
+            WORK_SEQ.fetch_add(1, Ordering::Relaxed)
+        ));
+        fs::write(&cfg_path, &cfg_bytes)
+            .map_err(|e| AaceCliError::new("aace.bridge/io", e.to_string()))?;
+
+        let mut cmd = Command::new(&sdk.bridge_path);
+        cmd.env_remove("ACE_AAC_FOREIGN_CONFIG")
+            .env_remove("ACE_AAC_FOREIGN_CONFIG_BLAKE3")
+            .arg("--worker-session")
+            .arg(&cfg_path)
+            .arg(&cfg_b3)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null());
+        let mut child = cmd.spawn().map_err(|e| {
+            AaceCliError::new(
+                "aace.bridge/spawn",
+                format!("spawn session bridge {}: {e}", sdk.bridge_path.display()),
+            )
+        })?;
+        let stdin = child.stdin.take().ok_or_else(|| {
+            AaceCliError::new("aace.bridge/spawn", "missing bridge session stdin")
+        })?;
+        let stdout = child.stdout.take().ok_or_else(|| {
+            AaceCliError::new("aace.bridge/spawn", "missing bridge session stdout")
+        })?;
+        Ok(Self {
+            child,
+            stdin: Some(std::io::BufWriter::new(stdin)),
+            stdout: std::io::BufReader::new(stdout),
+            bridge_b3: bridge_b3.to_string(),
+            rt_b3: rt_b3.to_string(),
+            cfg_b3,
+            parallel_threads,
+            requests_served: 0,
+        })
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn exchange(
+        &mut self,
+        sdk: &ValidatedAaceSdk,
+        abc: &[u8],
+        package: &str,
+        forbid_emit: bool,
+        no_cache: bool,
+        work_dir: &Path,
+    ) -> Result<
+        (
+            Vec<(String, Vec<u8>)>,
+            Vec<u8>,
+            String,
+            String,
+            serde_json::Value,
+            Vec<String>,
+        ),
+        AaceCliError,
+    > {
+        use std::io::Read as _;
+        let t0 = Instant::now();
+        let (mir_schema, mode, abi, execution) = route_abc_header(abc)?;
+        let capabilities = record_capabilities(abc)?;
+        let abc_hash = blake3_hash_bytes(abc);
+        let sdk_hash = blake3_hash_bytes(sdk.manifest.sdk_digest.as_bytes());
+        let mut id = [0u8; 16];
+        id.copy_from_slice(&abc_hash[..16]);
+        let lang_nonce = u64::from_le_bytes(abc_hash[0..8].try_into().unwrap()) | 1u64;
+        let is_collections = matches!(mode, "native_hosted_collections" | "native_collections");
+        let passes_hash = if is_collections {
+            let tag = format!("{}:exp:speed:backtracking:off", sdk.manifest.tools.aac.sha256);
+            blake3_hash_bytes(tag.as_bytes())
+        } else {
+            blake3_hash_bytes(sdk.manifest.tools.aac.sha256.as_bytes())
+        };
+
+        let req = BridgeRequest {
+            id,
+            mode: mode.to_string(),
+            domains: BridgeDomains {
+                build: AACE_HOST_TARGET.to_string(),
+                host: AACE_HOST_TARGET.to_string(),
+                target: AACE_HOST_TARGET.to_string(),
+                abi: abi.to_string(),
+                execution: execution.to_string(),
+            },
+            inputs: BridgeInputIdentity {
+                source: abc_hash,
+                grammar: blake3_hash_bytes(sdk.manifest.frontend_digest.as_bytes()),
+                passes: passes_hash,
+                stdlib: blake3_hash_bytes(sdk.manifest.stdlib_digest.as_bytes()),
+                dependencies: sdk_hash,
+            },
+            owner: format!("{package}.main"),
+            mir_schema: mir_schema.to_string(),
+            options: BridgeOptions {
+                remaining_ms: 60_000,
+                lang_nonce,
+            },
+            capabilities: capabilities.clone(),
+            globals: Vec::new(),
+            initializers: Vec::new(),
+        };
+
+        let meta_bytes = serde_json::to_vec(&req)
+            .map_err(|e| AaceCliError::new("aace.bridge/encode", e.to_string()))?;
+        let hash = aq01_body_hash(&meta_bytes, abc);
+
+        let wit_path = if is_collections {
+            Some(work_dir.join(format!(
+                "sess-wit-{}-{}.json",
+                std::process::id(),
+                WORK_SEQ.fetch_add(1, Ordering::Relaxed)
+            )))
+        } else {
+            None
+        };
+        let wit_bytes = wit_path
+            .as_ref()
+            .map(|p| p.to_string_lossy().into_owned().into_bytes())
+            .unwrap_or_default();
+        let mut flags: u8 = 0;
+        if forbid_emit {
+            flags |= 1 << 0;
+        }
+        if no_cache {
+            flags |= 1 << 1;
+        }
+
+        let stdin = self.stdin.as_mut().ok_or_else(|| {
+            AaceCliError::new("aace.bridge/closed", "bridge session worker stdin closed")
+        })?;
+        stdin
+            .write_all(b"AS01")
+            .and_then(|_| stdin.write_all(&[flags]))
+            .and_then(|_| stdin.write_all(&(wit_bytes.len() as u32).to_le_bytes()))
+            .and_then(|_| stdin.write_all(&wit_bytes))
+            .and_then(|_| stdin.write_all(b"AQ01"))
+            .and_then(|_| stdin.write_all(&(meta_bytes.len() as u32).to_le_bytes()))
+            .and_then(|_| stdin.write_all(&(abc.len() as u32).to_le_bytes()))
+            .and_then(|_| stdin.write_all(&hash))
+            .and_then(|_| stdin.write_all(&meta_bytes))
+            .and_then(|_| stdin.write_all(abc))
+            .and_then(|_| stdin.flush())
+            .map_err(|e| AaceCliError::new("aace.bridge/session-write", e.to_string()))?;
+
+        // Read exact AR01 frame: 44-byte header + meta_len + pay_len body.
+        let mut hdr = [0u8; 44];
+        self.stdout
+            .read_exact(&mut hdr)
+            .map_err(|e| AaceCliError::new("aace.bridge/session-read", e.to_string()))?;
+        if &hdr[0..4] != b"AR01" {
+            return Err(AaceCliError::new(
+                "aace.bridge/bad-frame",
+                "expected AR01 frame from session bridge",
+            ));
+        }
+        let r_meta_len = u32::from_le_bytes(hdr[4..8].try_into().unwrap()) as usize;
+        let r_pay_len = u32::from_le_bytes(hdr[8..12].try_into().unwrap()) as usize;
+        let total = 44usize
+            .checked_add(r_meta_len)
+            .and_then(|v| v.checked_add(r_pay_len))
+            .ok_or_else(|| AaceCliError::new("aace.bridge/bad-frame", "AR01 length overflow"))?;
+        let mut resp_buf = vec![0u8; total];
+        resp_buf[..44].copy_from_slice(&hdr);
+        self.stdout
+            .read_exact(&mut resp_buf[44..])
+            .map_err(|e| AaceCliError::new("aace.bridge/session-read", e.to_string()))?;
+
+        self.requests_served += 1;
+        let bridge_ms = t0.elapsed().as_millis() as u64;
+
+        let parsed_res = parse_and_verify_ar01(&resp_buf, id, hash);
+        let wit_raw = wit_path.as_ref().and_then(|p| {
+            let b = fs::read(p).ok();
+            let _ = fs::remove_file(p);
+            b
+        });
+        let (out_units, wrapper_bytes, wrapper_symbol, runtime) = match parsed_res {
+            Ok(v) => v,
+            Err(e) => {
+                // Propagate typed witness failure code (e.g. `bridge.fn-cache-forbid-emit`) if present.
+                if let Some(wb) = wit_raw {
+                    if let Ok(wv) = serde_json::from_slice::<serde_json::Value>(&wb) {
+                        if let Some(fc) = wv.get("failure_code").and_then(|v| v.as_str()) {
+                            let fm = wv
+                                .get("failure_message")
+                                .and_then(|v| v.as_str())
+                                .unwrap_or(&e.message);
+                            return Err(AaceCliError::new(fc, fm.to_string()));
+                        }
+                    }
+                }
+                return Err(e);
+            }
+        };
+
+        let mut l3_elf_hashes: Vec<String> = Vec::new();
+        let l3_summary = if is_collections {
+            let wb = wit_raw.ok_or_else(|| {
+                AaceCliError::new("aace.bridge/witness-missing", "session witness file missing")
+            })?;
+            let abc_hex = hex_bytes(&abc_hash);
+            let expected_w = CliExpectedWitness {
+                config_blake3: &self.cfg_b3,
+                purpose: "m8-aace-cli-session",
+                request_id: id,
+                request_hash: hash,
+                abc_blake3: &abc_hex,
+                mode,
+                target: AACE_HOST_TARGET,
+                abi,
+                execution,
+                mir_schema,
+                bridge_blake3: &self.bridge_b3,
+                sdk_digest: &sdk.manifest.sdk_digest,
+                runtime_blake3: &self.rt_b3,
+                opt_level: "speed",
+                regalloc_algorithm: "backtracking",
+                capabilities: &capabilities,
+            };
+            let verified = verify_cli_experiment_witness(
+                &wb,
+                &expected_w,
+                &out_units,
+                &wrapper_symbol,
+                &wrapper_bytes,
+                &runtime,
+            )?;
+            for cu in &verified.collection_units {
+                l3_elf_hashes.push(cu.blake3.clone());
+            }
+            let fc = verified.fn_cache.as_ref();
+            let obj_hits = fc
+                .and_then(|v| v.get("hits").and_then(|n| n.as_u64()))
+                .unwrap_or(0);
+            let emitted_units = fc
+                .and_then(|v| v.get("emitted_units").and_then(|n| n.as_u64()))
+                .unwrap_or(verified.collection_units.len() as u64);
+            let eligible_units = fc
+                .and_then(|v| v.get("eligible_units").and_then(|n| n.as_u64()))
+                .unwrap_or(verified.collection_units.len() as u64);
+            let corrupt_refused = fc
+                .and_then(|v| v.get("corrupt_refused").and_then(|n| n.as_u64()))
+                .unwrap_or(0);
+            let published = fc
+                .and_then(|v| v.get("published").and_then(|n| n.as_u64()))
+                .unwrap_or(0);
+            let isa_reads = verified
+                .readback
+                .as_ref()
+                .map(|r| r.isa_reads as u64)
+                .unwrap_or(0);
+            serde_json::json!({
+                "mode": mode,
+                "fn_cache_enabled": !no_cache,
+                "forbid_emit": forbid_emit,
+                "eligible_units": eligible_units,
+                "obj_hits": obj_hits,
+                "codegen_emit_units": emitted_units,
+                "isa_reads": isa_reads,
+                "corrupt_refused": corrupt_refused,
+                "published": published,
+                "parallel_threads": self.parallel_threads,
+                "session_worker_reused": self.requests_served > 1,
+                "bridge_ms": bridge_ms,
+            })
+        } else {
+            serde_json::json!({
+                "mode": mode,
+                "fn_cache_enabled": false,
+                "forbid_emit": forbid_emit,
+                "eligible_units": out_units.len(),
+                "obj_hits": 0,
+                "codegen_emit_units": out_units.len(),
+                "isa_reads": out_units.len(),
+                "corrupt_refused": 0,
+                "published": 0,
+                "parallel_threads": 1,
+                "session_worker_reused": self.requests_served > 1,
+                "bridge_ms": bridge_ms,
+            })
+        };
+        Ok((
+            out_units,
+            wrapper_bytes,
+            wrapper_symbol,
+            runtime,
+            l3_summary,
+            l3_elf_hashes,
+        ))
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn link_native_staged(
+    lld: &Path,
+    stager: &mut auto_lang_ace_host::resident_session::L4ObjectStager,
+    stage_dir: &Path,
+    units: &[(String, Vec<u8>)],
+    wrapper: &[u8],
+    wrapper_symbol: &str,
+    runtime_kind: &str,
+    sdk: &ValidatedAaceSdk,
+    out_staged_bin: &Path,
+) -> Result<(usize, u64), AaceCliError> {
+    let t0 = Instant::now();
+    let (obj_paths, files_written) = stager
+        .stage_objects(stage_dir, wrapper, units)
+        .map_err(|e| AaceCliError::new("aace.link/stage", e))?;
+    if let Some(parent) = out_staged_bin.parent() {
+        fs::create_dir_all(parent)
+            .map_err(|e| AaceCliError::new("aace.link/io", e.to_string()))?;
+    }
+    let mut cmd = Command::new(lld);
+    if cfg!(windows) {
+        let um = windows_sdk_um_dir()?;
+        cmd.args([
+            "-flavor",
+            "link",
+            "/nologo",
+            "/machine:x64",
+            "/subsystem:console",
+        ])
+        .arg(format!("/entry:{wrapper_symbol}"))
+        .arg(format!("/out:{}", out_staged_bin.display()))
+        .arg(format!("/libpath:{}", um.display()))
+        .args(&obj_paths)
+        .args(["kernel32.lib", "bcrypt.lib"]);
+    } else {
+        cmd.arg("--entry=_start")
+            .arg("-static")
+            .arg("--build-id=none");
+        if runtime_kind != "none" {
+            cmd.arg("--gc-sections");
+        }
+        cmd.arg("-o").arg(out_staged_bin).args(&obj_paths);
+    }
+    if runtime_kind == "collections" {
+        cmd.arg(&sdk.collections_runtime_path);
+    } else if runtime_kind == "text" {
+        let archive = if cfg!(windows) {
+            "lib/runtime-dev/ac_text_runtime.lib"
+        } else {
+            "lib/runtime-dev/libac_text_runtime.a"
+        };
+        if !sdk
+            .manifest
+            .runtime_archives
+            .iter()
+            .any(|e| e.rel_path == archive)
+        {
+            return Err(AaceCliError::new(
+                "aace.sdk/missing-file",
+                format!("SDK runtime_archives must include {archive}"),
+            ));
+        }
+        cmd.arg(sdk.sdk_root.join(archive));
+    }
+    let out = cmd.output().map_err(|e| {
+        AaceCliError::new(
+            "aace.link/spawn",
+            format!("spawn linker {}: {e}", lld.display()),
+        )
+    })?;
+    if !out.status.success() {
+        return Err(AaceCliError::new(
+            "aace.link/failed",
+            format!(
+                "linker exited {:?}: {}",
+                out.status.code(),
+                String::from_utf8_lossy(&out.stderr).trim()
+            ),
+        ));
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = fs::set_permissions(out_staged_bin, fs::Permissions::from_mode(0o755));
+    }
+    Ok((files_written, t0.elapsed().as_millis() as u64))
+}
+
+#[derive(Debug, Deserialize)]
+struct SessionCommandReq {
+    op: String,
+    #[serde(default)]
+    session_key: Option<String>,
+    #[serde(default)]
+    impl_id: Option<String>,
+    #[serde(default)]
+    session: Option<u64>,
+    #[serde(default)]
+    hold: Option<u64>,
+    #[serde(default)]
+    project: Option<String>,
+    #[serde(default)]
+    package: Option<String>,
+    #[serde(default)]
+    entry: Option<String>,
+    #[serde(default)]
+    out: Option<String>,
+    #[serde(default)]
+    verify_run: bool,
+    #[serde(default)]
+    verify_run_args: Vec<String>,
+    #[serde(default)]
+    emit_abc_only: bool,
+    #[serde(default)]
+    forbid_parse: bool,
+    #[serde(default)]
+    forbid_solve: bool,
+    #[serde(default)]
+    forbid_emit: bool,
+    #[serde(default)]
+    no_cache: bool,
+    #[serde(default)]
+    parse_jobs: Option<usize>,
+    #[serde(default)]
+    cancel_before_publish: bool,
+    #[serde(default)]
+    stale_seq: Option<u64>,
+    #[serde(default)]
+    force: bool,
+}
+
+fn emit_jsonl(val: &serde_json::Value) {
+    let mut out = std::io::stdout().lock();
+    let _ = serde_json::to_writer(&mut out, val);
+    let _ = out.write_all(b"\n");
+    let _ = out.flush();
+}
+
+fn compute_project_snapshot_digest(
+    project_dir: &Path,
+    inventory: &str,
+) -> Result<String, AaceCliError> {
+    let mut buf = Vec::new();
+    for raw in inventory.lines().filter(|l| !l.trim().is_empty()) {
+        let name = raw.trim();
+        let p = project_dir.join(format!("{name}.at"));
+        let bytes = fs::read(&p).map_err(|e| {
+            AaceCliError::new("aace.session/io", format!("read {}: {e}", p.display()))
+        })?;
+        buf.extend_from_slice(&(name.len() as u64).to_le_bytes());
+        buf.extend_from_slice(name.as_bytes());
+        buf.extend_from_slice(&(bytes.len() as u64).to_le_bytes());
+        buf.extend_from_slice(&bytes);
+    }
+    Ok(hex_bytes(&blake3_hash_bytes(&buf)))
+}
+
+fn run_aace_resident_session(
+    _origin: AceImplOrigin,
+    opts: CliOpts,
+    started: Instant,
+) -> i32 {
+    use auto_lang_ace_host::resident_session::{
+        run_watermark_gc, L4ObjectStager, SessionWorld, StoreGcConfig, StoreLeaseSet,
+        DEFAULT_GC_HIGH_WATER_BYTES, DEFAULT_GC_LOW_WATER_BYTES,
+    };
+    use std::io::BufRead as _;
+
+    let Some(sdk_root) = opts.sdk_root.as_deref() else {
+        emit_jsonl(&serde_json::json!({
+            "ok": false, "op": "startup",
+            "error": {"code": "aace.sdk/missing-flag", "message": "`session` requires `--sdk-root <dir>`"}
+        }));
+        return EXIT_REJECTED;
+    };
+    let sdk = match validate_sdk_manifest(sdk_root) {
+        Ok(s) => s,
+        Err(e) => {
+            emit_jsonl(&serde_json::json!({
+                "ok": false, "op": "startup",
+                "error": {"code": e.code, "message": e.message}
+            }));
+            return EXIT_REJECTED;
+        }
+    };
+    let cache_root = opts
+        .cache_dir
+        .clone()
+        .unwrap_or_else(|| env::temp_dir().join("m8-aace-cli-cache"));
+    let cache_ns = match AaceCacheNamespace::derive(
+        &cache_root,
+        opts.race_cache_dir.as_deref(),
+        &sdk.manifest,
+    ) {
+        Ok(ns) => ns,
+        Err(e) => {
+            emit_jsonl(&serde_json::json!({
+                "ok": false, "op": "startup",
+                "error": {"code": e.code, "message": e.message}
+            }));
+            return EXIT_REJECTED;
+        }
+    };
+    let store_root = cache_ns.cache_dir.join("store");
+    let l3_fn_cache_dir = store_root.join("l3-fn-cache");
+    let l4_link_root = store_root.join("l4-link");
+    let session_work = cache_ns
+        .cache_dir
+        .join(format!("session-work-{}", std::process::id()));
+    for d in [&store_root, &l3_fn_cache_dir, &l4_link_root, &session_work] {
+        if let Err(e) = fs::create_dir_all(d) {
+            emit_jsonl(&serde_json::json!({
+                "ok": false, "op": "startup",
+                "error": {"code": "aace.session/io", "message": e.to_string()}
+            }));
+            return EXIT_FAILED;
+        }
+    }
+    let lld = match locate_lld(opts.linker.as_deref()) {
+        Ok(l) => l,
+        Err(e) => {
+            emit_jsonl(&serde_json::json!({
+                "ok": false, "op": "startup",
+                "error": {"code": e.code, "message": e.message}
+            }));
+            return EXIT_FAILED;
+        }
+    };
+    let bridge_b3 = match blake3_file_hex_cli(&sdk.bridge_path) {
+        Ok(h) => h,
+        Err(e) => {
+            emit_jsonl(&serde_json::json!({
+                "ok": false, "op": "startup",
+                "error": {"code": e.code, "message": e.message}
+            }));
+            return EXIT_FAILED;
+        }
+    };
+    let rt_path = sdk
+        .sdk_root
+        .join("lib/runtime-dev/libace_collections_runtime.a");
+    let rt_b3 = match blake3_file_hex_cli(&rt_path) {
+        Ok(h) => h,
+        Err(e) => {
+            emit_jsonl(&serde_json::json!({
+                "ok": false, "op": "startup",
+                "error": {"code": e.code, "message": e.message}
+            }));
+            return EXIT_FAILED;
+        }
+    };
+    let parallel_threads = opts
+        .session_parallel_threads
+        .filter(|t| matches!(t, 1 | 2 | 4))
+        .unwrap_or(4);
+    let mut bridge_worker = match SessionBridgeWorker::spawn(
+        &sdk,
+        &l3_fn_cache_dir,
+        &session_work,
+        &bridge_b3,
+        &rt_b3,
+        parallel_threads,
+    ) {
+        Ok(w) => Some(w),
+        Err(e) => {
+            emit_jsonl(&serde_json::json!({
+                "ok": false, "op": "startup",
+                "error": {"code": e.code, "message": e.message}
+            }));
+            return EXIT_FAILED;
+        }
+    };
+
+    let gc_cfg = StoreGcConfig {
+        high_water_bytes: opts.gc_high_bytes.unwrap_or(DEFAULT_GC_HIGH_WATER_BYTES),
+        low_water_bytes: opts.gc_low_bytes.unwrap_or(DEFAULT_GC_LOW_WATER_BYTES),
+    };
+    let mut world = SessionWorld::new();
+    let mut l4_stagers: std::collections::HashMap<PathBuf, L4ObjectStager> =
+        std::collections::HashMap::new();
+    let mut aace_invocations_total: u64 = 0;
+
+    let bridge_pid = bridge_worker.as_ref().map(|w| w.child.id()).unwrap_or(0);
+    emit_jsonl(&serde_json::json!({
+        "ok": true,
+        "op": "ready",
+        "schema": "m8.aace-session-receipt/1",
+        "sdk_version": sdk.manifest.sdk_version,
+        "sdk_digest": sdk.manifest.sdk_digest,
+        "cache_key": cache_ns.cache_key,
+        "cache_dir": cache_ns.cache_dir.display().to_string(),
+        "store_root": store_root.display().to_string(),
+        "bridge_pid": bridge_pid,
+        "parallel_threads": parallel_threads,
+        "gc_high_bytes": gc_cfg.high_water_bytes,
+        "gc_low_bytes": gc_cfg.low_water_bytes,
+        "race_invocations": 0,
+        "startup_ms": started.elapsed().as_millis() as u64,
+    }));
+
+    let stdin = std::io::stdin();
+    let mut line = String::new();
+    let mut reader = std::io::BufReader::new(stdin.lock());
+    loop {
+        line.clear();
+        match reader.read_line(&mut line) {
+            Ok(0) => break,
+            Ok(_) => {}
+            Err(_) => break,
+        }
+        let trimmed = line.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        let req_t0 = Instant::now();
+        let req: SessionCommandReq = match serde_json::from_str(trimmed) {
+            Ok(r) => r,
+            Err(e) => {
+                emit_jsonl(&serde_json::json!({
+                    "ok": false,
+                    "op": "parse",
+                    "error": {"code": "aace.session/bad-json", "message": e.to_string()},
+                }));
+                continue;
+            }
+        };
+
+        match req.op.as_str() {
+            "shutdown" => {
+                drop(bridge_worker.take());
+                let _ = fs::remove_dir_all(&session_work);
+                emit_jsonl(&serde_json::json!({
+                    "ok": true,
+                    "op": "shutdown",
+                    "stats": world.stats(),
+                    "elapsed_ms": req_t0.elapsed().as_millis() as u64,
+                }));
+                return EXIT_OK;
+            }
+            "open" => {
+                let key = req.session_key.as_deref().unwrap_or("default");
+                let impl_id = req.impl_id.as_deref().unwrap_or("aace");
+                match world.open(key, impl_id) {
+                    Ok(tok) => emit_jsonl(&serde_json::json!({
+                        "ok": true, "op": "open", "rc": 0, "session_token": tok,
+                        "elapsed_ms": req_t0.elapsed().as_millis() as u64,
+                    })),
+                    Err((rc, msg)) => emit_jsonl(&serde_json::json!({
+                        "ok": false, "op": "open", "rc": rc,
+                        "error": {"code": "aace.session/refused", "message": msg},
+                    })),
+                }
+            }
+            "cancel" => {
+                let sid = req.session.unwrap_or(0);
+                let impl_id = req.impl_id.as_deref().unwrap_or("aace");
+                match world.cancel(sid, impl_id) {
+                    Ok(seq) => emit_jsonl(&serde_json::json!({
+                        "ok": true, "op": "cancel", "rc": 0, "session_token": sid, "cancelled_seq": seq,
+                    })),
+                    Err((rc, msg)) => emit_jsonl(&serde_json::json!({
+                        "ok": false, "op": "cancel", "rc": rc,
+                        "error": {"code": "aace.session/refused", "message": msg},
+                    })),
+                }
+            }
+            "hold" => {
+                let sid = req.session.unwrap_or(0);
+                let impl_id = req.impl_id.as_deref().unwrap_or("aace");
+                match world.hold(sid, impl_id) {
+                    Ok(htok) => emit_jsonl(&serde_json::json!({
+                        "ok": true, "op": "hold", "rc": 0, "session_token": sid, "hold_token": htok,
+                    })),
+                    Err((rc, msg)) => emit_jsonl(&serde_json::json!({
+                        "ok": false, "op": "hold", "rc": rc,
+                        "error": {"code": "aace.session/refused", "message": msg},
+                    })),
+                }
+            }
+            "read_current" => {
+                let sid = req.session.unwrap_or(0);
+                let impl_id = req.impl_id.as_deref().unwrap_or("aace");
+                match world.read_current(sid, impl_id) {
+                    Ok(art) => emit_jsonl(&serde_json::json!({
+                        "ok": true, "op": "read_current", "rc": 0, "artifact": art,
+                    })),
+                    Err((rc, msg)) => emit_jsonl(&serde_json::json!({
+                        "ok": false, "op": "read_current", "rc": rc,
+                        "error": {"code": "aace.session/refused", "message": msg},
+                    })),
+                }
+            }
+            "read_hold" => {
+                let hid = req.hold.unwrap_or(0);
+                match world.read_hold(hid) {
+                    Ok(art) => emit_jsonl(&serde_json::json!({
+                        "ok": true, "op": "read_hold", "rc": 0, "artifact": art,
+                    })),
+                    Err((rc, msg)) => emit_jsonl(&serde_json::json!({
+                        "ok": false, "op": "read_hold", "rc": rc,
+                        "error": {"code": "aace.session/refused", "message": msg},
+                    })),
+                }
+            }
+            "release" => {
+                let sid = req.session.unwrap_or(0);
+                let hid = req.hold.unwrap_or(0);
+                match world.release(sid, hid) {
+                    Ok(()) => emit_jsonl(&serde_json::json!({
+                        "ok": true, "op": "release", "rc": 0, "session_token": sid, "hold_token": hid,
+                    })),
+                    Err((rc, msg)) => emit_jsonl(&serde_json::json!({
+                        "ok": false, "op": "release", "rc": rc,
+                        "error": {"code": "aace.session/refused", "message": msg},
+                    })),
+                }
+            }
+            "reset" => {
+                let sid = req.session.unwrap_or(0);
+                let impl_id = req.impl_id.as_deref().unwrap_or("aace");
+                match world.reset(sid, impl_id) {
+                    Ok(()) => emit_jsonl(&serde_json::json!({
+                        "ok": true, "op": "reset", "rc": 0, "session_token": sid,
+                    })),
+                    Err((rc, msg)) => emit_jsonl(&serde_json::json!({
+                        "ok": false, "op": "reset", "rc": rc,
+                        "error": {"code": "aace.session/refused", "message": msg},
+                    })),
+                }
+            }
+            "close" => {
+                let sid = req.session.unwrap_or(0);
+                let impl_id = req.impl_id.as_deref().unwrap_or("aace");
+                match world.close(sid, impl_id) {
+                    Ok(()) => emit_jsonl(&serde_json::json!({
+                        "ok": true, "op": "close", "rc": 0, "session_token": sid,
+                    })),
+                    Err((rc, msg)) => emit_jsonl(&serde_json::json!({
+                        "ok": false, "op": "close", "rc": rc,
+                        "error": {"code": "aace.session/refused", "message": msg},
+                    })),
+                }
+            }
+            "stats" => {
+                emit_jsonl(&serde_json::json!({
+                    "ok": true,
+                    "op": "stats",
+                    "stats": world.stats(),
+                    "aace_invocations_total": aace_invocations_total,
+                    "race_invocations": 0,
+                }));
+            }
+            "gc" => {
+                let active = world.active_leases();
+                let gc_rep = run_watermark_gc(&store_root, gc_cfg, &active, req.force);
+                emit_jsonl(&serde_json::json!({
+                    "ok": true,
+                    "op": "gc",
+                    "gc": gc_rep,
+                    "elapsed_ms": req_t0.elapsed().as_millis() as u64,
+                }));
+            }
+            "build" => {
+                let sid = req.session.unwrap_or(0);
+                let impl_id = req.impl_id.as_deref().unwrap_or("aace");
+                let Some(ref proj_s) = req.project else {
+                    emit_jsonl(&serde_json::json!({
+                        "ok": false, "op": "build",
+                        "error": {"code": "aace.session/missing-project", "message": "`build` requires `project`"}
+                    }));
+                    continue;
+                };
+                let proj_dir = std::path::absolute(Path::new(proj_s))
+                    .unwrap_or_else(|_| PathBuf::from(proj_s));
+                let package = req.package.as_deref().unwrap_or("app");
+                let entry = req.entry.as_deref().unwrap_or("main.at");
+                let proj = match discover_project_at_files(&proj_dir, entry) {
+                    Ok(p) => p,
+                    Err(e) => {
+                        emit_jsonl(&serde_json::json!({
+                            "ok": false, "op": "build",
+                            "error": {"code": e.code, "message": e.message}
+                        }));
+                        continue;
+                    }
+                };
+                let snap_digest = match compute_project_snapshot_digest(&proj_dir, &proj.inventory) {
+                    Ok(d) => d,
+                    Err(e) => {
+                        emit_jsonl(&serde_json::json!({
+                            "ok": false, "op": "build",
+                            "error": {"code": e.code, "message": e.message}
+                        }));
+                        continue;
+                    }
+                };
+                let seq = match world.submit(sid, impl_id, &snap_digest) {
+                    Ok(s) => s,
+                    Err((rc, msg)) => {
+                        emit_jsonl(&serde_json::json!({
+                            "ok": false, "op": "build", "rc": rc,
+                            "error": {"code": "aace.session/refused", "message": msg}
+                        }));
+                        continue;
+                    }
+                };
+
+                let req_seq_id = WORK_SEQ.fetch_add(1, Ordering::Relaxed);
+                let req_work = session_work.join(format!("req-{req_seq_id}"));
+                let _ = fs::create_dir_all(&req_work);
+                let report_path = req_work.join("compile.txt");
+                let abc_path = req_work.join("s.abc");
+                let out_bin = req
+                    .out
+                    .as_deref()
+                    .map(|p| std::path::absolute(Path::new(p)).unwrap_or_else(|_| PathBuf::from(p)))
+                    .unwrap_or_else(|| req_work.join("aace-app.elf"));
+
+                let mut req_opts = CliOpts {
+                    sdk_root: opts.sdk_root.clone(),
+                    cache_dir: opts.cache_dir.clone(),
+                    race_cache_dir: opts.race_cache_dir.clone(),
+                    project_dir: Some(proj_dir.clone()),
+                    package: package.to_string(),
+                    entry: entry.to_string(),
+                    fuel: opts.fuel,
+                    out_file: Some(out_bin.clone()),
+                    out_dir: None,
+                    linker: Some(lld.clone()),
+                    verify_run: req.verify_run,
+                    cargo_build_and_run: false,
+                    profile: opts.profile.clone(),
+                    grammar: None,
+                    overlay: None,
+                    experimental_codegen: None,
+                    request_json: None,
+                    cte_cache_dir: None,
+                    no_cache: req.no_cache,
+                    parse_cache_forbid_parse: req.forbid_parse,
+                    l2_forbid_solve: req.forbid_solve,
+                    emit_abc_only: req.emit_abc_only,
+                    parse_jobs: req.parse_jobs.unwrap_or(opts.parse_jobs),
+                    gc_high_bytes: opts.gc_high_bytes,
+                    gc_low_bytes: opts.gc_low_bytes,
+                    session_parallel_threads: Some(parallel_threads),
+                };
+                let _ = &mut req_opts;
+
+                let mut build_leases = StoreLeaseSet::default();
+                let mut req_invocations = 0u64;
+                let (report, l1_sum, l2_sum) = match run_aac_compile_l2_with_leases(
+                    &sdk,
+                    &cache_ns,
+                    &req_work,
+                    &req_opts,
+                    &proj_dir,
+                    package,
+                    &proj.inventory,
+                    &report_path,
+                    &abc_path,
+                    &mut req_invocations,
+                    if req.no_cache {
+                        None
+                    } else {
+                        Some(&mut build_leases)
+                    },
+                ) {
+                    Ok(v) => v,
+                    Err(e) => {
+                        let _ = world.complete(sid, impl_id, seq, &snap_digest, false, None);
+                        let _ = fs::remove_dir_all(&req_work);
+                        emit_jsonl(&serde_json::json!({
+                            "ok": false, "op": "build", "session_token": sid, "request_seq": seq,
+                            "error": {"code": e.code, "message": e.message},
+                            "elapsed_ms": req_t0.elapsed().as_millis() as u64,
+                        }));
+                        continue;
+                    }
+                };
+                aace_invocations_total += req_invocations;
+
+                if report.trim_start().starts_with("ERROR ") {
+                    let diag = parse_aac_error_line(&report);
+                    let _ = world.complete(sid, impl_id, seq, &snap_digest, false, None);
+                    let _ = fs::remove_dir_all(&req_work);
+                    emit_jsonl(&serde_json::json!({
+                        "ok": false,
+                        "op": "build",
+                        "session_token": sid,
+                        "request_seq": seq,
+                        "verdict": "diagnostics",
+                        "diagnostics": [diag],
+                        "layers": {"l1": l1_sum, "l2": l2_sum},
+                        "elapsed_ms": req_t0.elapsed().as_millis() as u64,
+                    }));
+                    continue;
+                }
+
+                let abc_bytes = match fs::read(&abc_path) {
+                    Ok(b) => b,
+                    Err(e) => {
+                        let _ = world.complete(sid, impl_id, seq, &snap_digest, false, None);
+                        let _ = fs::remove_dir_all(&req_work);
+                        emit_jsonl(&serde_json::json!({
+                            "ok": false, "op": "build", "session_token": sid, "request_seq": seq,
+                            "error": {"code": "aace.aac/missing-abc", "message": e.to_string()},
+                        }));
+                        continue;
+                    }
+                };
+                let abc_sha256 = sha256_bytes_hex(&abc_bytes);
+
+                if req.emit_abc_only {
+                    let complete_seq = req.stale_seq.unwrap_or(seq);
+                    match world.complete(
+                        sid,
+                        impl_id,
+                        complete_seq,
+                        &snap_digest,
+                        req.cancel_before_publish,
+                        Some((
+                            abc_sha256.clone(),
+                            String::new(),
+                            out_bin.display().to_string(),
+                            None,
+                            build_leases,
+                        )),
+                    ) {
+                        Ok(pub_art) => {
+                            let _ = auto_lang_ace_host::resident_session::atomic_write_artifact(
+                                &out_bin,
+                                &abc_bytes,
+                            );
+                            let gc_rep = if req.no_cache {
+                                None
+                            } else {
+                                Some(run_watermark_gc(
+                                    &store_root,
+                                    gc_cfg,
+                                    &world.active_leases(),
+                                    false,
+                                ))
+                            };
+                            let _ = fs::remove_dir_all(&req_work);
+                            emit_jsonl(&serde_json::json!({
+                                "ok": true,
+                                "op": "build",
+                                "session_token": sid,
+                                "request_seq": seq,
+                                "result_generation": pub_art.generation,
+                                "verdict": "ok",
+                                "abc_bytes": abc_bytes.len(),
+                                "abc_sha256": abc_sha256,
+                                "layers": {"l1": l1_sum, "l2": l2_sum},
+                                "gc": gc_rep,
+                                "elapsed_ms": req_t0.elapsed().as_millis() as u64,
+                            }));
+                        }
+                        Err((rc, msg)) => {
+                            let _ = fs::remove_dir_all(&req_work);
+                            emit_jsonl(&serde_json::json!({
+                                "ok": false, "op": "build", "rc": rc,
+                                "session_token": sid, "request_seq": seq,
+                                "verdict": "refused",
+                                "error": {"code": "aace.session/refused", "message": msg},
+                                "elapsed_ms": req_t0.elapsed().as_millis() as u64,
+                            }));
+                        }
+                    }
+                    continue;
+                }
+
+                // Ensure persistent bridge session worker is alive.
+                if bridge_worker.is_none() {
+                    match SessionBridgeWorker::spawn(
+                        &sdk,
+                        &l3_fn_cache_dir,
+                        &session_work,
+                        &bridge_b3,
+                        &rt_b3,
+                        parallel_threads,
+                    ) {
+                        Ok(w) => bridge_worker = Some(w),
+                        Err(e) => {
+                            let _ = world.complete(sid, impl_id, seq, &snap_digest, false, None);
+                            let _ = fs::remove_dir_all(&req_work);
+                            emit_jsonl(&serde_json::json!({
+                                "ok": false, "op": "build", "session_token": sid, "request_seq": seq,
+                                "error": {"code": e.code, "message": e.message},
+                            }));
+                            continue;
+                        }
+                    }
+                }
+                let bridge_res = bridge_worker.as_mut().unwrap().exchange(
+                    &sdk,
+                    &abc_bytes,
+                    package,
+                    req.forbid_emit,
+                    req.no_cache,
+                    &req_work,
+                );
+                let (units, wrapper, wrapper_sym, runtime_kind, l3_sum, l3_hashes) =
+                    match bridge_res {
+                        Ok(v) => v,
+                        Err(e) => {
+                            if e.code.starts_with("aace.bridge/session-") {
+                                // Pipe broken: drop worker so next request respawns cleanly.
+                                bridge_worker = None;
+                            }
+                            let _ = world.complete(sid, impl_id, seq, &snap_digest, false, None);
+                            let _ = fs::remove_dir_all(&req_work);
+                            emit_jsonl(&serde_json::json!({
+                                "ok": false,
+                                "op": "build",
+                                "session_token": sid,
+                                "request_seq": seq,
+                                "verdict": "bridge_rejected",
+                                "error": {"code": e.code, "message": e.message},
+                                "layers": {"l1": l1_sum, "l2": l2_sum},
+                                "elapsed_ms": req_t0.elapsed().as_millis() as u64,
+                            }));
+                            continue;
+                        }
+                    };
+                for h in l3_hashes {
+                    build_leases.l3_keys.insert(h);
+                }
+
+                // L4 incremental object staging + LLD link to staging ELF (does not touch `out_bin`).
+                let proj_tag = hex_bytes(&blake3_hash_bytes(
+                    proj_dir.to_string_lossy().as_bytes(),
+                ));
+                let stage_dir = if req.no_cache {
+                    req_work.join("link-objs")
+                } else {
+                    l4_link_root.join(&proj_tag[..16])
+                };
+                let stager = l4_stagers.entry(stage_dir.clone()).or_default();
+                let staged_elf = req_work.join("staged-output.elf");
+                let (files_written, link_ms) = match link_native_staged(
+                    &lld,
+                    stager,
+                    &stage_dir,
+                    &units,
+                    &wrapper,
+                    &wrapper_sym,
+                    &runtime_kind,
+                    &sdk,
+                    &staged_elf,
+                ) {
+                    Ok(v) => v,
+                    Err(e) => {
+                        let _ = world.complete(sid, impl_id, seq, &snap_digest, false, None);
+                        let _ = fs::remove_dir_all(&req_work);
+                        emit_jsonl(&serde_json::json!({
+                            "ok": false, "op": "build", "session_token": sid, "request_seq": seq,
+                            "error": {"code": e.code, "message": e.message},
+                            "layers": {"l1": l1_sum, "l2": l2_sum, "l3": l3_sum},
+                        }));
+                        continue;
+                    }
+                };
+                let image = match fs::read(&staged_elf) {
+                    Ok(b) => b,
+                    Err(e) => {
+                        let _ = world.complete(sid, impl_id, seq, &snap_digest, false, None);
+                        let _ = fs::remove_dir_all(&req_work);
+                        emit_jsonl(&serde_json::json!({
+                            "ok": false, "op": "build", "session_token": sid, "request_seq": seq,
+                            "error": {"code": "aace.link/io", "message": e.to_string()},
+                        }));
+                        continue;
+                    }
+                };
+                let verify_img = if cfg!(windows) {
+                    verify_pe_x64_bytes(&image, "output.exe")
+                } else {
+                    verify_elf64_aarch64_bytes(&image, true, "output.elf")
+                };
+                if let Err(e) = verify_img {
+                    let _ = world.complete(sid, impl_id, seq, &snap_digest, false, None);
+                    let _ = fs::remove_dir_all(&req_work);
+                    emit_jsonl(&serde_json::json!({
+                        "ok": false, "op": "build", "session_token": sid, "request_seq": seq,
+                        "error": {"code": e.code, "message": e.message},
+                    }));
+                    continue;
+                }
+                let elf_sha256 = sha256_bytes_hex(&image);
+
+                // Re-check snapshot + session admission BEFORE atomically publishing `out_bin`!
+                let cur_snap = compute_project_snapshot_digest(&proj_dir, &proj.inventory)
+                    .unwrap_or_else(|_| snap_digest.clone());
+                let complete_seq = req.stale_seq.unwrap_or(seq);
+                let mut run_ms = 0u64;
+                let mut run_exit: Option<i32> = None;
+                let mut run_result: Option<i64> = None;
+                let mut run_stdout: Option<String> = None;
+
+                // Execute verification against the staged ELF before publication if requested.
+                if req.verify_run && !req.cancel_before_publish && complete_seq == seq && cur_snap == snap_digest {
+                    let run_t0 = Instant::now();
+                    let mut rcmd = offline_tool(&staged_elf);
+                    if !req.verify_run_args.is_empty() {
+                        rcmd.args(&req.verify_run_args);
+                    }
+                    match rcmd.output() {
+                        Ok(ro) => {
+                            run_ms = run_t0.elapsed().as_millis() as u64;
+                            run_exit = ro.status.code();
+                            let out_s = String::from_utf8_lossy(&ro.stdout).trim().to_string();
+                            let err_s = String::from_utf8_lossy(&ro.stderr).trim().to_string();
+                            let combined = if !out_s.is_empty() { out_s } else { err_s };
+                            let mut parsed_val = ro.status.code().map(i64::from);
+                            for l in combined.lines() {
+                                if let Some(rest) = l.strip_prefix("MN-RESULT ") {
+                                    if let Some(tok) = rest.split_whitespace().last() {
+                                        if let Ok(v) = tok.parse::<i64>() {
+                                            parsed_val = Some(v);
+                                        }
+                                    }
+                                } else if let Some(rest) = l.strip_prefix("RESULT=") {
+                                    if let Ok(v) = rest.trim().parse::<i64>() {
+                                        parsed_val = Some(v);
+                                    }
+                                } else if let Some(rest) = l.strip_prefix("value:") {
+                                    if let Ok(v) = rest.trim().parse::<i64>() {
+                                        parsed_val = Some(v);
+                                    }
+                                }
+                            }
+                            if !combined.is_empty() {
+                                run_stdout = Some(combined);
+                            }
+                            run_result = parsed_val;
+                        }
+                        Err(e) => {
+                            let _ = world.complete(sid, impl_id, seq, &cur_snap, false, None);
+                            let _ = fs::remove_dir_all(&req_work);
+                            emit_jsonl(&serde_json::json!({
+                                "ok": false, "op": "build", "session_token": sid, "request_seq": seq,
+                                "error": {"code": "aace.build/exec-failed", "message": e.to_string()},
+                            }));
+                            continue;
+                        }
+                    }
+                }
+
+                match world.complete(
+                    sid,
+                    impl_id,
+                    complete_seq,
+                    &cur_snap,
+                    req.cancel_before_publish,
+                    Some((
+                        abc_sha256.clone(),
+                        elf_sha256.clone(),
+                        out_bin.display().to_string(),
+                        run_result,
+                        build_leases,
+                    )),
+                ) {
+                    Ok(pub_art) => {
+                        if let Err(e) =
+                            auto_lang_ace_host::resident_session::atomic_write_artifact(
+                                &out_bin,
+                                &image,
+                            )
+                        {
+                            let _ = fs::remove_dir_all(&req_work);
+                            emit_jsonl(&serde_json::json!({
+                                "ok": false, "op": "build", "session_token": sid, "request_seq": seq,
+                                "error": {"code": "aace.link/publish", "message": e},
+                            }));
+                            continue;
+                        }
+                        #[cfg(unix)]
+                        {
+                            use std::os::unix::fs::PermissionsExt;
+                            let _ =
+                                fs::set_permissions(&out_bin, fs::Permissions::from_mode(0o755));
+                        }
+                        let gc_rep = if req.no_cache {
+                            None
+                        } else {
+                            Some(run_watermark_gc(
+                                &store_root,
+                                gc_cfg,
+                                &world.active_leases(),
+                                false,
+                            ))
+                        };
+                        let total_ms = req_t0.elapsed().as_millis() as u64;
+                        let _ = fs::remove_dir_all(&req_work);
+                        emit_jsonl(&serde_json::json!({
+                            "ok": true,
+                            "op": "build",
+                            "session_token": sid,
+                            "request_seq": seq,
+                            "result_generation": pub_art.generation,
+                            "verdict": "ok",
+                            "race_invocations": 0,
+                            "abc_bytes": abc_bytes.len(),
+                            "abc_sha256": abc_sha256,
+                            "elf_path": out_bin.display().to_string(),
+                            "elf_bytes": image.len(),
+                            "elf_sha256": elf_sha256,
+                            "verify_run_exit_code": run_exit,
+                            "verify_run_result": run_result,
+                            "verify_run_stdout": run_stdout,
+                            "layers": {
+                                "l1": l1_sum,
+                                "l2": l2_sum,
+                                "l3": l3_sum,
+                                "l4": {
+                                    "staged_files_written": files_written,
+                                    "total_units": units.len(),
+                                    "link_ms": link_ms,
+                                    "run_ms": run_ms,
+                                    "total_ms": total_ms,
+                                },
+                            },
+                            "gc": gc_rep,
+                            "elapsed_ms": total_ms,
+                        }));
+                    }
+                    Err((rc, msg)) => {
+                        // Refused (cancelled / stale): staged ELF discarded, previous `out_bin` untouched!
+                        let _ = fs::remove_dir_all(&req_work);
+                        emit_jsonl(&serde_json::json!({
+                            "ok": false,
+                            "op": "build",
+                            "rc": rc,
+                            "session_token": sid,
+                            "request_seq": seq,
+                            "verdict": "refused",
+                            "error": {"code": "aace.session/refused", "message": msg},
+                            "layers": {"l1": l1_sum, "l2": l2_sum, "l3": l3_sum},
+                            "elapsed_ms": req_t0.elapsed().as_millis() as u64,
+                        }));
+                    }
+                }
+            }
+            other => {
+                emit_jsonl(&serde_json::json!({
+                    "ok": false,
+                    "op": other,
+                    "error": {"code": "aace.session/unknown-op", "message": format!("unknown session op `{other}`")},
+                }));
+            }
+        }
+    }
+
+    drop(bridge_worker.take());
+    let _ = fs::remove_dir_all(&session_work);
+    EXIT_OK
+}
+
 fn run_aace_clean(
     origin: AceImplOrigin,
     cmd: AaceCliCommand,
@@ -5671,6 +7168,9 @@ fn main() {
         l2_forbid_solve: false,
         emit_abc_only: false,
         parse_jobs: 1,
+        gc_high_bytes: None,
+        gc_low_bytes: None,
+        session_parallel_threads: None,
     };
 
     let mut exp_opt: Option<String> = None;
@@ -5837,6 +7337,19 @@ fn main() {
                 opts.parse_jobs = parsed.unwrap();
                 i += 2;
             }
+            "--gc-high-bytes" => {
+                opts.gc_high_bytes = rest.get(i + 1).and_then(|s| s.parse::<u64>().ok());
+                i += 2;
+            }
+            "--gc-low-bytes" => {
+                opts.gc_low_bytes = rest.get(i + 1).and_then(|s| s.parse::<u64>().ok());
+                i += 2;
+            }
+            "--parallel-threads" => {
+                opts.session_parallel_threads =
+                    rest.get(i + 1).and_then(|s| s.parse::<usize>().ok());
+                i += 2;
+            }
             other if !other.starts_with("--") && command_str.is_none() => {
                 command_str = Some(other.to_string());
                 i += 1;
@@ -5871,6 +7384,38 @@ fn main() {
         });
         std::process::exit(rec.emit(started, EXIT_REJECTED));
     };
+
+    if cmd_raw == "session" {
+        if selection.choice != AceImplChoice::Auto {
+            let mut rec = CliReceipt::base(
+                Some(selection.choice),
+                Some(selection.origin),
+                Some(cmd_raw),
+                started,
+            );
+            rec.sdk_probed = false;
+            rec.aace_invocations = 0;
+            rec.error = Some(ErrorRecord {
+                code: "race.cli/unsupported-subcommand".to_string(),
+                message: "`session` requires explicit `--ace-impl=auto`".to_string(),
+            });
+            std::process::exit(rec.emit(started, EXIT_REJECTED));
+        }
+        for path in [
+            &mut opts.sdk_root,
+            &mut opts.cache_dir,
+            &mut opts.race_cache_dir,
+            &mut opts.linker,
+        ]
+        .into_iter()
+        .flatten()
+        {
+            if let Ok(full) = std::path::absolute(&*path) {
+                *path = full;
+            }
+        }
+        std::process::exit(run_aace_resident_session(selection.origin, opts, started));
+    }
 
     if cmd_raw == "cte-query" {
         if selection.choice != AceImplChoice::Auto {

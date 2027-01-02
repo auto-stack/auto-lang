@@ -2,7 +2,9 @@ use crate::experiment::{
     blake3_file_hex, verify_experiment_response, write_witness_noclobber, AdmittedExperiment,
     ExperimentConfig, ExperimentWitness, EXPERIMENT_WITNESS_SCHEMA,
 };
-use crate::protocol::{read_frame, write_frame, Frame, REQUEST_MAGIC, RESPONSE_MAGIC};
+use crate::protocol::{
+    read_frame, read_frame_stream, write_frame, Frame, REQUEST_MAGIC, RESPONSE_MAGIC,
+};
 use crate::{Failure, ForeignPermit, Outcome, Request, Response, REQUEST_CAP, RESPONSE_CAP};
 use auto_tool_execution::{
     run_bounded, run_bounded_cancellable, BoundedError, BoundedPolicy, ExecutionSpec, ExitKind,
@@ -15,6 +17,14 @@ use std::time::{Duration, Instant};
 
 const STDERR_CAP: usize = 64 * 1024;
 const CLEANUP_BUDGET: Duration = Duration::from_secs(1);
+
+/// PLAN-1586: Persistent resident bridge session frame header magic.
+/// Followed by `flags: u8`, `witness_path_len: u32 LE`, `witness_path` UTF-8 bytes,
+/// and a standard `AQ01` request frame. Clean EOF before `AS01` closes the session.
+pub const SESSION_MAGIC: &[u8; 4] = b"AS01";
+pub const SESSION_FLAG_FORBID_EMIT: u8 = 1 << 0;
+pub const SESSION_FLAG_NO_CACHE: u8 = 1 << 1;
+const MAX_WITNESS_PATH_BYTES: usize = 4096;
 
 /// One request on an owned pipe. Partial or malformed framing cannot produce
 /// a success reply and the transport closes after a single exchange.
@@ -140,6 +150,194 @@ pub fn serve_with_experiment(
         outcome,
     };
     write_response_frame(&mut output, response, &payload, RESPONSE_CAP)
+}
+
+/// PLAN-1586: Persistent resident bridge session loop (`--worker-session`).
+/// Verifies the bridge executable BLAKE3 digest ONCE at session startup, then
+/// serves an unbounded sequence of `(AS01 header + AQ01 request) -> AR01 response`
+/// exchanges over stdin/stdout until clean EOF. Never mutates the base admitted
+/// configuration across requests; per-request `forbid_emit` and `no_cache` flags
+/// apply strictly to the current request.
+pub fn serve_with_session(
+    mut input: impl Read,
+    mut output: impl Write,
+    experiment: &AdmittedExperiment,
+) -> Result<(), Failure> {
+    let exe =
+        std::env::current_exe().map_err(|e| Failure::tool("bridge.executable", e.to_string()))?;
+    let exe_digest = blake3_file_hex(&exe)?;
+    if exe_digest != experiment.config.bridge_blake3 {
+        return Err(Failure::admission(
+            "bridge.experiment-tool-mismatch",
+            format!(
+                "bridge executable digest `{exe_digest}` differs from expected `{}`",
+                experiment.config.bridge_blake3
+            ),
+        ));
+    }
+    let cfg_blake3 = blake3::Hash::from(experiment.config_hash)
+        .to_hex()
+        .to_string();
+
+    loop {
+        let mut first = [0u8; 1];
+        match input.read(&mut first) {
+            Ok(0) => return Ok(()),
+            Ok(1) => {}
+            Ok(_) => unreachable!(),
+            Err(e) => return Err(Failure::tool("bridge.session-io", e.to_string())),
+        }
+        let mut rest_hdr = [0u8; 8];
+        input
+            .read_exact(&mut rest_hdr)
+            .map_err(|e| Failure::admission("bridge.session-frame", e.to_string()))?;
+        let magic = [first[0], rest_hdr[0], rest_hdr[1], rest_hdr[2]];
+        if &magic != SESSION_MAGIC {
+            return Err(Failure::admission(
+                "bridge.session-magic",
+                "expected AS01 session request header",
+            ));
+        }
+        let flags = rest_hdr[3];
+        let wit_len = u32::from_le_bytes([rest_hdr[4], rest_hdr[5], rest_hdr[6], rest_hdr[7]])
+            as usize;
+        if wit_len > MAX_WITNESS_PATH_BYTES {
+            return Err(Failure::admission(
+                "bridge.session-witness-path",
+                "session witness path exceeds maximum length",
+            ));
+        }
+        let witness_path = if wit_len > 0 {
+            let mut wb = vec![0u8; wit_len];
+            input
+                .read_exact(&mut wb)
+                .map_err(|e| Failure::admission("bridge.session-frame", e.to_string()))?;
+            let ws = String::from_utf8(wb).map_err(|e| {
+                Failure::admission("bridge.session-witness-path", e.to_string())
+            })?;
+            Some(PathBuf::from(ws))
+        } else {
+            None
+        };
+
+        let started = Instant::now();
+        let frame = read_frame_stream::<Request>(&mut input, REQUEST_MAGIC, REQUEST_CAP)?;
+        let req = frame.metadata.clone();
+        let request_hash = frame.hash;
+        let is_collections = matches!(
+            req.mode,
+            crate::Mode::NativeHostedCollections | crate::Mode::NativeCollections
+        );
+
+        let (outcome, payload) = if is_collections {
+            let abc_blake3 = blake3::hash(&frame.bytes).to_hex().to_string();
+            let mut req_cfg = experiment.config.clone();
+            req_cfg.mode = req.mode;
+            req_cfg.abi = req.domains.abi.clone();
+            if (flags & SESSION_FLAG_NO_CACHE) != 0 {
+                req_cfg.fn_cache = None;
+            } else if (flags & SESSION_FLAG_FORBID_EMIT) != 0 {
+                if let Some(ref mut fc) = req_cfg.fn_cache {
+                    fc.forbid_emit = true;
+                }
+            }
+            let req_exp = AdmittedExperiment {
+                config: req_cfg,
+                config_hash: experiment.config_hash,
+                native: experiment.native.clone(),
+            };
+            let (outcome, payload, witness) = match crate::execution::run_with_experiment(
+                frame.metadata,
+                frame.bytes,
+                started,
+                &req_exp,
+            ) {
+                Ok((outcome, payload, report)) => {
+                    let isa = req_exp.native.identity().clone();
+                    let isa_digest = isa.digest();
+                    let witness = ExperimentWitness {
+                        schema: EXPERIMENT_WITNESS_SCHEMA.into(),
+                        status: "ok".into(),
+                        failure_code: None,
+                        failure_message: None,
+                        config_blake3: cfg_blake3.clone(),
+                        purpose: req_exp.config.purpose.clone(),
+                        request_id: req.id,
+                        request_hash,
+                        abc_blake3,
+                        mode: req.mode,
+                        domains: req.domains,
+                        mir_schema: req.mir_schema,
+                        capabilities: req.capabilities,
+                        inputs: req.inputs,
+                        mir_rules_version: req_exp.config.mir_rules_version.clone(),
+                        bridge_blake3: req_exp.config.bridge_blake3.clone(),
+                        tool_digest: req_exp.config.tool_digest.clone(),
+                        runtime_blake3: req_exp.config.runtime_blake3.clone(),
+                        isa_identity: Some(isa),
+                        isa_identity_blake3: Some(isa_digest),
+                        readback: Some(report.readback),
+                        collection_units: report.collection_units,
+                        non_applicable_objects: report.non_applicable_objects,
+                        wrapper: Some(report.wrapper),
+                        runtime: Some(report.runtime),
+                        fn_cache: report.fn_cache,
+                        parallel: report.parallel,
+                    };
+                    (outcome, payload, witness)
+                }
+                Err(error) => {
+                    let witness = ExperimentWitness {
+                        schema: EXPERIMENT_WITNESS_SCHEMA.into(),
+                        status: "failure".into(),
+                        failure_code: Some(error.code.clone()),
+                        failure_message: Some(error.message.clone()),
+                        config_blake3: cfg_blake3.clone(),
+                        purpose: req_exp.config.purpose.clone(),
+                        request_id: req.id,
+                        request_hash,
+                        abc_blake3,
+                        mode: req.mode,
+                        domains: req.domains,
+                        mir_schema: req.mir_schema,
+                        capabilities: req.capabilities,
+                        inputs: req.inputs,
+                        mir_rules_version: req_exp.config.mir_rules_version.clone(),
+                        bridge_blake3: req_exp.config.bridge_blake3.clone(),
+                        tool_digest: req_exp.config.tool_digest.clone(),
+                        runtime_blake3: req_exp.config.runtime_blake3.clone(),
+                        isa_identity: None,
+                        isa_identity_blake3: None,
+                        readback: None,
+                        collection_units: Vec::new(),
+                        non_applicable_objects: Vec::new(),
+                        wrapper: None,
+                        runtime: None,
+                        fn_cache: None,
+                        parallel: None,
+                    };
+                    (Outcome::Failure { error }, Vec::new(), witness)
+                }
+            };
+            if let Some(ref wp) = witness_path {
+                write_witness_noclobber(wp, &witness)?;
+            }
+            (outcome, payload)
+        } else {
+            crate::execution::run(frame.metadata, frame.bytes, started, None)
+                .unwrap_or_else(|error| (Outcome::Failure { error }, Vec::new()))
+        };
+
+        let response = Response {
+            id: req.id,
+            request_hash,
+            outcome,
+        };
+        write_response_frame(&mut output, response, &payload, RESPONSE_CAP)?;
+        output
+            .flush()
+            .map_err(|e| Failure::tool("bridge.session-flush", e.to_string()))?;
+    }
 }
 
 fn serve_inner(

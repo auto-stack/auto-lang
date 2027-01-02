@@ -26,7 +26,10 @@ pub use protocol::{
     Outcome, Request, RequestId, Response, SourceSpan, Value, WireGlobal, BUILD_BUDGET, CT_BUDGET,
     HOSTED_BUILD_BUDGET, REQUEST_CAP, RESPONSE_CAP, TARGET,
 };
-pub use worker::{accept_response_bytes, serve, serve_with_experiment, serve_with_foreign, Client};
+pub use worker::{
+    accept_response_bytes, serve, serve_with_experiment, serve_with_foreign, serve_with_session,
+    Client, SESSION_FLAG_FORBID_EMIT, SESSION_FLAG_NO_CACHE, SESSION_MAGIC,
+};
 
 pub const FOREIGN_CONFIG_ENV: &str = "ACE_AAC_FOREIGN_CONFIG";
 pub const FOREIGN_CONFIG_HASH_ENV: &str = "ACE_AAC_FOREIGN_CONFIG_BLAKE3";

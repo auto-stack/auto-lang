@@ -79,22 +79,21 @@ pub fn blake3_hex(bytes: &[u8]) -> String {
 }
 
 pub fn canonical_symbol_name(owner_mod: &str, fn_name: &str) -> String {
-    let mut out = String::with_capacity(owner_mod.len() + fn_name.len() + 6);
-    out.push_str("m_");
-    for ch in owner_mod.chars() {
-        if ch.is_ascii_alphanumeric() {
-            out.push(ch);
-        } else {
-            out.push('_');
-        }
-    }
-    out.push_str("__");
-    for ch in fn_name.chars() {
-        if ch.is_ascii_alphanumeric() || ch == '_' {
-            out.push(ch);
-        } else {
-            out.push('_');
-        }
+    // Compact deterministic 14-hex symbol (`f_<14hex>`, 56 bits) derived solely from
+    // logical `(owner_mod, fn_name)`. Keeps PLAN-1486 L3 `fn_cache` keys stable across
+    // sibling edits while ensuring large 4,000+ function closures (e.g. 81-module
+    // `s-project`) stay well within the 2 MiB `AR01` IPC metadata budget.
+    let mut buf = Vec::with_capacity(owner_mod.len() + fn_name.len() + 16);
+    buf.extend_from_slice(b"ac1586/sym/v1\0");
+    buf.extend_from_slice(owner_mod.as_bytes());
+    buf.push(0);
+    buf.extend_from_slice(fn_name.as_bytes());
+    let digest = auto_host_runtime::aace_cli::blake3_hash_bytes(&buf);
+    let mut out = String::with_capacity(16);
+    out.push_str("f_");
+    for &b in &digest[..7] {
+        use std::fmt::Write as _;
+        let _ = write!(&mut out, "{b:02x}");
     }
     out
 }

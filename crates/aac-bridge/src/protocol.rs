@@ -383,6 +383,27 @@ pub(crate) fn read_frame<T: DeserializeOwned>(
     magic: [u8; 4],
     cap: usize,
 ) -> Result<Frame<T>, Failure> {
+    let frame = read_frame_stream(&mut input, magic, cap)?;
+    if input
+        .read(&mut [0; 1])
+        .map_err(|error| Failure::tool("bridge.read", error.to_string()))?
+        != 0
+    {
+        return Err(Failure::admission(
+            "bridge.frame-trailing",
+            "one exchange permits exactly one frame",
+        ));
+    }
+    Ok(frame)
+}
+
+/// Read one exact length-prefixed frame from a persistent multi-frame stream
+/// without waiting for EOF after the frame payload.
+pub(crate) fn read_frame_stream<T: DeserializeOwned>(
+    mut input: impl Read,
+    magic: [u8; 4],
+    cap: usize,
+) -> Result<Frame<T>, Failure> {
     let mut header = [0; HEADER_BYTES];
     read_exact(&mut input, &mut header)?;
     if header[..4] != magic {
@@ -398,16 +419,6 @@ pub(crate) fn read_frame<T: DeserializeOwned>(
     let mut bytes = vec![0; payload_len];
     read_exact(&mut input, &mut metadata)?;
     read_exact(&mut input, &mut bytes)?;
-    if input
-        .read(&mut [0; 1])
-        .map_err(|error| Failure::tool("bridge.read", error.to_string()))?
-        != 0
-    {
-        return Err(Failure::admission(
-            "bridge.frame-trailing",
-            "one exchange permits exactly one frame",
-        ));
-    }
     let hash = body_hash(&metadata, &bytes);
     if header[12..] != hash {
         return Err(Failure::admission(

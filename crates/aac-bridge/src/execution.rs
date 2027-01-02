@@ -827,60 +827,182 @@ fn spark_collections_objects(
 
     if let Some((exp, threads)) = experiment.and_then(|e| e.config.parallel_threads.map(|t| (e, t)))
     {
-        // PLAN-1489: bounded parallel emission on isolated experimental path.
-        // Pre-dispatch checks fn_cache in serial order so hits skip worker threads.
+        // PLAN-1489 + PLAN-1586: bounded parallel emission on isolated experimental path.
+        // When `threads > 1` and `fn_cache` is enabled on >= 16 units, parallelize
+        // read-only layout admission + unit key derivation + full disk ELF/BLAKE3
+        // verification across `threads` workers while preserving deterministic
+        // unit ordering, exact hit/miss/corrupt counters, and min-index error order.
         let mut tasks = Vec::with_capacity(total_units);
         let mut next_emit_ordinal = 0usize;
-        for unit in units {
-            if let Some((ref store, ref fc_cfg, ref isa_digest, ref bridge_b3, ref mir_rules)) =
-                fn_cache_ctx
-            {
-                let layouts = if hosted {
-                    ace_native::collections_lower::admit_hosted_unit_language_layouts(&unit)
-                } else {
-                    ace_native::collections_lower::admit_ordinary_unit_language_layouts(&unit)
+        if let Some((ref store, ref fc_cfg, ref isa_digest, ref bridge_b3, ref mir_rules)) =
+            fn_cache_ctx
+        {
+            if threads > 1 && total_units >= 16 {
+                enum PreItem {
+                    Hit {
+                        key: String,
+                        obj: ace_native::emit::UnitObject,
+                    },
+                    Miss {
+                        unit: ace_av_core::mir::MirModule,
+                        key: String,
+                        sym: String,
+                        was_corrupt: bool,
+                    },
                 }
-                .map_err(native_failure)?;
-                let sym = ace_native::symbols::function_symbol(&unit.owner, &unit.funcs[0].name);
-                let exp_imports = crate::fn_cache::expected_unit_imports(&unit)?;
-                let key = crate::fn_cache::derive_unit_key(
-                    &unit,
-                    &sym,
-                    &layouts,
-                    mode,
-                    isa_digest,
-                    bridge_b3,
-                    mir_rules,
-                    has_lang_err,
-                    &sched_callees,
-                )?;
-                fc_protected.insert(key.clone());
-                fc_lookups += 1;
-                let (cached, was_corrupt) = store.lookup_verified(&key, &sym, &exp_imports)?;
-                if was_corrupt {
-                    fc_corrupt += 1;
-                }
-                if let Some(hit_obj) = cached {
-                    fc_hits += 1;
-                    drop(unit);
-                    tasks.push(crate::parallel::ParallelTask::Cached((hit_obj, None, None)));
-                } else {
-                    if fc_cfg.forbid_emit {
-                        return Err(Failure::admission(
-                            "bridge.fn-cache-forbid-emit",
-                            format!("function cache miss for `{sym}` while forbid_emit is active"),
-                        ));
+                let n_workers = threads.min(total_units);
+                let chunk_sz = total_units.div_ceil(n_workers);
+                let mut indexed_units: Vec<Option<ace_av_core::mir::MirModule>> =
+                    units.into_iter().map(Some).collect();
+                let mut results: Vec<Option<Result<PreItem, Failure>>> =
+                    (0..total_units).map(|_| None).collect();
+                let sched_ref = &sched_callees;
+                std::thread::scope(|s| {
+                    let mut u_rest = indexed_units.as_mut_slice();
+                    let mut r_rest = results.as_mut_slice();
+                    while !u_rest.is_empty() {
+                        let take = chunk_sz.min(u_rest.len());
+                        let (u_chunk, u_tail) = u_rest.split_at_mut(take);
+                        let (r_chunk, r_tail) = r_rest.split_at_mut(take);
+                        u_rest = u_tail;
+                        r_rest = r_tail;
+                        s.spawn(move || {
+                            for (u_slot, r_slot) in u_chunk.iter_mut().zip(r_chunk.iter_mut()) {
+                                let unit = u_slot.take().expect("unit present");
+                                let res = (|| -> Result<PreItem, Failure> {
+                                    let layouts = if hosted {
+                                        ace_native::collections_lower::admit_hosted_unit_language_layouts(&unit)
+                                    } else {
+                                        ace_native::collections_lower::admit_ordinary_unit_language_layouts(&unit)
+                                    }
+                                    .map_err(native_failure)?;
+                                    let sym = ace_native::symbols::function_symbol(
+                                        &unit.owner,
+                                        &unit.funcs[0].name,
+                                    );
+                                    let exp_imports = crate::fn_cache::expected_unit_imports(&unit)?;
+                                    let key = crate::fn_cache::derive_unit_key(
+                                        &unit,
+                                        &sym,
+                                        &layouts,
+                                        mode,
+                                        isa_digest,
+                                        bridge_b3,
+                                        mir_rules,
+                                        has_lang_err,
+                                        sched_ref,
+                                    )?;
+                                    let (cached, was_corrupt) =
+                                        store.lookup_verified(&key, &sym, &exp_imports)?;
+                                    if let Some(obj) = cached {
+                                        drop(unit);
+                                        Ok(PreItem::Hit { key, obj })
+                                    } else {
+                                        Ok(PreItem::Miss {
+                                            unit,
+                                            key,
+                                            sym,
+                                            was_corrupt,
+                                        })
+                                    }
+                                })();
+                                *r_slot = Some(res);
+                            }
+                        });
                     }
-                    fc_misses += 1;
-                    let emit_ord = next_emit_ordinal;
-                    next_emit_ordinal += 1;
-                    tasks.push(crate::parallel::ParallelTask::Emit((
-                        unit,
-                        Some(key),
-                        emit_ord,
-                    )));
+                });
+                for slot in results {
+                    match slot.expect("result slot filled")? {
+                        PreItem::Hit { key, obj } => {
+                            fc_protected.insert(key);
+                            fc_lookups += 1;
+                            fc_hits += 1;
+                            tasks.push(crate::parallel::ParallelTask::Cached((obj, None, None)));
+                        }
+                        PreItem::Miss {
+                            unit,
+                            key,
+                            sym,
+                            was_corrupt,
+                        } => {
+                            fc_protected.insert(key.clone());
+                            fc_lookups += 1;
+                            if was_corrupt {
+                                fc_corrupt += 1;
+                            }
+                            if fc_cfg.forbid_emit {
+                                return Err(Failure::admission(
+                                    "bridge.fn-cache-forbid-emit",
+                                    format!(
+                                        "function cache miss for `{sym}` while forbid_emit is active"
+                                    ),
+                                ));
+                            }
+                            fc_misses += 1;
+                            let emit_ord = next_emit_ordinal;
+                            next_emit_ordinal += 1;
+                            tasks.push(crate::parallel::ParallelTask::Emit((
+                                unit,
+                                Some(key),
+                                emit_ord,
+                            )));
+                        }
+                    }
                 }
             } else {
+                for unit in units {
+                    let layouts = if hosted {
+                        ace_native::collections_lower::admit_hosted_unit_language_layouts(&unit)
+                    } else {
+                        ace_native::collections_lower::admit_ordinary_unit_language_layouts(&unit)
+                    }
+                    .map_err(native_failure)?;
+                    let sym =
+                        ace_native::symbols::function_symbol(&unit.owner, &unit.funcs[0].name);
+                    let exp_imports = crate::fn_cache::expected_unit_imports(&unit)?;
+                    let key = crate::fn_cache::derive_unit_key(
+                        &unit,
+                        &sym,
+                        &layouts,
+                        mode,
+                        isa_digest,
+                        bridge_b3,
+                        mir_rules,
+                        has_lang_err,
+                        &sched_callees,
+                    )?;
+                    fc_protected.insert(key.clone());
+                    fc_lookups += 1;
+                    let (cached, was_corrupt) = store.lookup_verified(&key, &sym, &exp_imports)?;
+                    if was_corrupt {
+                        fc_corrupt += 1;
+                    }
+                    if let Some(hit_obj) = cached {
+                        fc_hits += 1;
+                        drop(unit);
+                        tasks.push(crate::parallel::ParallelTask::Cached((hit_obj, None, None)));
+                    } else {
+                        if fc_cfg.forbid_emit {
+                            return Err(Failure::admission(
+                                "bridge.fn-cache-forbid-emit",
+                                format!(
+                                    "function cache miss for `{sym}` while forbid_emit is active"
+                                ),
+                            ));
+                        }
+                        fc_misses += 1;
+                        let emit_ord = next_emit_ordinal;
+                        next_emit_ordinal += 1;
+                        tasks.push(crate::parallel::ParallelTask::Emit((
+                            unit,
+                            Some(key),
+                            emit_ord,
+                        )));
+                    }
+                }
+            }
+        } else {
+            for unit in units {
                 let emit_ord = next_emit_ordinal;
                 next_emit_ordinal += 1;
                 tasks.push(crate::parallel::ParallelTask::Emit((unit, None, emit_ord)));

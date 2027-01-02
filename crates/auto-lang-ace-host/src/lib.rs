@@ -50,6 +50,7 @@ use auto_host_runtime::{
 /// fragment splitter and linker for the AACE L2 incremental query cache.
 pub mod abc_link;
 pub mod l2_cache;
+pub mod resident_session;
 /// PLAN-982（B-CONFIG-I E6）：配置文档与 MCP 桥接由平台无关的 `auto-ace-config` 提供。
 pub mod c_transpile;
 pub use auto_ace_config::{config, config_document, mcp_server};
