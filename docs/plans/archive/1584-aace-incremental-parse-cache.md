@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1584
-status: execution_done
+status: completed
 feature_name: aace-incremental-parse-cache
 author: [Antigravity]
 created_at: 2027-01-01
@@ -12,7 +12,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-ac/aac-incremental-driver, auto-ac/aac-service-boundary]
-current_step: 4
+current_step: 6
 total_steps: 6
 ---
 
@@ -101,14 +101,16 @@ cargo test --offline --locked -p ace-aac-syntax-conformance -p ace-aac-gen1-conf
 - [x] T-02 work · 扩展 `frontend_cache.at` 与宿主受管库桥接，在 `m8-aace-cli.rs` 接入持久 `ManagedStore` 与 `--no-cache` 合同，AC-01/02。
 - [x] T-03 work · 在 `catalog_project`/`catalog_observe_project` 接线缓存查取、重定位、守卫写回与真实计数，跑通 V-01/V-02，AC-01/02。
 - [x] T-04 work · 评估并实施冷建有界并行解析，在 Spark `cpu15-18` 完成 V-03 绑核计量与密封验证，AC-03。
-- [ ] T-05 review · 独立终审并提交 `docs/reviews/plan-1584.md`，AC-04。
-- [ ] T-06 merge · 合入 `master`、落 SD-01、发布报告、归档并守卫清理，AC-05。
+- [x] T-05 review · 独立终审并提交 `docs/reviews/plan-1584.md`，AC-04。
+- [x] T-06 merge · 合入 `master`、落 SD-01、发布报告、归档并守卫清理，AC-05。
 
 ## 9. 复审记录
 
 - 2027-01-01 · `stage: new` · `PLAN-1584` · `plan_revision: 1` · `outcome: pass`（基于 Design 40、`source_catalog.at:551-648`、`frontend_cache.at` 与 `m8-aace-cli.rs:2272` 源码审计编制）· `next: work`（待用户授权启动执行）。
 - 2027-01-02 · `stage: work` · `PLAN-1584 r1` · `executing` · T-01。承接后端线 1485～1489 与 1562/1583 归档结论，启动 L1 文件级持久化解析缓存与 `ManagedStore` 接入；从 `master` 建立专树 `/home/zpm/autostack/.wt/lang-1584/auto-lang`（分支 `plan-1584-dev`）与唯一材料根 `P=/home/zpm/autostack/plan-artifacts/plan-1584`。
 - 2027-01-02 · `stage: work` · `PLAN-1584 r1` · `execution_done` · T-01～T-04 全部完成（主生产入口 `semantic_driver.at::load_source` + `parse_page_cache.at` + `frontend_cache.at` + `m8-aace-cli.rs` 持久受管库 `store/l1-parse/` 与 `--no-cache`/`--parse-cache-forbid-parse`/`--parse-jobs`）。Spark `cpu15-18` 实测 81 模块 `s-project` 单文件编辑解析中位 `1,580 ms`（vs `109,452 ms` 冷解析 `69.27×`，`<=2000 ms` 达标，RSS `-2.95%` vs `--no-cache`），跨进程 `forbid-parse` 重开 `1,409 ms`（81/81 命中），4 路并行冷解析 `35.60 s`（`3.07×`），全部 `s.abc` 逐字节一致（`9e0bd03ebe30...`）；多模块 CLI 篡改/截断隔离重建与语法错误零写入负控全通过；M8 隔离 0 违规。交独立终审（T-05）。
+- 2027-01-02 · `stage: review` · `PLAN-1584 r1` · Round 1 `needs_fix`（发现并实证复现精确 32 KiB 尾块弹出边界缺陷 F-01 与 2 处注释 N-02）→ 修复提交 `0ec048a264` 并增补两类精确 32 KiB 边界回归重封后，Round 2 独立终审 `verdict: pass`（`docs/reviews/plan-1584.md`，复审提交 `a11a715d83`）。
+- 2027-01-02 · `stage: merge` · `PLAN-1584 r1` · `completed`。变基快进合入 `master`（`2944569dd5`），落盘 SD-01（`docs/specs/auto-ac/aac-incremental-driver.md`）、路线更新（`v06-ace-performance-roadmap.md`）与交付报告（`docs/reports/plan-1584.md`），归档至 `docs/plans/archive/1584-aace-incremental-parse-cache.md`，完成专树/分支/材料根守卫清理。
 
 ## 10. 待澄清事项
 
