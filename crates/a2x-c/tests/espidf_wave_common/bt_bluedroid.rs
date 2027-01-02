@@ -20,6 +20,7 @@ pub fn bluedroid_official_include_dirs() -> Vec<String> {
         format!("{bt}/common/btc/include"),
         format!("{bt}/common/osi/include"),
         format!("{comp}/esp_hid/include"),
+        format!("{ESPIDF_EXAMPLES}/bluetooth/hci/hci_common_component/include"),
     ];
     dirs.retain(|d| Path::new(d).is_dir());
     dirs
@@ -37,10 +38,13 @@ pub const BLUEDROID_SDKCONFIG_H: &str = r#"
 #define CONFIG_ESP_TASK_WDT_TIMEOUT_S 5
 #define CONFIG_BT_ENABLED 1
 #define CONFIG_BT_BLUEDROID_ENABLED 1
+#define CONFIG_BLUEDROID_ENABLED 1
 #define CONFIG_BT_BLE_ENABLED 1
 #define CONFIG_BT_CLASSIC_ENABLED 1
 #define CONFIG_BT_GATTS_ENABLE 1
+#define CONFIG_GATTS_ENABLE 1
 #define CONFIG_BT_GATTC_ENABLE 1
+#define CONFIG_GATTC_ENABLE 1
 #define CONFIG_BT_SMP_ENABLE 1
 #define CONFIG_BT_BLE_42_FEATURES_SUPPORTED 1
 #define CONFIG_BT_BLE_50_FEATURES_SUPPORTED 1
@@ -100,6 +104,14 @@ pub const BLUEDROID_SDKCONFIG_H: &str = r#"
 #define CONFIG_EXAMPLE_LOCAL_DEVICE_NAME "ESP_BT_DEV"
 #define CONFIG_EXAMPLE_BT_HCI_UART_NO 1
 #define CONFIG_EXAMPLE_BT_HCI_UART_BAUDRATE 921600
+#define CONFIG_BTDM_CTRL_HCI_UART_NO 1
+#define CONFIG_BTDM_CTRL_HCI_UART_BAUDRATE 921600
+#define CONFIG_EXAMPLE_HCI_UART_BAUDRATE 921600
+#define CONFIG_BT_CONTROLLER_ENABLED 1
+#define CONFIG_BT_SDP_COMMON_ENABLED 1
+#define CONFIG_BT_PBAC_ENABLED 1
+#define CONFIG_EXAMPLE_WIFI_CONNECTION_MAXIMUM_RETRY 5
+#define CONFIG_ESP_WIFI_AUTH_WPA2_PSK 1
 "#;
 
 pub const BLUEDROID_SHARED_MOCK_C: &str = r#"
@@ -110,6 +122,7 @@ pub const BLUEDROID_SHARED_MOCK_C: &str = r#"
 #include <string.h>
 #include "esp_err.h"
 #include "esp_log.h"
+#include "esp_event.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "freertos/timers.h"
@@ -216,6 +229,40 @@ esp_err_t esp_hf_ag_register_callback(void *cb) { (void)cb; return ESP_OK; }
 esp_err_t esp_hf_ag_init(void) { return ESP_OK; }
 esp_err_t esp_hf_client_register_callback(void *cb) { (void)cb; return ESP_OK; }
 esp_err_t esp_hf_client_init(void) { return ESP_OK; }
+esp_err_t esp_pbac_register_callback(void *cb) { (void)cb; return ESP_OK; }
+esp_err_t esp_pbac_init(void) { return ESP_OK; }
+esp_err_t esp_vhci_host_register_callback(const void *cb) { (void)cb; printf("vhci:reg\n"); return ESP_OK; }
+bool esp_vhci_host_check_send_available(void) { return true; }
+void esp_vhci_host_send_packet(uint8_t *d, uint16_t l) { (void)d;(void)l; printf("vhci:send\n"); }
+esp_err_t esp_blufi_register_callbacks(void *cb) { (void)cb; printf("blufi:reg\n"); return ESP_OK; }
+esp_err_t esp_blufi_profile_init(void) { printf("blufi:init\n"); return ESP_OK; }
+uint16_t esp_blufi_get_version(void) { return 0x0104; }
+esp_err_t esp_blufi_send_wifi_conn_report(int op, int sta, uint8_t sc, void *info) { (void)op;(void)sta;(void)sc;(void)info; return ESP_OK; }
+esp_err_t esp_blufi_send_wifi_list(uint16_t n, void *l) { (void)n;(void)l; return ESP_OK; }
+esp_err_t esp_blufi_send_error_info(int s) { (void)s; return ESP_OK; }
+esp_err_t esp_blufi_send_custom_data(uint8_t *d, uint32_t l) { (void)d;(void)l; return ESP_OK; }
+void esp_blufi_adv_start(void) {}
+void esp_blufi_adv_stop(void) {}
+void esp_blufi_gap_event_handler(int e, void *p) { (void)e;(void)p; }
+esp_err_t esp_hidd_dev_init(const void *c, int t, void *cb, void **o) { (void)c;(void)t;(void)cb; if(o)*o=(void*)1; printf("hidd:dev_init\n"); return ESP_OK; }
+esp_err_t esp_hidd_dev_input_set(void *d, size_t m, size_t id, uint8_t *v, size_t l) { (void)d;(void)m;(void)id;(void)v;(void)l; return ESP_OK; }
+esp_err_t esp_hidd_dev_battery_set(void *d, uint8_t l) { (void)d;(void)l; return ESP_OK; }
+esp_err_t esp_hidd_dev_deinit(void *d) { (void)d; return ESP_OK; }
+esp_err_t esp_hidh_init(const void *c) { (void)c; printf("hidh:init\n"); return ESP_OK; }
+void *esp_hidh_dev_open(uint8_t *b, int t, uint8_t at) { (void)b;(void)t;(void)at; return (void*)1; }
+void esp_hidh_dev_dump(void *d, FILE *f) { (void)d;(void)f; }
+const char *esp_hid_usage_str(int u) { (void)u; return "GEN"; }
+const char *esp_hid_protocol_mode_str(int m) { (void)m; return "REPORT"; }
+const char *esp_hid_cod_major_str(uint8_t m) { (void)m; return "PERIPH"; }
+void esp_hid_cod_minor_print(uint8_t m, FILE *f) { (void)m;(void)f; }
+void esp_hidh_gattc_event_handler(int e, uint8_t g, void *p) { (void)e;(void)g;(void)p; }
+void esp_hidd_gatts_event_handler(int e, uint8_t g, void *p) { (void)e;(void)g;(void)p; }
+void esp_event_loop_create_default_stub(void) {}
+esp_err_t esp_event_loop_create_default(void) { return ESP_OK; }
+esp_err_t esp_event_handler_register(esp_event_base_t b, int32_t id, esp_event_handler_t h, void *a) { (void)b;(void)id;(void)h;(void)a; return ESP_OK; }
+esp_err_t esp_event_handler_instance_register(esp_event_base_t b, int32_t id, esp_event_handler_t h, void *a, esp_event_handler_instance_t *i) { (void)b;(void)id;(void)h;(void)a; if(i)*i=(void*)1; return ESP_OK; }
+void periph_module_enable(int m) { printf("periph:en=%d\n", m); }
+void periph_module_reset(int m) { (void)m; }
 
 /* BLE GAP */
 esp_err_t esp_ble_gap_register_callback(void *cb) { (void)cb; printf("gap:reg\n"); return ESP_OK; }
