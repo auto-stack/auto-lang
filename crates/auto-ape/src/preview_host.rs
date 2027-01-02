@@ -310,6 +310,13 @@ impl NativePreviewCdylib {
         let rgba = unsafe { copy_opt_bytes(guard.resp.rgba_ptr, guard.resp.rgba_len, req.max_bytes)? };
 
         let ui = if status == PreviewStatusCode::Ok {
+            validate_rgba_layout(
+                guard.resp.width,
+                guard.resp.height,
+                guard.resp.stride,
+                rgba.len(),
+                req,
+            )?;
             let Some(json_str) = ui_json else {
                 return Err(Error::Resource("preview cdylib returned ok without ui_json".into()));
             };
@@ -334,21 +341,79 @@ impl NativePreviewCdylib {
     }
 }
 
+fn validate_rgba_layout(
+    width: u32,
+    height: u32,
+    stride: u32,
+    rgba_len: usize,
+    req: &PreviewRenderRequest,
+) -> Result<(), Error> {
+    if width == 0 || height == 0 {
+        if rgba_len != 0 {
+            return Err(Error::Resource(
+                "preview returned non-empty rgba buffer for zero-sized image".into(),
+            ));
+        }
+        return Ok(());
+    }
+    if width > req.max_width || height > req.max_height {
+        return Err(Error::Budget("preview output dimensions"));
+    }
+    let pixels = (width as u64)
+        .checked_mul(height as u64)
+        .ok_or(Error::Budget("preview output pixel count overflow"))?;
+    if pixels > req.max_pixels {
+        return Err(Error::Budget("preview output pixel count"));
+    }
+    let min_stride = width
+        .checked_mul(4)
+        .ok_or(Error::Resource("preview output stride overflow".into()))?;
+    if stride < min_stride {
+        return Err(Error::Resource(format!(
+            "preview output stride {stride} smaller than width*4 ({min_stride})"
+        )));
+    }
+    let expected = (stride as usize)
+        .checked_mul(height as usize)
+        .ok_or(Error::Resource("preview output buffer size overflow".into()))?;
+    if expected != rgba_len {
+        return Err(Error::Resource(format!(
+            "preview output rgba length {rgba_len} != stride*height ({expected})"
+        )));
+    }
+    if rgba_len > req.max_bytes {
+        return Err(Error::Budget("preview output rgba bytes"));
+    }
+    Ok(())
+}
+
 unsafe fn copy_opt_bytes(ptr: *const u8, len: usize, max_bytes: usize) -> Result<Vec<u8>, Error> {
-    if ptr.is_null() || len == 0 {
+    if len == 0 {
         return Ok(Vec::new());
     }
-    if len > max_bytes {
+    if ptr.is_null() {
+        return Err(Error::Resource(
+            "null pointer with non-zero length from preview cdylib".into(),
+        ));
+    }
+    let cap = max_bytes.min(isize::MAX as usize);
+    if len > cap {
         return Err(Error::Budget("preview output rgba bytes"));
     }
     Ok(std::slice::from_raw_parts(ptr, len).to_vec())
 }
 
 unsafe fn copy_opt_utf8(ptr: *const u8, len: usize) -> Result<Option<String>, Error> {
-    if ptr.is_null() || len == 0 {
+    if len == 0 {
         return Ok(None);
     }
-    if len > crate::ui::MAX_EDITOR_TAB_VIEW_BYTES {
+    if ptr.is_null() {
+        return Err(Error::Resource(
+            "null pointer with non-zero length from preview cdylib".into(),
+        ));
+    }
+    let cap = crate::ui::MAX_EDITOR_TAB_VIEW_BYTES.min(isize::MAX as usize);
+    if len > cap {
         return Err(Error::Budget("preview output metadata bytes"));
     }
     let slice = std::slice::from_raw_parts(ptr, len);
@@ -496,11 +561,15 @@ impl ServicePreviewClient {
             return Err(Error::Budget("service preview rgba bytes"));
         }
         let ui = if meta.status == PreviewStatusCode::Ok {
+            validate_rgba_layout(meta.width, meta.height, meta.stride, rgba.len(), req)?;
             let Some(ui_json) = meta.ui_json else {
                 return Err(Error::Resource(
                     "ape-service-host returned ok without ui_json".into(),
                 ));
             };
+            if ui_json.len() > crate::ui::MAX_EDITOR_TAB_VIEW_BYTES {
+                return Err(Error::Budget("service preview ui_json bytes"));
+            }
             let node: UiNode = serde_json::from_str(&ui_json)
                 .map_err(|err| Error::Resource(format!("invalid service ui_json: {err}")))?;
             validate_ui_node(&node)?;
@@ -560,7 +629,7 @@ fn read_service_response_frame<R: Read>(
         Error::Resource(format!("truncated ape-service-host response frame: {err}"))
     })?;
     let meta_len = u32::from_le_bytes(payload[..4].try_into().unwrap()) as usize;
-    if 4 + meta_len > payload.len() {
+    if meta_len > payload.len() - 4 {
         return Err(Error::Resource("corrupt ape-service-host meta length".into()));
     }
     let meta: ServiceHostResponseMeta = serde_json::from_slice(&payload[4..4 + meta_len])
@@ -596,10 +665,16 @@ impl PreviewDispatcher {
         let stage_dir = store.root().join("cache").join(&entry.sha256);
         let stage_path = stage_dir.join(filename);
         if stage_path.is_file() {
-            if let Ok(existing) = fs::read(&stage_path) {
-                let actual = format!("{:x}", Sha256::digest(&existing));
-                if actual == entry.sha256 {
-                    return Ok(stage_path);
+            if let Ok(file) = fs::File::open(&stage_path) {
+                let mut existing = Vec::new();
+                let limit = crate::preview::MAX_NATIVE_CDYLIB_BYTES as u64;
+                if file.take(limit + 1).read_to_end(&mut existing).is_ok()
+                    && existing.len() <= crate::preview::MAX_NATIVE_CDYLIB_BYTES
+                {
+                    let actual = format!("{:x}", Sha256::digest(&existing));
+                    if actual == entry.sha256 {
+                        return Ok(stage_path);
+                    }
                 }
             }
         }
@@ -649,5 +724,54 @@ impl PreviewDispatcher {
             }
         };
         Ok((mode, result))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sample_req() -> PreviewRenderRequest {
+        PreviewRenderRequest {
+            file_path: "sample.png".into(),
+            asset_handle: "/api/preview/asset/abc123def456".into(),
+            surface: PreviewSurface::Panel,
+            max_width: 64,
+            max_height: 64,
+            max_pixels: 4096,
+            max_bytes: 16384,
+            request_seq: 1,
+        }
+    }
+
+    #[test]
+    fn validate_rgba_layout_accepts_valid_and_rejects_mismatch_or_overflow() {
+        let req = sample_req();
+        assert!(validate_rgba_layout(2, 2, 8, 16, &req).is_ok());
+        assert!(validate_rgba_layout(0, 0, 0, 0, &req).is_ok());
+        assert!(validate_rgba_layout(0, 0, 0, 4, &req).is_err());
+        assert!(validate_rgba_layout(2, 2, 4, 8, &req).is_err());
+        assert!(validate_rgba_layout(2, 2, 8, 12, &req).is_err());
+        assert!(validate_rgba_layout(65, 1, 260, 260, &req).is_err());
+        assert!(validate_rgba_layout(u32::MAX, 2, u32::MAX, 0, &req).is_err());
+    }
+
+    #[test]
+    fn copy_opt_rejects_null_with_nonzero_len() {
+        unsafe {
+            assert!(copy_opt_bytes(std::ptr::null(), 0, 16).unwrap().is_empty());
+            assert!(copy_opt_bytes(std::ptr::null(), 4, 16).is_err());
+            assert!(copy_opt_utf8(std::ptr::null(), 0).unwrap().is_none());
+            assert!(copy_opt_utf8(std::ptr::null(), 4).is_err());
+        }
+    }
+
+    #[test]
+    fn read_service_response_frame_rejects_meta_len_past_payload() {
+        let mut frame = Vec::new();
+        frame.extend_from_slice(&8u32.to_le_bytes()); // total_len
+        frame.extend_from_slice(&u32::MAX.to_le_bytes()); // bogus meta_len
+        frame.extend_from_slice(&0u32.to_le_bytes());
+        assert!(read_service_response_frame(frame.as_slice()).is_err());
     }
 }
