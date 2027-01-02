@@ -191,6 +191,25 @@ Spark Linux ARM64 在 `~/autostack/.wt/lang-1575/auto-lang` 建 `plan-1575-dev`�
 
 **2027-01-02 · 自举容量预查，T-03 仍待 1574 合入。** 1570 第四版 `f3005c7b0f` 的 Gen2 编译器入口 ABC 距 [8 MiB 上限](KNOWN-DEBT-AND-RISKS.md#L8230) 只余 3,615 字节，尚未扣除 [Bridge 帧头与实际元数据](../../crates/aac-bridge/src/protocol.rs#L344)。本案 T-02 临时驱动只验证投影，不能说明正式接线后的字节码和整帧可被接收。同步后核 1574 已交基线，接入后按共同候选重测双入口及整帧。保持既有限额和可见性、依赖、授权检查。
 
+**2027-01-02 · T-02 直接传递已核实例，仍为 2/5。** `plan-1575-dev@e00976849c419a3adab41e923d5fd1523f1595f8` 仅改 `meta.at` 和本案定向测试及说明。签名核对完成后一次性交出实例编号、签名键、模板模块、声明模块编号、具体名和有序实参。失败不交出候选。投影不再生成并反解析 1539 文本报告，模块名复用 `semantic_tree.module_name_at`。校验原 1539 答复字段顺序、末尾换行、源码摘要和权限。覆盖无调用、错位置、错模块，以及基于实际页移除前端、重复实例或移除模板后的拒绝。投影仍只读实时页。
+
+制备环境和脚本同 t02-6，`nice -n 12 taskset -c 8-10 python3 -B "$P/probe-build.py" t02-7`，88.355493 秒，含初次 rustc 5.066590 秒。驱动 SHA-256 `7fbc11dde82dafada526d14f81535945ea2122911f4a052d46be9a0783533439`，`meta.at` 为 `eca3f32cabaf5c4aebb590f954e1a952178613820ac598bbf1c9558620db5f98`。临时生成 Rust 22468 条告警，签名和投影函数内命名 55、括号 32、可变标注 12、未用变量 0，生产构建另核。
+
+`python3 -B tests/m10/product/1575/test_projection.py --driver "$P/t02-7/native/aac1047-driver.exe" --out "$P/t02-7-directed/$name" --case "$name"`，同核及优先级。核 `$P/t02-7-directed/summary.txt` 和子项日志，16/16 组，112/112 次调用（89 checked-meta、19 mir、4 facts），无排除，整令合计 61.932857 秒，最长子进程 2.135704 秒，含启动清理，发现未另计。
+
+| name | 次数 / 整令秒 | name | 次数 / 整令秒 |
+|---|---|---|---|
+| signature | 4 / 2.463834 | signature_rejections | 9 / 4.791362 |
+| session | 4 / 5.687664 | v01 | 8 / 3.598887 |
+| methods | 8 / 3.375213 | binding | 5 / 1.898997 |
+| static_receivers | 12 / 3.651630 | v02 | 8 / 3.937537 |
+| invalid | 7 / 3.897250 | changes | 6 / 4.156483 |
+| bounds | 6 / 2.744890 | pending | 14 / 5.726933 |
+| attributes | 6 / 5.487915 | collection | 5 / 3.405813 |
+| pages | 5 / 3.392218 | revision | 5 / 3.716231 |
+
+加强源码摘要断言后重跑前两组，两项均通过，2.443034 和 6.734690 秒，见 `$P/t02-7-final/summary.txt`。旧 t02-6 跑新拒绝组 4.761123 秒，核 `$P/t02-7-before/check.txt`，112 份新旧报告逐一比较模式和 SHA-256 一致（0.001622 秒）。`test_corpus.py` 5/5（0.034908 秒），`scripts/aace-module-dependencies.py --check --check-m8-isolation` 2.878650 秒，依赖 40/40，隔离零违规。仍为独立驱动验证，不计共享 SDK、同进程恢复、正式自举体积或固定组验收。
+
 ## 10. 待澄清事项
 
 T-01 由本案核当前可用的跨模块可见性表示及查询身份。优先沿用声明和模块规则，不增加公开反射语法。

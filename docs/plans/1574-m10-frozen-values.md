@@ -197,6 +197,25 @@ Spark Linux ARM64 在 `~/autostack/.wt/lang-1574/auto-lang` 建 `plan-1574-dev`�
 
 上游第四版未合入，以上仅为风险提示。同步后先核实际基线，再对接入后的同源候选核 Gen2、Gen3 编译器及 Boot 两入口的产物长度和实际请求帧，保留首次失败与复验结果。沿用现有限额、位置映射及验收范围。
 
+**2027-01-02 · T-02 补验原 AAC → AAV，仍为 2/5。** `plan-1574-dev@c2543a02bc9886bee9b06e0a12a6dd87cc544b53` 新增外层和内层等长改名、直接零指令额度、五种拒绝时的结果字段检查。`be07ae372e` 的测试判据只禁止 `value`，五种模拟拒绝均误收单独的 `result_val`、`result_tag`、`result_int`（`$P/limits01/before.log`）。已补逐项反控。宿主原有 `fuel` 最低为 1，直接调用 AAV 可传 0，实测第一次尝试即报 `av.resource.instr-steps`，步数 1，堆分配、冻结深度和节点均为 0，随后可恢复。
+
+**独立工具。** `D=$P/aac-compat01`，外置 `$D/target` 已登记为可删除缓存。沿用本树未改的 AAC，`taskset -c 17,18 nice -n 12`，`CARGO_BUILD_JOBS=2 CARGO_PROFILE_DEV_DEBUG=0 CARGO_INCREMENTAL=0`。`cargo build --offline --locked -p ace-aac-syntax-conformance --bin prepare-native` 34.682 秒，`"$D/target/debug/prepare-native" "$D/native" semantic` 72.663 秒。清单 12、原依赖 59、临时生成 Rust 22383 条告警，生产构建另验。驱动 SHA-256 `daf4ae371b28e32e6f5ad717ab5fd8b3f89e29c7efe5ca76f6e0e6df2d84f0ed`。临时选择器链接首败 E0463（0.025 秒），补齐依赖路径后 0.306 秒。用 `ace_av_core::decode_abc` 从 main 唯一的无参记录调用找到 sample，不改写 ABC。
+
+先在 `be07ae372e` 用 `python3 -B "$D/compat.py" run01`（1.420 秒）、`equal.py equal01`（0.733 秒）、`controls.py controls01`（1.390 秒）验 9 份输入。99 次边界调用及 18 次 main/sample。原输入内让两声明共存可区分 `m.t15` 和 `m.t16`，换包名或等长改名后分别编译，ABC 和值可相同。后续新增内层等长改名，复验如下，计次不与前轮相加。
+
+| `python3 -B "$D/six.py" six01`，原 `AAC1047_HIR=mir`，严格模式 AAV | ABC 字节 | 执行步 / 冻结字节 | 秒 |
+|---|---:|---:|---:|
+| positive | 1078 | 17 / 121 | 0.329039 |
+| negative | 1148 | 19 / 122 | 0.343859 |
+| nominal | 1078 | 17 / 121 | 0.327779 |
+| same_width，Snapshot → SnapTwin | 1078 | 17 / 121 | 0.327870 |
+| inner_nominal，Detail → Inside | 1078 | 17 / 121 | 0.327646 |
+| reordered | 1078 | 17 / 121 | 0.326884 |
+
+`six.py` SHA-256 `8bdb24b5c919d8171d12b0cf58b4159153ca0db3544406cb424edcbf088ccd98`。整令 2.03 秒，6/6，共 72 次边界检查和 12 次 main/sample，峰帧 2、分配/释放 3/3、深 3、节点 5。换序改变冻结顺序。正例与两种等长改名的源文件各异，调用位置均为 309..323，三份 ABC **逐字节相同**（SHA-256 `aba0493e2ac93fa9e4720df973d36bbe9c418be720be4c6e9a6ccbb2848c29b8`），sample 均为 `m.t15` 嵌 `m.t14`，值也完全相同。T-03 需要按本次受检模块、声明版本和嵌套字段核验发布及重开的缓存，单靠 ABC 摘要、lane 或值无法判别。未运行 SDK，未判定产品缓存命中行为。
+
+`python3 -B tests/m10/product/1574/check_inputs.py` 5/5，整令 0.07 秒，发现 0.000045520 秒，依次 0.010659235、0.000074144、0.000018639、0.000273617、0.000094624 秒。原 Rust AC 三份 `accept01` ABC 再跑 `aav_checks.py`（命令同前，输出改 `$P/limits01/$name`），positive/negative/nominal 各 12/12，整令 0.17/0.14/0.14 秒。退出均 0，无排除，启动和清理计入整令，记录在 `$P/limits01` 及 `$D/six01`。
+
 ## 10. 待澄清事项
 
 T-01 由本案核对 1539 交件中预算单位、取消点和可沿用的值表示。仅内部兼容扩展，若需公开协议变更则先回 Design 88。
