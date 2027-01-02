@@ -321,6 +321,7 @@ typedef int esp_err_t;
 #define ESP_ERR_NOT_FOUND 0x105
 #define ESP_ERR_NOT_SUPPORTED 0x106
 #define ESP_ERR_TIMEOUT 0x107
+#define ESP_ERR_NOT_FINISHED 0x108
 #define ESP_ERR_NVS_NO_FREE_PAGES 0x110d
 #define ESP_ERR_NVS_NEW_VERSION_FOUND 0x1110
 static inline const char *esp_err_to_name(esp_err_t e) {
@@ -381,6 +382,9 @@ pub const BASE_FREERTOS_H: &str = r#"
 #define BIT1 (1U << 1)
 #define BIT2 (1U << 2)
 #define BIT3 (1U << 3)
+#define BIT(n) (1U << (n))
+#define BIT64(n) (1ULL << (n))
+#define portYIELD_FROM_ISR() ((void)0)
 typedef uint32_t TickType_t;
 typedef uint32_t EventBits_t;
 typedef int BaseType_t;
@@ -417,6 +421,7 @@ BaseType_t xQueueSend(QueueHandle_t q, const void *item, TickType_t tout);
 BaseType_t xQueueSendFromISR(QueueHandle_t q, const void *item, BaseType_t *woken);
 BaseType_t xQueueReceive(QueueHandle_t q, void *buf, TickType_t tout);
 void vQueueDelete(QueueHandle_t q);
+static inline BaseType_t xQueueReset(QueueHandle_t q) { (void)q; return pdPASS; }
 "#;
 
 pub const BASE_ESP_CONSOLE_H: &str = r#"

@@ -1,6 +1,6 @@
 # PLAN-1612: Official ESP-IDF v5.5.2 Examples Wave 39 (Tier 42 — Peripherals 100% Complete: Final 6 Examples)
 
-- **Status**: in_progress
+- **Status**: done
 - **Owner**: Antigravity
 - **Goal**: Close out the entire `peripherals` category to **100% C coverage (109 / 109)** (+6 examples: ISP Multi-Pipelines, SDIO Host & Slave, CherryUSB CDC-ACM Device, USB Host HID, USB Host MSC), bringing total 4-way verified (`Official C == AA2C-opt == AA2C-std == RA2C`) + ESP32-P4 RV32 freestanding examples from **285** to **291** (**+6**), closing **17 / 19** C-bearing categories to 100%!
 
