@@ -514,8 +514,7 @@ impl ServicePreviewClient {
         let deadline = Instant::now() + timeout;
         let received = loop {
             if cancel.is_some_and(|c| c.load(Ordering::Acquire)) {
-                let _ = child.kill();
-                let _ = child.wait();
+                kill_process_tree(&mut child);
                 return Ok(PreviewRenderResult {
                     status: PreviewStatusCode::Cancelled,
                     diagnostic: Some("preview cancelled".into()),
@@ -529,8 +528,7 @@ impl ServicePreviewClient {
             }
             let now = Instant::now();
             if now >= deadline {
-                let _ = child.kill();
-                let _ = child.wait();
+                kill_process_tree(&mut child);
                 return Err(Error::Budget("service preview timeout"));
             }
             let slice = (deadline - now).min(Duration::from_millis(20));
@@ -538,8 +536,7 @@ impl ServicePreviewClient {
                 Ok(val) => break val,
                 Err(std::sync::mpsc::RecvTimeoutError::Timeout) => continue,
                 Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
-                    let _ = child.kill();
-                    let _ = child.wait();
+                    kill_process_tree(&mut child);
                     return Err(Error::Resource("ape-service-host reader disconnected".into()));
                 }
             }
@@ -589,6 +586,24 @@ impl ServicePreviewClient {
             rgba,
         })
     }
+}
+
+fn kill_process_tree(child: &mut std::process::Child) {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        let pid = child.id().to_string();
+        let _ = Command::new("taskkill")
+            .args(["/T", "/F", "/PID", &pid])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .creation_flags(CREATE_NO_WINDOW)
+            .status();
+    }
+    let _ = child.kill();
+    let _ = child.wait();
 }
 
 /// Encodes a response frame for `ape-service-host` stdout:
