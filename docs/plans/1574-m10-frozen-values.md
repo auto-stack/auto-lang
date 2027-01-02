@@ -222,6 +222,10 @@ Spark Linux ARM64 在 `~/autostack/.wt/lang-1574/auto-lang` 建 `plan-1574-dev`�
 
 **2027-01-02 · V-04 内置同名方法对照，仍为 2/5。** 1570 六轮复审（主线 `aaf60c4d44`）确认 F-1570-09 闭合，另发现 F-1570-10。第六版自举 ABC 为 8,386,336 字节，余量 2,272 字节，仅适用于该候选。原树 `5c46372e57` 沿用上轮原 AAC，在 `D=$P/transfer-method02` 执行 `taskset -c 17,18 nice -n 12 python3 -B "$D/compare.py" "$name"`。仅把方法声明和调用中的 `get_h` 等长替换为 `count`。两版调用实参均在 828..837，普通绑定分别指向声明的方法，返回 HostHandle。方法依赖摘要改变，但 2547 字节 ABC 逐字节相同（SHA-256 `1475ff920c1dc10e0405b35c7ea7d708c0a67b6fa354a96f25b84d2d2e888b9c`）。原版/改名版整令 3.078/3.077 秒，两版均完成 facts、verify、mir 三项，共 6 次退出 0，无排除。旧基面仍接受两版，仅核定输入。新 SDK 的真实拒绝仍待合入后核验。
 
+**2027-01-02 · V-04 泛型模板自身的线程限制，仍为 2/5。** 1570 第十版候选 `5f99ecf1fb` 新增 `generic_affinity_mono_reject`，提交说明中自举 ABC 为 8,383,056 字节，裸余量 5,552 字节，未验合流后容量。`5c46372e57` 的本树语料将 `positive` 中的 `40 + 2` 替换为 `fetch_total() + 2` 来构建实参，令 `Wrap<T>` 仅含一个 `inner T`，取 T=int，单独切换模板上的 `#[attr(thread_affinity = "main")]`。两版 `capture(value)` 均为 320..334。受限版与去属性版的 `send_it<int>(w)` 依次在 653..668 与 619..634，转交的 w 在 585..586 与 551..552。旧 AAC 仅受限版有属性事实，两版均可普通编译，均有 `sample → fetch_total → send_it_i32 → __sched_go`，ABC 均为 2257 字节。两版 `checked-cte-admit` 都报 `cte.effect-not-pure`、`arg-construction-effects`。去掉属性仍有 go，不能凭效果拒绝证明受限模板已触发 `verify.thread-affinity`，T-03 需单核该诊断。
+
+`OUT=$P/transfer-template01`，`DRIVER=$P/aac-compat01/native/aac1047-driver.exe`，按 restricted、plain 分别运行 `taskset -c 17,18 nice -n 12 timeout 8s python3 -B "$OUT/probe.py" "$case"`，整令 2.334/2.090 秒，facts、verify、mir 各 0.132222/1.554338/0.607444 和 0.126918/1.434432/0.487500 秒。沿用前缀运行 `timeout 4s python3 -B "$OUT/admit.py" "$case"`，整令 0.909/0.787 秒。8 次旧驱动调用均退出 0，无排除，启动和清理计入整令。未用新版 SDK 或 AAV。
+
 ## 10. 待澄清事项
 
 T-01 由本案核对 1539 交件中预算单位、取消点和可沿用的值表示。仅内部兼容扩展，若需公开协议变更则先回 Design 88。

@@ -216,6 +216,10 @@ Spark Linux ARM64 在 `~/autostack/.wt/lang-1575/auto-lang` 建 `plan-1575-dev`�
 
 **2027-01-02 · V-01 同名查找与缺项，仍为 2/5。** 按 1570 六轮复审 F-1570-10 在 `be76f2ea84` 将方法声明和调用中的 `twice` 等长替换为 `count`。沿用 t02-7 驱动，`D=$P/t02-7-count`，`PYTHONPATH` 指本树 `tests/m10/product/1575`，`nice -n 12 taskset -c 8-10 python3 -B "$D/check.py" "$origin" "$case"`。changes、binding、missing 分别对本体/扩展运行，整令依次为 3.544/2.696、0.917/0.927、0.995/0.999 秒。6/6 组，14 次 mir、14 次 checked-meta，最长子进程 0.740260 秒，无排除。读键稳定，返回 bool 时两种来源均可用作条件，直接返回给 int 报 `type.return`，反射实际得到 bool。删除声明后普通调用报 `type.member`，无 ABC。合法的只含 twice 的项目查询 count 返回 `NEGATIVE`、`COUNT 0`。只验证原树的语义与投影。
 
+**2027-01-02 · V-01、02 模板属性与跨模块可见性，仍为 2/5。** 1570 候选 `5f99ecf1fb` 修改泛型声明展开，新增对照只在 `pub type Doc<T>` 前插入一行 `#[attr(marker = true)]`（含换行 23 字节）。在本树 `be76f2ea84` 以 `c.DOC` 的 lib.at 和 `c.in_owner()` 的 main.at 分别核对。外部调用保持 79..87，只见 pages、edits，单读 internal 未命中。模块内读者从 224..232 移至 247..255，可见并能单读 internal，旧位置报 `meta.unresolved`。两版均选 `make_i32`，各自签名键与读边不变。普通编译的 ABC 分别为 866 和 692 字节，位置表之前的 582 和 488 字节分别与未加属性版相同。
+
+`D=$P/t02-attribute-type01`，沿用本树 t02-7，`PYTHONPATH` 指本树 `tests/m10/product/1575`，`nice -n 12 taskset -c 8-10 python3 -B "$D/probe.py" "$scope" "$version"`。external base/attr、owner base/attr 四组整令依次 3.959/4.361/2.725/3.955 秒，4 次 mir 和 13 次 checked-meta，17/17，最长 1.150494 秒，无排除，启动与清理计入整令。此处仅核原树对照，T-03 可复用四组输入核合流后的真实属性展开与可见性。
+
 ## 10. 待澄清事项
 
 T-01 由本案核当前可用的跨模块可见性表示及查询身份。优先沿用声明和模块规则，不增加公开反射语法。
