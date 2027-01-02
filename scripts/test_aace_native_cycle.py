@@ -9,6 +9,7 @@ from unittest.mock import Mock, patch
 
 import aace_native_cycle as cycle
 import aace_cycle_baseline as baseline
+import aace_combined_eval as combined
 
 
 class Controls(unittest.TestCase):
@@ -400,6 +401,69 @@ class Controls(unittest.TestCase):
             for bad in [b"uw!", b"wu"]:
                 with self.assertRaises(ValueError):
                     cycle.check_objects(outcome, bad, directory, True)
+
+    def test_combined_interaction_and_noise_floor(self):
+        nf = combined.compute_noise_floor([100.0, 101.0, 99.0], [100.5, 100.0, 99.5])
+        self.assertGreaterEqual(nf["noise_floor_pct"], 0.0)
+        self.assertLess(nf["noise_floor_pct"], 2.0)
+        # T_both - T_f1 - T_f2 + T_orig = 60 - 70 - 80 + 100 = +10 (sub-additive overlap)
+        inter = combined.compute_interaction_2x2(100.0, 70.0, 80.0, 60.0)
+        self.assertAlmostEqual(inter["interaction_ms"], 10.0)
+        self.assertAlmostEqual(inter["delta_f1_pct"], 30.0)
+        self.assertAlmostEqual(inter["delta_f2_pct"], 20.0)
+        self.assertAlmostEqual(inter["delta_both_pct"], 40.0)
+        self.assertAlmostEqual(inter["additive_expected_ms"], 50.0)
+
+    def test_combined_stats_anti_cheat(self):
+        good = {
+            "arms": [
+                {"name": "orig", "commit": "abc1234", "expected_n": 3, "excluded": 0, "samples_ms": [100.0, 102.0, 101.0]},
+                {
+                    "name": "both",
+                    "commit": "abc1234",
+                    "expected_n": 3,
+                    "excluded": 0,
+                    "samples_ms": [40.0, 41.0, 39.0],
+                    "fn_cache": {"eligible_units": 5, "obj_hits": 4, "emitted_units": 1, "isa_reads": 1},
+                },
+            ]
+        }
+        res = combined.validate_combined_statistics(good)
+        self.assertTrue(res["valid"])
+        self.assertEqual(res["commit"], "abc1234")
+
+        # 1) Mixed git commits must be rejected
+        mixed = copy.deepcopy(good)
+        mixed["arms"][1]["commit"] = "def5678"
+        with self.assertRaisesRegex(RuntimeError, "mixed_commits"):
+            combined.validate_combined_statistics(mixed)
+
+        # 2) Excluded/dropped slow rows must be rejected
+        dropped = copy.deepcopy(good)
+        dropped["arms"][0]["excluded"] = 1
+        with self.assertRaisesRegex(RuntimeError, "excluded"):
+            combined.validate_combined_statistics(dropped)
+
+        short = copy.deepcopy(good)
+        short["arms"][0]["samples_ms"] = [100.0, 101.0]
+        with self.assertRaisesRegex(RuntimeError, "sample count"):
+            combined.validate_combined_statistics(short)
+
+        # 3) Conflating whole-package hit with per-function cache reuse must be rejected
+        conflated_isa = copy.deepcopy(good)
+        conflated_isa["arms"][1]["fn_cache"]["isa_reads"] = 5
+        with self.assertRaisesRegex(RuntimeError, "whole-package conflation"):
+            combined.validate_combined_statistics(conflated_isa)
+
+        conflated_shortcut = copy.deepcopy(good)
+        conflated_shortcut["arms"][1]["fn_cache"]["whole_package_shortcut"] = True
+        with self.assertRaisesRegex(RuntimeError, "whole_package_shortcut"):
+            combined.validate_combined_statistics(conflated_shortcut)
+
+        bad_accounting = copy.deepcopy(good)
+        bad_accounting["arms"][1]["fn_cache"]["obj_hits"] = 5
+        with self.assertRaisesRegex(RuntimeError, "invalid function reuse accounting"):
+            combined.validate_combined_statistics(bad_accounting)
 
 
 if __name__ == "__main__":

@@ -277,3 +277,23 @@ D 每臂 10 轮，AB、BA 交错。每轮新建工程与缓存。clean、body、
 Boot 单独冷建一对验证宽退出。B 每臂 6 轮，每次从 1515 种子以原 900 s 通道实编 Compiler，完成 42 断言后装配独立 SDK，运行四批。各批与 D 同输入同权重，项目缓存独立。`cold_plus_1` 和 `cold_plus_4` 分别从本次重建前到第一批、第四批最后断言，第一批是四批的实际前缀。`warm_1` 至 `warm_4` 仅含同件上各批工程首个编辑前至末个断言。只观测首代冷建，原后代超时仍单列。工程阶段用第 3、6 节的诊断区间归因，不将跟踪和调试时间计入正式样本。
 
 P90 取排序第 N−floor(N/10) 项。相对差为 (B−A)/A，噪声下限取相对差绝对值及两臂各自 MAD/中位的最大值。先核每项完整分母，再对照 [专项门槛](../design/strategy/v06-ace-performance-roadmap.md#gates)。两臂同版本，不认领优化收益。本案 r3 `aa02` 实测噪声下限：D/body P90 为 1.102%，B/cold P50 为 0.172%，B/cold_plus_1 P50 为 0.189%，B/cold_plus_4 P50 为 0.194%，B/warm_1～4 P50 为 0.220%～0.380%。
+
+## 11. PLAN-1492 同版本组合复验、2×2 交互归因与 1522 交接
+
+在已合入 1561/1562/1583/1485/1486/1488/1489/1584/1585/1586 的同提交（`a1e83643f4`）上，复用 `$P/build1492` 的隔离 `gen-next`、`seed`（PLAN-1515 `previous-ace.exe`）、`boot-1` 与 `compiler-1`，通过单一命令执行 V-01～V-04 组合复验与 `handoff_1522.json` 生成：
+
+```bash
+export P="$HOME/autostack/plan-artifacts/plan-1492"
+export AUTO_PLAN_ARTIFACTS="$P" TMPDIR="$P/tmp" ACE_PINNED_CORES=15-18
+export ACE_LINUX_ELF_LINKER="$(rustc --print sysroot)/lib/rustlib/aarch64-unknown-linux-gnu/bin/gcc-ld/ld.lld"
+python3 -B scripts/test_aace_native_cycle.py
+python3 -B scripts/aace_native_cycle.py --suite combined --root "$P"
+```
+
+- **保留（无条件常驻）**：`PLAN-1561`（AAC 热点）、`PLAN-1562`（`auto-parser` `p_hint` `O(1)`）、`PLAN-1583`（`collections_lower.rs` 标量快路径）、`PLAN-1488`（Bridge 驻留早释 `VmHWM -28.56%`，`1489` 前提）。
+- **保留（显式可开关 / 一键回退原路）**：`PLAN-1486`（`--experimental-fn-cache <abs_dir>`；关闭：省略或 `--no-cache`）、`PLAN-1489`（`--experimental-parallel-threads 4`，依赖 `1488`；关闭：`--experimental-parallel-threads 1`）、`PLAN-1584`/`1585`（L1/L2 磁盘增量缓存；关闭：`--no-cache`）、`PLAN-1586`（`m8-aace-cli --ace-impl=auto session`；关闭：单次 `build` / `--no-cache`）。产品默认仍保持 RACE，不改默认开关。
+- **否决 / 撤回 / 不适用**：`PLAN-1484`/`1487`（已撤回）、`PLAN-1490`/`1491`（不适用，0 合法同块重复 `len`）、`PLAN-1540`（否决，`-2.80%` 低于噪声与门槛并已回退）、`PLAN-1521`（否决非默认：`opt=none` / `regalloc=single_pass` 均不采用，保持 `speed + backtracking`）、`PLAN-1485`（定量否决，`define_function = 93.01%`）。
+- **Spark `cpu15-18` 同版本实测（0 排除）**：
+  - **D 臂（4 模块日常工程，N=10，A/A 噪声 `0.736%`）**：原路 P90 `196.38 ms` → 常驻会话 `55.04 ms`（`-71.97%`）、单次 L1+L2 `191.46 ms`（`-2.51%`）、组合 `45.39 ms`（**`-76.89%`**，`I = -4.73 ms` 超加性协同，`<= 2000 ms`）。
+  - **B 臂（81 模块 `s-project` 4,177 单元，3 轮交错，A/A 噪声 `0.253%`）**：原路 `4,762.96 ms` → 并行 `N=4` `2,694.24 ms`（`-43.43%`）、L3 函数缓存 `1,618.27 ms`（`-66.02%`，4,177/4,177 命中、0 发射、0 ISA 读取）、组合 `1,492.74 ms`（**`-68.66%`**，`I = +1,943.19 ms` 诚实次加性重叠，全格 ELF 逐字节一致 `91053b876125961f...`）。
+- **未覆盖项与 1522 交接**：三代固定点 `Gen2 == Gen3`、隔离重定位 SDK 与守卫化三路恢复交 [PLAN-1522](../plans/1522-aace-optimized-bootstrap-recovery.md)；Windows x64 / Aunix 平台签收与 RACE→AACE 产品默认切换均不在本案范围。
