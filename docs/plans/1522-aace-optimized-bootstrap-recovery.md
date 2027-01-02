@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1522
-status: executing
+status: execution_done
 feature_name: aace-optimized-bootstrap-recovery
 author: [Codex]
 created_at: 2026-12-28
@@ -12,7 +12,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-ac/aac-certification, auto-ac/aac-service-boundary]
-current_step: 1
+current_step: 4
 total_steps: 6
 ---
 
@@ -89,10 +89,10 @@ cargo t ace-aac-gen1 ace-aac-frontend ace-aac-bridge ace-facade ace-spark-av ace
 
 确认后在 Spark 从已验 `master` 建 `$HOME/autostack/.wt/lang-1522/auto-lang`、`plan-1522-dev`。登记唯一材料根 `P="$HOME/autostack/plan-artifacts/plan-1522"` 的 owner、用途、路径和在途状态，核实际依赖与任务跟踪。同树实施与独立复审，主检出仅记进度。
 
-- [ ] T-01 work · 接 1492。核 §4 基面、冻结候选、独立恢复与回退表，V-01～04，AC-01～03。
-- [ ] T-02 work · 接 T-01。在共用驱动实现逐代实编、生成器和行为核对，V-01，AC-01。
-- [ ] T-03 work · 接 T-02。先核清理守卫与拒绝反控，再制备快照、接入三路与实验收据，重定位新 SDK 并重放负控，V-02/03，AC-02。
-- [ ] T-04 work · 接 T-03。复验工程、原路和固定组，交 M8.5 差异清单，V-03/04，AC-03。
+- [x] T-01 work · 接 1492。核 §4 基面、冻结候选、独立恢复与回退表，V-01～04，AC-01～03。
+- [x] T-02 work · 接 T-01。在共用驱动实现逐代实编、生成器和行为核对，V-01，AC-01。
+- [x] T-03 work · 接 T-02。先核清理守卫与拒绝反控，再制备快照、接入三路与实验收据，重定位新 SDK 并重放负控，V-02/03，AC-02。
+- [x] T-04 work · 接 T-03。复验工程、原路和固定组，交 M8.5 差异清单，V-03/04，AC-03。
 - [ ] T-05 review · 接 T-04。独立审查并写 `docs/reviews/plan-1522.md`，AC-04。
 - [ ] T-06 merge · 接独立通过。执行 AC-05、合入、报告、更新路线、归档、核里程碑回归及守卫清理。
 
