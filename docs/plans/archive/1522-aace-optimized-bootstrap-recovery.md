@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1522
-status: execution_done
+status: done
 feature_name: aace-optimized-bootstrap-recovery
 author: [Codex]
 created_at: 2026-12-28
@@ -12,7 +12,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-ac/aac-certification, auto-ac/aac-service-boundary]
-current_step: 4
+current_step: 6
 total_steps: 6
 ---
 
@@ -93,13 +93,15 @@ cargo t ace-aac-gen1 ace-aac-frontend ace-aac-bridge ace-facade ace-spark-av ace
 - [x] T-02 work · 接 T-01。在共用驱动实现逐代实编、生成器和行为核对，V-01，AC-01。
 - [x] T-03 work · 接 T-02。先核清理守卫与拒绝反控，再制备快照、接入三路与实验收据，重定位新 SDK 并重放负控，V-02/03，AC-02。
 - [x] T-04 work · 接 T-03。复验工程、原路和固定组，交 M8.5 差异清单，V-03/04，AC-03。
-- [ ] T-05 review · 接 T-04。独立审查并写 `docs/reviews/plan-1522.md`，AC-04。
-- [ ] T-06 merge · 接独立通过。执行 AC-05、合入、报告、更新路线、归档、核里程碑回归及守卫清理。
+- [x] T-05 review · 接 T-04。独立审查并写 `docs/reviews/plan-1522.md`，AC-04。
+- [x] T-06 merge · 接独立通过。执行 AC-05、合入、报告、更新路线、归档、核里程碑回归及守卫清理。
 
 ## 9. 复审记录
 
 2026-12-28 · `stage: new` · `PLAN-1522` · `plan_revision: 1` · `outcome: pass`（仅编制）· `next: work`（须先确认本版，再核 1492 配方与关闭记录）。当前授权限设计与计划。尚未实施、实测或独立复审。
 2027-01-02 · `stage: work` · `PLAN-1522 r1` · `executing` · T-01。承接 PLAN-1492 归档（`master@25b4d3f637`），建立专树 `/home/zpm/autostack/.wt/lang-1522/auto-lang`（分支 `plan-1522-dev`）与唯一材料根 `P=/home/zpm/autostack/plan-artifacts/plan-1522`，开展三代固定点、清理守卫加固、三路恢复、重定位 SDK 与 M8.5 差异交接。
+2027-01-02 · `stage: review` · `PLAN-1522 r1` · `verdict: pass`（Round 1，审查提交 `2846d21eac`，报告 [plan-1522.md](../reviews/plan-1522.md)）。独立磁盘复算 `Gen2 == Gen3` 零字节固定点与全链父哈希、实跑 `boot-1/2/3`、`--validate-receipt`、`--validate-sdk`、§5.3 逐树守卫清理（18/18）、SDK 单测（11/11）、驱动单测（25/25）、M8 隔离与 4 套 Rust 套件全部通过，0 P0/P1 阻塞，Spec 影响为无。
+2027-01-02 · `stage: merge` · `PLAN-1522 r1` · `done`（合入 `60eb83629c`，报告 [plan-1522.md](../reports/plan-1522.md)）。已更新路线与指南 §12、归档至 `docs/plans/archive/1522-aace-optimized-bootstrap-recovery.md` 并完成专树/分支/材料根守卫清理，AACE 性能与四级缓存 10 案专项全线收官。
 
 ## 10. 待澄清事项
 
