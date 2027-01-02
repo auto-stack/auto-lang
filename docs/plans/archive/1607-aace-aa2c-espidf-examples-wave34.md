@@ -1,6 +1,6 @@
 # PLAN-1607: Official ESP-IDF v5.5.2 Examples Wave 34 (Tier 37, Examples #246–#253 — 250-Example Milestone!)
 
-- **Status**: executing
+- **Status**: done
 - **Created**: 2027-01-02
 - **Branch**: `plan-1607-dev`
 - **Worktree**: `/home/zpm/autostack/.wt/lang-1607/auto-lang`
