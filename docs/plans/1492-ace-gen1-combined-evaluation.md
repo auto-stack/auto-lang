@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1492
-status: executing
+status: execution_done
 feature_name: ace-gen1-combined-evaluation
 author: [Codex]
 created_at: 2026-12-26
@@ -12,7 +12,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-ac/aac-service-boundary, auto-ac/mir-native-cache]
-current_step: 1
+current_step: 4
 total_steps: 6
 ---
 
@@ -84,10 +84,10 @@ cargo t ace-aac-gen1 ace-aac-bridge ace-aac-frontend ace-native ace-facade
 
 确认后在 Spark 从已验 `master` 建 `$HOME/autostack/.wt/lang-1492/auto-lang`、`plan-1492-dev`。登记唯一材料根 `P="$HOME/autostack/plan-artifacts/plan-1492"` 的 owner、用途、路径和在途状态，核实际依赖与任务跟踪。同树实施与独立复审，主检出仅记进度。
 
-- [ ] T-01 work · 核 §4 结论及实际入口，锁组合清单、基线与 V-01～04，AC-01～03。
-- [ ] T-02 work · 接 T-01。在共用驱动接入真实组合与错件、恢复反控，V-01/02，AC-01。
-- [ ] T-03 work · 接 T-02。交错复测 D/B/M、流水线与撤销，执行 V-03，AC-02。
-- [ ] T-04 work · 接 T-03。跑 §6 适用组，更新重建配方并在新目录执行 V-04，AC-03。
+- [x] T-01 work · 核 §4 结论及实际入口，锁组合清单、基线与 V-01～04，AC-01～03。
+- [x] T-02 work · 接 T-01。在共用驱动接入真实组合与错件、恢复反控，V-01/02，AC-01。
+- [x] T-03 work · 接 T-02。交错复测 D/B/M、流水线与撤销，执行 V-03，AC-02。
+- [x] T-04 work · 接 T-03。跑 §6 适用组，更新重建配方并在新目录执行 V-04，AC-03。
 - [ ] T-05 review · 接 T-04。独立核对并记录 `docs/reviews/plan-1492.md`，AC-04。
 - [ ] T-06 merge · 接独立通过。执行 AC-05、合回并更新路线和报告、归档、核批量到期与守卫清理。
 
