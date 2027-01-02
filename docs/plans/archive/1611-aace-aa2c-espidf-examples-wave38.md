@@ -1,6 +1,6 @@
 # PLAN-1611: Official ESP-IDF v5.5.2 Examples Wave 38 (Tier 41 — Peripherals Part 2: 7 Examples)
 
-- **Status**: in_progress
+- **Status**: done
 - **Owner**: Antigravity
 - **Goal**: Expand 4-way verified (`Official C == AA2C-opt == AA2C-std == RA2C`) + ESP32-P4 RV32 freestanding examples from **278** to **285** (**+7**), cutting remaining `peripherals` from 13 down to **6** (closing `peripherals` to 100% in Wave 39).
 
