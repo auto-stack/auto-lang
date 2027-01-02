@@ -185,6 +185,10 @@ Spark Linux ARM64 在 `~/autostack/.wt/lang-1575/auto-lang` 建 `plan-1575-dev`�
 
 沿用本树 t02-6 驱动，`test_projection.py --driver "$P/t02-6/native/aac1047-driver.exe" --out "$P/t02-6-attributes/attributes" --case attributes` 经 `python3 -B` 执行，6/6，整令 4.200 秒，内含用例及清理 4.163865 秒。1 次 mir 和 5 次 checked-meta 依次 0.581468、0.598982、0.757241、0.756510、0.733682、0.734822 秒。`test_corpus.py` 5/5，整令 0.034 秒，V-01、02、03、04 cycle_inputs、04 requests 各 0.000274706、0.000133330、0.000034176、0.000130929、0.000020880 秒。无排除，未另计发现和清理。仅本树旧基面实跑，待同步 1574 后复验新版。
 
+**2027-01-02 · V-01 实例与静态方法同名对照，仍为 2/5。** 1570 第三轮复审（主线 `d36188387b`）指出处理方法时要区分 `view-method` 与 `static-method`。对照 [类型检查器](../../aac/semantics/typecheck.at#L1153) 的普通实例查找，`plan-1575-dev@b667e598c90879129145d32fd85f2b90d4e9b039` 仅增加本案测试及说明。用 `twice() int` 和 `static fn twice(flag bool) bool` 区分接收者。本体为静态时选实例扩展，扩展为静态时选实例本体，分别与去掉静态项的读取结果和依赖边一致。仅有静态项时，实例调用报 `type.member` 且无 ABC，合法类型调用可编译，实例查询仍返回未命中。未增静态查询能力。
+
+复用 t02-6 驱动，`python3 -B tests/m10/product/1575/test_projection.py --driver "$P/t02-6/native/aac1047-driver.exe" --out "$P/t02-6-static/static_receivers" --case static_receivers`。核 `$P/t02-6-static/static_receivers.log`，12/12，含 6 次 mir、6 次 checked-meta，无排除。整令 3.743 秒，测试和清理 3.709465 秒，最长子进程 0.403049 秒，发现未单计。仅本案原有基线，待共享接线后复验。
+
 ## 10. 待澄清事项
 
 T-01 由本案核当前可用的跨模块可见性表示及查询身份。优先沿用声明和模块规则，不增加公开反射语法。
