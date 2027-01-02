@@ -159,6 +159,10 @@ use app.query.instance_reuse_decision
 use app.store.cte_entry_checksum
 use app.store.cte_publish_guard
 use app.store.cte_store_admit
+use app.parse_page_cache.fast_read_file_32k
+use app.parse_page_cache.l1_compute_identity
+use app.parse_page_cache.l1_parse_cache_load_into_project
+use app.parse_page_cache.l1_parse_cache_store
 use app.control.lazy_report_line
 use app.resources.use_after_move
 use app.resources.checked_accesses
@@ -219,6 +223,7 @@ use app.semantic_tree.start_of
 use app.semantic_tree.span_text
 use app.source_catalog.identifier
 use app.semantic_frontend.frontend_ast_kind as ast_kind
+use app.semantic_frontend.frontend_ast_source as ast_source
 use app.semantic_frontend.frontend_ast_stride as ast_stride
 use app.semantic_frontend.frontend_catalog_program
 use app.semantic_frontend.frontend_find_ast_kind as find_ast_kind
@@ -1422,15 +1427,17 @@ fn observe_bound(source_trace List<Str>, pg List<int>, src List<List<int>>, ast 
     return report
 }
 
-fn load_source(pg List<int>, path Str, id int, src List<List<int>>, ast List<List<int>>, bases List<List<int>>, roots List<List<int>>, ct_deadline i64, steps int, sys_target int, firsts List<List<int>>, nullable List<List<int>>) Str {
+fn load_source(pg List<int>, path Str, id int, src List<List<int>>, ast List<List<int>>, bases List<List<int>>, roots List<List<int>>, ct_deadline i64, steps int, sys_target int, firsts List<List<int>>, nullable List<List<int>>, l1_stats List<int>) Str {
     let length = size(path.clone())
     if (length < 0i64) { return "ERROR os.read\n" }
     if (length > 67108864i64 - paged_len(src).to(i64)) { return "ERROR resource.source\n" }
     var page = paged_new()
-    if (paged_read_file(path, page) != 0) { return "ERROR os.read\n" }
+    if (fast_read_file_32k(path, page) != 0) { return "ERROR os.read\n" }
+    var ct_mutated = false
     if (ct_deadline > 0i64 && id == 0) {
         let target = get("AAC1055_CT_TARGET")
         if (target.len() > 0) {
+            ct_mutated = true
             // The CT entry lane still consumes a flat source copy; its
             // admission stays at the flat contract bound.
             if (paged_len(page) > 60000) { return "ERROR resource.source\n" }
@@ -1445,6 +1452,40 @@ fn load_source(pg List<int>, path Str, id int, src List<List<int>>, ast List<Lis
             if (prepared != 0) { return "ERROR " + diagnostic_name(prepared) + "\n" }
         }
     }
+    let cache_dir = get("AAC1584_PARSE_CACHE_DIR")
+    let no_cache = get("AAC1584_NO_CACHE") == "1"
+    let use_l1 = cache_dir.len() > 0 && !no_cache && !ct_mutated
+    var l1_key = ""
+    var l1_input = ""
+    let raw_len = paged_len(page)
+    var meta_mode = 0
+    if (get("AAC1048_META") == "1") { meta_mode = 1 }
+    if (use_l1) {
+        var build_key = get("AAC1584_BUILD_KEY")
+        if (build_key.len() == 0) { build_key = "direct" }
+        var id_meta = List<Str>.new()
+        let fid = frontend_id() + "|" + frontend_grammar_name()
+        if (l1_compute_identity(page, fid, "aac", sys_target, meta_mode, build_key, id_meta) == 0) {
+            l1_key = id_meta.remove(0)
+            l1_input = id_meta.remove(0)
+            let rc = l1_parse_cache_load_into_project(cache_dir.clone(), l1_key.clone(), l1_input.clone(), page, raw_len, ast_stride(), id, src, ast, bases, roots)
+            if (rc == 0) {
+                l1_stats.set(0, l1_stats.get(0) + 1)
+                return ""
+            }
+            if (rc == -2) {
+                return "ERROR resource.source\n"
+            }
+            if (rc > 0) {
+                l1_stats.set(2, l1_stats.get(2) + 1)
+            }
+        }
+        if (get("AAC1584_PARSE_FORBID_PARSE") == "1") {
+            return "ERROR cache.forbid-parse " + from_int(id) + " 0..0 parse cache miss while forbid-parse is active\n"
+        }
+    }
+    var proj_changed = 0
+    l1_stats.set(1, l1_stats.get(1) + 1)
     var rows = paged_new()
     let parse_error = source_rows(pg, page, id, rows, firsts, nullable)
     if (parse_error.len() > 0) { return parse_error }
@@ -1465,9 +1506,10 @@ fn load_source(pg List<int>, path Str, id int, src List<List<int>>, ast List<Lis
             // compile-time expansion) overwrite the projection with source
             // that still held the cut item.
             page = projected
+            proj_changed = 1
         }
     }
-    if (get("AAC1048_META") != "1") {
+    if (meta_mode == 0) {
         var target_projected = paged_new()
         let stripped = project_target_attributes(pg, page, rows, target_projected)
         if (stripped < 0) { return "ERROR source.projection\n" }
@@ -1476,6 +1518,12 @@ fn load_source(pg List<int>, path Str, id int, src List<List<int>>, ast List<Lis
             let target_error = source_rows(pg, target_projected, id, rows, firsts, nullable)
             if (target_error.len() > 0) { return target_error }
             page = target_projected
+            proj_changed = 1
+        }
+    }
+    if (use_l1 && l1_key.len() == 64) {
+        if (l1_parse_cache_store(cache_dir, l1_key, l1_input, raw_len, proj_changed, page, rows, ast_stride(), id) == 0) {
+            l1_stats.set(3, l1_stats.get(3) + 1)
         }
     }
     if (!append_source(page, rows, src, ast, bases, roots)) { return "ERROR resource.source\n" }
@@ -2095,8 +2143,14 @@ fn project(steps int) Str {
     var src = paged_new()
     var roots = paged_new()
     var bases = paged_new()
+    var l1_stats = List<int>.new()
+    l1_stats.push(0)
+    l1_stats.push(0)
+    l1_stats.push(0)
+    l1_stats.push(0)
+    let l1_t0 = mono_ms()
     if (directory.len() == 0) {
-        let result = load_source(pg, get("AAC1047_INPUT"), 0, src, ast, bases, roots, ct_deadline, steps, sys_target, firsts, nullable)
+        let result = load_source(pg, get("AAC1047_INPUT"), 0, src, ast, bases, roots, ct_deadline, steps, sys_target, firsts, nullable, l1_stats)
         if (result.len() > 0) { return result }
         add_module_name(names, "app.main")
     } else {
@@ -2116,10 +2170,19 @@ fn project(steps int) Str {
             let key = owner + "." + module_name
             if (find_module_name(names, key.clone()) >= 0) { return "ERROR source.module-duplicate\n" }
             let path = join(directory.clone(), name.clone() + ".at")
-            let result = load_source(pg, path, paged_len(roots), src, ast, bases, roots, ct_deadline, steps, sys_target, firsts, nullable)
+            let result = load_source(pg, path, paged_len(roots), src, ast, bases, roots, ct_deadline, steps, sys_target, firsts, nullable, l1_stats)
             if (result.len() > 0) { return result }
             add_module_name(names, key)
         }
+    }
+    let l1_elapsed = mono_ms() - l1_t0
+    let stats_out = get("AAC1584_PARSE_STATS_OUT")
+    if (stats_out.len() > 0) {
+        let stats_body = "parse_hits=" + from_int(l1_stats.get(0)) + "\nparse_misses=" + from_int(l1_stats.get(1)) + "\nparse_rejections=" + from_int(l1_stats.get(2)) + "\nparse_writes=" + from_int(l1_stats.get(3)) + "\nparse_ms=" + from_int(l1_elapsed.to(i32)) + "\n"
+        write_text(stats_out, stats_body)
+    }
+    if (mode == "parse-cache-warm") {
+        return "PARSE_WARM " + from_int(l1_stats.get(0)) + " " + from_int(l1_stats.get(1)) + " " + from_int(l1_stats.get(2)) + " " + from_int(l1_stats.get(3)) + " " + from_int(l1_elapsed.to(i32)) + "\n"
     }
     if (mode == "resource-controls") { return resource_controls(mono_ms() + 5000i64) }
     if (mode == "events") {

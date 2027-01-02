@@ -23,22 +23,51 @@ fn codes_bytes(report: &str) -> Vec<u8> {
 #[test]
 fn v02_identity_binding() {
     let got = obs("identity_report", "identity_report()");
-    let base = lane::six_axis_key("aac-build/1", "mn-windows-x64/1", "stdlib-a/1", "grammar-v2/1", "pass-lower/1", "bridge-ac/1");
-    let same = lane::six_axis_key("aac-build/1", "mn-windows-x64/1", "stdlib-a/1", "grammar-v2/1", "pass-lower/1", "bridge-ac/1");
-    let stdlib_b = lane::six_axis_key("aac-build/1", "mn-windows-x64/1", "stdlib-b/1", "grammar-v2/1", "pass-lower/1", "bridge-ac/1");
-    let gram_v3 = lane::six_axis_key("aac-build/1", "mn-windows-x64/1", "stdlib-a/1", "grammar-v3/1", "pass-lower/1", "bridge-ac/1");
+    let base = lane::six_axis_key(
+        "aac-build/1",
+        "mn-windows-x64/1",
+        "stdlib-a/1",
+        "grammar-v2/1",
+        "pass-lower/1",
+        "bridge-ac/1",
+    );
+    let same = lane::six_axis_key(
+        "aac-build/1",
+        "mn-windows-x64/1",
+        "stdlib-a/1",
+        "grammar-v2/1",
+        "pass-lower/1",
+        "bridge-ac/1",
+    );
+    let stdlib_b = lane::six_axis_key(
+        "aac-build/1",
+        "mn-windows-x64/1",
+        "stdlib-b/1",
+        "grammar-v2/1",
+        "pass-lower/1",
+        "bridge-ac/1",
+    );
+    let gram_v3 = lane::six_axis_key(
+        "aac-build/1",
+        "mn-windows-x64/1",
+        "stdlib-a/1",
+        "grammar-v3/1",
+        "pass-lower/1",
+        "bridge-ac/1",
+    );
     let p1 = lane::page_key("logical-A", "sig-v5", "body-v7", "caps1");
     let p2 = lane::page_key("logical-A", "sig-v5", "body-v8", "caps1");
     let r1 = lane::ref_key("ac1052/ref/required/v1", &p1, "art0001");
     let r2 = lane::ref_key("ac1052/ref/provenance/v1", &p1, "art0001");
-    let want = format!(
-        "{base},{same},{stdlib_b},{gram_v3}|{p1},{p2}|{r1},{r2}"
-    );
+    let want = format!("{base},{same},{stdlib_b},{gram_v3}|{p1},{p2}|{r1},{r2}");
     assert_eq!(got, want, "identity family report");
     assert_ne!(base, stdlib_b, "stdlib axis must change the key");
     assert_ne!(base, gram_v3, "grammar axis must change the key");
     assert_ne!(p1, p2, "body-only edit must change the page key");
-    assert_ne!(r1, r2, "same page+artifact under different domains must differ");
+    assert_ne!(
+        r1, r2,
+        "same page+artifact under different domains must differ"
+    );
 }
 
 /// V-02 admission taxonomy: the seven restore-admission codes and the four
@@ -59,9 +88,14 @@ fn v02_admission_taxonomy() {
 #[test]
 fn v02_page_checksum() {
     let got = obs("checksum_report", "checksum_report()");
-    let expect = blake3::hash(b"fn main() int { return 42 }").to_hex().to_string();
+    let expect = blake3::hash(b"fn main() int { return 42 }")
+        .to_hex()
+        .to_string();
     let want = format!("{expect},{expect}");
-    assert_eq!(got, want, "byte-exact blake3 over the payload bytes, deterministic");
+    assert_eq!(
+        got, want,
+        "byte-exact blake3 over the payload bytes, deterministic"
+    );
 }
 
 // ---------------------------------------------------------------------------
@@ -72,12 +106,14 @@ fn v02_page_checksum() {
 // ---------------------------------------------------------------------------
 
 const FRONTEND_CACHE_SOURCE: &str = include_str!("../../../aac/store/frontend_cache.at");
-const FRONTEND_CACHE_CASES: &str =
-    include_str!("../support/frontend_cache_cases.at");
+const FRONTEND_CACHE_CASES: &str = include_str!("../support/frontend_cache_cases.at");
 
 fn frontend_cache_extra() -> Vec<(String, String)> {
     vec![
-        ("frontend_cache.at".to_string(), FRONTEND_CACHE_SOURCE.to_string()),
+        (
+            "frontend_cache.at".to_string(),
+            FRONTEND_CACHE_SOURCE.to_string(),
+        ),
         (
             "frontend_cache_cases.at".to_string(),
             FRONTEND_CACHE_CASES.to_string(),
@@ -209,5 +245,17 @@ fn v05_generation_sequence_publish_never_regresses_visible() {
         fc_probe("fc-generation-sequence", "generation_sequence_report"),
         "1,1|6:old|4:old|5:old|2:old|0:new|5:new|6:new|0:new|",
         "visible generation only advances on a fully successful publish"
+    );
+}
+
+/// PLAN-1584 V-02: L1 binary relative-AST page key binds frontend, profile,
+/// sys_target, meta_mode, build_key, and input_digest; admission returns exact
+/// canonical refusal codes (0, 1, 2, 8, 3, 5, 7, 11).
+#[test]
+fn v06_l1_parse_page_identity_and_admit() {
+    assert_eq!(
+        fc_probe("fc-l1-parse-page", "l1_parse_page_report"),
+        "1|0,1,2,8,3,5,7,11",
+        "L1 parse page key drift and refusal codes"
     );
 }

@@ -611,3 +611,32 @@ pub fn frontend_cache_publish_code(record Str, source_len int, cancelled int, st
 pub fn frontend_cache_publish_guarded(prepare_ok int, cancelled int, stale_version int, restore_ok int, commit_ok int, native_ok int) int {
     return publish_guarded_code(prepare_ok, commit_ok, native_ok, cancelled, stale_version, restore_ok)
 }
+
+// ---------------------------------------------------------------------------
+// PLAN-1584: Production L1 file-level relative-AST parse page identity & admit
+// ---------------------------------------------------------------------------
+
+pub fn frontend_l1_page_key(frontend_id Str, profile Str, sys_target int, meta_mode int, build_key Str, input_digest Str) Str {
+    if (frontend_id == "" || profile == "" || build_key == "" || input_digest == "") { return "" }
+    if (!is_hex64(input_digest.clone())) { return "" }
+    let env_axis = axis2("ac1584/l1-env/v1", frontend_id, profile + "|" + from_int(sys_target) + "|" + from_int(meta_mode))
+    let in_axis = axis2("ac1584/l1-in/v1", build_key, input_digest)
+    return axis2("ac1584/l1-parse-page/v1", env_axis, in_axis)
+}
+
+// Fail-closed metadata admission for one L1 binary relative-AST page.
+// Returns 0 on admit, else the canonical store.at refusal code:
+//   1 = bad envelope/magic, 2 = corrupt/checksum, 3 = input/len drift,
+//   5 = invalid row/coverage, 7 = cancelled, 8 = key/frontend drift,
+//   11 = missing identity.
+pub fn frontend_l1_admit_meta(stored_magic Str, stored_key Str, stored_input Str, stored_raw_len int, stored_proj_len int, stored_rows int, expect_key Str, expect_input Str, expect_raw_len int, checksum_ok int, cancelled int) int {
+    if (cancelled != 0) { return 7 }
+    if (!equal(stored_magic, "AC1584P1")) { return 1 }
+    if (checksum_ok == 0) { return 2 }
+    if (expect_key == "" || expect_input == "" || expect_raw_len < 0) { return 11 }
+    if (!is_hex64(stored_key.clone()) || !is_hex64(stored_input.clone())) { return 1 }
+    if (!equal(stored_key, expect_key)) { return 8 }
+    if (!equal(stored_input, expect_input) || stored_raw_len != expect_raw_len) { return 3 }
+    if (stored_proj_len < 0 || stored_rows <= 0) { return 5 }
+    return 0
+}

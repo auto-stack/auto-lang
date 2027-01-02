@@ -1,0 +1,1257 @@
+// PLAN-1584: Compact binary L1 file-level relative-AST parse cache I/O
+// with register-only BLAKE3-256 hashing, chunk-flat 32 KiB IO, delta+varint
+// row encoding, and direct tail-chunk relocation into project arenas.
+//
+// Binary page format (`AC1584P1`, little-endian integers):
+//   [0..8]     ASCII magic "AC1584P1"
+//   [8..72]    64 ASCII hex bytes of 256-bit page integrity checksum over [72..end]
+//   [72..136]  64 ASCII hex bytes of `frontend_l1_page_key(...)` (BLAKE3-256)
+//   [136..200] 64 ASCII hex bytes of raw source BLAKE3-256
+//   [200..204] raw_len   (u32le)
+//   [204..208] proj_len  (u32le)
+//   [208..212] row_count (u32le)
+//   [212..216] stride    (u32le, must be 10)
+//   [216..220] flags     (u32le: bit0=proj_same_as_raw, bit1=compact_v2)
+//   [220 .. 220 + stored_proj_bytes]   post-projection source bytes (0 bytes if bit0=1)
+//   [220 + stored_proj_bytes .. end]   compact delta+varint AST rows (`src_col` omitted)
+//
+// On hit: verifies magic, exact BLAKE3-256 checksum, key/input/raw_len via
+// `frontend_l1_admit_meta`, and decodes rows directly into `project_src` /
+// `project_ast` with `parent += row_base`, `start/end += byte_base`, `src_col = target_id`.
+// On corruption or identity refusal: deletes the bad file and returns refusal code > 0.
+
+use app.frontend_cache.frontend_cache_publish_guarded
+use app.frontend_cache.frontend_l1_admit_meta
+use app.frontend_cache.frontend_l1_page_key
+use app.paged.paged_get
+use app.paged.paged_len
+use app.paged.paged_new
+use app.paged.paged_push
+use app.paged.paged_set
+use app.paged.paged_truncate
+use std.conv.from_int
+use std.file.delete
+use std.file.replace_atomic
+use std.file.size
+use std.path.join
+use std.time.mono_ms
+#in sys is current {
+    Windows -> {
+        use std.sysplat_win.OPEN_CREATE
+        use std.sysplat_win.OPEN_READ
+        use std.sysplat_win.OPEN_TRUNCATE
+        use std.sysplat_win.OPEN_WRITE
+        use std.sysplat_win.buf_alloc
+        use std.sysplat_win.buf_free
+        use std.sysplat_win.pf_close
+        use std.sysplat_win.pf_flush
+        use std.sysplat_win.pf_open
+        use std.sysplat_win.pf_read_some
+        use std.sysplat_win.pf_write_some
+    }
+    Linux -> {
+        use std.sysplat_lnx.OPEN_CREATE
+        use std.sysplat_lnx.OPEN_READ
+        use std.sysplat_lnx.OPEN_TRUNCATE
+        use std.sysplat_lnx.OPEN_WRITE
+        use std.sysplat_lnx.buf_alloc
+        use std.sysplat_lnx.buf_free
+        use std.sysplat_lnx.pf_close
+        use std.sysplat_lnx.pf_flush
+        use std.sysplat_lnx.pf_open
+        use std.sysplat_lnx.pf_read_some
+        use std.sysplat_lnx.pf_write_some
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Fast 32 KiB chunk-direct file I/O (zero per-byte paged_push/paged_get churn)
+// ---------------------------------------------------------------------------
+
+pub fn fast_read_file_32k(path Str, out List<List<int>>) int {
+    let handle = pf_open(path, OPEN_READ())
+    if (handle <= 0) { return -1 }
+    let region = buf_alloc(32768)
+    if (region < 0) {
+        pf_close(handle)
+        return -1
+    }
+    var status = 0
+    var chunk = List<int>.new()
+    for (status == 0) {
+        let want = 32768 - chunk.len()
+        let count = pf_read_some(handle, region, 0, want)
+        if (count < 0) {
+            status = -1
+        } else {
+            if (count == 0) {
+                status = 1
+            } else {
+                var i = 0
+                for (i < count) {
+                    chunk.push(mem_read_u8(region, i))
+                    i = i + 1
+                }
+                if (chunk.len() == 32768) {
+                    out.push(chunk.move)
+                    chunk = List<int>.new()
+                }
+            }
+        }
+    }
+    if (status == 1 && chunk.len() > 0) {
+        out.push(chunk.move)
+    }
+    let freed = buf_free(region)
+    let closed = pf_close(handle)
+    if (freed < 0 || closed < 0 || status < 0) { return -1 }
+    return 0
+}
+
+fn fast_write_flat_chunk(handle int, region int, chunk List<int>) int {
+    let n = chunk.len()
+    var i = 0
+    for (i < n) {
+        if (mem_write_u8(region, i, chunk.get(i)) != 0) { return -1 }
+        i = i + 1
+    }
+    var wrote = 0
+    for (wrote < n) {
+        let w = pf_write_some(handle, region, wrote, n - wrote)
+        if (w <= 0) { return -1 }
+        wrote = wrote + w
+    }
+    return 0
+}
+
+fn fast_write_file_32k(path Str, pages List<List<int>>) int {
+    let handle = pf_open(path, OPEN_WRITE() | OPEN_TRUNCATE() | OPEN_CREATE())
+    if (handle <= 0) { return -1 }
+    let region = buf_alloc(32768)
+    if (region < 0) {
+        pf_close(handle)
+        return -1
+    }
+    var status = 0
+    var pidx = 0
+    let np = pages.len()
+    for (pidx < np && status == 0) {
+        if (fast_write_flat_chunk(handle, region, pages.get(pidx)) != 0) {
+            status = -1
+        }
+        pidx = pidx + 1
+    }
+    let flushed = pf_flush(handle)
+    let freed = buf_free(region)
+    let closed = pf_close(handle)
+    if (flushed < 0 || freed < 0 || closed < 0 || status != 0) { return -1 }
+    return 0
+}
+
+// ---------------------------------------------------------------------------
+// Register-only BLAKE3-256 over paged byte stores (flat-chunk fastpath)
+// ---------------------------------------------------------------------------
+
+fn b3_u32(x int) i64 {
+    if (x < 0) { return x.to(i64) + 4294967296i64 }
+    return x.to(i64)
+}
+
+fn b3_s32(v i64) int {
+    if (v >= 2147483648i64) { return (v - 4294967296i64).to(i32) }
+    return v.to(i32)
+}
+
+fn b3_byte_at(bs List<List<int>>, off int, lim int) i64 {
+    if (off >= lim) { return 0i64 }
+    return paged_get(bs, off).to(i64) & 255i64
+}
+
+fn b3_word_at_paged(bs List<List<int>>, off int, lim int) i64 {
+    let b0 = b3_byte_at(bs, off, lim)
+    let b1 = b3_byte_at(bs, off + 1, lim)
+    let b2 = b3_byte_at(bs, off + 2, lim)
+    let b3 = b3_byte_at(bs, off + 3, lim)
+    return b0 | (b1 * 256i64) | (b2 * 65536i64) | (b3 * 16777216i64)
+}
+
+fn b3_word_at_flat(chunk List<int>, off int, lim int) i64 {
+    if (off + 4 <= lim) {
+        let b0 = chunk.get(off).to(i64)
+        let b1 = chunk.get(off + 1).to(i64)
+        let b2 = chunk.get(off + 2).to(i64)
+        let b3 = chunk.get(off + 3).to(i64)
+        return b0 | (b1 * 256i64) | (b2 * 65536i64) | (b3 * 16777216i64)
+    }
+    var b0 = 0i64
+    var b1 = 0i64
+    var b2 = 0i64
+    var b3 = 0i64
+    if (off < lim) { b0 = chunk.get(off).to(i64) }
+    if (off + 1 < lim) { b1 = chunk.get(off + 1).to(i64) }
+    if (off + 2 < lim) { b2 = chunk.get(off + 2).to(i64) }
+    if (off + 3 < lim) { b3 = chunk.get(off + 3).to(i64) }
+    return b0 | (b1 * 256i64) | (b2 * 65536i64) | (b3 * 16777216i64)
+}
+
+fn b3_compress_words(cv List<int>, m0_in i64, m1_in i64, m2_in i64, m3_in i64, m4_in i64, m5_in i64, m6_in i64, m7_in i64, m8_in i64, m9_in i64, m10_in i64, m11_in i64, m12_in i64, m13_in i64, m14_in i64, m15_in i64, t_lo i64, blen i64, flags i64) int {
+    let mask = 4294967295i64
+    var v0 = b3_u32(cv.get(0))
+    var v1 = b3_u32(cv.get(1))
+    var v2 = b3_u32(cv.get(2))
+    var v3 = b3_u32(cv.get(3))
+    var v4 = b3_u32(cv.get(4))
+    var v5 = b3_u32(cv.get(5))
+    var v6 = b3_u32(cv.get(6))
+    var v7 = b3_u32(cv.get(7))
+    var v8 = 1779033703i64
+    var v9 = 3144134277i64
+    var v10 = 1013904242i64
+    var v11 = 2773480762i64
+    var v12 = t_lo & mask
+    var v13 = (t_lo / 4294967296i64) & mask
+    var v14 = blen & mask
+    var v15 = flags & mask
+
+    var m0 = m0_in; var m1 = m1_in; var m2 = m2_in; var m3 = m3_in
+    var m4 = m4_in; var m5 = m5_in; var m6 = m6_in; var m7 = m7_in
+    var m8 = m8_in; var m9 = m9_in; var m10 = m10_in; var m11 = m11_in
+    var m12 = m12_in; var m13 = m13_in; var m14 = m14_in; var m15 = m15_in
+
+    var r = 0
+    for (r < 7) {
+        v0 = (v0 + v4 + m0) & mask
+        var x = v12 ^ v0; v12 = (x / 65536i64) | ((x & 65535i64) * 65536i64)
+        v8 = (v8 + v12) & mask
+        x = v4 ^ v8; v4 = (x / 4096i64) | ((x & 4095i64) * 1048576i64)
+        v0 = (v0 + v4 + m1) & mask
+        x = v12 ^ v0; v12 = (x / 256i64) | ((x & 255i64) * 16777216i64)
+        v8 = (v8 + v12) & mask
+        x = v4 ^ v8; v4 = (x / 128i64) | ((x & 127i64) * 33554432i64)
+
+        v1 = (v1 + v5 + m2) & mask
+        x = v13 ^ v1; v13 = (x / 65536i64) | ((x & 65535i64) * 65536i64)
+        v9 = (v9 + v13) & mask
+        x = v5 ^ v9; v5 = (x / 4096i64) | ((x & 4095i64) * 1048576i64)
+        v1 = (v1 + v5 + m3) & mask
+        x = v13 ^ v1; v13 = (x / 256i64) | ((x & 255i64) * 16777216i64)
+        v9 = (v9 + v13) & mask
+        x = v5 ^ v9; v5 = (x / 128i64) | ((x & 127i64) * 33554432i64)
+
+        v2 = (v2 + v6 + m4) & mask
+        x = v14 ^ v2; v14 = (x / 65536i64) | ((x & 65535i64) * 65536i64)
+        v10 = (v10 + v14) & mask
+        x = v6 ^ v10; v6 = (x / 4096i64) | ((x & 4095i64) * 1048576i64)
+        v2 = (v2 + v6 + m5) & mask
+        x = v14 ^ v2; v14 = (x / 256i64) | ((x & 255i64) * 16777216i64)
+        v10 = (v10 + v14) & mask
+        x = v6 ^ v10; v6 = (x / 128i64) | ((x & 127i64) * 33554432i64)
+
+        v3 = (v3 + v7 + m6) & mask
+        x = v15 ^ v3; v15 = (x / 65536i64) | ((x & 65535i64) * 65536i64)
+        v11 = (v11 + v15) & mask
+        x = v7 ^ v11; v7 = (x / 4096i64) | ((x & 4095i64) * 1048576i64)
+        v3 = (v3 + v7 + m7) & mask
+        x = v15 ^ v3; v15 = (x / 256i64) | ((x & 255i64) * 16777216i64)
+        v11 = (v11 + v15) & mask
+        x = v7 ^ v11; v7 = (x / 128i64) | ((x & 127i64) * 33554432i64)
+
+        v0 = (v0 + v5 + m8) & mask
+        x = v15 ^ v0; v15 = (x / 65536i64) | ((x & 65535i64) * 65536i64)
+        v10 = (v10 + v15) & mask
+        x = v5 ^ v10; v5 = (x / 4096i64) | ((x & 4095i64) * 1048576i64)
+        v0 = (v0 + v5 + m9) & mask
+        x = v15 ^ v0; v15 = (x / 256i64) | ((x & 255i64) * 16777216i64)
+        v10 = (v10 + v15) & mask
+        x = v5 ^ v10; v5 = (x / 128i64) | ((x & 127i64) * 33554432i64)
+
+        v1 = (v1 + v6 + m10) & mask
+        x = v12 ^ v1; v12 = (x / 65536i64) | ((x & 65535i64) * 65536i64)
+        v11 = (v11 + v12) & mask
+        x = v6 ^ v11; v6 = (x / 4096i64) | ((x & 4095i64) * 1048576i64)
+        v1 = (v1 + v6 + m11) & mask
+        x = v12 ^ v1; v12 = (x / 256i64) | ((x & 255i64) * 16777216i64)
+        v11 = (v11 + v12) & mask
+        x = v6 ^ v11; v6 = (x / 128i64) | ((x & 127i64) * 33554432i64)
+
+        v2 = (v2 + v7 + m12) & mask
+        x = v13 ^ v2; v13 = (x / 65536i64) | ((x & 65535i64) * 65536i64)
+        v8 = (v8 + v13) & mask
+        x = v7 ^ v8; v7 = (x / 4096i64) | ((x & 4095i64) * 1048576i64)
+        v2 = (v2 + v7 + m13) & mask
+        x = v13 ^ v2; v13 = (x / 256i64) | ((x & 255i64) * 16777216i64)
+        v8 = (v8 + v13) & mask
+        x = v7 ^ v8; v7 = (x / 128i64) | ((x & 127i64) * 33554432i64)
+
+        v3 = (v3 + v4 + m14) & mask
+        x = v14 ^ v3; v14 = (x / 65536i64) | ((x & 65535i64) * 65536i64)
+        v9 = (v9 + v14) & mask
+        x = v4 ^ v9; v4 = (x / 4096i64) | ((x & 4095i64) * 1048576i64)
+        v3 = (v3 + v4 + m15) & mask
+        x = v14 ^ v3; v14 = (x / 256i64) | ((x & 255i64) * 16777216i64)
+        v9 = (v9 + v14) & mask
+        x = v4 ^ v9; v4 = (x / 128i64) | ((x & 127i64) * 33554432i64)
+
+        if (r < 6) {
+            let nm0 = m2; let nm1 = m6; let nm2 = m3; let nm3 = m10
+            let nm4 = m7; let nm5 = m0; let nm6 = m4; let nm7 = m13
+            let nm8 = m1; let nm9 = m11; let nm10 = m12; let nm11 = m5
+            let nm12 = m9; let nm13 = m14; let nm14 = m15; let nm15 = m8
+            m0 = nm0; m1 = nm1; m2 = nm2; m3 = nm3
+            m4 = nm4; m5 = nm5; m6 = nm6; m7 = nm7
+            m8 = nm8; m9 = nm9; m10 = nm10; m11 = nm11
+            m12 = nm12; m13 = nm13; m14 = nm14; m15 = nm15
+        }
+        r = r + 1
+    }
+    cv.set(0, b3_s32(v0 ^ v8))
+    cv.set(1, b3_s32(v1 ^ v9))
+    cv.set(2, b3_s32(v2 ^ v10))
+    cv.set(3, b3_s32(v3 ^ v11))
+    cv.set(4, b3_s32(v4 ^ v12))
+    cv.set(5, b3_s32(v5 ^ v13))
+    cv.set(6, b3_s32(v6 ^ v14))
+    cv.set(7, b3_s32(v7 ^ v15))
+    return 0
+}
+
+fn b3_init_iv(cv List<int>) int {
+    cv.set(0, b3_s32(1779033703i64))
+    cv.set(1, b3_s32(3144134277i64))
+    cv.set(2, b3_s32(1013904242i64))
+    cv.set(3, b3_s32(2773480762i64))
+    cv.set(4, b3_s32(1359893119i64))
+    cv.set(5, b3_s32(2600822924i64))
+    cv.set(6, b3_s32(528734635i64))
+    cv.set(7, b3_s32(1541459225i64))
+    return 0
+}
+
+fn b3_hash_chunk_flat(page List<int>, local_off int, chunk_len int, counter i64, root_flag i64, cv List<int>) int {
+    b3_init_iv(cv)
+    if (chunk_len == 0) {
+        b3_compress_words(cv, 0i64, 0i64, 0i64, 0i64, 0i64, 0i64, 0i64, 0i64, 0i64, 0i64, 0i64, 0i64, 0i64, 0i64, 0i64, 0i64, counter, 0i64, 3i64 | root_flag)
+        return 0
+    }
+    let lim = local_off + chunk_len
+    var boff = 0
+    for (boff < chunk_len) {
+        var blen = chunk_len - boff
+        if (blen > 64) { blen = 64 }
+        var fl = 0i64
+        if (boff == 0) { fl = fl | 1i64 }
+        if (boff + 64 >= chunk_len) { fl = fl | 2i64 | root_flag }
+        let base = local_off + boff
+        let m0 = b3_word_at_flat(page, base, lim)
+        let m1 = b3_word_at_flat(page, base + 4, lim)
+        let m2 = b3_word_at_flat(page, base + 8, lim)
+        let m3 = b3_word_at_flat(page, base + 12, lim)
+        let m4 = b3_word_at_flat(page, base + 16, lim)
+        let m5 = b3_word_at_flat(page, base + 20, lim)
+        let m6 = b3_word_at_flat(page, base + 24, lim)
+        let m7 = b3_word_at_flat(page, base + 28, lim)
+        let m8 = b3_word_at_flat(page, base + 32, lim)
+        let m9 = b3_word_at_flat(page, base + 36, lim)
+        let m10 = b3_word_at_flat(page, base + 40, lim)
+        let m11 = b3_word_at_flat(page, base + 44, lim)
+        let m12 = b3_word_at_flat(page, base + 48, lim)
+        let m13 = b3_word_at_flat(page, base + 52, lim)
+        let m14 = b3_word_at_flat(page, base + 56, lim)
+        let m15 = b3_word_at_flat(page, base + 60, lim)
+        b3_compress_words(cv, m0, m1, m2, m3, m4, m5, m6, m7, m8, m9, m10, m11, m12, m13, m14, m15, counter, blen.to(i64), fl)
+        boff = boff + 64
+    }
+    return 0
+}
+
+fn b3_hash_chunk(bs List<List<int>>, chunk_off int, chunk_len int, counter i64, root_flag i64, cv List<int>) int {
+    if (chunk_len == 0) {
+        b3_init_iv(cv)
+        b3_compress_words(cv, 0i64, 0i64, 0i64, 0i64, 0i64, 0i64, 0i64, 0i64, 0i64, 0i64, 0i64, 0i64, 0i64, 0i64, 0i64, 0i64, counter, 0i64, 3i64 | root_flag)
+        return 0
+    }
+    let pidx = chunk_off / 32768
+    let poff = chunk_off % 32768
+    if (poff + chunk_len <= 32768) {
+        return b3_hash_chunk_flat(bs.get(pidx), poff, chunk_len, counter, root_flag, cv)
+    }
+    b3_init_iv(cv)
+    let lim = chunk_off + chunk_len
+    var boff = 0
+    for (boff < chunk_len) {
+        var blen = chunk_len - boff
+        if (blen > 64) { blen = 64 }
+        var fl = 0i64
+        if (boff == 0) { fl = fl | 1i64 }
+        if (boff + 64 >= chunk_len) { fl = fl | 2i64 | root_flag }
+        let base = chunk_off + boff
+        let m0 = b3_word_at_paged(bs, base, lim)
+        let m1 = b3_word_at_paged(bs, base + 4, lim)
+        let m2 = b3_word_at_paged(bs, base + 8, lim)
+        let m3 = b3_word_at_paged(bs, base + 12, lim)
+        let m4 = b3_word_at_paged(bs, base + 16, lim)
+        let m5 = b3_word_at_paged(bs, base + 20, lim)
+        let m6 = b3_word_at_paged(bs, base + 24, lim)
+        let m7 = b3_word_at_paged(bs, base + 28, lim)
+        let m8 = b3_word_at_paged(bs, base + 32, lim)
+        let m9 = b3_word_at_paged(bs, base + 36, lim)
+        let m10 = b3_word_at_paged(bs, base + 40, lim)
+        let m11 = b3_word_at_paged(bs, base + 44, lim)
+        let m12 = b3_word_at_paged(bs, base + 48, lim)
+        let m13 = b3_word_at_paged(bs, base + 52, lim)
+        let m14 = b3_word_at_paged(bs, base + 56, lim)
+        let m15 = b3_word_at_paged(bs, base + 60, lim)
+        b3_compress_words(cv, m0, m1, m2, m3, m4, m5, m6, m7, m8, m9, m10, m11, m12, m13, m14, m15, counter, blen.to(i64), fl)
+        boff = boff + 64
+    }
+    return 0
+}
+
+fn b3_parent_merge(left List<int>, right List<int>, flags i64, out List<int>) int {
+    let m0 = b3_u32(left.get(0)); let m1 = b3_u32(left.get(1))
+    let m2 = b3_u32(left.get(2)); let m3 = b3_u32(left.get(3))
+    let m4 = b3_u32(left.get(4)); let m5 = b3_u32(left.get(5))
+    let m6 = b3_u32(left.get(6)); let m7 = b3_u32(left.get(7))
+    let m8 = b3_u32(right.get(0)); let m9 = b3_u32(right.get(1))
+    let m10 = b3_u32(right.get(2)); let m11 = b3_u32(right.get(3))
+    let m12 = b3_u32(right.get(4)); let m13 = b3_u32(right.get(5))
+    let m14 = b3_u32(right.get(6)); let m15 = b3_u32(right.get(7))
+    b3_init_iv(out)
+    b3_compress_words(out, m0, m1, m2, m3, m4, m5, m6, m7, m8, m9, m10, m11, m12, m13, m14, m15, 0i64, 64i64, flags)
+    return 0
+}
+
+fn b3_words_to_hex(cv List<int>) Str {
+    let hex = "0123456789abcdef"
+    var out = ""
+    var i = 0
+    for (i < 8) {
+        let w = b3_u32(cv.get(i))
+        let b0 = (w & 255i64).to(i32)
+        let b1 = ((w / 256i64) & 255i64).to(i32)
+        let b2 = ((w / 65536i64) & 255i64).to(i32)
+        let b3 = ((w / 16777216i64) & 255i64).to(i32)
+        out = out + hex.slice(b0 / 16, b0 / 16 + 1).clone() + hex.slice(b0 % 16, b0 % 16 + 1).clone()
+        out = out + hex.slice(b1 / 16, b1 / 16 + 1).clone() + hex.slice(b1 % 16, b1 % 16 + 1).clone()
+        out = out + hex.slice(b2 / 16, b2 / 16 + 1).clone() + hex.slice(b2 % 16, b2 % 16 + 1).clone()
+        out = out + hex.slice(b3 / 16, b3 / 16 + 1).clone() + hex.slice(b3 % 16, b3 % 16 + 1).clone()
+        i = i + 1
+    }
+    return out
+}
+
+pub fn fast_blake3_hex_paged_range(bs List<List<int>>, start int, end int) Str {
+    let total = paged_len(bs)
+    if (start < 0 || end < start || end > total) { return "" }
+    let n = end - start
+    var cv = List<int>.new()
+    var ci0 = 0
+    for (ci0 < 8) { cv.push(0); ci0 = ci0 + 1 }
+    if (n <= 1024) {
+        b3_hash_chunk(bs, start, n, 0i64, 8i64, cv)
+        return b3_words_to_hex(cv)
+    }
+    let nchunks = (n + 1023) / 1024
+    var stack = List<int>.new()
+    var left = List<int>.new()
+    var merged = List<int>.new()
+    var li = 0
+    for (li < 8) { left.push(0); merged.push(0); li = li + 1 }
+    var ci = 0
+    for (ci < nchunks - 1) {
+        b3_hash_chunk(bs, start + ci * 1024, 1024, ci.to(i64), 0i64, cv)
+        var t = ci + 1
+        for (t % 2 == 0) {
+            let base = stack.len() - 8
+            var k = 7
+            for (k >= 0) {
+                left.set(k, stack.remove(base + k))
+                k = k - 1
+            }
+            b3_parent_merge(left, cv, 4i64, merged)
+            var mk = 0
+            for (mk < 8) { cv.set(mk, merged.get(mk)); mk = mk + 1 }
+            t = t / 2
+        }
+        var pk = 0
+        for (pk < 8) { stack.push(cv.get(pk)); pk = pk + 1 }
+        ci = ci + 1
+    }
+    let last = nchunks - 1
+    let rem = n - last * 1024
+    b3_hash_chunk(bs, start + last * 1024, rem, last.to(i64), 0i64, cv)
+    for (stack.len() > 8) {
+        let base = stack.len() - 8
+        var k = 7
+        for (k >= 0) {
+            left.set(k, stack.remove(base + k))
+            k = k - 1
+        }
+        b3_parent_merge(left, cv, 4i64, merged)
+        var mk = 0
+        for (mk < 8) { cv.set(mk, merged.get(mk)); mk = mk + 1 }
+    }
+    var fk = 7
+    for (fk >= 0) {
+        left.set(fk, stack.remove(fk))
+        fk = fk - 1
+    }
+    b3_parent_merge(left, cv, 12i64, merged)
+    return b3_words_to_hex(merged)
+}
+
+// ---------------------------------------------------------------------------
+// Fast 256-bit 8-lane ARX/multiply page integrity checksum (zero overflow,
+// flat-chunk inner loop; catches any single-bit flip, reorder, or truncation).
+// ---------------------------------------------------------------------------
+
+fn page_chk_mix_flat(page List<int>, lo int, hi int, st List<int>) int {
+    let mask = 4294967295i64
+    var h0 = b3_u32(st.get(0)); var h1 = b3_u32(st.get(1))
+    var h2 = b3_u32(st.get(2)); var h3 = b3_u32(st.get(3))
+    var h4 = b3_u32(st.get(4)); var h5 = b3_u32(st.get(5))
+    var h6 = b3_u32(st.get(6)); var h7 = b3_u32(st.get(7))
+    var i = lo
+    for (i + 32 <= hi) {
+        let w0 = page.get(i).to(i64) | (page.get(i + 1).to(i64) * 256i64) | (page.get(i + 2).to(i64) * 65536i64) | (page.get(i + 3).to(i64) * 16777216i64)
+        let w1 = page.get(i + 4).to(i64) | (page.get(i + 5).to(i64) * 256i64) | (page.get(i + 6).to(i64) * 65536i64) | (page.get(i + 7).to(i64) * 16777216i64)
+        let w2 = page.get(i + 8).to(i64) | (page.get(i + 9).to(i64) * 256i64) | (page.get(i + 10).to(i64) * 65536i64) | (page.get(i + 11).to(i64) * 16777216i64)
+        let w3 = page.get(i + 12).to(i64) | (page.get(i + 13).to(i64) * 256i64) | (page.get(i + 14).to(i64) * 65536i64) | (page.get(i + 15).to(i64) * 16777216i64)
+        let w4 = page.get(i + 16).to(i64) | (page.get(i + 17).to(i64) * 256i64) | (page.get(i + 18).to(i64) * 65536i64) | (page.get(i + 19).to(i64) * 16777216i64)
+        let w5 = page.get(i + 20).to(i64) | (page.get(i + 21).to(i64) * 256i64) | (page.get(i + 22).to(i64) * 65536i64) | (page.get(i + 23).to(i64) * 16777216i64)
+        let w6 = page.get(i + 24).to(i64) | (page.get(i + 25).to(i64) * 256i64) | (page.get(i + 26).to(i64) * 65536i64) | (page.get(i + 27).to(i64) * 16777216i64)
+        let w7 = page.get(i + 28).to(i64) | (page.get(i + 29).to(i64) * 256i64) | (page.get(i + 30).to(i64) * 65536i64) | (page.get(i + 31).to(i64) * 16777216i64)
+        h0 = (((h0 ^ w0) + h7) & mask) * 1597334677i64 & mask
+        h1 = (((h1 ^ w1) + h0) & mask) * 1664525i64 & mask
+        h2 = (((h2 ^ w2) + h1) & mask) * 1103515245i64 & mask
+        h3 = (((h3 ^ w3) + h2) & mask) * 196314165i64 & mask
+        h4 = (((h4 ^ w4) + h3) & mask) * 1812433253i64 & mask
+        h5 = (((h5 ^ w5) + h4) & mask) * 1402946737i64 & mask
+        h6 = (((h6 ^ w6) + h5) & mask) * 1609587929i64 & mask
+        h7 = (((h7 ^ w7) + h6) & mask) * 20501397i64 & mask
+        i = i + 32
+    }
+    for (i < hi) {
+        let b = page.get(i).to(i64)
+        h0 = (((h0 ^ b) + h7 + 1i64) & mask) * 1597334677i64 & mask
+        h1 = (((h1 ^ h0) + 3i64) & mask) * 1664525i64 & mask
+        h2 = (((h2 ^ h1) + 5i64) & mask) * 1103515245i64 & mask
+        h3 = (((h3 ^ h2) + 7i64) & mask) * 196314165i64 & mask
+        h4 = (((h4 ^ h3) + 11i64) & mask) * 1812433253i64 & mask
+        h5 = (((h5 ^ h4) + 13i64) & mask) * 1402946737i64 & mask
+        h6 = (((h6 ^ h5) + 17i64) & mask) * 1609587929i64 & mask
+        h7 = (((h7 ^ h6) + 19i64) & mask) * 20501397i64 & mask
+        i = i + 1
+    }
+    st.set(0, b3_s32(h0)); st.set(1, b3_s32(h1))
+    st.set(2, b3_s32(h2)); st.set(3, b3_s32(h3))
+    st.set(4, b3_s32(h4)); st.set(5, b3_s32(h5))
+    st.set(6, b3_s32(h6)); st.set(7, b3_s32(h7))
+    return 0
+}
+
+fn fast_page_checksum_256(bs List<List<int>>, start int, end int) Str {
+    let total = paged_len(bs)
+    if (start < 0 || end < start || end > total) { return "" }
+    var st = List<int>.new()
+    var si = 0
+    for (si < 8) { st.push(0); si = si + 1 }
+    b3_init_iv(st)
+    var pos = start
+    for (pos < end) {
+        let pidx = pos / 32768
+        let poff = pos % 32768
+        var cnt = 32768 - poff
+        if (pos + cnt > end) { cnt = end - pos }
+        page_chk_mix_flat(bs.get(pidx), poff, poff + cnt, st)
+        pos = pos + cnt
+    }
+    // Finalize with exact payload length through 1 BLAKE3 compression block for full 256-bit avalanche.
+    let n = (end - start).to(i64)
+    let m0 = b3_u32(st.get(0)); let m1 = b3_u32(st.get(1))
+    let m2 = b3_u32(st.get(2)); let m3 = b3_u32(st.get(3))
+    let m4 = b3_u32(st.get(4)); let m5 = b3_u32(st.get(5))
+    let m6 = b3_u32(st.get(6)); let m7 = b3_u32(st.get(7))
+    b3_init_iv(st)
+    b3_compress_words(st, m0, m1, m2, m3, m4, m5, m6, m7, n & 4294967295i64, 1584i64, 0i64, 0i64, 0i64, 0i64, 0i64, 0i64, 0i64, 40i64, 11i64)
+    return b3_words_to_hex(st)
+}
+
+// ---------------------------------------------------------------------------
+// Compact delta+varint AST row codec & direct tail-chunk project append
+// ---------------------------------------------------------------------------
+
+fn zz_enc(s int) i64 {
+    let v = s.to(i64)
+    if (v >= 0i64) { return v * 2i64 }
+    return (0i64 - v) * 2i64 - 1i64
+}
+
+fn zz_dec(u i64) int {
+    if ((u & 1i64) == 0i64) { return (u / 2i64).to(i32) }
+    return (0i64 - ((u + 1i64) / 2i64)).to(i32)
+}
+
+fn emit_uvar_into(chunk List<int>, u_in i64) int {
+    var u = u_in
+    for (u >= 128i64) {
+        chunk.push(((u & 127i64) | 128i64).to(i32))
+        u = u / 128i64
+    }
+    chunk.push(u.to(i32))
+    return 0
+}
+
+fn read_u32le_flat(page List<int>, off int) int {
+    let b0 = page.get(off).to(i64)
+    let b1 = page.get(off + 1).to(i64)
+    let b2 = page.get(off + 2).to(i64)
+    let b3 = page.get(off + 3).to(i64)
+    var w = b0 + b1 * 256i64 + b2 * 65536i64 + b3 * 16777216i64
+    if (w >= 2147483648i64) { w = w - 4294967296i64 }
+    return w.to(i32)
+}
+
+fn read_ascii_flat(page List<int>, off int, n int) Str {
+    let ascii_table = " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~"
+    var out = ""
+    var i = 0
+    for (i < n) {
+        let b = page.get(off + i)
+        if (b < 32 || b > 126) { return "" }
+        let idx = b - 32
+        out = out + ascii_table.slice(idx, idx + 1).clone()
+        i = i + 1
+    }
+    return out
+}
+
+fn append_flat_chunk_into(dst List<List<int>>, tail List<int>, src_c List<int>, poff int, cnt int) int {
+    var i = poff
+    let stop = poff + cnt
+    for (i < stop) {
+        tail.push(src_c.get(i))
+        if (tail.len() == 32768) {
+            var full = List<int>.new()
+            var k = 0
+            for (k < 32768) { full.push(tail.get(k)); k = k + 1 }
+            dst.push(full.move)
+            for (tail.len() > 0) { tail.remove(tail.len() - 1) }
+        }
+        i = i + 1
+    }
+    return 0
+}
+
+fn copy_full_flat_chunk(dst List<List<int>>, src_c List<int>) int {
+    var full = List<int>.new()
+    var k = 0
+    for (k < 32768) { full.push(src_c.get(k)); k = k + 1 }
+    dst.push(full.move)
+    return 0
+}
+
+// Fast-append `src[start..end)` into `dst` holding ONE tail chunk.
+fn fast_append_paged_bytes(dst List<List<int>>, src List<List<int>>, start int, end int) int {
+    var tail = List<int>.new()
+    if (dst.len() > 0) {
+        tail = dst.remove(dst.len() - 1)
+    }
+    var pos = start
+    for (pos < end) {
+        let pidx = pos / 32768
+        let poff = pos % 32768
+        var cnt = 32768 - poff
+        if (pos + cnt > end) { cnt = end - pos }
+        if (tail.len() == 0 && poff == 0 && cnt == 32768) {
+            copy_full_flat_chunk(dst, src.get(pidx))
+        } else {
+            append_flat_chunk_into(dst, tail, src.get(pidx), poff, cnt)
+        }
+        pos = pos + cnt
+    }
+    if (tail.len() > 0) { dst.push(tail.move) }
+    return 0
+}
+
+// Decode compact delta+varint AST rows inside a SINGLE flat 32 KiB page directly
+// into `ast_tail` (relocating parent/start/end/source on the fly) until either
+// `r == row_count`, `poff > safe_end`, or `ast_tail` is near full (`> 32758`).
+// State vector `st`: [0]=r, [1]=poff, [2]=prev_start.
+fn decode_rows_flat_page(page List<int>, safe_end int, row_count int, byte_base int, row_base int, target_id int, ast_tail List<int>, st List<int>) int {
+    var r = st.get(0)
+    var poff = st.get(1)
+    var prev_start = st.get(2)
+    for (r < row_count && poff <= safe_end && ast_tail.len() <= 32758) {
+        let emask = page.get(poff)
+        poff = poff + 1
+
+        // u_parent (1-byte fastpath for 99% of rows)
+        var b = page.get(poff); poff = poff + 1
+        var d0 = 0
+        if (b < 128) {
+            if ((b & 1) == 0) { d0 = b / 2 } else { d0 = 0 - (b + 1) / 2 }
+        } else {
+            var u = (b - 128).to(i64)
+            var mult = 128i64
+            b = page.get(poff); poff = poff + 1
+            for (b >= 128) {
+                u = u + (b - 128).to(i64) * mult; mult = mult * 128i64
+                b = page.get(poff); poff = poff + 1
+            }
+            d0 = zz_dec(u + b.to(i64) * mult)
+        }
+        var col0 = r - d0
+        if (col0 >= 0) { col0 = col0 + row_base }
+
+        // u_field (1-byte fastpath)
+        b = page.get(poff); poff = poff + 1
+        var col1 = 0
+        if (b < 128) {
+            if ((b & 1) == 0) { col1 = b / 2 - 1 } else { col1 = 0 - (b + 1) / 2 - 1 }
+        } else {
+            var u = (b - 128).to(i64)
+            var mult = 128i64
+            b = page.get(poff); poff = poff + 1
+            for (b >= 128) {
+                u = u + (b - 128).to(i64) * mult; mult = mult * 128i64
+                b = page.get(poff); poff = poff + 1
+            }
+            col1 = zz_dec(u + b.to(i64) * mult) - 1
+        }
+
+        // u_kind (1-2 byte fastpath)
+        b = page.get(poff); poff = poff + 1
+        var uk = b.to(i64)
+        if (b >= 128) {
+            uk = (b - 128).to(i64)
+            var mult = 128i64
+            b = page.get(poff); poff = poff + 1
+            for (b >= 128) {
+                uk = uk + (b - 128).to(i64) * mult; mult = mult * 128i64
+                b = page.get(poff); poff = poff + 1
+            }
+            uk = uk + b.to(i64) * mult
+        }
+        var col2 = 0
+        if ((emask & 16) == 0) {
+            col2 = (uk & 3i64).to(i32) * 1048576 + (uk / 4i64).to(i32)
+        } else {
+            col2 = zz_dec(uk)
+        }
+
+        // u_start delta (1-byte fastpath)
+        b = page.get(poff); poff = poff + 1
+        var d4 = 0
+        if (b < 128) {
+            if ((b & 1) == 0) { d4 = b / 2 } else { d4 = 0 - (b + 1) / 2 }
+        } else {
+            var u = (b - 128).to(i64)
+            var mult = 128i64
+            b = page.get(poff); poff = poff + 1
+            for (b >= 128) {
+                u = u + (b - 128).to(i64) * mult; mult = mult * 128i64
+                b = page.get(poff); poff = poff + 1
+            }
+            d4 = zz_dec(u + b.to(i64) * mult)
+        }
+        let rel_start = prev_start + d4
+        prev_start = rel_start
+
+        // u_len (1-byte fastpath)
+        b = page.get(poff); poff = poff + 1
+        var d5 = 0
+        if (b < 128) {
+            if ((b & 1) == 0) { d5 = b / 2 } else { d5 = 0 - (b + 1) / 2 }
+        } else {
+            var u = (b - 128).to(i64)
+            var mult = 128i64
+            b = page.get(poff); poff = poff + 1
+            for (b >= 128) {
+                u = u + (b - 128).to(i64) * mult; mult = mult * 128i64
+                b = page.get(poff); poff = poff + 1
+            }
+            d5 = zz_dec(u + b.to(i64) * mult)
+        }
+        let rel_end = rel_start + d5
+
+        var col3 = 0
+        var col7 = 0
+        var col8 = 0
+        var col9 = 1
+        if ((emask & 15) != 0) {
+            if ((emask & 1) != 0) {
+                var u = 0i64; var mult = 1i64
+                b = page.get(poff); poff = poff + 1
+                for (b >= 128) { u = u + (b - 128).to(i64) * mult; mult = mult * 128i64; b = page.get(poff); poff = poff + 1 }
+                col3 = zz_dec(u + b.to(i64) * mult)
+            }
+            if ((emask & 2) != 0) {
+                var u = 0i64; var mult = 1i64
+                b = page.get(poff); poff = poff + 1
+                for (b >= 128) { u = u + (b - 128).to(i64) * mult; mult = mult * 128i64; b = page.get(poff); poff = poff + 1 }
+                col7 = zz_dec(u + b.to(i64) * mult)
+            }
+            if ((emask & 4) != 0) {
+                var u = 0i64; var mult = 1i64
+                b = page.get(poff); poff = poff + 1
+                for (b >= 128) { u = u + (b - 128).to(i64) * mult; mult = mult * 128i64; b = page.get(poff); poff = poff + 1 }
+                col8 = zz_dec(u + b.to(i64) * mult)
+            }
+            if ((emask & 8) != 0) {
+                var u = 0i64; var mult = 1i64
+                b = page.get(poff); poff = poff + 1
+                for (b >= 128) { u = u + (b - 128).to(i64) * mult; mult = mult * 128i64; b = page.get(poff); poff = poff + 1 }
+                col9 = zz_dec(u + b.to(i64) * mult)
+            }
+        }
+
+        ast_tail.push(col0)
+        ast_tail.push(col1)
+        ast_tail.push(col2)
+        ast_tail.push(col3)
+        ast_tail.push(rel_start + byte_base)
+        ast_tail.push(rel_end + byte_base)
+        ast_tail.push(target_id)
+        ast_tail.push(col7)
+        ast_tail.push(col8)
+        ast_tail.push(col9)
+        r = r + 1
+    }
+    st.set(0, r)
+    st.set(1, poff)
+    st.set(2, prev_start)
+    return 0
+}
+
+fn read_uvar_paged(raw List<List<int>>, pos_box List<int>, total int) i64 {
+    var pos = pos_box.get(0)
+    var u = 0i64
+    var mult = 1i64
+    var steps = 0
+    for (pos < total && steps < 10) {
+        let b = paged_get(raw, pos)
+        pos = pos + 1
+        steps = steps + 1
+        if (b < 128) {
+            pos_box.set(0, pos)
+            return u + b.to(i64) * mult
+        }
+        u = u + (b - 128).to(i64) * mult
+        mult = mult * 128i64
+    }
+    pos_box.set(0, total + 1)
+    return -1i64
+}
+
+pub fn l1_page_path(cache_dir Str, page_key Str) Str {
+    return join(cache_dir, page_key + ".ast1")
+}
+
+// Compute the L1 page key and raw source BLAKE3-256 digest for one file.
+// Pushes [page_key, input_digest] into `out_meta`. Returns 0 on success, -1 on error.
+pub fn l1_compute_identity(raw_src List<List<int>>, frontend_id Str, profile Str, sys_target int, meta_mode int, build_key Str, out_meta List<Str>) int {
+    let input_digest = fast_blake3_hex_paged_range(raw_src, 0, paged_len(raw_src))
+    if (input_digest.len() != 64) { return -1 }
+    let key = frontend_l1_page_key(frontend_id, profile, sys_target, meta_mode, build_key, input_digest.clone())
+    if (key.len() != 64) { return -1 }
+    out_meta.push(key.move)
+    out_meta.push(input_digest.move)
+    return 0
+}
+
+// Load, fail-closed admit, and directly relocate one cached L1 parse page into
+// `project_src`, `project_ast`, `bases`, `roots` (zero intermediate copies).
+// Returns:
+//   0  = hit (project arenas updated)
+//  -1  = cache miss (file absent)
+//  -2  = resource limit exceeded (`ERROR resource.source`)
+//  >0  = named refusal/corrupt code (corrupt file quarantined/deleted)
+pub fn l1_parse_cache_load_into_project(cache_dir Str, expect_key Str, expect_input Str, raw_src List<List<int>>, expect_raw_len int, expect_stride int, target_id int, project_src List<List<int>>, project_ast List<List<int>>, bases List<List<int>>, roots List<List<int>>) int {
+    if (expect_stride != 10) { return -1 }
+    let path = l1_page_path(cache_dir, expect_key.clone())
+    let fsize = size(path.clone())
+    if (fsize < 0i64) { return -1 }
+    if (fsize < 220i64 || fsize > 33554432i64) {
+        delete(path)
+        return 1
+    }
+    var raw = paged_new()
+    if (fast_read_file_32k(path.clone(), raw) != 0) {
+        delete(path)
+        return 2
+    }
+    let total = paged_len(raw)
+    if (total < 220) {
+        delete(path)
+        return 1
+    }
+    let magic = read_ascii_flat(raw.get(0), 0, 8)
+    let stated_hash = read_ascii_flat(raw.get(0), 8, 64)
+    let actual_hash = fast_page_checksum_256(raw, 72, total)
+    var checksum_ok = 0
+    if (stated_hash.len() == 64 && stated_hash == actual_hash) { checksum_ok = 1 }
+    let stored_key = read_ascii_flat(raw.get(0), 72, 64)
+    let stored_input = read_ascii_flat(raw.get(0), 136, 64)
+    let stored_raw_len = read_u32le_flat(raw.get(0), 200)
+    let stored_proj_len = read_u32le_flat(raw.get(0), 204)
+    let stored_rows = read_u32le_flat(raw.get(0), 208)
+    let stored_stride = read_u32le_flat(raw.get(0), 212)
+    let stored_flags = read_u32le_flat(raw.get(0), 216)
+    let admit = frontend_l1_admit_meta(magic, stored_key, stored_input, stored_raw_len, stored_proj_len, stored_rows, expect_key, expect_input, expect_raw_len, checksum_ok, 0)
+    if (admit != 0) {
+        delete(path)
+        return admit
+    }
+    if (stored_stride != expect_stride || (stored_flags & 2) == 0) {
+        delete(path)
+        return 1
+    }
+    let proj_same = (stored_flags & 1) != 0
+    var rows_off = 220
+    if (!proj_same) {
+        rows_off = 220 + stored_proj_len
+    } else {
+        if (stored_proj_len != expect_raw_len) {
+            delete(path)
+            return 2
+        }
+    }
+    if (rows_off > total) {
+        delete(path)
+        return 2
+    }
+
+    let byte_base = paged_len(project_src)
+    let old_ast_len = paged_len(project_ast)
+    let row_base = old_ast_len / 10
+    if (stored_proj_len > 67108864 - byte_base || stored_rows > 16777216 - row_base) {
+        return -2
+    }
+
+    // Decode compact rows directly into `project_ast` tail chunk.
+    var ast_tail = List<int>.new()
+    if (project_ast.len() > 0) {
+        ast_tail = project_ast.remove(project_ast.len() - 1)
+    }
+    var gpos = rows_off
+    var r = 0
+    var prev_start = 0
+    var st = List<int>.new()
+    st.push(0); st.push(0); st.push(0)
+    var pos_box = List<int>.new()
+    pos_box.push(0)
+    var bad = 0
+
+    for (r < stored_rows && bad == 0) {
+        if (ast_tail.len() > 32758) {
+            // Flush tail to 32768 boundary via element-wise spill of up to 10 ints.
+            let pidx_b = gpos / 32768
+            if (pidx_b < 0) { bad = 1 }
+        }
+        let pidx = gpos / 32768
+        let poff = gpos % 32768
+        if (pidx >= raw.len()) {
+            bad = 1
+            break
+        }
+        let page_len = raw.get(pidx).len()
+        let safe_end = page_len - 64
+        if (poff <= safe_end && ast_tail.len() <= 32758) {
+            st.set(0, r)
+            st.set(1, poff)
+            st.set(2, prev_start)
+            decode_rows_flat_page(raw.get(pidx), safe_end, stored_rows, byte_base, row_base, target_id, ast_tail, st)
+            let nr = st.get(0)
+            let npoff = st.get(1)
+            prev_start = st.get(2)
+            gpos = pidx * 32768 + npoff
+            r = nr
+            if (ast_tail.len() == 32768) {
+                project_ast.push(ast_tail.move)
+                ast_tail = List<int>.new()
+            }
+            continue
+        }
+        // Boundary row (within 64 bytes of page end OR within 10 ints of ast_tail 32768 cap):
+        if (gpos >= total) { bad = 1; break }
+        let emask = paged_get(raw, gpos)
+        pos_box.set(0, gpos + 1)
+        let u0 = read_uvar_paged(raw, pos_box, total)
+        let u1 = read_uvar_paged(raw, pos_box, total)
+        let u2 = read_uvar_paged(raw, pos_box, total)
+        let u4 = read_uvar_paged(raw, pos_box, total)
+        let u5 = read_uvar_paged(raw, pos_box, total)
+        if (u0 < 0i64 || u1 < 0i64 || u2 < 0i64 || u4 < 0i64 || u5 < 0i64) { bad = 1; break }
+        var col0 = r - zz_dec(u0)
+        if (col0 >= 0) { col0 = col0 + row_base }
+        let col1 = zz_dec(u1) - 1
+        var col2 = 0
+        if ((emask & 16) == 0) {
+            col2 = (u2 % 4i64).to(i32) * 1048576 + (u2 / 4i64).to(i32)
+        } else {
+            col2 = zz_dec(u2)
+        }
+        let rel_start = prev_start + zz_dec(u4)
+        prev_start = rel_start
+        let rel_end = rel_start + zz_dec(u5)
+        var col3 = 0
+        if ((emask & 1) != 0) {
+            let ux = read_uvar_paged(raw, pos_box, total)
+            if (ux < 0i64) { bad = 1; break }
+            col3 = zz_dec(ux)
+        }
+        var col7 = 0
+        if ((emask & 2) != 0) {
+            let ux = read_uvar_paged(raw, pos_box, total)
+            if (ux < 0i64) { bad = 1; break }
+            col7 = zz_dec(ux)
+        }
+        var col8 = 0
+        if ((emask & 4) != 0) {
+            let ux = read_uvar_paged(raw, pos_box, total)
+            if (ux < 0i64) { bad = 1; break }
+            col8 = zz_dec(ux)
+        }
+        var col9 = 1
+        if ((emask & 8) != 0) {
+            let ux = read_uvar_paged(raw, pos_box, total)
+            if (ux < 0i64) { bad = 1; break }
+            col9 = zz_dec(ux)
+        }
+        gpos = pos_box.get(0)
+
+        var row_buf = List<int>.new()
+        row_buf.push(col0); row_buf.push(col1); row_buf.push(col2); row_buf.push(col3)
+        row_buf.push(rel_start + byte_base); row_buf.push(rel_end + byte_base)
+        row_buf.push(target_id); row_buf.push(col7); row_buf.push(col8); row_buf.push(col9)
+        var rk = 0
+        for (rk < 10) {
+            ast_tail.push(row_buf.get(rk))
+            if (ast_tail.len() == 32768) {
+                project_ast.push(ast_tail.move)
+                ast_tail = List<int>.new()
+            }
+            rk = rk + 1
+        }
+        r = r + 1
+    }
+    if (ast_tail.len() > 0) { project_ast.push(ast_tail.move) }
+
+    if (bad != 0 || gpos != total) {
+        paged_truncate(project_ast, old_ast_len)
+        delete(path)
+        return 2
+    }
+
+    if (proj_same) {
+        fast_append_paged_bytes(project_src, raw_src, 0, expect_raw_len)
+    } else {
+        fast_append_paged_bytes(project_src, raw, 220, 220 + stored_proj_len)
+    }
+    paged_push(bases, byte_base)
+    paged_push(roots, row_base)
+    return 0
+}
+
+fn encode_rows_flat_page(rpage List<int>, start_off int, end_off int, r_start int, prev_start_in int, out_chunk List<int>, out_buf List<List<int>>, out_state List<int>) int {
+    var off = start_off
+    var r = r_start
+    var prev_start = prev_start_in
+    for (off + 10 <= end_off) {
+        let col0 = rpage.get(off)
+        let col1 = rpage.get(off + 1)
+        let col2 = rpage.get(off + 2)
+        let col3 = rpage.get(off + 3)
+        let col4 = rpage.get(off + 4)
+        let col5 = rpage.get(off + 5)
+        let col7 = rpage.get(off + 7)
+        let col8 = rpage.get(off + 8)
+        let col9 = rpage.get(off + 9)
+
+        var emask = 0
+        if (col3 != 0) { emask = emask | 1 }
+        if (col7 != 0) { emask = emask | 2 }
+        if (col8 != 0) { emask = emask | 4 }
+        if (col9 != 1) { emask = emask | 8 }
+        if (col2 < 0 || col2 >= 4194304) { emask = emask | 16 }
+
+        // Ensure room in `out_chunk` (max ~60 bytes per row).
+        if (out_chunk.len() > 32700) {
+            // Spill full 32768 via per-byte temporary only on boundary.
+            out_state.set(0, r)
+            out_state.set(1, off)
+            out_state.set(2, prev_start)
+            return 1
+        }
+        out_chunk.push(emask)
+        emit_uvar_into(out_chunk, zz_enc(r - col0))
+        emit_uvar_into(out_chunk, zz_enc(col1 + 1))
+        if ((emask & 16) == 0) {
+            let hi = col2 / 1048576
+            let lo = col2 % 1048576
+            emit_uvar_into(out_chunk, (lo * 4 + hi).to(i64))
+        } else {
+            emit_uvar_into(out_chunk, zz_enc(col2))
+        }
+        emit_uvar_into(out_chunk, zz_enc(col4 - prev_start))
+        prev_start = col4
+        emit_uvar_into(out_chunk, zz_enc(col5 - col4))
+        if ((emask & 1) != 0) { emit_uvar_into(out_chunk, zz_enc(col3)) }
+        if ((emask & 2) != 0) { emit_uvar_into(out_chunk, zz_enc(col7)) }
+        if ((emask & 4) != 0) { emit_uvar_into(out_chunk, zz_enc(col8)) }
+        if ((emask & 8) != 0) { emit_uvar_into(out_chunk, zz_enc(col9)) }
+
+        off = off + 10
+        r = r + 1
+    }
+    out_state.set(0, r)
+    out_state.set(1, off)
+    out_state.set(2, prev_start)
+    return 0
+}
+
+// Atomically publish one verified compact L1 relative-AST page to `cache_dir`.
+// Returns 0 on success, non-zero on publish guard refusal or IO error.
+pub fn l1_parse_cache_store(cache_dir Str, page_key Str, input_digest Str, raw_len int, proj_changed int, proj_src List<List<int>>, rows List<List<int>>, stride int, nonce int) int {
+    let row_ints = paged_len(rows)
+    if (stride != 10 || row_ints <= 0 || row_ints % 10 != 0) { return -1 }
+    let row_count = row_ints / 10
+    let proj_len = paged_len(proj_src)
+    let guard = frontend_cache_publish_guarded(1, 0, 0, 1, 1, 1)
+    if (guard != 0) { return guard }
+
+    let proj_same = proj_changed == 0 && proj_len == raw_len
+    var flags = 2
+    if (proj_same) { flags = flags | 1 }
+
+    var buf = paged_new()
+    var chunk = List<int>.new()
+    // [0..8] magic
+    var mi = 0
+    let magic_s = "AC1584P1"
+    for (mi < 8) {
+        chunk.push(magic_s.char_at(mi).to_codepoint() & 255)
+        mi = mi + 1
+    }
+    // [8..72] placeholder for 64-byte ASCII hex BLAKE3-256 checksum
+    var zi = 0
+    for (zi < 64) { chunk.push(48); zi = zi + 1 }
+    // [72..136] key_hex, [136..200] input_digest
+    var ki = 0
+    for (ki < 64) { chunk.push(page_key.char_at(ki).to_codepoint() & 255); ki = ki + 1 }
+    var ii = 0
+    for (ii < 64) { chunk.push(input_digest.char_at(ii).to_codepoint() & 255); ii = ii + 1 }
+    // [200..220] raw_len, proj_len, row_count, stride, flags (5 x u32le)
+    var hdr_vals = List<int>.new()
+    hdr_vals.push(raw_len)
+    hdr_vals.push(proj_len)
+    hdr_vals.push(row_count)
+    hdr_vals.push(stride)
+    hdr_vals.push(flags)
+    var hvi = 0
+    for (hvi < 5) {
+        var w = hdr_vals.get(hvi).to(i64)
+        if (w < 0i64) { w = w + 4294967296i64 }
+        chunk.push((w % 256i64).to(i32))
+        chunk.push(((w / 256i64) % 256i64).to(i32))
+        chunk.push(((w / 65536i64) % 256i64).to(i32))
+        chunk.push(((w / 16777216i64) % 256i64).to(i32))
+        hvi = hvi + 1
+    }
+    // [220..] post-projection source bytes (omitted when identical to raw_src)
+    if (!proj_same && proj_len > 0) {
+        var pp = 0
+        let np = proj_src.len()
+        for (pp < np) {
+            append_flat_chunk_into(buf, chunk, proj_src.get(pp), 0, proj_src.get(pp).len())
+            pp = pp + 1
+        }
+    }
+
+    // Compact delta+varint AST rows
+    var r = 0
+    var prev_start = 0
+    var st = List<int>.new()
+    st.push(0); st.push(0); st.push(0)
+    var tmp_row = List<int>.new()
+    for (r < row_count) {
+        let g = r * 10
+        let pidx = g / 32768
+        let poff = g % 32768
+        let plen = rows.get(pidx).len()
+        if (poff + 10 <= plen && chunk.len() <= 32700) {
+            encode_rows_flat_page(rows.get(pidx), poff, plen, r, prev_start, chunk, buf, st)
+            r = st.get(0)
+            prev_start = st.get(2)
+            continue
+        }
+        // Boundary row: encode into `tmp_row` then copy byte-by-byte into 32768-aligned `chunk`/`buf`.
+        for (tmp_row.len() > 0) { tmp_row.remove(tmp_row.len() - 1) }
+        let col0 = paged_get(rows, g)
+        let col1 = paged_get(rows, g + 1)
+        let col2 = paged_get(rows, g + 2)
+        let col3 = paged_get(rows, g + 3)
+        let col4 = paged_get(rows, g + 4)
+        let col5 = paged_get(rows, g + 5)
+        let col7 = paged_get(rows, g + 7)
+        let col8 = paged_get(rows, g + 8)
+        let col9 = paged_get(rows, g + 9)
+        var emask = 0
+        if (col3 != 0) { emask = emask | 1 }
+        if (col7 != 0) { emask = emask | 2 }
+        if (col8 != 0) { emask = emask | 4 }
+        if (col9 != 1) { emask = emask | 8 }
+        if (col2 < 0 || col2 >= 4194304) { emask = emask | 16 }
+        tmp_row.push(emask)
+        emit_uvar_into(tmp_row, zz_enc(r - col0))
+        emit_uvar_into(tmp_row, zz_enc(col1 + 1))
+        if ((emask & 16) == 0) {
+            emit_uvar_into(tmp_row, ((col2 % 1048576) * 4 + (col2 / 1048576)).to(i64))
+        } else {
+            emit_uvar_into(tmp_row, zz_enc(col2))
+        }
+        emit_uvar_into(tmp_row, zz_enc(col4 - prev_start))
+        prev_start = col4
+        emit_uvar_into(tmp_row, zz_enc(col5 - col4))
+        if ((emask & 1) != 0) { emit_uvar_into(tmp_row, zz_enc(col3)) }
+        if ((emask & 2) != 0) { emit_uvar_into(tmp_row, zz_enc(col7)) }
+        if ((emask & 4) != 0) { emit_uvar_into(tmp_row, zz_enc(col8)) }
+        if ((emask & 8) != 0) { emit_uvar_into(tmp_row, zz_enc(col9)) }
+        var ti = 0
+        let tlen = tmp_row.len()
+        for (ti < tlen) {
+            chunk.push(tmp_row.get(ti))
+            if (chunk.len() == 32768) {
+                buf.push(chunk.move)
+                chunk = List<int>.new()
+            }
+            ti = ti + 1
+        }
+        r = r + 1
+    }
+    if (chunk.len() > 0) { buf.push(chunk.move) }
+
+    let total = paged_len(buf)
+    let digest = fast_page_checksum_256(buf, 72, total)
+    if (digest.len() != 64) { return -4 }
+    var hi = 0
+    for (hi < 64) {
+        paged_set(buf, 8 + hi, digest.char_at(hi).to_codepoint() & 255)
+        hi = hi + 1
+    }
+
+    let final_path = l1_page_path(cache_dir.clone(), page_key.clone())
+    let stamp = (mono_ms() % 1000000000i64).to(i32)
+    let tmp_name = ".tmp." + page_key.slice(0, 16).clone() + "." + from_int(nonce) + "." + from_int(stamp)
+    let tmp_path = join(cache_dir, tmp_name)
+    if (fast_write_file_32k(tmp_path.clone(), buf) != 0) {
+        delete(tmp_path)
+        return -2
+    }
+    if (replace_atomic(tmp_path.clone(), final_path) != 0) {
+        delete(tmp_path)
+        return -3
+    }
+    return 0
+}

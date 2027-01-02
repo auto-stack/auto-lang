@@ -166,6 +166,14 @@ fn semantic_compiler_tail_modules() -> Vec<(String, String)> {
             include_str!("../../../aac/store/store.at").into(),
         ),
         (
+            "frontend_cache.at".into(),
+            include_str!("../../../aac/store/frontend_cache.at").into(),
+        ),
+        (
+            "parse_page_cache.at".into(),
+            include_str!("../../../aac/store/parse_page_cache.at").into(),
+        ),
+        (
             "meta.at".into(),
             include_str!("../../../aac/semantics/meta/meta.at").into(),
         ),

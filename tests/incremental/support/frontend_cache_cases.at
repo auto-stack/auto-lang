@@ -11,6 +11,8 @@ use app.frontend_cache.frontend_cache_prepare_ok
 use app.frontend_cache.frontend_cache_deps
 use app.frontend_cache.frontend_cache_key
 use app.frontend_cache.frontend_cache_build_key
+use app.frontend_cache.frontend_l1_page_key
+use app.frontend_cache.frontend_l1_admit_meta
 use app.store.frontend_identity_key
 use app.store.restore_frontend_admit
 use app.store.restore_bound_admit
@@ -244,4 +246,28 @@ pub fn generation_sequence_report() Str {
     out = generation_attempt(out, "new", old.clone(), 4, "old", 0, 0, 0, 1)
     out = generation_attempt(out, "new", new.clone(), 8, "new", 0, 0, 1, 1)
     return out
+}
+
+// PLAN-1584 V-02: L1 binary relative-AST page identity key drift & fail-closed admission codes.
+pub fn l1_parse_page_report() Str {
+    let inp = blake3_hex("fn main() int { return 42 }")
+    let inp2 = blake3_hex("fn main() int { return 43 }")
+    let k0 = frontend_l1_page_key("generated-auto-av|aac", "aac", 2, 0, "sdk-a", inp.clone())
+    let k_fe = frontend_l1_page_key("generated-auto-av|aac-v2", "aac", 2, 0, "sdk-a", inp.clone())
+    let k_prof = frontend_l1_page_key("generated-auto-av|aac", "age", 2, 0, "sdk-a", inp.clone())
+    let k_sys = frontend_l1_page_key("generated-auto-av|aac", "aac", 1, 0, "sdk-a", inp.clone())
+    let k_meta = frontend_l1_page_key("generated-auto-av|aac", "aac", 2, 1, "sdk-a", inp.clone())
+    let k_bk = frontend_l1_page_key("generated-auto-av|aac", "aac", 2, 0, "sdk-b", inp.clone())
+    let k_in = frontend_l1_page_key("generated-auto-av|aac", "aac", 2, 0, "sdk-a", inp2.clone())
+    var distinct = 1
+    if (k0.len() != 64 || k0 == k_fe || k0 == k_prof || k0 == k_sys || k0 == k_meta || k0 == k_bk || k0 == k_in) { distinct = 0 }
+    let ok = frontend_l1_admit_meta("AC1584P1", k0.clone(), inp.clone(), 27, 27, 12, k0.clone(), inp.clone(), 27, 1, 0)
+    let bad_magic = frontend_l1_admit_meta("AC1584P9", k0.clone(), inp.clone(), 27, 27, 12, k0.clone(), inp.clone(), 27, 1, 0)
+    let bad_sum = frontend_l1_admit_meta("AC1584P1", k0.clone(), inp.clone(), 27, 27, 12, k0.clone(), inp.clone(), 27, 0, 0)
+    let bad_key = frontend_l1_admit_meta("AC1584P1", k_fe, inp.clone(), 27, 27, 12, k0.clone(), inp.clone(), 27, 1, 0)
+    let bad_in = frontend_l1_admit_meta("AC1584P1", k0.clone(), inp2, 27, 27, 12, k0.clone(), inp.clone(), 27, 1, 0)
+    let bad_rows = frontend_l1_admit_meta("AC1584P1", k0.clone(), inp.clone(), 27, 27, 0, k0.clone(), inp.clone(), 27, 1, 0)
+    let cancelled = frontend_l1_admit_meta("AC1584P1", k0.clone(), inp.clone(), 27, 27, 12, k0.clone(), inp.clone(), 27, 1, 1)
+    let missing = frontend_l1_admit_meta("AC1584P1", k0.clone(), inp.clone(), 27, 27, 12, "", inp.clone(), 27, 1, 0)
+    return from_int(distinct) + "|" + from_int(ok) + "," + from_int(bad_magic) + "," + from_int(bad_sum) + "," + from_int(bad_key) + "," + from_int(bad_in) + "," + from_int(bad_rows) + "," + from_int(cancelled) + "," + from_int(missing)
 }

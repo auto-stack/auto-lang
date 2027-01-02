@@ -147,6 +147,8 @@ struct CliReceipt {
     #[serde(skip_serializing_if = "Option::is_none")]
     experimental_codegen: Option<serde_json::Value>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    l1_parse_cache: Option<serde_json::Value>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     cte_query: Option<serde_json::Value>,
     elapsed_ms: u64,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -207,6 +209,7 @@ impl CliReceipt {
             modules: None,
             combined_sha256: None,
             experimental_codegen: None,
+            l1_parse_cache: None,
             cte_query: None,
             elapsed_ms: started.elapsed().as_millis() as u64,
             error: None,
@@ -442,6 +445,215 @@ fn run_aac_compile_with_env(
             format!("read AAC report {}: {e}", report_out.display()),
         )
     })
+}
+
+/// PLAN-1584: Invoke SDK `aac1053-compile.exe` with persistent managed L1 file-level
+/// parse cache (`<cache_ns.cache_dir>/store/l1-parse`), optional bounded parallel cold
+/// parse warming (`--parse-jobs`), and `--no-cache` zero-IO forced-cold isolation.
+#[allow(clippy::too_many_arguments)]
+fn run_aac_compile_l1(
+    sdk: &ValidatedAaceSdk,
+    cache_ns: &AaceCacheNamespace,
+    work: &Path,
+    opts: &CliOpts,
+    project_dir: &Path,
+    package: &str,
+    inventory: &str,
+    hir_mode: &str,
+    report_out: &Path,
+    abc_out: Option<&Path>,
+    aace_invocations: &mut u64,
+) -> Result<(String, Option<serde_json::Value>), AaceCliError> {
+    if opts.no_cache {
+        *aace_invocations += 1;
+        let report = run_aac_compile(
+            sdk,
+            project_dir,
+            package,
+            inventory,
+            hir_mode,
+            report_out,
+            abc_out,
+        )?;
+        let summary = serde_json::json!({
+            "enabled": false,
+            "no_cache": true,
+            "hits": 0,
+            "misses": 0,
+            "rejections": 0,
+            "writes": 0,
+            "parallel_warm_jobs": 0,
+        });
+        return Ok((report, Some(summary)));
+    }
+    let l1_dir = cache_ns.cache_dir.join("store").join("l1-parse");
+    fs::create_dir_all(&l1_dir).map_err(|e| {
+        AaceCliError::new(
+            "aace.cache/io",
+            format!("create L1 parse cache dir {}: {e}", l1_dir.display()),
+        )
+    })?;
+    let build_key = sha256_bytes_hex(
+        format!(
+            "ac1584/build/v1|{}|{}|{}",
+            sdk.manifest.sdk_digest, sdk.manifest.tools.aac.sha256, sdk.manifest.target_triple
+        )
+        .as_bytes(),
+    );
+
+    // Optional bounded parallel cold-parse warm when >=4 modules and cache is cold.
+    let mut parallel_warm_jobs = 0usize;
+    let mut warm_misses = 0u64;
+    let mut warm_writes = 0u64;
+    let mut warm_ms = 0u64;
+    let modules: Vec<&str> = inventory.lines().filter(|l| !l.trim().is_empty()).collect();
+    if opts.parse_jobs >= 2 && !opts.parse_cache_forbid_parse && modules.len() >= 4 {
+        let existing_pages = fs::read_dir(&l1_dir)
+            .ok()
+            .map(|rd| {
+                rd.flatten()
+                    .filter(|e| e.path().extension().and_then(|s| s.to_str()) == Some("ast1"))
+                    .count()
+            })
+            .unwrap_or(0);
+        if existing_pages < modules.len() / 2 {
+            let jobs = opts.parse_jobs.min(modules.len()).min(8);
+            parallel_warm_jobs = jobs;
+            let mut shards: Vec<Vec<&str>> = vec![Vec::new(); jobs];
+            for (idx, m) in modules.iter().enumerate() {
+                shards[idx % jobs].push(*m);
+            }
+            let warm_t0 = Instant::now();
+            let shard_results: Vec<Result<(u64, u64), AaceCliError>> = std::thread::scope(|s| {
+                let handles: Vec<_> = shards
+                    .into_iter()
+                    .enumerate()
+                    .filter(|(_, sh)| !sh.is_empty())
+                    .map(|(si, sh)| {
+                        let sh_inv = sh.join("\n");
+                        let sh_rep = work.join(format!("l1-warm-{si}.txt"));
+                        let sh_stats = work.join(format!("l1-warm-stats-{si}.txt"));
+                        let l1_dir_s = auto_path(&l1_dir).to_string_lossy().into_owned();
+                        let bk = build_key.clone();
+                        s.spawn(move || {
+                            let extra = vec![
+                                ("AAC1584_PARSE_CACHE_DIR", l1_dir_s),
+                                ("AAC1584_BUILD_KEY", bk),
+                                (
+                                    "AAC1584_PARSE_STATS_OUT",
+                                    auto_path(&sh_stats).to_string_lossy().into_owned(),
+                                ),
+                            ];
+                            let _ = run_aac_compile_with_env(
+                                sdk,
+                                project_dir,
+                                package,
+                                &sh_inv,
+                                "parse-cache-warm",
+                                &sh_rep,
+                                None,
+                                &extra,
+                            )?;
+                            let mut misses = 0u64;
+                            let mut writes = 0u64;
+                            if let Ok(raw) = fs::read_to_string(&sh_stats) {
+                                for line in raw.lines() {
+                                    if let Some(v) = line.strip_prefix("parse_misses=") {
+                                        misses = v.trim().parse().unwrap_or(0);
+                                    } else if let Some(v) = line.strip_prefix("parse_writes=") {
+                                        writes = v.trim().parse().unwrap_or(0);
+                                    }
+                                }
+                            }
+                            Ok((misses, writes))
+                        })
+                    })
+                    .collect();
+                handles
+                    .into_iter()
+                    .map(|h| {
+                        h.join().unwrap_or_else(|_| {
+                            Err(AaceCliError::new(
+                                "aace.aac/warm-panic",
+                                "parallel L1 warm thread panicked",
+                            ))
+                        })
+                    })
+                    .collect()
+            });
+            warm_ms = warm_t0.elapsed().as_millis() as u64;
+            for r in shard_results {
+                let (m, w) = r?;
+                warm_misses += m;
+                warm_writes += w;
+            }
+        }
+    }
+
+    let stats_path = work.join("l1-parse-stats.txt");
+    let mut extra = vec![
+        (
+            "AAC1584_PARSE_CACHE_DIR",
+            auto_path(&l1_dir).to_string_lossy().into_owned(),
+        ),
+        ("AAC1584_BUILD_KEY", build_key),
+        (
+            "AAC1584_PARSE_STATS_OUT",
+            auto_path(&stats_path).to_string_lossy().into_owned(),
+        ),
+    ];
+    if opts.parse_cache_forbid_parse {
+        extra.push(("AAC1584_PARSE_FORBID_PARSE", "1".to_string()));
+    }
+    *aace_invocations += 1;
+    let report = run_aac_compile_with_env(
+        sdk,
+        project_dir,
+        package,
+        inventory,
+        hir_mode,
+        report_out,
+        abc_out,
+        &extra,
+    )?;
+    let summary = if let Ok(raw) = fs::read_to_string(&stats_path) {
+        let mut hits = 0u64;
+        let mut misses = 0u64;
+        let mut rejections = 0u64;
+        let mut writes = 0u64;
+        let mut parse_ms = 0u64;
+        for line in raw.lines() {
+            if let Some(v) = line.strip_prefix("parse_hits=") {
+                hits = v.trim().parse().unwrap_or(0);
+            } else if let Some(v) = line.strip_prefix("parse_misses=") {
+                misses = v.trim().parse().unwrap_or(0);
+            } else if let Some(v) = line.strip_prefix("parse_rejections=") {
+                rejections = v.trim().parse().unwrap_or(0);
+            } else if let Some(v) = line.strip_prefix("parse_writes=") {
+                writes = v.trim().parse().unwrap_or(0);
+            } else if let Some(v) = line.strip_prefix("parse_ms=") {
+                parse_ms = v.trim().parse().unwrap_or(0);
+            }
+        }
+        Some(serde_json::json!({
+            "enabled": true,
+            "no_cache": false,
+            "cache_dir": l1_dir.display().to_string(),
+            "forbid_parse": opts.parse_cache_forbid_parse,
+            "hits": hits,
+            "misses": misses,
+            "rejections": rejections,
+            "writes": writes,
+            "parse_ms": parse_ms,
+            "parallel_warm_jobs": parallel_warm_jobs,
+            "parallel_warm_misses": warm_misses,
+            "parallel_warm_writes": warm_writes,
+            "parallel_warm_ms": warm_ms,
+        }))
+    } else {
+        None
+    };
+    Ok((report, summary))
 }
 
 // ---------------------------------------------------------------------------
@@ -2272,6 +2484,9 @@ struct CliOpts {
     experimental_codegen: Option<ExperimentalCodegenCli>,
     request_json: Option<PathBuf>,
     cte_cache_dir: Option<PathBuf>,
+    no_cache: bool,
+    parse_cache_forbid_parse: bool,
+    parse_jobs: usize,
 }
 
 // ---------------------------------------------------------------------------
@@ -3816,15 +4031,18 @@ fn run_aace_clean(
                 }
             };
             let report_path = work.join("check-report.txt");
-            rec.aace_invocations += 1;
-            let report = match run_aac_compile(
+            let (report, l1_summary) = match run_aac_compile_l1(
                 &sdk,
+                &cache_ns,
+                &work,
+                &opts,
                 proj_dir,
                 &opts.package,
                 &proj.inventory,
                 "verify",
                 &report_path,
                 None,
+                &mut rec.aace_invocations,
             ) {
                 Ok(r) => r,
                 Err(e) => {
@@ -3835,6 +4053,7 @@ fn run_aace_clean(
                     return rec.emit(started, EXIT_FAILED);
                 }
             };
+            rec.l1_parse_cache = l1_summary;
             if report.trim_start().starts_with("hir(") {
                 rec.ok = true;
                 rec.verdict = Some("clean".to_string());
@@ -3868,15 +4087,18 @@ fn run_aace_clean(
             };
             let report_path = work.join("run-compile.txt");
             let abc_path = work.join("s.abc");
-            rec.aace_invocations += 1;
-            let report = match run_aac_compile(
+            let (report, l1_summary) = match run_aac_compile_l1(
                 &sdk,
+                &cache_ns,
+                &work,
+                &opts,
                 proj_dir,
                 &opts.package,
                 &proj.inventory,
                 "mir",
                 &report_path,
                 Some(&abc_path),
+                &mut rec.aace_invocations,
             ) {
                 Ok(r) => r,
                 Err(e) => {
@@ -3887,6 +4109,7 @@ fn run_aace_clean(
                     return rec.emit(started, EXIT_FAILED);
                 }
             };
+            rec.l1_parse_cache = l1_summary;
             if report.trim_start().starts_with("ERROR ") {
                 rec.ok = false;
                 rec.verdict = Some("diagnostics".to_string());
@@ -4002,15 +4225,18 @@ fn run_aace_clean(
             };
             let report_path = work.join("build-compile.txt");
             let abc_path = work.join("s.abc");
-            rec.aace_invocations += 1;
-            let report = match run_aac_compile(
+            let (report, l1_summary) = match run_aac_compile_l1(
                 &sdk,
+                &cache_ns,
+                &work,
+                &opts,
                 proj_dir,
                 &opts.package,
                 &proj.inventory,
                 "mir",
                 &report_path,
                 Some(&abc_path),
+                &mut rec.aace_invocations,
             ) {
                 Ok(r) => r,
                 Err(e) => {
@@ -4021,6 +4247,7 @@ fn run_aace_clean(
                     return rec.emit(started, EXIT_FAILED);
                 }
             };
+            rec.l1_parse_cache = l1_summary;
             if report.trim_start().starts_with("ERROR ") {
                 rec.ok = false;
                 rec.verdict = Some("diagnostics".to_string());
@@ -4581,6 +4808,9 @@ fn main() {
         experimental_codegen: None,
         request_json: None,
         cte_cache_dir: None,
+        no_cache: false,
+        parse_cache_forbid_parse: false,
+        parse_jobs: 1,
     };
 
     let mut exp_opt: Option<String> = None;
@@ -4711,6 +4941,32 @@ fn main() {
             }
             "--cte-cache-dir" => {
                 opts.cte_cache_dir = rest.get(i + 1).map(PathBuf::from);
+                i += 2;
+            }
+            "--no-cache" => {
+                opts.no_cache = true;
+                i += 1;
+            }
+            "--parse-cache-forbid-parse" => {
+                opts.parse_cache_forbid_parse = true;
+                i += 1;
+            }
+            "--parse-jobs" => {
+                let parsed = rest.get(i + 1).and_then(|s| s.parse::<usize>().ok());
+                if !parsed.is_some_and(|n| (1..=8).contains(&n)) {
+                    let mut rec = CliReceipt::base(
+                        Some(selection.choice),
+                        Some(selection.origin),
+                        command_str,
+                        started,
+                    );
+                    rec.error = Some(ErrorRecord {
+                        code: "aace.cli/invalid-parse-jobs".to_string(),
+                        message: "expected integer in 1..=8 for --parse-jobs".to_string(),
+                    });
+                    std::process::exit(rec.emit(started, EXIT_REJECTED));
+                }
+                opts.parse_jobs = parsed.unwrap();
                 i += 2;
             }
             other if !other.starts_with("--") && command_str.is_none() => {
