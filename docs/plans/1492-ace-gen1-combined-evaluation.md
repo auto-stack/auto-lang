@@ -1,10 +1,10 @@
 ---
 plan_id: PLAN-1492
-status: drafting
+status: executing
 feature_name: ace-gen1-combined-evaluation
 author: [Codex]
 created_at: 2026-12-26
-updated_at: 2026-12-28
+updated_at: 2027-01-02
 plan_revision: 2
 priority: P1
 depends_on: [PLAN-1520, PLAN-1521, PLAN-1485, PLAN-1486, PLAN-1488, PLAN-1489]
@@ -12,7 +12,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-ac/aac-service-boundary, auto-ac/mir-native-cache]
-current_step: 0
+current_step: 1
 total_steps: 6
 ---
 
@@ -96,6 +96,7 @@ cargo t ace-aac-gen1 ace-aac-bridge ace-aac-frontend ace-native ace-facade
 `stage: new` · `PLAN-1492 r1` · `outcome: pass`（草案编制）。原 r1 在 `00e2119348`，已确认后尚无实施步骤。停止调度旧范围，原始验收记录可由该提交追溯。
 
 2026-12-28 · `stage: new` · `PLAN-1492` · `plan_revision: 2` · `outcome: pass`（仅编制）· `next: work`（须先确认本版，再核 §4 全部适用结论）。当前授权限设计与计划。尚未实施、实测或独立复审。
+2027-01-02 · `stage: work` · `PLAN-1492 r2` · `executing` · T-01。承接 1583/1485/1486/1488/1489/1584/1585/1586 全部合入（`master@a1e83643f4`），建立专树 `/home/zpm/autostack/.wt/lang-1492/auto-lang`（分支 `plan-1492-dev`）与唯一材料根 `P=/home/zpm/autostack/plan-artifacts/plan-1492`，开展同版本组合复验、交互归因与 1522 交接。
 
 ## 10. 待澄清事项
 
