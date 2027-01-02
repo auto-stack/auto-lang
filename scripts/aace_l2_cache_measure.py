@@ -583,6 +583,153 @@ def run_v01_v02_multi_module(
     )
     drift_text = f"ERROR {drift_code}"
 
+    # V-02d: Round-1 review anti-false-hit & multiline-patch counterexamples (CX-A..H)
+    cx_cases = [
+        (
+            "CX-A",
+            {
+                "main.at": "use app.b.compute\nfn main() int {\n    return compute(10)\n}\n",
+                "b.at": "fn helper() int {\n    return 42\n}\npub fn compute(x int) int {\n    return x + helper()\n}\n",
+            },
+            {
+                "b.at": "fn helper() Str {\n    return 42\n}\npub fn compute(x int) int {\n    return x + helper()\n}\n",
+            },
+            False,
+            None,
+            False,
+        ),
+        (
+            "CX-B",
+            {
+                "main.at": "use app.b.compute\nfn main() int {\n    return compute(10)\n}\n",
+                "b.at": "type Box {\n    v int\n}\npub fn compute(x int) int {\n    let b = Box(x)\n    return b.v + 42\n}\n",
+            },
+            {
+                "b.at": "type Box {\n    v Str\n}\npub fn compute(x int) int {\n    let b = Box(x)\n    return b.v + 42\n}\n",
+            },
+            False,
+            None,
+            False,
+        ),
+        (
+            "CX-C",
+            {
+                "main.at": "use app.b.compute as calc\nfn main() int {\n    return calc(10)\n}\n",
+                "b.at": "pub fn compute(x int) int {\n    return x + 42\n}\n",
+            },
+            {
+                "main.at": "use app.b.compute as renamed_calc\nfn main() int {\n    return calc(10)\n}\n",
+            },
+            False,
+            None,
+            False,
+        ),
+        (
+            "CX-F",
+            {
+                "main.at": "use app.b.compute\nfn main() int {\n    return compute(10)\n}\n",
+                "b.at": "type Box {\n    v int\n    fn get() int {\n        return .v + 42\n    }\n}\npub fn compute(x int) int {\n    let b = Box(x)\n    return b.get()\n}\n",
+            },
+            {
+                "b.at": "type Box {\n    v int\n    fn get() int {\n        return .v + 43\n    }\n}\npub fn compute(x int) int {\n    let b = Box(x)\n    return b.get()\n}\n",
+            },
+            True,
+            53,
+            False,
+        ),
+        (
+            "CX-E4",
+            {
+                "main.at": "use app.b.compute\nfn main() int {\n    return compute(10)\n}\n",
+                "b.at": "type Box {\n    v int\n    w int\n}\nfn helper(x int) int {\n    return x + 1\n}\npub fn compute(x int) int {\n    let b = Box(x, 2)\n    return helper(b.v) + b.w\n}\n",
+            },
+            {
+                "b.at": "type Box {\n    v int\n    w int\n}\nfn helper(x int) int {\n    return x + 2\n}\npub fn compute(x int) int {\n    let b = Box(x, 2)\n    return helper(b.v) + b.w\n}\n",
+            },
+            True,
+            14,
+            False,
+        ),
+        (
+            "CX-E3",
+            {
+                "main.at": "use app.b.compute\nfn main() int {\n    return compute(10)\n}\n",
+                "b.at": "type Box {\n    v int\n    w int\n}\nfn helper(x int) int {\n    return x + 1\n}\npub fn compute(x int) int {\n    let b = Box(x, 2)\n    return helper(b.v) + b.w\n}\n",
+            },
+            {
+                "b.at": "type Box {\n    w int\n    v int\n}\nfn helper(x int) int {\n    return x + 2\n}\npub fn compute(x int) int {\n    let b = Box(2, x)\n    return helper(b.v) + b.w\n}\n",
+            },
+            True,
+            14,
+            False,
+        ),
+        (
+            "CX-H",
+            {
+                "main.at": "use app.a.val as va\nuse app.b.val as vb\nfn main() int {\n    return va() + vb()\n}\n",
+                "a.at": "pub fn val() int {\n    return 21\n}\n",
+                "b.at": "pub fn val() int {\n    return 21\n}\n",
+            },
+            {},
+            True,
+            42,
+            True,
+        ),
+    ]
+    cx_summary: dict[str, Any] = {}
+    for cx_name, v1_files, v2_files, expect_ok, expect_res, check_forbid in cx_cases:
+        cx_root = work_root / f"v02d_{cx_name.lower()}"
+        if cx_root.exists():
+            shutil.rmtree(cx_root)
+        cx_proj = cx_root / "app"
+        cx_proj.mkdir(parents=True)
+        cx_cache = cx_root / "cache"
+        cx_elf = cx_root / "out.elf"
+        for rel, body in v1_files.items():
+            (cx_proj / rel).write_text(body, encoding="utf-8")
+        rc1, d1, _ = run_cli(cli_bin, sdk_root, cx_cache, cx_proj, cx_elf, pinned_cores, linker=linker)
+        require(rc1 == 0 and d1.get("ok") is True, f"V-02d {cx_name} v1 failed: {d1}")
+        if check_forbid:
+            rcf, df, _ = run_cli(
+                cli_bin, sdk_root, cx_cache, cx_proj, cx_elf, pinned_cores,
+                extra_args=["--l2-forbid-solve"], linker=linker,
+            )
+            require(
+                rcf == 0
+                and df.get("ok") is True
+                and df.get("verify_run_result") == expect_res
+                and df["l2_query_cache"]["solver_runs"] == 0,
+                f"V-02d {cx_name} forbid-solve failed: {df}",
+            )
+            cx_summary[cx_name] = {
+                "ok": True,
+                "result": df["verify_run_result"],
+                "counter_report": df["l2_query_cache"]["counter_report"],
+            }
+            continue
+        for rel, body in v2_files.items():
+            (cx_proj / rel).write_text(body, encoding="utf-8")
+        rc_l2, d_l2, _ = run_cli(cli_bin, sdk_root, cx_cache, cx_proj, cx_elf, pinned_cores, linker=linker)
+        rc_nc, d_nc, _ = run_cli(
+            cli_bin, sdk_root, cx_root / "nc_cache", cx_proj, cx_root / "nc.elf", pinned_cores,
+            extra_args=["--no-cache"], linker=linker,
+        )
+        require(rc_l2 == rc_nc and d_l2.get("ok") == d_nc.get("ok") == expect_ok, f"V-02d {cx_name} parity mismatch: l2={d_l2} nc={d_nc}")
+        if expect_ok:
+            require(d_l2.get("verify_run_result") == d_nc.get("verify_run_result") == expect_res, f"V-02d {cx_name} result mismatch")
+            cx_summary[cx_name] = {
+                "ok": True,
+                "result": d_l2["verify_run_result"],
+                "counter_report": d_l2["l2_query_cache"]["counter_report"],
+            }
+        else:
+            require(d_l2.get("diagnostics") == d_nc.get("diagnostics"), f"V-02d {cx_name} diag mismatch")
+            cx_summary[cx_name] = {
+                "ok": False,
+                "diag_code": d_l2["diagnostics"][0]["code"],
+                "matches_nocache": True,
+            }
+
     return {
         "step1_cold": {"elapsed_ms": round(t1, 1), "result": r1["verify_run_result"], "abc_sha256": r1["abc_sha256"], "l2": l2_1},
         "step1b_reopen_forbid_solve": {"elapsed_ms": round(t1b, 1), "abc_identical": r1b["abc_sha256"] == r1["abc_sha256"], "l2": l2_1b},
@@ -608,6 +755,7 @@ def run_v01_v02_multi_module(
             "post_tamper_forbid_solve_hits": r_after_tamp["l2_query_cache"]["solver_runs"] == 0,
         },
         "v02c_drift_rejected": drift_text.strip(),
+        "v02d_review_counterexamples": cx_summary,
         "nocache_zero_store_io": True,
     }
 

@@ -400,12 +400,49 @@ pub struct FnEntry {
     pub norm_sig: String,
 }
 
+fn escape_tsv_field(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for c in s.chars() {
+        match c {
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            _ => out.push(c),
+        }
+    }
+    out
+}
+
+fn unescape_tsv_field(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut chars = s.chars();
+    while let Some(c) = chars.next() {
+        if c == '\\' {
+            match chars.next() {
+                Some('n') => out.push('\n'),
+                Some('r') => out.push('\r'),
+                Some('t') => out.push('\t'),
+                Some('\\') => out.push('\\'),
+                Some(other) => {
+                    out.push('\\');
+                    out.push(other);
+                }
+                None => out.push('\\'),
+            }
+        } else {
+            out.push(c);
+        }
+    }
+    out
+}
+
 #[derive(Debug, Clone)]
 pub struct TypeEntry {
     pub is_pub: bool,
     pub name: String,
     pub decl_hash: String,
-    pub decl_norm: String,
+    pub decl_raw: String,
 }
 
 #[derive(Debug, Clone)]
@@ -903,7 +940,7 @@ pub fn extract_module_iface(
                 }
             }
             names_acc.push_str(&format!("fn:{vis}:{fn_name}\n"));
-            body_acc.push_str(&format!("{fn_name}={body_hash}\n"));
+            body_acc.push_str(&format!("{fn_name}:{sig_hash}={body_hash}\n"));
             if is_pub {
                 pub_sig_acc.push_str(&format!("pub_fn:{fn_name}:{sig_hash}\n"));
                 stub_body.push_str(&format!(
@@ -942,19 +979,20 @@ pub fn extract_module_iface(
                 find_line_end(src_bytes, name_pos)
             };
             let vis = if is_pub { "1" } else { "0" };
+            let decl_raw = String::from_utf8_lossy(&src_bytes[item_start..end_pos]).into_owned();
             let decl_norm = normalize_code_slice(&src_bytes[item_start..end_pos]);
             let dhash = blake3_hex(format!("decl|{kw}|{vis}|{decl_norm}").as_bytes());
             names_acc.push_str(&format!("ty:{vis}:{dname}\n"));
             type_sig_acc.push_str(&format!("{kw}:{vis}:{dname}:{dhash}\n"));
             if is_pub {
                 pub_sig_acc.push_str(&format!("pub_ty:{dname}:{dhash}\n"));
-                stub_body.push_str(&format!("{decl_norm}\n"));
+                stub_body.push_str(&format!("{decl_raw}\n"));
             }
             types.push(TypeEntry {
                 is_pub,
                 name: dname.to_string(),
                 decl_hash: dhash,
-                decl_norm,
+                decl_raw,
             });
             i = end_pos;
             continue;
@@ -968,7 +1006,21 @@ pub fn extract_module_iface(
     let sig_axis = blake3_hex(format!("ac1585/sig-axis/v1|{mod_logical}|{pub_sig_acc}").as_bytes());
     let type_sig_axis =
         blake3_hex(format!("ac1585/type-sig/v1|{mod_logical}|{type_sig_acc}").as_bytes());
-    let body_axis = blake3_hex(format!("ac1585/body-axis/v1|{mod_logical}|{body_acc}").as_bytes());
+    let mut uses_acc = String::new();
+    for u in &uses {
+        uses_acc.push_str(&format!(
+            "{}:{}:{}\n",
+            u.target_mod, u.exported_sym, u.local_alias
+        ));
+    }
+    // Bind private & public function signatures/bodies, all module-local
+    // type/enum/spec/ext/const/var declarations (`type_sig_axis`), and all
+    // `use ... as <alias>` bindings into `body_axis` so no internal edit can
+    // produce a stale hit, while `sig_axis` remains strictly exported-only.
+    let body_axis = blake3_hex(
+        format!("ac1585/body-axis/v2|{mod_logical}|{type_sig_axis}|{uses_acc}|{body_acc}")
+            .as_bytes(),
+    );
     let all_names_fp =
         blake3_hex(format!("ac1585/names-fp/v1|{mod_logical}|{names_acc}").as_bytes());
 
@@ -1000,7 +1052,9 @@ pub fn extract_module_iface(
         let vis = if t.is_pub { 1 } else { 0 };
         payload.push_str(&format!(
             "TYPE {vis}\t{}\t{}\t{}\n",
-            t.name, t.decl_hash, t.decl_norm
+            t.name,
+            t.decl_hash,
+            escape_tsv_field(&t.decl_raw)
         ));
     }
     payload.push_str("STUB_BEGIN\n");
@@ -1029,13 +1083,14 @@ pub fn extract_module_iface(
 
 pub fn l2_iface_key(
     fid: &str,
+    mod_logical: &str,
     sys_target: i32,
     meta_mode: i32,
     build_key: &str,
     src_blake3: &str,
 ) -> String {
     frontend_l1_page_key(
-        &format!("l2-iface/1|{fid}"),
+        &format!("l2-iface/2|{fid}|{mod_logical}"),
         "aac",
         sys_target,
         meta_mode,
@@ -1129,7 +1184,7 @@ pub fn parse_iface_text(raw: &str) -> Option<ModuleIface> {
                     is_pub: ps[0] == "1",
                     name: ps[1].to_string(),
                     decl_hash: ps[2].to_string(),
-                    decl_norm: ps.get(3).copied().unwrap_or("").to_string(),
+                    decl_raw: ps.get(3).map(|s| unescape_tsv_field(s)).unwrap_or_default(),
                 });
             }
         }
@@ -1162,7 +1217,12 @@ pub enum IfaceLoad {
 }
 
 /// Fail-closed `.if1` loader. Quarantines (deletes) corrupt/mismatched files.
-pub fn l2_iface_load(iface_dir: &Path, expect_key: &str, expect_src_b3: &str) -> IfaceLoad {
+pub fn l2_iface_load(
+    iface_dir: &Path,
+    expect_key: &str,
+    expect_src_b3: &str,
+    expect_mod_logical: &str,
+) -> IfaceLoad {
     let path = l2_iface_path(iface_dir, expect_key);
     let Ok(meta) = fs::metadata(&path) else {
         return IfaceLoad::Miss;
@@ -1179,7 +1239,10 @@ pub fn l2_iface_load(iface_dir: &Path, expect_key: &str, expect_src_b3: &str) ->
         let _ = fs::remove_file(&path);
         return IfaceLoad::Rejected;
     };
-    if parsed.iface_key != expect_key || parsed.src_blake3 != expect_src_b3 {
+    if parsed.iface_key != expect_key
+        || parsed.src_blake3 != expect_src_b3
+        || parsed.mod_logical != expect_mod_logical
+    {
         let _ = fs::remove_file(&path);
         return IfaceLoad::Rejected;
     }
@@ -1666,7 +1729,19 @@ pub fn l2_try_build_intra_module_patch(
     }
     let prev_if_raw = fs::read_to_string(l2_iface_path(iface_dir, prev_ikey)).ok()?;
     let prev_iface = parse_iface_text(&prev_if_raw)?;
-    if prev_iface.fns.len() != cur_iface.fns.len() {
+    if prev_iface.fns.len() != cur_iface.fns.len()
+        || prev_iface.type_sig_axis != cur_iface.type_sig_axis
+        || prev_iface.uses.len() != cur_iface.uses.len()
+        || !prev_iface
+            .uses
+            .iter()
+            .zip(cur_iface.uses.iter())
+            .all(|(a, b)| {
+                a.target_mod == b.target_mod
+                    && a.exported_sym == b.exported_sym
+                    && a.local_alias == b.local_alias
+            })
+    {
         return None;
     }
     let mut dirty_flags = Vec::with_capacity(cur_iface.fns.len());
@@ -1710,8 +1785,8 @@ pub fn l2_try_build_intra_module_patch(
             }
         }
         for t in &cur_iface.types {
-            if !t.decl_norm.is_empty() {
-                used_idents.extend(collect_idents(t.decl_norm.as_bytes()));
+            if !t.decl_raw.is_empty() {
+                used_idents.extend(collect_idents(t.decl_raw.as_bytes()));
             }
         }
         let mut out_txt = String::new();
@@ -1731,8 +1806,8 @@ pub fn l2_try_build_intra_module_patch(
             }
         }
         for t in &cur_iface.types {
-            if !t.decl_norm.is_empty() {
-                out_txt.push_str(&t.decl_norm);
+            if !t.decl_raw.is_empty() {
+                out_txt.push_str(&t.decl_raw);
                 out_txt.push('\n');
             }
         }
@@ -1930,9 +2005,9 @@ pub fn answer() int {
         let b1 = blake3_hex(src_v1);
         let b2 = blake3_hex(src_v2);
         let b3 = blake3_hex(src_sig_changed);
-        let k1 = l2_iface_key("fe1", 1, 0, "bk1", &b1);
-        let k2 = l2_iface_key("fe1", 1, 0, "bk1", &b2);
-        let k3 = l2_iface_key("fe1", 1, 0, "bk1", &b3);
+        let k1 = l2_iface_key("fe1", "app.b", 1, 0, "bk1", &b1);
+        let k2 = l2_iface_key("fe1", "app.b", 1, 0, "bk1", &b2);
+        let k3 = l2_iface_key("fe1", "app.b", 1, 0, "bk1", &b3);
         let if1 = extract_module_iface(src_v1, "app", "app.b", &k1, &b1, "Linux");
         let if2 = extract_module_iface(src_v2, "app", "app.b", &k2, &b2, "Linux");
         let if3 = extract_module_iface(src_sig_changed, "app", "app.b", &k3, &b3, "Linux");
@@ -1956,9 +2031,12 @@ pub fn answer() int {
 
         l2_iface_store(&iface_dir, &if1).unwrap();
         assert!(matches!(
-            l2_iface_load(&iface_dir, &k1, &b1),
+            l2_iface_load(&iface_dir, &k1, &b1, "app.b"),
             IfaceLoad::Hit(_)
         ));
+        // F-03 regression: distinct modules with identical source get distinct `.if1` keys!
+        let k1_other_mod = l2_iface_key("fe1", "app.a", 1, 0, "bk1", &b1);
+        assert_ne!(k1, k1_other_mod);
 
         // Publish fake v1 frag & last, then synthesize intra-module patch for v2
         let qk1 = l2_compute_module_query_keys(0, &["app.b".into()], &[if1.clone()], "caps1", "fe1");
@@ -1987,11 +2065,45 @@ pub fn answer() int {
         bad.push('X');
         fs::write(&ip, bad).unwrap();
         assert!(matches!(
-            l2_iface_load(&iface_dir, &k1, &b1),
+            l2_iface_load(&iface_dir, &k1, &b1, "app.b"),
             IfaceLoad::Rejected
         ));
         assert!(!ip.exists());
 
         let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn review_counterexamples_f01_f02_f03_regression() {
+        // CX-A: Private fn return-type change must change body_axis/frag_key while keeping sig_axis
+        let s_a1 = b"pub fn compute() int { return helper() }\nfn helper() int { return 42 }\n";
+        let s_a2 = b"pub fn compute() int { return helper() }\nfn helper() Str { return 42 }\n";
+        let i_a1 = extract_module_iface(s_a1, "app", "app.b", &l2_iface_key("f", "app.b", 1, 0, "b", &blake3_hex(s_a1)), &blake3_hex(s_a1), "Linux");
+        let i_a2 = extract_module_iface(s_a2, "app", "app.b", &l2_iface_key("f", "app.b", 1, 0, "b", &blake3_hex(s_a2)), &blake3_hex(s_a2), "Linux");
+        assert_eq!(i_a1.sig_axis, i_a2.sig_axis);
+        assert_ne!(i_a1.body_axis, i_a2.body_axis);
+
+        // CX-B & CX-F: Private type field change & method body change inside type must change body_axis
+        let s_b1 = b"type Box {\n    v int\n    fn get() int { return .v + 42 }\n}\npub fn run() int { return Box(10).get() }\n";
+        let s_b2 = b"type Box {\n    v Str\n    fn get() int { return .v + 42 }\n}\npub fn run() int { return Box(10).get() }\n";
+        let s_f2 = b"type Box {\n    v int\n    fn get() int { return .v + 43 }\n}\npub fn run() int { return Box(10).get() }\n";
+        let i_b1 = extract_module_iface(s_b1, "app", "app.b", &l2_iface_key("f", "app.b", 1, 0, "b", &blake3_hex(s_b1)), &blake3_hex(s_b1), "Linux");
+        let i_b2 = extract_module_iface(s_b2, "app", "app.b", &l2_iface_key("f", "app.b", 1, 0, "b", &blake3_hex(s_b2)), &blake3_hex(s_b2), "Linux");
+        let i_f2 = extract_module_iface(s_f2, "app", "app.b", &l2_iface_key("f", "app.b", 1, 0, "b", &blake3_hex(s_f2)), &blake3_hex(s_f2), "Linux");
+        assert_ne!(i_b1.body_axis, i_b2.body_axis);
+        assert_ne!(i_b1.body_axis, i_f2.body_axis);
+
+        // CX-C: `use ... as alias` rename must change body_axis
+        let s_c1 = b"use app.b.compute as calc\npub fn run() int { return calc() }\n";
+        let s_c2 = b"use app.b.compute as renamed_calc\npub fn run() int { return calc() }\n";
+        let i_c1 = extract_module_iface(s_c1, "app", "app.a", &l2_iface_key("f", "app.a", 1, 0, "b", &blake3_hex(s_c1)), &blake3_hex(s_c1), "Linux");
+        let i_c2 = extract_module_iface(s_c2, "app", "app.a", &l2_iface_key("f", "app.a", 1, 0, "b", &blake3_hex(s_c2)), &blake3_hex(s_c2), "Linux");
+        assert_ne!(i_c1.body_axis, i_c2.body_axis);
+
+        // CX-E4: Multi-line 2-field `type` must preserve newlines through `.if1` serialize/parse!
+        let s_e4 = b"type Box {\n    v int\n    w int\n}\npub fn f1() int { return 1 }\npub fn f2() int { return 2 }\n";
+        let i_e4 = extract_module_iface(s_e4, "app", "app.b", &l2_iface_key("f", "app.b", 1, 0, "b", &blake3_hex(s_e4)), &blake3_hex(s_e4), "Linux");
+        let parsed_e4 = parse_iface_text(&i_e4.serialized).expect("parse multi-line type .if1");
+        assert!(parsed_e4.types[0].decl_raw.contains("v int\n    w int"));
     }
 }

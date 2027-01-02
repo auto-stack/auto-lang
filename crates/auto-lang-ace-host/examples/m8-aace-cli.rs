@@ -851,8 +851,15 @@ fn run_aac_compile_l2(
             Err(_) => return Ok(("ERROR os.read\n".to_string(), None, None)),
         };
         let src_b3 = blake3_hex(&bytes);
-        let ikey = l2_iface_key(&fid, sys_target_code, meta_mode, &build_key, &src_b3);
-        match l2_iface_load(&l2_iface_dir, &ikey, &src_b3) {
+        let ikey = l2_iface_key(
+            &fid,
+            &mod_names[i],
+            sys_target_code,
+            meta_mode,
+            &build_key,
+            &src_b3,
+        );
+        match l2_iface_load(&l2_iface_dir, &ikey, &src_b3, &mod_names[i]) {
             IfaceLoad::Hit(iface) => {
                 iface_hits += 1;
                 ifaces.push(iface);
@@ -1180,10 +1187,35 @@ fn run_aac_compile_l2(
             );
             let full_deps = l2_collect_transitive_deps(di, &mod_names, &ifaces);
             let patch_deps: Vec<usize> = if let Some(ref p) = patch_opt {
+                // Transitive closure from `p.kept_dep_mods` so stub types referencing
+                // third-module types always have their dependency stubs present.
+                let name_to_idx: std::collections::HashMap<&str, usize> = mod_names
+                    .iter()
+                    .enumerate()
+                    .map(|(i, n)| (n.as_str(), i))
+                    .collect();
+                let mut seen: std::collections::HashSet<usize> = std::collections::HashSet::new();
+                let mut q: std::collections::VecDeque<usize> = std::collections::VecDeque::new();
+                for m in &p.kept_dep_mods {
+                    if let Some(&idx) = name_to_idx.get(m.as_str()) {
+                        if idx != di && seen.insert(idx) {
+                            q.push_back(idx);
+                        }
+                    }
+                }
+                while let Some(cur) = q.pop_front() {
+                    for u in &ifaces[cur].uses {
+                        if let Some(&nxt) = name_to_idx.get(u.target_mod.as_str()) {
+                            if nxt != di && seen.insert(nxt) {
+                                q.push_back(nxt);
+                            }
+                        }
+                    }
+                }
                 full_deps
                     .iter()
                     .copied()
-                    .filter(|&d_i| p.kept_dep_mods.iter().any(|m| m == &mod_names[d_i]))
+                    .filter(|d_i| seen.contains(d_i))
                     .collect()
             } else {
                 full_deps.clone()
@@ -1281,39 +1313,45 @@ fn run_aac_compile_l2(
             };
 
             *aace_invocations += 1;
-            let (mut rep, stg_abc, stg_sym, mut mini_di) =
-                compile_mini(patch_opt.is_some())?;
+            let mut used_patch = patch_opt.is_some();
+            let (mut rep, mut stg_abc, mut stg_sym, mut mini_di) = compile_mini(used_patch)?;
             if rep.trim_start().starts_with("ERROR ") {
                 let _ = fs::remove_file(&stg_abc);
                 let _ = fs::remove_file(&stg_sym);
-                if patch_opt.is_some() {
-                    // Re-run unpatched so diagnostic byte spans match `--no-cache` verbatim!
+                if used_patch {
+                    // Fallback to unpatched full-module compile: if it succeeds, consume it;
+                    // if it also errors, diagnostic byte spans match `--no-cache` verbatim!
+                    used_patch = false;
                     *aace_invocations += 1;
                     let (r2, a2, s2, m2) = compile_mini(false)?;
-                    let _ = fs::remove_file(&a2);
-                    let _ = fs::remove_file(&s2);
                     rep = r2;
+                    stg_abc = a2;
+                    stg_sym = s2;
                     mini_di = m2;
                 }
-                for st in &staged {
-                    let _ = fs::remove_file(&st.stg_abc);
+                if rep.trim_start().starts_with("ERROR ") {
+                    let _ = fs::remove_file(&stg_abc);
+                    let _ = fs::remove_file(&stg_sym);
+                    for st in &staged {
+                        let _ = fs::remove_file(&st.stg_abc);
+                    }
+                    let remapped = l2_remap_error_module_id(&rep, mini_di, di);
+                    let _ = fs::write(report_out, &remapped);
+                    return Ok((remapped, None, None));
                 }
-                let remapped = l2_remap_error_module_id(&rep, mini_di, di);
-                let _ = fs::write(report_out, &remapped);
-                return Ok((remapped, None, None));
             }
 
             let raw_sym = fs::read_to_string(&stg_sym).map_err(|e| {
                 AaceCliError::new("aace.l2/sym", format!("read {}: {e}", stg_sym.display()))
             })?;
             let _ = fs::remove_file(&stg_sym);
-            let dirty_fns: Vec<String> = patch_opt
-                .as_ref()
+            let active_patch = if used_patch { patch_opt.as_ref() } else { None };
+            let dirty_fns: Vec<String> = active_patch
                 .map(|p| p.dirty_fns.clone())
                 .unwrap_or_default();
             let filtered_sym = l2_filter_sym(&raw_sym, &mod_names[di], &dirty_fns);
-            let base_fkey = patch_opt.as_ref().map(|p| p.base_frag_key.clone());
-            if let Some(ref p) = patch_opt {
+            let base_fkey = active_patch.map(|p| p.base_frag_key.clone());
+            if let Some(p) = active_patch {
                 let pcnt = p.dirty_fns.len() as u64;
                 body_misses += pcnt;
                 body_hits += (ifaces[di].fn_count as u64).saturating_sub(pcnt);

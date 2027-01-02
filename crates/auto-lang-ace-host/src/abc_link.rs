@@ -724,6 +724,16 @@ pub fn split_abc_by_module(
                                 }
                             }
                         }
+                        MirInstr::SchedSpawn { callee, .. } | MirInstr::SchedGo { callee, .. } => {
+                            if let Some(&local_idx) = orig_to_local_fn.get(callee) {
+                                *callee = local_idx;
+                            } else {
+                                return Err(format!(
+                                    "split_abc: cross-module SchedSpawn/SchedGo callee idx {} unsupported in fragment `{mod_logical}`",
+                                    *callee
+                                ));
+                            }
+                        }
                         MirInstr::HostCall { host, .. }
                         | MirInstr::PlatformCall { host, .. }
                         | MirInstr::HttpCall { host, .. } => {
@@ -1234,12 +1244,33 @@ pub fn link_module_fragments(
         });
     }
 
-    // 5. Encode and self-verify standard AVAD output.
+    // 5. Encode and self-verify standard AVAD output (decode + MIR/ABC verifier).
     let final_bytes = encode_abc(&merged)
         .map_err(|e| format!("abc_link encode_abc: {e:?}"))?
         .to_flat();
-    let _verify = decode_abc(&final_bytes)
+    let mut decoded = decode_abc(&final_bytes)
         .map_err(|e| format!("abc_link post-encode decode_abc: {e:?}"))?;
+    let mir_schema = decoded
+        .module
+        .owner
+        .schema
+        .replacen("auto.abc.", "auto.mir.", 1);
+    let verify_owner = OwnerScope {
+        schema: mir_schema,
+        module: decoded.module.owner.module.clone(),
+    };
+    let is_foreign = decoded.module.capabilities.iter().any(|c| c.starts_with("foreign."));
+    if is_foreign {
+        decoded.module.owner = verify_owner.clone();
+        for f in &mut decoded.module.funcs {
+            f.owner = verify_owner.clone();
+        }
+        ace_av_core::verify_mir(&decoded.module)
+            .map_err(|e| format!("abc_link post-encode verify_mir: {e:?}"))?;
+    } else {
+        ace_av_core::verify_abc(decoded, &verify_owner)
+            .map_err(|e| format!("abc_link post-encode verify_abc: {e:?}"))?;
+    }
     atomic_write(out_abc, &final_bytes)?;
 
     use sha2::{Digest, Sha256};
