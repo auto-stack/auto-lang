@@ -1,6 +1,6 @@
 # PLAN-1613: Official ESP-IDF v5.5.2 Examples Wave 40 (Tier 43 — 300-Example Milestone: System Part 1, 19 Examples)
 
-- **Status**: in_progress
+- **Status**: done
 - **Owner**: Antigravity
 - **Goal**: Smash past the **300-example milestone** by expanding 4-way verified (`Official C == AA2C-opt == AA2C-std == RA2C`) + ESP32-P4 RV32 freestanding examples from **291** to **310** (**+19**), leaving only **15** `system` examples to close `system` to 100% in Wave 41.
 
