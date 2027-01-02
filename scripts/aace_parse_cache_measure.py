@@ -26,6 +26,7 @@ import json
 import os
 import re
 import shutil
+import struct
 import subprocess
 import sys
 import time
@@ -341,6 +342,89 @@ def run_v01_multi_module(
     require(r_err_c.get("diagnostics") == r_err_nc.get("diagnostics"), f"diagnostic drift: cached={r_err_c.get('diagnostics')} vs no-cache={r_err_nc.get('diagnostics')}")
     (proj / "helper.at").write_text(helper_a, encoding="utf-8")
 
+    # 9. V-01c exact 32 KiB page-boundary regressions (F-01):
+    # (a) `main.at` padded to EXACTLY 32,768 bytes + `helper.at`
+    b_src_proj = work_root / "proj_boundary_32k_src"
+    b_src_cache = work_root / "cache_boundary_32k_src"
+    shutil.rmtree(b_src_proj, ignore_errors=True)
+    shutil.rmtree(b_src_cache, ignore_errors=True)
+    b_src_proj.mkdir(parents=True)
+    pad_prefix = "use app.helper.compute\nfn main() int { return compute(10) }\n//"
+    pad_len = 32768 - len(pad_prefix.encode("utf-8")) - 1
+    require(pad_len > 0, "unexpected pad_len")
+    (b_src_proj / "main.at").write_text(pad_prefix + ("a" * pad_len) + "\n", encoding="utf-8")
+    require((b_src_proj / "main.at").stat().st_size == 32768, "main.at must be exact 32768 B")
+    (b_src_proj / "helper.at").write_text(helper_a, encoding="utf-8")
+    rc_bs1, r_bs1, _, _ = run_cli_build(cli_bin, sdk_root, b_src_cache, b_src_proj, work_root / "bs_cold.elf", [], pinned_cores)
+    require(rc_bs1 == 0 and r_bs1.get("ok") is True, f"V-01c 32KiB-src cold failed: {r_bs1}")
+    rc_bs2, r_bs2, _, _ = run_cli_build(cli_bin, sdk_root, b_src_cache, b_src_proj, work_root / "bs_warm.elf", ["--parse-cache-forbid-parse"], pinned_cores)
+    require(rc_bs2 == 0 and r_bs2.get("ok") is True and r_bs2["abc_sha256"] == r_bs1["abc_sha256"], f"V-01c 32KiB-src warm failed: {r_bs2}")
+
+    # (b) `main.at` whose AST row count is an EXACT multiple of 32,768 ints (16,384 rows = 5 * 32,768 ints) + `helper.at`
+    b_ast_proj = work_root / "proj_boundary_32k_ast"
+    b_ast_l1 = work_root / "l1_boundary_32k_ast"
+    shutil.rmtree(b_ast_proj, ignore_errors=True)
+    shutil.rmtree(b_ast_l1, ignore_errors=True)
+    b_ast_proj.mkdir(parents=True)
+    b_ast_l1.mkdir(parents=True)
+    aac_bin = sdk_root / "bin/aac1053-compile.exe"
+
+    def probe_rows(src_text: str) -> int:
+        tmp_l1 = work_root / "l1_row_probe"
+        shutil.rmtree(tmp_l1, ignore_errors=True)
+        tmp_l1.mkdir(parents=True)
+        (b_ast_proj / "main.at").write_text(src_text, encoding="utf-8")
+        rc_p, _, _, _, _ = run_aac_sproject(
+            aac_bin, b_ast_proj, "main", "parse-cache-warm",
+            work_root / "rp.rep", None, work_root / "rp.stats", tmp_l1, pinned_cores,
+        )
+        require(rc_p == 0, "probe_rows failed")
+        ast_f = next(tmp_l1.glob("*.ast1"))
+        return struct.unpack_from("<I", ast_f.read_bytes(), 208)[0]
+
+    # Calibrate base rows and delta per `a = a + 1` statement and per `+ 1` term
+    stmt_line = "    a = a + 1\n"
+    base_0 = "use app.helper.compute\nfn main() int {\n    var a = 0\n    return compute(a)\n}\n"
+    base_1 = "use app.helper.compute\nfn main() int {\n    var a = 0\n" + stmt_line + "    return compute(a)\n}\n"
+    base_p = "use app.helper.compute\nfn main() int {\n    var a = 0\n    return compute(a + 1)\n}\n"
+    r0 = probe_rows(base_0)
+    d_stmt = probe_rows(base_1) - r0
+    d_plus = probe_rows(base_p) - r0
+    require(d_stmt > 0 and d_plus > 0, f"bad row calibration r0={r0} d_stmt={d_stmt} d_plus={d_plus}")
+    # Find (n_stmts, n_plus) such that r0 + n_stmts * d_stmt + n_plus * d_plus == 16384 (163840 ints = 5 * 32768)
+    target_rows = 16384
+    found = None
+    for np_cand in range(64):
+        rem = target_rows - r0 - np_cand * d_plus
+        if rem >= 0 and rem % d_stmt == 0:
+            found = (rem // d_stmt, np_cand)
+            break
+    require(found is not None, f"could not synthesize exact 16384-row main.at (r0={r0}, d_stmt={d_stmt}, d_plus={d_plus})")
+    n_stmts, n_plus = found
+    ret_expr = "a" + (" + 1" * n_plus)
+    exact_ast_main = (
+        "use app.helper.compute\nfn main() int {\n    var a = 0\n"
+        + (stmt_line * n_stmts)
+        + f"    return compute({ret_expr})\n}}\n"
+    )
+    actual_rows = probe_rows(exact_ast_main)
+    require(actual_rows == target_rows, f"expected {target_rows} rows, got {actual_rows}")
+    (b_ast_proj / "main.at").write_text(exact_ast_main, encoding="utf-8")
+    (b_ast_proj / "helper.at").write_text(helper_a, encoding="utf-8")
+    rc_ba1, st_ba1, _, _, rep_ba1 = run_aac_sproject(
+        aac_bin, b_ast_proj, "main\nhelper", "mir",
+        work_root / "ba_cold.rep", work_root / "ba_cold.abc", work_root / "ba_cold.stats", b_ast_l1, pinned_cores,
+    )
+    require(rc_ba1 == 0 and not rep_ba1.startswith("ERROR ") and (work_root / "ba_cold.abc").is_file(), f"V-01c 32KiB-ast cold failed: {rep_ba1[:200]!r}")
+    rc_ba2, st_ba2, _, _, rep_ba2 = run_aac_sproject(
+        aac_bin, b_ast_proj, "main\nhelper", "mir",
+        work_root / "ba_warm.rep", work_root / "ba_warm.abc", work_root / "ba_warm.stats", b_ast_l1, pinned_cores,
+        forbid_parse=True,
+    )
+    require(rc_ba2 == 0 and not rep_ba2.startswith("ERROR ") and (work_root / "ba_warm.abc").is_file(), f"V-01c 32KiB-ast warm failed: {rep_ba2[:200]!r}")
+    require(sha256_file(work_root / "ba_warm.abc") == sha256_file(work_root / "ba_cold.abc"), "V-01c 32KiB-ast warm ABC mismatch")
+    require(st_ba2["parse_hits"] == 2 and st_ba2["parse_misses"] == 0, f"V-01c 32KiB-ast warm counts wrong: {st_ba2}")
+
     return {
         "cold": {"l1": l1_1, "wall_ms": w1, "rss_mib": tv1["max_rss_mib"], "abc_sha256": abc_cold, "elf_sha256": elf_cold},
         "reopen_forbid_parse": {"l1": l1_2, "wall_ms": w2, "rss_mib": tv2["max_rss_mib"], "parity": True},
@@ -350,6 +434,11 @@ def run_v01_multi_module(
         "v02_tamper": {"rejections": l1_6["rejections"], "rebuilt_parity": True, "next_run_forbid_parse_hits": r6b["l1_parse_cache"]["hits"]},
         "v02_truncate": {"rejections": r7["l1_parse_cache"]["rejections"], "rebuilt_parity": True},
         "v02_syntax_error": {"zero_cache_writes": True, "diagnostic_parity": True, "diagnostics": r_err_c.get("diagnostics")},
+        "v01c_exact_32k_boundaries": {
+            "exact_32768_src_bytes_parity": True,
+            "exact_16384_ast_rows_parity": True,
+            "exact_ast_rows": actual_rows,
+        },
     }
 
 

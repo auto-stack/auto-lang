@@ -15,9 +15,10 @@
 //   [220 .. 220 + stored_proj_bytes]   post-projection source bytes (0 bytes if bit0=1)
 //   [220 + stored_proj_bytes .. end]   compact delta+varint AST rows (`src_col` omitted)
 //
-// On hit: verifies magic, exact BLAKE3-256 checksum, key/input/raw_len via
-// `frontend_l1_admit_meta`, and decodes rows directly into `project_src` /
-// `project_ast` with `parent += row_base`, `start/end += byte_base`, `src_col = target_id`.
+// On hit: verifies magic, exact 256-bit page integrity checksum (8-lane ARX/multiply
+// mixer + BLAKE3 finalization), key/input/raw_len via `frontend_l1_admit_meta`, and
+// decodes rows directly into `project_src` / `project_ast` with `parent += row_base`,
+// `start/end += byte_base`, `src_col = target_id`.
 // On corruption or identity refusal: deletes the bad file and returns refusal code > 0.
 
 use app.frontend_cache.frontend_cache_publish_guarded
@@ -651,10 +652,10 @@ fn copy_full_flat_chunk(dst List<List<int>>, src_c List<int>) int {
     return 0
 }
 
-// Fast-append `src[start..end)` into `dst` holding ONE tail chunk.
+// Fast-append `src[start..end)` into `dst` holding ONE partial tail chunk (`< 32768`).
 fn fast_append_paged_bytes(dst List<List<int>>, src List<List<int>>, start int, end int) int {
     var tail = List<int>.new()
-    if (dst.len() > 0) {
+    if (dst.len() > 0 && dst.get(dst.len() - 1).len() < 32768) {
         tail = dst.remove(dst.len() - 1)
     }
     var pos = start
@@ -929,9 +930,9 @@ pub fn l1_parse_cache_load_into_project(cache_dir Str, expect_key Str, expect_in
         return -2
     }
 
-    // Decode compact rows directly into `project_ast` tail chunk.
+    // Decode compact rows directly into `project_ast` partial tail chunk (`< 32768`).
     var ast_tail = List<int>.new()
-    if (project_ast.len() > 0) {
+    if (project_ast.len() > 0 && project_ast.get(project_ast.len() - 1).len() < 32768) {
         ast_tail = project_ast.remove(project_ast.len() - 1)
     }
     var gpos = rows_off
@@ -944,11 +945,6 @@ pub fn l1_parse_cache_load_into_project(cache_dir Str, expect_key Str, expect_in
     var bad = 0
 
     for (r < stored_rows && bad == 0) {
-        if (ast_tail.len() > 32758) {
-            // Flush tail to 32768 boundary via element-wise spill of up to 10 ints.
-            let pidx_b = gpos / 32768
-            if (pidx_b < 0) { bad = 1 }
-        }
         let pidx = gpos / 32768
         let poff = gpos % 32768
         if (pidx >= raw.len()) {
@@ -1134,7 +1130,7 @@ pub fn l1_parse_cache_store(cache_dir Str, page_key Str, input_digest Str, raw_l
         chunk.push(magic_s.char_at(mi).to_codepoint() & 255)
         mi = mi + 1
     }
-    // [8..72] placeholder for 64-byte ASCII hex BLAKE3-256 checksum
+    // [8..72] placeholder for 64-byte ASCII hex 256-bit page integrity checksum
     var zi = 0
     for (zi < 64) { chunk.push(48); zi = zi + 1 }
     // [72..136] key_hex, [136..200] input_digest
