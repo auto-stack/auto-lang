@@ -952,6 +952,7 @@ dependencies = [
  "ace-source-query",
  "auto-atom",
  "auto-val",
+ "libloading",
  "regex",
  "ring",
  "rustls",
