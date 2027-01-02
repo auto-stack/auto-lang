@@ -3,6 +3,8 @@
 
 #![allow(dead_code)]
 
+pub mod bt_nimble;
+
 use ace_a2x_c::foreign::ForeignTargetProvider;
 use ace_a2x_c::serialize_checked_to_aa2c_hir;
 use ace_a2x_core::{Family, FilesetRequest, FragmentText, SemanticView, TargetProvider};
@@ -358,6 +360,7 @@ static inline void esp_log_level_set(const char *tag, esp_log_level_t level) { (
 #define ESP_LOGD(tag, fmt, ...) ((void)0)
 #define ESP_LOGV(tag, fmt, ...) ((void)0)
 #define ESP_LOG_BUFFER_HEX(tag, buf, len) do { printf("HEX %s len=%d\n", tag, (int)(len)); (void)(buf); } while (0)
+#define ESP_LOG_BUFFER_HEX_LEVEL(tag, buf, len, lvl) do { printf("HEX %s len=%d\n", tag, (int)(len)); (void)(buf); (void)(lvl); } while (0)
 #define ESP_LOG_BUFFER_HEXDUMP(tag, buf, len, lvl) do { printf("HEXDUMP %s len=%d\n", tag, (int)(len)); (void)(buf); (void)(lvl); } while (0)
 "#;
 

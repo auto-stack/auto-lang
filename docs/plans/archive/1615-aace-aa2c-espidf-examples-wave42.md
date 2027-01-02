@@ -1,6 +1,6 @@
 # PLAN-1615: Official ESP-IDF v5.5.2 Examples Wave 42 (Tier 45 — Bluetooth NimBLE Part 1, 19 Examples)
 
-- **Status**: in_progress
+- **Status**: done
 - **Owner**: Antigravity
 - **Goal**: Build reusable official-header NimBLE 4-way parity harness (`crates/a2x-c/tests/espidf_wave_common/bt_nimble.rs`) and expand 4-way verified (`Official C == AA2C-opt == AA2C-std == RA2C`) + ESP32-P4 RV32 freestanding examples from **325** to **344** (**+19** NimBLE examples, covering half of all remaining NimBLE projects).
 
