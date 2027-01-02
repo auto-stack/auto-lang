@@ -1,6 +1,6 @@
 # PLAN-1614: Official ESP-IDF v5.5.2 Examples Wave 41 (Tier 44 — System Finale: Final 15 Examples, Closes `system` to 100%)
 
-- **Status**: in_progress
+- **Status**: done
 - **Owner**: Antigravity
 - **Goal**: Expand 4-way verified (`Official C == AA2C-opt == AA2C-std == RA2C`) + ESP32-P4 RV32 freestanding examples from **310** to **325** (**+15**), **closing the entire `system` category to 100% (65/65)** and bringing **18 / 19** C-bearing ESP-IDF v5.5.2 categories to **100%** (leaving only `bluetooth`).
 
