@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1604
-status: execution_done
+status: archived
 feature_name: ape-native-cdylib-loader-and-service-host
 author: [antigravity]
 created_at: 2027-01-02
@@ -11,7 +11,7 @@ new_spec_components: []
 touched_goals: []
 
 affects: [ace-migration/ape-host]
-current_step: 3
+current_step: 4
 total_steps: 4
 ---
 
@@ -78,7 +78,8 @@ Rust 2021、`libloading 0.8`（非 wasm32）、`serde`/`serde_json`、`ring`/`sh
 
 ## 9. 复审记录
 
-（待独立复审填写）
+- `stage: review` / `outcome: pass` (Round 3) / `reviewed_commit: bf23f6924d` / Formal review: [docs/reviews/plan-1604.md](../../reviews/plan-1604.md)
+- `stage: merge` / `outcome: pass` / `cargo t auto-ape ace-ape` receipt `run-o_54y2wm` (`Driver: 65.942s`, zero leaked descendants) / Report: [docs/reports/plan-1604.md](../../reports/plan-1604.md) / Spec: `docs/specs/ace-migration/ape-host.md` (`SD-01`)
 
 ## 10. 待澄清事项
 
