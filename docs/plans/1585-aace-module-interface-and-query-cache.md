@@ -1,10 +1,10 @@
 ---
 plan_id: PLAN-1585
-status: drafting
+status: executing
 feature_name: aace-module-interface-and-query-cache
 author: [Antigravity]
 created_at: 2027-01-01
-updated_at: 2027-01-01
+updated_at: 2027-01-02
 plan_revision: 1
 priority: P0
 depends_on: [PLAN-1584]
@@ -12,7 +12,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-ac/aac-incremental-driver, auto-ac/aac-service-boundary]
-current_step: 0
+current_step: 1
 total_steps: 6
 ---
 
@@ -115,6 +115,7 @@ cargo test --offline --locked -p ace-aac-syntax-conformance -p ace-aac-gen1-conf
 ## 9. 复审记录
 
 - 2027-01-01 · `stage: new` · `PLAN-1585` · `plan_revision: 1` · `outcome: pass`（基于 Design 40、`aac/driver/query.at`、`core_hir.at`、`base_abc.at` 与 `PLAN-1578` 对齐关系编制）· `next: work`（待 PLAN-1584 完成并获用户授权启动）。
+- 2027-01-02 · `stage: work` · `PLAN-1585 r1` · `executing` · T-01。承接 PLAN-1584 合入（`2fe4c3768d`），在 `master` 建立专树 `/home/zpm/autostack/.wt/lang-1585/auto-lang`（分支 `plan-1585-dev`）与唯一材料根 `P=/home/zpm/autostack/plan-artifacts/plan-1585`，开展 L2 模块导出接口（A-06）与函数体级原子查询/分片 ABC 缓存审计与设计。
 
 ## 10. 待澄清事项
 
