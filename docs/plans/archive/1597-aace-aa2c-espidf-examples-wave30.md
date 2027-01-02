@@ -1,6 +1,6 @@
 # PLAN-1597: Official ESP-IDF v5.5.2 Examples Wave 30 (Tier 33, Examples #207–#213)
 
-- **Status**: executing
+- **Status**: done
 - **Created**: 2027-01-02
 - **Branch**: `plan-1597-dev`
 - **Worktree**: `/home/zpm/autostack/.wt/lang-1597/auto-lang`
