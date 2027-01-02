@@ -1,6 +1,6 @@
 # PLAN-1598: Official ESP-IDF v5.5.2 Examples Wave 31 (Tier 34, Examples #214–#220)
 
-- **Status**: executing
+- **Status**: done
 - **Created**: 2027-01-02
 - **Branch**: `plan-1598-dev`
 - **Worktree**: `/home/zpm/autostack/.wt/lang-1598/auto-lang`
