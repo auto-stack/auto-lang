@@ -1,6 +1,6 @@
 # PLAN-1610: Official ESP-IDF v5.5.2 Examples Wave 37 (Tier 40 — Peripherals Part 1: 14 Examples)
 
-- **Status**: in_progress
+- **Status**: done
 - **Owner**: Antigravity
 - **Goal**: Introduce shared test harness `crates/a2x-c/tests/espidf_wave_common/mod.rs` and expand 4-way verified (`Official C == AA2C-opt == AA2C-std == RA2C`) + ESP32-P4 RV32 freestanding examples from **264** to **278** (**+14**), cutting remaining `peripherals` from 27 down to **13** (1 wave away from 100%).
 
