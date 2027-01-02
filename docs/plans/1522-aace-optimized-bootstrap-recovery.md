@@ -1,10 +1,10 @@
 ---
 plan_id: PLAN-1522
-status: drafting
+status: executing
 feature_name: aace-optimized-bootstrap-recovery
 author: [Codex]
 created_at: 2026-12-28
-updated_at: 2026-12-28
+updated_at: 2027-01-02
 plan_revision: 1
 priority: P1
 depends_on: [PLAN-1492]
@@ -12,7 +12,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-ac/aac-certification, auto-ac/aac-service-boundary]
-current_step: 0
+current_step: 1
 total_steps: 6
 ---
 
@@ -99,6 +99,7 @@ cargo t ace-aac-gen1 ace-aac-frontend ace-aac-bridge ace-facade ace-spark-av ace
 ## 9. 复审记录
 
 2026-12-28 · `stage: new` · `PLAN-1522` · `plan_revision: 1` · `outcome: pass`（仅编制）· `next: work`（须先确认本版，再核 1492 配方与关闭记录）。当前授权限设计与计划。尚未实施、实测或独立复审。
+2027-01-02 · `stage: work` · `PLAN-1522 r1` · `executing` · T-01。承接 PLAN-1492 归档（`master@25b4d3f637`），建立专树 `/home/zpm/autostack/.wt/lang-1522/auto-lang`（分支 `plan-1522-dev`）与唯一材料根 `P=/home/zpm/autostack/plan-artifacts/plan-1522`，开展三代固定点、清理守卫加固、三路恢复、重定位 SDK 与 M8.5 差异交接。
 
 ## 10. 待澄清事项
 
