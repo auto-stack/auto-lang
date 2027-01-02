@@ -1,6 +1,6 @@
 # PLAN-1616: Official ESP-IDF v5.5.2 Examples Wave 43 (Tier 46 — Bluetooth NimBLE Finale, 19 Examples, Closes NimBLE to 100%)
 
-- **Status**: in_progress
+- **Status**: done
 - **Owner**: Antigravity
 - **Goal**: Expand 4-way verified (`Official C == AA2C-opt == AA2C-std == RA2C`) + ESP32-P4 RV32 freestanding examples from **344** to **363** (**+19**), **closing ALL 41/41 official NimBLE examples to 100%** (leaving only 16 `esp_ble_mesh` + 45 `bluedroid`/HCI/HID/Blufi = 61 Bluetooth examples!).
 

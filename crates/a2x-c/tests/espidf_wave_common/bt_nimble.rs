@@ -18,6 +18,7 @@ pub fn nimble_official_include_dirs() -> Vec<String> {
         format!("{nr}/nimble/include"),
         format!("{nr}/nimble/transport/include"),
         format!("{nr}/nimble/host/include"),
+        format!("{nr}/nimble/host/src"),
         format!("{nr}/nimble/host/util/include"),
         format!("{nr}/nimble/host/mesh/include"),
         format!("{nr}/nimble/host/services/ans/include"),
@@ -107,6 +108,27 @@ pub const NIMBLE_SDKCONFIG_H: &str = r#"
 #define CONFIG_BT_NIMBLE_DIS_SERVICE 1
 #define CONFIG_BT_NIMBLE_RAS_SERVICE 1
 #define CONFIG_BT_NIMBLE_MESH 1
+#define CONFIG_BT_NIMBLE_MESH_PROV 1
+#define CONFIG_BT_NIMBLE_MESH_PB_ADV 1
+#define CONFIG_BT_NIMBLE_MESH_PB_GATT 1
+#define CONFIG_BT_NIMBLE_MESH_GATT_PROXY 1
+#define CONFIG_BT_NIMBLE_MESH_RELAY 1
+#define CONFIG_BT_NIMBLE_MESH_FRIEND 1
+#define CONFIG_BT_NIMBLE_MESH_LOW_POWER 1
+#define CONFIG_BT_NIMBLE_MESH_SETTINGS 1
+#define CONFIG_BT_NIMBLE_MESH_SUBNET_COUNT 2
+#define CONFIG_BT_NIMBLE_MESH_APP_KEY_COUNT 2
+#define CONFIG_BT_NIMBLE_MESH_MODEL_GROUP_COUNT 2
+#define CONFIG_BT_NIMBLE_MESH_LABEL_COUNT 3
+#define CONFIG_BT_NIMBLE_MESH_CRPL 10
+#define CONFIG_BT_NIMBLE_MESH_MSG_CACHE_SIZE 10
+#define CONFIG_BT_NIMBLE_MESH_ADV_BUF_COUNT 6
+#define CONFIG_BT_NIMBLE_MESH_IVU_DIVIDER 4
+#define CONFIG_BT_NIMBLE_MESH_TX_SEG_MSG_COUNT 2
+#define CONFIG_BT_NIMBLE_MESH_RX_SEG_MSG_COUNT 2
+#define CONFIG_BT_NIMBLE_MESH_RX_SDU_MAX 72
+#define CONFIG_BT_NIMBLE_MESH_TX_SEG_MAX 3
+#define CONFIG_BT_NIMBLE_MESH_DEVICE_NAME "nimble-mesh"
 #define CONFIG_BT_NIMBLE_ENC_ADV_DATA 1
 #define CONFIG_BT_NIMBLE_GATT_CACHING 1
 #define CONFIG_BT_NIMBLE_WHITELIST_SIZE 12
@@ -144,6 +166,29 @@ pub const NIMBLE_SDKCONFIG_H: &str = r#"
 #define CONFIG_EXAMPLE_PAWR_ADV_NUM_RSP_SLOTS 5
 #define CONFIG_EXAMPLE_PAWR_SYNC_SUBEVENT 0
 #define CONFIG_EXAMPLE_PAWR_SYNC_RSP_SLOT 0
+#define CONFIG_EXAMPLE_MAX_CPU_FREQ_MHZ 160
+#define CONFIG_EXAMPLE_MIN_CPU_FREQ_MHZ 40
+#define CONFIG_EXAMPLE_WIFI_SSID "test_ssid"
+#define CONFIG_EXAMPLE_WIFI_PASSWORD "test_pass"
+#define CONFIG_EXAMPLE_WIFI_MAXIMUM_RETRY 2
+#define CONFIG_EXAMPLE_ESP_MAXIMUM_RETRY 2
+#define CONFIG_EXAMPLE_ESP_WIFI_SSID "test_ssid"
+#define CONFIG_EXAMPLE_ESP_WIFI_PASS "test_pass"
+#define CONFIG_EXAMPLE_ESP_WIFI_PASSWORD "test_pass"
+#define CONFIG_EXAMPLE_CONN_ITVL_MIN 24
+#define CONFIG_EXAMPLE_CONN_ITVL_MAX 40
+#define CONFIG_EXAMPLE_CONN_LATENCY 0
+#define CONFIG_EXAMPLE_CONN_TIMEOUT 400
+#define CONFIG_EXAMPLE_CONN_CE_LEN_MIN 0
+#define CONFIG_EXAMPLE_CONN_CE_LEN_MAX 0
+#define CONFIG_EXAMPLE_PING_IP_ADDR "192.168.1.1"
+#define CONFIG_EXAMPLE_PING_COUNT 2
+#define CONFIG_EXAMPLE_THROUGHPUT_READ 1
+#define CONFIG_EXAMPLE_THROUGHPUT_WRITE 1
+#define CONFIG_EXAMPLE_THROUGHPUT_NOTIFY 1
+#define CONFIG_EXAMPLE_SPP_THROUGHPUT 0
+#define CONFIG_EXAMPLE_USE_ADV_PERIODIC_SYNC_TRANSFER 0
+#define CONFIG_EXAMPLE_CONNECT_USING_PAWR 1
 "#;
 
 pub const NIMBLE_FREERTOS_H: &str = r#"
@@ -203,10 +248,12 @@ pub const NIMBLE_SEMPHR_H: &str = r#"
 #pragma once
 #include "freertos/FreeRTOS.h"
 SemaphoreHandle_t xSemaphoreCreateBinary(void);
+SemaphoreHandle_t xSemaphoreCreateCounting(UBaseType_t max, UBaseType_t init);
 SemaphoreHandle_t xSemaphoreCreateMutex(void);
 SemaphoreHandle_t xSemaphoreCreateRecursiveMutex(void);
 BaseType_t xSemaphoreTake(SemaphoreHandle_t s, TickType_t t);
 BaseType_t xSemaphoreGive(SemaphoreHandle_t s);
+void vSemaphoreDelete(SemaphoreHandle_t s);
 "#;
 
 pub const NIMBLE_TIMERS_H: &str = r#"
@@ -358,10 +405,88 @@ int ble_gap_read_antenna_information(uint8_t *a, uint8_t *b, uint8_t *c, uint8_t
 int ble_svc_gap_device_key_material_set(const uint8_t *k, const uint8_t *iv) { (void)k;(void)iv; return 0; }
 int ble_store_read_ead(const void *k, void *v) { (void)k;(void)v; return 0; }
 int ble_gap_periodic_adv_sync_create(const void *a, uint8_t sid, const void *p, void *cb, void *arg) { (void)a;(void)sid;(void)p;(void)cb;(void)arg; printf("gap:per_sync_create\n"); return 0; }
+int ble_gap_periodic_adv_sync_terminate(uint16_t h) { (void)h; return 0; }
 int ble_gap_periodic_adv_sync_set_cte_rx_params(uint16_t h, const void *p) { (void)h;(void)p; return 0; }
+int ble_gap_periodic_adv_sync_subevent(uint16_t h, const void *p) { (void)h;(void)p; return 0; }
+int ble_gap_periodic_adv_sync_subev(uint16_t h, const void *p) { (void)h;(void)p; return 0; }
 int ble_gap_set_periodic_adv_subevent_data(uint8_t inst, const void *p) { (void)inst;(void)p; return 0; }
 int ble_gap_set_periodic_adv_subev_data(uint8_t inst, const void *p) { (void)inst;(void)p; return 0; }
 int ble_gap_set_periodic_adv_response_data(uint16_t h, const void *p) { (void)h;(void)p; return 0; }
+int ble_gap_periodic_adv_set_response_data(uint16_t h, const void *p) { (void)h;(void)p; return 0; }
+int ble_gap_set_periodic_adv_rsp_data(uint16_t h, const void *p) { (void)h;(void)p; return 0; }
+int ble_gap_connect_with_synced(uint8_t a, const void *p, int32_t d, const void *cp, void *cb, void *arg) { (void)a;(void)p;(void)d;(void)cp;(void)cb;(void)arg; return 0; }
+uint16_t ble_svc_gap_device_appearance(void) { return 0; }
+int ble_gatts_notify_custom(uint16_t h, uint16_t ah, void *om) { (void)h;(void)ah;(void)om; return 0; }
+int ble_hs_hci_util_set_data_len(uint16_t h, uint16_t tx_oct, uint16_t tx_t) { (void)h;(void)tx_oct;(void)tx_t; return 0; }
+static uint8_t s_mbuf_dummy[256];
+void *os_msys_get(uint16_t dsize, uint16_t lead) { (void)dsize;(void)lead; return s_mbuf_dummy; }
+int os_msys_num_free(void) { return 16; }
+static int npl_noop(void) { return 0; }
+static void *s_npl_table[64] = {
+    npl_noop,npl_noop,npl_noop,npl_noop,npl_noop,npl_noop,npl_noop,npl_noop,
+    npl_noop,npl_noop,npl_noop,npl_noop,npl_noop,npl_noop,npl_noop,npl_noop,
+    npl_noop,npl_noop,npl_noop,npl_noop,npl_noop,npl_noop,npl_noop,npl_noop,
+    npl_noop,npl_noop,npl_noop,npl_noop,npl_noop,npl_noop,npl_noop,npl_noop,
+    npl_noop,npl_noop,npl_noop,npl_noop,npl_noop,npl_noop,npl_noop,npl_noop,
+    npl_noop,npl_noop,npl_noop,npl_noop,npl_noop,npl_noop,npl_noop,npl_noop,
+    npl_noop,npl_noop,npl_noop,npl_noop,npl_noop,npl_noop,npl_noop,npl_noop,
+    npl_noop,npl_noop,npl_noop,npl_noop,npl_noop,npl_noop,npl_noop,npl_noop,
+};
+void *npl_funcs = s_npl_table;
+void *bt_mesh_model_elem(void *m) { (void)m; return NULL; }
+int bt_mesh_fault_update(void *e) { (void)e; return 0; }
+int bt_mesh_register_gatt(void) { return 0; }
+const char *bt_hex(const void *b, size_t l) { (void)b;(void)l; return "00"; }
+uint16_t net_buf_simple_pull_le16(void *b) { (void)b; return 0; }
+void net_buf_simple_add_le16(void *b, uint16_t v) { (void)b;(void)v; }
+void *net_buf_simple_add(void *b, size_t l) { (void)b;(void)l; return s_mbuf_dummy; }
+uint8_t bt_mesh_cfg_srv_op[64];
+uint8_t bt_mesh_cfg_srv_cb[64];
+uint8_t bt_mesh_health_srv_op[64];
+uint8_t bt_mesh_health_srv_cb[64];
+SemaphoreHandle_t xSemaphoreCreateCounting(UBaseType_t m, UBaseType_t i) { (void)m;(void)i; return (void *)1; }
+void vSemaphoreDelete(SemaphoreHandle_t s) { (void)s; }
+int ble_gap_ext_connect_v2(uint8_t a, const void *p, int32_t d, uint8_t pm, const void *c1, const void *c2, const void *cc, void *cb, void *arg) { (void)a;(void)p;(void)d;(void)pm;(void)c1;(void)c2;(void)cc;(void)cb;(void)arg; return 0; }
+int ble_gap_read_tx_pwr_level(uint16_t h, uint8_t phy, int8_t *lvl) { (void)h;(void)phy; if(lvl)*lvl=0; return 0; }
+int ble_gap_read_remote_tx_pwr_level(uint16_t h, uint8_t phy) { (void)h;(void)phy; return 0; }
+int ble_gap_set_path_loss_reporting_param(uint16_t h, uint8_t ht, uint8_t hh, uint8_t lt, uint8_t lh, uint16_t mt) { (void)h;(void)ht;(void)hh;(void)lt;(void)lh;(void)mt; return 0; }
+int ble_gap_set_path_loss_reporting_enable(uint16_t h, uint8_t en) { (void)h;(void)en; return 0; }
+int ble_gap_set_tx_pwr_reporting_enable(uint16_t h, uint8_t le, uint8_t re) { (void)h;(void)le;(void)re; return 0; }
+int ble_gattc_indicate_custom(uint16_t h, uint16_t ah, void *om) { (void)h;(void)ah;(void)om; return 0; }
+int ble_gattc_indicate(uint16_t h, uint16_t ah) { (void)h;(void)ah; return 0; }
+int ble_gattc_notify(uint16_t h, uint16_t ah) { (void)h;(void)ah; return 0; }
+int ble_gatts_chr_updated(uint16_t h) { (void)h; return 0; }
+int ble_gatts_find_chr(const void *s, const void *c, uint16_t *d, uint16_t *v) { (void)s;(void)c; if(d)*d=1; if(v)*v=2; return 0; }
+int ble_hs_mbuf_from_flat(const void *buf, uint16_t len) { (void)buf;(void)len; return 0; }
+int ble_hs_hci_read_rssi(uint16_t h, int8_t *r) { (void)h; if(r)*r=-45; return 0; }
+int ble_hs_hci_util_read_adv_tx_pwr(int8_t *p) { if(p)*p=0; return 0; }
+int ble_att_set_preferred_mtu(uint16_t m) { (void)m; return 0; }
+uint16_t ble_att_mtu(uint16_t h) { (void)h; return 256; }
+int ble_svc_prox_init(void) { return 0; }
+void ble_svc_prox_register_cb(void *cb) { (void)cb; }
+int ble_svc_lls_init(void) { return 0; }
+int ble_svc_ias_init(void) { return 0; }
+int ble_svc_tps_init(void) { return 0; }
+void ble_svc_tps_set_tx_power_level(int8_t lvl) { (void)lvl; }
+int bt_mesh_init(uint8_t at, const void *prov, const void *comp) { (void)at;(void)prov;(void)comp; printf("mesh:init\n"); return 0; }
+int bt_mesh_prov_enable(int bearers) { printf("mesh:prov_en=%d\n", bearers); return 0; }
+int bt_mesh_model_send(void *m, void *ctx, void *msg, const void *cb, void *d) { (void)m;(void)ctx;(void)msg;(void)cb;(void)d; return 0; }
+int bt_mesh_model_publish(void *m) { (void)m; return 0; }
+void bt_mesh_model_msg_init(void *msg, uint32_t op) { (void)msg;(void)op; }
+void bt_mesh_cfg_srv_init(void) {}
+void bt_mesh_health_srv_init(void) {}
+int bt_mesh_cfg_cli_init(void) { return 0; }
+uint8_t bt_mesh_is_provisioned(void) { return 0; }
+void ble_mesh_node_init(void) {}
+int net_buf_simple_pull_u8(void *b) { (void)b; return 0; }
+void net_buf_simple_add_u8(void *b, uint8_t v) { (void)b;(void)v; }
+int os_cputime_ticks_to_usecs(uint32_t t) { return (int)t; }
+uint32_t os_time_get(void) { return 100; }
+int os_time_ms_to_ticks(uint32_t ms, uint32_t *t) { if(t)*t=ms; return 0; }
+void ble_npl_callout_init(void *c, void *evq, void *cb, void *arg) { (void)c;(void)evq;(void)cb;(void)arg; }
+int ble_npl_callout_reset(void *c, uint32_t t) { (void)c;(void)t; return 0; }
+void ble_npl_callout_stop(void *c) { (void)c; }
+void *nimble_port_get_dflt_eventq(void) { return (void *)1; }
 int ble_gap_disc(uint8_t a, int32_t dur, const void *p, void *cb, void *arg) { (void)a;(void)dur;(void)p;(void)cb;(void)arg; printf("gap:disc\n"); return 0; }
 int ble_gap_ext_disc(uint8_t a, uint16_t dur, uint16_t per, uint8_t filt, uint8_t fp, uint8_t lim, const void *u, const void *c, void *cb, void *arg) {
     (void)a;(void)dur;(void)per;(void)filt;(void)fp;(void)lim;(void)u;(void)c;(void)cb;(void)arg; printf("gap:ext_disc\n"); return 0;
@@ -413,7 +538,6 @@ int ble_ead_encrypt(const void *k, const void *iv, const void *in, size_t l, voi
 int ble_ead_decrypt(const void *k, const void *iv, const void *in, size_t l, void *out) { (void)k;(void)iv;(void)in;(void)l;(void)out; return 0; }
 
 /* mbuf / mempool stubs */
-static uint8_t s_mbuf_dummy[256];
 int os_mempool_init(void *mp, uint16_t b, uint32_t sz, void *buf, const char *n) { (void)mp;(void)b;(void)sz;(void)buf;(void)n; return 0; }
 int os_mbuf_pool_init(void *omp, void *mp, uint16_t sz, uint16_t b) { (void)omp;(void)mp;(void)sz;(void)b; return 0; }
 void *os_mbuf_get_pkthdr(void *omp, uint8_t uhl) { (void)omp;(void)uhl; return s_mbuf_dummy; }
