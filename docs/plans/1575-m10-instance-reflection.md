@@ -189,6 +189,8 @@ Spark Linux ARM64 在 `~/autostack/.wt/lang-1575/auto-lang` 建 `plan-1575-dev`�
 
 复用 t02-6 驱动，`python3 -B tests/m10/product/1575/test_projection.py --driver "$P/t02-6/native/aac1047-driver.exe" --out "$P/t02-6-static/static_receivers" --case static_receivers`。核 `$P/t02-6-static/static_receivers.log`，12/12，含 6 次 mir、6 次 checked-meta，无排除。整令 3.743 秒，测试和清理 3.709465 秒，最长子进程 0.403049 秒，发现未单计。仅本案原有基线，待共享接线后复验。
 
+**2027-01-02 · 自举容量预查，T-03 仍待 1574 合入。** 1570 第四版 `f3005c7b0f` 的 Gen2 编译器入口 ABC 距 [8 MiB 上限](KNOWN-DEBT-AND-RISKS.md#L8230) 只余 3,615 字节，尚未扣除 [Bridge 帧头与实际元数据](../../crates/aac-bridge/src/protocol.rs#L344)。本案 T-02 临时驱动只验证投影，不能说明正式接线后的字节码和整帧可被接收。同步后核 1574 已交基线，接入后按共同候选重测双入口及整帧。保持既有限额和可见性、依赖、授权检查。
+
 ## 10. 待澄清事项
 
 T-01 由本案核当前可用的跨模块可见性表示及查询身份。优先沿用声明和模块规则，不增加公开反射语法。
