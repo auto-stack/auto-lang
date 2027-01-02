@@ -214,6 +214,8 @@ Spark Linux ARM64 在 `~/autostack/.wt/lang-1575/auto-lang` 建 `plan-1575-dev`�
 
 `D=$P/t02-7-method-signature`，沿用 t02-7 驱动及核。`nice -n 12 taskset -c 8-10 python3 -B tests/m10/product/1575/test_projection.py --driver "$P/t02-7/native/aac1047-driver.exe" --out "$D/r2/$name" --case "$name"`。首轮误认为驱动标准输出应为空，method_body 与 method_extension 各 0.360348/0.561731 秒失败。核 A2R 驱动自身会输出 `value:0`，限定仅可含驱动返回状态后，两组各 8/8（4 mir、4 checked-meta），整令 4.096285/4.600185 秒，最长子进程 0.746476 秒。`test_corpus.py` 5/5，0.058093 秒。`trace_tools.observe` 重放 2.847552/3.248715 秒，各为 Python 和 8 次本树 AAC，输出摘要与读边一致。核 `$D/r2-summary.txt`、`$D/trace-summary.txt` 与分项日志，无排除，启动清理计入整令。此处只编译普通调用，未运行产物。SDK 计数与同进程失效仍待 T-03。
 
+**2027-01-02 · V-01 同名查找与缺项，仍为 2/5。** 按 1570 六轮复审 F-1570-10 在 `be76f2ea84` 将方法声明和调用中的 `twice` 等长替换为 `count`。沿用 t02-7 驱动，`D=$P/t02-7-count`，`PYTHONPATH` 指本树 `tests/m10/product/1575`，`nice -n 12 taskset -c 8-10 python3 -B "$D/check.py" "$origin" "$case"`。changes、binding、missing 分别对本体/扩展运行，整令依次为 3.544/2.696、0.917/0.927、0.995/0.999 秒。6/6 组，14 次 mir、14 次 checked-meta，最长子进程 0.740260 秒，无排除。读键稳定，返回 bool 时两种来源均可用作条件，直接返回给 int 报 `type.return`，反射实际得到 bool。删除声明后普通调用报 `type.member`，无 ABC。合法的只含 twice 的项目查询 count 返回 `NEGATIVE`、`COUNT 0`。只验证原树的语义与投影。
+
 ## 10. 待澄清事项
 
 T-01 由本案核当前可用的跨模块可见性表示及查询身份。优先沿用声明和模块规则，不增加公开反射语法。

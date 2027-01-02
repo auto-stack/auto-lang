@@ -220,6 +220,8 @@ Spark Linux ARM64 在 `~/autostack/.wt/lang-1574/auto-lang` 建 `plan-1574-dev`�
 
 `D=$P/transfer-method01`，沿用 `$P/aac-compat01/native/aac1047-driver.exe`，`taskset -c 17,18 nice -n 12`。`python3 -B tests/m10/product/1574/check_inputs.py` 在未加语料时缺项退出 1（0.101 秒），补齐后 5/5（0.078 秒），发现 0.000037872 秒，五项依次 0.010213420、0.000056624、0.000015344、0.000240128、0.000090129 秒。`python3 -B "$D/probe.py" actual` 共 3.070 秒，facts/verify/mir 各退出 0，0.159526/1.984238/0.884186 秒，输入 SHA-256 `71eaf08b47269334f9bc59cd00d19758fb2101d40e6a2b2bafa6b7d41517b6b2`。原树旧 AAC 仍可产生 2547 字节 ABC，`check-baseline.py` 确认该结果无法通过新拒绝断言（0.023 秒）。无排除，清理计入整令。T-03 须在同步 1570 后用真实 SDK 验证拒绝、无许可签发、无派发、无发布及重开恢复。
 
+**2027-01-02 · V-04 内置同名方法对照，仍为 2/5。** 1570 六轮复审（主线 `aaf60c4d44`）确认 F-1570-09 闭合，另发现 F-1570-10。第六版自举 ABC 为 8,386,336 字节，余量 2,272 字节，仅适用于该候选。原树 `5c46372e57` 沿用上轮原 AAC，在 `D=$P/transfer-method02` 执行 `taskset -c 17,18 nice -n 12 python3 -B "$D/compare.py" "$name"`。仅把方法声明和调用中的 `get_h` 等长替换为 `count`。两版调用实参均在 828..837，普通绑定分别指向声明的方法，返回 HostHandle。方法依赖摘要改变，但 2547 字节 ABC 逐字节相同（SHA-256 `1475ff920c1dc10e0405b35c7ea7d708c0a67b6fa354a96f25b84d2d2e888b9c`）。原版/改名版整令 3.078/3.077 秒，两版均完成 facts、verify、mir 三项，共 6 次退出 0，无排除。旧基面仍接受两版，仅核定输入。新 SDK 的真实拒绝仍待合入后核验。
+
 ## 10. 待澄清事项
 
 T-01 由本案核对 1539 交件中预算单位、取消点和可沿用的值表示。仅内部兼容扩展，若需公开协议变更则先回 Design 88。
