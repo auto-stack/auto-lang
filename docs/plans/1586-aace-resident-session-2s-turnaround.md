@@ -1,10 +1,10 @@
 ---
 plan_id: PLAN-1586
-status: drafting
+status: executing
 feature_name: aace-resident-session-2s-turnaround
 author: [Antigravity]
 created_at: 2027-01-01
-updated_at: 2027-01-01
+updated_at: 2027-01-02
 plan_revision: 1
 priority: P0
 depends_on: [PLAN-1583, PLAN-1584, PLAN-1585, PLAN-1486]
@@ -12,7 +12,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-ac/aac-incremental-driver, auto-ac/mir-native-cache, auto-ac/aac-service-boundary]
-current_step: 0
+current_step: 1
 total_steps: 6
 ---
 
@@ -106,6 +106,7 @@ cargo test --offline --locked -p ace-aac-bridge -p ace-aac-gen1-conformance --li
 ## 9. 复审记录
 
 - 2027-01-01 · `stage: new` · `PLAN-1586` · `plan_revision: 1` · `outcome: pass`（基于 Design 40、PLAN-858 周转口径与 `project_session.at`/`m8-aace-cli.rs` 审计编制）· `next: work`（待 `1583`/`1584`/`1585`/`1486` 全部合入并获用户授权启动）。
+- 2027-01-02 · `stage: work` · `PLAN-1586 r1` · `executing` · T-01。承接 PLAN-1585 合入（`f893476286`），在 `master` 建立专树 `/home/zpm/autostack/.wt/lang-1586/auto-lang`（分支 `plan-1586-dev`）与唯一材料根 `P=/home/zpm/autostack/plan-artifacts/plan-1586`，开展常驻编辑会话延迟分解与四级缓存贯通设计。
 
 ## 10. 待澄清事项
 
