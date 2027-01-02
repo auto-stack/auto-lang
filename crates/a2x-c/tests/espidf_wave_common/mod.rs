@@ -5,6 +5,7 @@
 
 pub mod bt_nimble;
 pub mod bt_ble_mesh;
+pub mod bt_bluedroid;
 
 use ace_a2x_c::foreign::ForeignTargetProvider;
 use ace_a2x_c::serialize_checked_to_aa2c_hir;

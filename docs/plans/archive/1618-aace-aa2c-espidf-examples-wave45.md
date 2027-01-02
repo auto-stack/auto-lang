@@ -1,6 +1,6 @@
 # PLAN-1618: Official ESP-IDF v5.5.2 Examples Wave 45 (Tier 48 — Bluedroid BLE Part 1: 15 Examples)
 
-- **Status**: in_progress
+- **Status**: done
 - **Owner**: Antigravity
 - **Goal**: Build reusable official-header Bluedroid 4-way parity harness (`crates/a2x-c/tests/espidf_wave_common/bt_bluedroid.rs`) and expand 4-way verified (`Official C == AA2C-opt == AA2C-std == RA2C`) + ESP32-P4 RV32 freestanding examples from **379** to **394** (**+15**).
 
