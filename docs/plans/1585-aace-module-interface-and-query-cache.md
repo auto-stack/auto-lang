@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1585
-status: executing
+status: execution_done
 feature_name: aace-module-interface-and-query-cache
 author: [Antigravity]
 created_at: 2027-01-01
@@ -12,7 +12,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-ac/aac-incremental-driver, auto-ac/aac-service-boundary]
-current_step: 1
+current_step: 4
 total_steps: 6
 ---
 
@@ -105,10 +105,10 @@ cargo test --offline --locked -p ace-aac-syntax-conformance -p ace-aac-gen1-conf
 
 确认后在 PLAN-1584 合入的 `master` 上建专树 `.wt/lang-1585/auto-lang`（分支 `plan-1585-dev`），唯一材料根 `P=/home/zpm/autostack/plan-artifacts/plan-1585`。
 
-- [ ] T-01 work · 审计 `desugar_source`/`binding`/`typecheck`/`core_hir`/`base_abc` 模块跨界状态，冻结 `A-06` 导出摘要格式与分片 ABC 合成协议，AC-01。
-- [ ] T-02 work · 实现 Pass 1 按模块导出摘要提取、持久缓存与 `sig_axis` 计算，AC-01。
-- [ ] T-03 work · 在 `binding`/`typecheck` 采集真实正负依赖读集，实现 Pass 2 函数体原子查询、分片 ABC 编码与合成，通过 V-01/V-02，AC-01/02。
-- [ ] T-04 work · 在 Spark `cpu15-18` 执行 V-03 绑核计量与 76 模块全量等价复验，AC-03。
+- [x] T-01 work · 审计 `desugar_source`/`binding`/`typecheck`/`core_hir`/`base_abc` 模块跨界状态，冻结 `A-06` 导出摘要格式与分片 ABC 合成协议，AC-01。
+- [x] T-02 work · 实现 Pass 1 按模块导出摘要提取、持久缓存与 `sig_axis` 计算，AC-01。
+- [x] T-03 work · 在 `binding`/`typecheck` 采集真实正负依赖读集，实现 Pass 2 函数体原子查询、分片 ABC 编码与合成，通过 V-01/V-02，AC-01/02。
+- [x] T-04 work · 在 Spark `cpu15-18` 执行 V-03 绑核计量与 76 模块全量等价复验，AC-03。
 - [ ] T-05 review · 独立终审并提交 `docs/reviews/plan-1585.md`，AC-04。
 - [ ] T-06 merge · 合入 `master`、落 SD-01、发布报告、归档并守卫清理，AC-05。
 
