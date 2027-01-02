@@ -210,6 +210,10 @@ Spark Linux ARM64 在 `~/autostack/.wt/lang-1575/auto-lang` 建 `plan-1575-dev`�
 
 加强源码摘要断言后重跑前两组，两项均通过，2.443034 和 6.734690 秒，见 `$P/t02-7-final/summary.txt`。旧 t02-6 跑新拒绝组 4.761123 秒，核 `$P/t02-7-before/check.txt`，112 份新旧报告逐一比较模式和 SHA-256 一致（0.001622 秒）。`test_corpus.py` 5/5（0.034908 秒），`scripts/aace-module-dependencies.py --check --check-m8-isolation` 2.878650 秒，依赖 40/40，隔离零违规。仍为独立驱动验证，不计共享 SDK、同进程恢复、正式自举体积或固定组验收。
 
+**2027-01-02 · V-03 方法签名与方法体，仍为 2/5。** `plan-1575-dev@be76f2ea84ce267dcdda07fa3e5467653b055f25` 分别对本体和扩展方法做四版对照。固定 `make(21)` 的 61..69 与普通调用，分别修改计算常量、增加 `print`、将返回类型从 int 改成 bool。每组四份 ABC（613、613、1276、613 字节）及普通调用依赖摘要均不同。只有加入输出的版本产生对应的 console 效果链和字节码标记。另起进程只授 `cte.meta.fields/v1` 读取签名，未生成 ABC 或输出标记。反射查找键始终相同，仅返回类型变化使签名版本更新。本体版本 `3ceb7a0cfc0a → 9d3f4cc135a9`，扩展版本 `758e1fa2e08f → 1ac2f899321d`。
+
+`D=$P/t02-7-method-signature`，沿用 t02-7 驱动及核。`nice -n 12 taskset -c 8-10 python3 -B tests/m10/product/1575/test_projection.py --driver "$P/t02-7/native/aac1047-driver.exe" --out "$D/r2/$name" --case "$name"`。首轮误认为驱动标准输出应为空，method_body 与 method_extension 各 0.360348/0.561731 秒失败。核 A2R 驱动自身会输出 `value:0`，限定仅可含驱动返回状态后，两组各 8/8（4 mir、4 checked-meta），整令 4.096285/4.600185 秒，最长子进程 0.746476 秒。`test_corpus.py` 5/5，0.058093 秒。`trace_tools.observe` 重放 2.847552/3.248715 秒，各为 Python 和 8 次本树 AAC，输出摘要与读边一致。核 `$D/r2-summary.txt`、`$D/trace-summary.txt` 与分项日志，无排除，启动清理计入整令。此处只编译普通调用，未运行产物。SDK 计数与同进程失效仍待 T-03。
+
 ## 10. 待澄清事项
 
 T-01 由本案核当前可用的跨模块可见性表示及查询身份。优先沿用声明和模块规则，不增加公开反射语法。

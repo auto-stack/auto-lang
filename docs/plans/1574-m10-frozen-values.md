@@ -216,6 +216,10 @@ Spark Linux ARM64 在 `~/autostack/.wt/lang-1574/auto-lang` 建 `plan-1574-dev`�
 
 `python3 -B tests/m10/product/1574/check_inputs.py` 5/5，整令 0.07 秒，发现 0.000045520 秒，依次 0.010659235、0.000074144、0.000018639、0.000273617、0.000094624 秒。原 Rust AC 三份 `accept01` ABC 再跑 `aav_checks.py`（命令同前，输出改 `$P/limits01/$name`），positive/negative/nominal 各 12/12，整令 0.17/0.14/0.14 秒。退出均 0，无排除，启动和清理计入整令，记录在 `$P/limits01` 及 `$D/six01`。
 
+**2027-01-02 · V-04 方法返回的实参，仍为 2/5。** 1570 第五轮独审（主线 `dd60de6ff1`）确认 F-1570-08 已闭合，第五版自举编译器 ABC 为 8,379,697 字节，裸余量 8,911 字节，合流后仍须复测。新发现 F-1570-09 涉及方法调用结果的转交判定。`plan-1574-dev@5c46372e57ae758fd749cd13f9f95175088497db` 增加 `method_conflict`。接收者 Factory 仅有 int，受线程限制的是 `get_h()` 返回的 HostHandle。保持 `capture(value)` 在原文 320..334，原四份输入字节不变。核 `sample → fetch_total → __sched_go`、实际方法依赖及返回类型。预期拒绝定位 `b.get_h()` 在 828..837，另验证误用展开后区间 839..848 时断言失败。
+
+`D=$P/transfer-method01`，沿用 `$P/aac-compat01/native/aac1047-driver.exe`，`taskset -c 17,18 nice -n 12`。`python3 -B tests/m10/product/1574/check_inputs.py` 在未加语料时缺项退出 1（0.101 秒），补齐后 5/5（0.078 秒），发现 0.000037872 秒，五项依次 0.010213420、0.000056624、0.000015344、0.000240128、0.000090129 秒。`python3 -B "$D/probe.py" actual` 共 3.070 秒，facts/verify/mir 各退出 0，0.159526/1.984238/0.884186 秒，输入 SHA-256 `71eaf08b47269334f9bc59cd00d19758fb2101d40e6a2b2bafa6b7d41517b6b2`。原树旧 AAC 仍可产生 2547 字节 ABC，`check-baseline.py` 确认该结果无法通过新拒绝断言（0.023 秒）。无排除，清理计入整令。T-03 须在同步 1570 后用真实 SDK 验证拒绝、无许可签发、无派发、无发布及重开恢复。
+
 ## 10. 待澄清事项
 
 T-01 由本案核对 1539 交件中预算单位、取消点和可沿用的值表示。仅内部兼容扩展，若需公开协议变更则先回 Design 88。
