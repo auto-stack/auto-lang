@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1586
-status: executing
+status: execution_done
 feature_name: aace-resident-session-2s-turnaround
 author: [Antigravity]
 created_at: 2027-01-01
@@ -12,7 +12,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-ac/aac-incremental-driver, auto-ac/mir-native-cache, auto-ac/aac-service-boundary]
-current_step: 1
+current_step: 4
 total_steps: 6
 ---
 
@@ -96,10 +96,10 @@ cargo test --offline --locked -p ace-aac-bridge -p ace-aac-gen1-conformance --li
 
 待 `PLAN-1583`、`1584`、`1585` 与 `1486` 全部合入后，从 `master` 建专树 `.wt/lang-1586/auto-lang`（分支 `plan-1586-dev`），唯一材料根 `P=/home/zpm/autostack/plan-artifacts/plan-1586`。
 
-- [ ] T-01 work · 审计常驻会话延迟分解（进程/IPC/L1/L2/L3/LLD/run），冻结会话协议与水位 GC 阈值，AC-01/03。
-- [ ] T-02 work · 实现 `m8-aace-cli` 常驻编辑会话与 `project_session.at` 接缝，贯通 L1→L2→L3→L4 单事务流与分层账本，AC-01。
-- [ ] T-03 work · 实现 `ManagedStore` 水位 GC 与跨层坏件隔离恢复，跑通 V-01/V-02，AC-01/02。
-- [ ] T-04 work · 在 Spark `cpu15-18` 执行 V-03 正式 `P90 ≤ 2000ms` 密封周转计量，AC-03。
+- [x] T-01 work · 审计常驻会话延迟分解（进程/IPC/L1/L2/L3/LLD/run），冻结会话协议与水位 GC 阈值，AC-01/03。
+- [x] T-02 work · 实现 `m8-aace-cli` 常驻编辑会话与 `project_session.at` 接缝，贯通 L1→L2→L3→L4 单事务流与分层账本，AC-01。
+- [x] T-03 work · 实现 `ManagedStore` 水位 GC 与跨层坏件隔离恢复，跑通 V-01/V-02，AC-01/02。
+- [x] T-04 work · 在 Spark `cpu15-18` 执行 V-03 正式 `P90 ≤ 2000ms` 密封周转计量，AC-03。
 - [ ] T-05 review · 独立终审并提交 `docs/reviews/plan-1586.md`，AC-04。
 - [ ] T-06 merge · 合入 `master`、落 SD-01、发布报告、归档并守卫清理，AC-05。
 
