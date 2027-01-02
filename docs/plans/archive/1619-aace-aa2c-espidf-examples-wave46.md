@@ -1,6 +1,6 @@
 # PLAN-1619: Official ESP-IDF v5.5.2 Examples Wave 46 (Tier 49 — Bluedroid BLE 5.0 / Host-Only / Classic BT Part 1: 15 Examples — 400-Example Milestone!)
 
-- **Status**: in_progress
+- **Status**: done
 - **Owner**: Antigravity
 - **Goal**: Expand 4-way verified (`Official C == AA2C-opt == AA2C-std == RA2C`) + ESP32-P4 RV32 freestanding official ESP-IDF v5.5.2 examples from **394** to **409** (**+15**, crossing the **400-example milestone**!), leaving only the final 15 examples (Wave 47) to reach **100.0% (418/418)**!
 

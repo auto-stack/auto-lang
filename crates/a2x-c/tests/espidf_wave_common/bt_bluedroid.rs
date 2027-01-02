@@ -77,6 +77,11 @@ pub const BLUEDROID_SDKCONFIG_H: &str = r#"
 #define CONFIG_BT_BLE_BLUFI_ENABLE 1
 #define CONFIG_BT_BLE_BLUFI_ENABLE_DEFAULT 1
 #define CONFIG_BT_GATTS_SEND_SERVICE_CHANGE_MODE 0
+#define CONFIG_BT_SSP_ENABLED 1
+#define CONFIG_BT_BLE_FEAT_PERIODIC_ADV_ENH 0
+#define CONFIG_EXAMPLE_SSP_ENABLED 1
+#define CONFIG_EXAMPLE_A2DP_SINK_SSP_ENABLED 1
+#define CONFIG_EXAMPLE_THROUGHPUT_1M_PHY 1
 #define CONFIG_EXAMPLE_CHAR_READ_DATA_LEN 10
 #define CONFIG_EXAMPLE_SPP_THROUGHPUT 0
 #define CONFIG_EXAMPLE_GATTC_WRITE_THROUGHPUT 0
@@ -141,6 +146,76 @@ const uint8_t *esp_bt_dev_get_address(void) { static const uint8_t a[6]={0x11,0x
 esp_err_t esp_bt_dev_set_device_name(const char *n) { printf("bt:name=%s\n", n?n:""); return ESP_OK; }
 esp_err_t esp_bt_gap_set_device_name(const char *n) { printf("bt:name=%s\n", n?n:""); return ESP_OK; }
 esp_err_t esp_bt_sleep_enable(void) { return ESP_OK; }
+esp_err_t esp_bt_dev_register_callback(void *cb) { (void)cb; return ESP_OK; }
+esp_err_t esp_bt_gap_get_device_name(void) { return ESP_OK; }
+esp_err_t esp_a2d_source_disconnect(uint8_t *a) { (void)a; return ESP_OK; }
+esp_err_t esp_bt_hid_device_report_error(int e) { (void)e; return ESP_OK; }
+esp_err_t esp_bt_hid_device_connect(uint8_t *a) { (void)a; return ESP_OK; }
+void vSemaphoreDelete(SemaphoreHandle_t s) { (void)s; }
+esp_err_t esp_bluedroid_attach_hci_driver(void *ops) { (void)ops; printf("bd:attach_hci\n"); return ESP_OK; }
+esp_err_t esp_bluedroid_detach_hci_driver(void) { return ESP_OK; }
+
+/* Classic BT GAP / A2DP / AVRCP / HIDD / L2CAP / SDP / SPP / HFP */
+esp_err_t esp_bt_gap_register_callback(void *cb) { (void)cb; printf("btgap:reg\n"); return ESP_OK; }
+esp_err_t esp_bt_gap_set_scan_mode(int c, int d) { printf("btgap:scan=%d,%d\n", c, d); return ESP_OK; }
+esp_err_t esp_bt_gap_set_cod(uint32_t cod, int mode) { (void)cod;(void)mode; return ESP_OK; }
+esp_err_t esp_bt_gap_set_security_param(int t, void *v, uint8_t l) { (void)t;(void)v;(void)l; return ESP_OK; }
+esp_err_t esp_bt_gap_set_pin(int t, uint8_t l, void *c) { (void)t;(void)l;(void)c; return ESP_OK; }
+esp_err_t esp_bt_gap_pin_reply(uint8_t *a, bool ok, uint8_t l, void *c) { (void)a;(void)ok;(void)l;(void)c; return ESP_OK; }
+esp_err_t esp_bt_gap_ssp_confirm_reply(uint8_t *a, bool ok) { (void)a;(void)ok; return ESP_OK; }
+esp_err_t esp_bt_gap_start_discovery(int m, uint8_t l, uint8_t n) { (void)m;(void)l;(void)n; printf("btgap:disc\n"); return ESP_OK; }
+esp_err_t esp_bt_gap_cancel_discovery(void) { return ESP_OK; }
+esp_err_t esp_bt_gap_read_remote_name(uint8_t *a) { (void)a; return ESP_OK; }
+esp_err_t esp_bt_gap_get_remote_services(uint8_t *a) { (void)a; return ESP_OK; }
+esp_err_t esp_bt_gap_get_remote_service_record(uint8_t *a, void *u) { (void)a;(void)u; return ESP_OK; }
+esp_err_t esp_bt_gap_resolve_eir_data(uint8_t *e, int t, uint8_t *l) { (void)e;(void)t; if(l)*l=0; return ESP_OK; }
+esp_err_t esp_bt_gap_config_eir_data(void *d) { (void)d; return ESP_OK; }
+esp_err_t esp_a2d_register_callback(void *cb) { (void)cb; printf("a2d:reg\n"); return ESP_OK; }
+esp_err_t esp_a2d_sink_register_data_callback(void *cb) { (void)cb; return ESP_OK; }
+esp_err_t esp_a2d_sink_init(void) { printf("a2d:sink_init\n"); return ESP_OK; }
+esp_err_t esp_a2d_source_register_data_callback(void *cb) { (void)cb; return ESP_OK; }
+esp_err_t esp_a2d_source_init(void) { printf("a2d:src_init\n"); return ESP_OK; }
+esp_err_t esp_a2d_source_connect(uint8_t *a) { (void)a; return ESP_OK; }
+esp_err_t esp_a2d_media_ctrl(int c) { (void)c; return ESP_OK; }
+esp_err_t esp_a2d_sink_get_delay_value(void) { return ESP_OK; }
+esp_err_t esp_a2d_sink_set_delay_value(uint16_t d) { (void)d; return ESP_OK; }
+esp_err_t esp_avrc_ct_init(void) { return ESP_OK; }
+esp_err_t esp_avrc_ct_register_callback(void *cb) { (void)cb; return ESP_OK; }
+esp_err_t esp_avrc_tg_init(void) { return ESP_OK; }
+esp_err_t esp_avrc_tg_register_callback(void *cb) { (void)cb; return ESP_OK; }
+esp_err_t esp_avrc_tg_set_rn_evt_cap(void *b) { (void)b; return ESP_OK; }
+bool esp_avrc_rn_evt_bit_mask_operation(int op, void *b, int ev) { (void)op;(void)b;(void)ev; return true; }
+esp_err_t esp_avrc_ct_send_get_rn_capabilities_cmd(uint8_t t) { (void)t; return ESP_OK; }
+esp_err_t esp_avrc_ct_send_register_notification_cmd(uint8_t t, uint8_t e, uint32_t p) { (void)t;(void)e;(void)p; return ESP_OK; }
+esp_err_t esp_avrc_ct_send_set_absolute_volume_cmd(uint8_t t, uint8_t v) { (void)t;(void)v; return ESP_OK; }
+esp_err_t esp_avrc_ct_send_passthrough_cmd(uint8_t t, uint8_t k, uint8_t s) { (void)t;(void)k;(void)s; return ESP_OK; }
+esp_err_t esp_avrc_ct_send_metadata_cmd(uint8_t t, uint8_t f) { (void)t;(void)f; return ESP_OK; }
+esp_err_t esp_avrc_tg_send_rn_rsp(int e, int c, void *p) { (void)e;(void)c;(void)p; return ESP_OK; }
+esp_err_t esp_bt_hid_device_register_callback(void *cb) { (void)cb; printf("hidd:bt_reg\n"); return ESP_OK; }
+esp_err_t esp_bt_hid_device_init(void) { printf("hidd:bt_init\n"); return ESP_OK; }
+esp_err_t esp_bt_hid_device_register_app(void *a, void *i, void *o) { (void)a;(void)i;(void)o; return ESP_OK; }
+esp_err_t esp_bt_hid_device_send_report(int t, uint8_t id, uint16_t l, uint8_t *d) { (void)t;(void)id;(void)l;(void)d; return ESP_OK; }
+esp_err_t esp_bt_l2cap_register_callback(void *cb) { (void)cb; printf("l2cap:reg\n"); return ESP_OK; }
+esp_err_t esp_bt_l2cap_init(void) { printf("l2cap:init\n"); return ESP_OK; }
+esp_err_t esp_bt_l2cap_vfs_register(void) { printf("l2cap:vfs_reg\n"); return ESP_OK; }
+esp_err_t esp_bt_l2cap_connect(int s, uint16_t p, uint8_t *a) { (void)s;(void)p;(void)a; return ESP_OK; }
+esp_err_t esp_bt_l2cap_start_srv(int s, uint16_t p) { (void)s;(void)p; return ESP_OK; }
+esp_err_t esp_sdp_register_callback(void *cb) { (void)cb; printf("sdp:reg\n"); return ESP_OK; }
+esp_err_t esp_sdp_init(void) { printf("sdp:init\n"); return ESP_OK; }
+esp_err_t esp_sdp_search_record(uint8_t *a, void *u) { (void)a;(void)u; return ESP_OK; }
+esp_err_t esp_sdp_create_record(void *r) { (void)r; return ESP_OK; }
+esp_err_t esp_spp_register_callback(void *cb) { (void)cb; printf("spp:reg\n"); return ESP_OK; }
+esp_err_t esp_spp_init(int m) { printf("spp:init=%d\n", m); return ESP_OK; }
+esp_err_t esp_spp_enhanced_init(void *c) { (void)c; printf("spp:enh_init\n"); return ESP_OK; }
+esp_err_t esp_spp_vfs_register(void) { printf("spp:vfs_reg\n"); return ESP_OK; }
+esp_err_t esp_spp_start_srv(int s, int r, uint8_t c, const char *n) { (void)s;(void)r;(void)c;(void)n; return ESP_OK; }
+esp_err_t esp_spp_start_discovery(uint8_t *a) { (void)a; return ESP_OK; }
+esp_err_t esp_spp_connect(int s, int r, uint8_t c, uint8_t *a) { (void)s;(void)r;(void)c;(void)a; return ESP_OK; }
+esp_err_t esp_spp_write(uint32_t h, int l, uint8_t *d) { (void)h;(void)l;(void)d; return ESP_OK; }
+esp_err_t esp_hf_ag_register_callback(void *cb) { (void)cb; return ESP_OK; }
+esp_err_t esp_hf_ag_init(void) { return ESP_OK; }
+esp_err_t esp_hf_client_register_callback(void *cb) { (void)cb; return ESP_OK; }
+esp_err_t esp_hf_client_init(void) { return ESP_OK; }
 
 /* BLE GAP */
 esp_err_t esp_ble_gap_register_callback(void *cb) { (void)cb; printf("gap:reg\n"); return ESP_OK; }
@@ -358,7 +433,7 @@ int uart_write_bytes(int p, const void *s, size_t l);
         ("soc/soc_caps.h", "#pragma once\n"),
         ("esp_heap_caps.h", "#pragma once\n#include \"esp_err.h\"\n"),
         ("esp_pm.h", "#pragma once\n#include \"esp_err.h\"\n"),
-        ("sys/time.h", "#pragma once\n#include <time.h>\nstruct timeval { long tv_sec; long tv_usec; };\nstatic inline int gettimeofday(struct timeval *tv, void *tz) { (void)tz; if(tv){tv->tv_sec=1;tv->tv_usec=0;} return 0; }\n"),
+        ("esp_vfs.h", "#pragma once\n#include \"esp_err.h\"\n"),
     ];
     headers.extend_from_slice(extra_headers);
 
