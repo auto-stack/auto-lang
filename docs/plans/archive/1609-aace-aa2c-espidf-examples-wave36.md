@@ -1,6 +1,6 @@
 # PLAN-1609: Official ESP-IDF v5.5.2 Examples Wave 36 (Tier 39 — Protocols 100% Complete: Modbus Serial/TCP + ESP HTTP Client)
 
-- **Status**: in_progress
+- **Status**: done
 - **Owner**: Antigravity
 - **Goal**: Close out the entire `protocols` category to **100% C coverage** (+5 examples: Modbus Serial Slave/Master, Modbus TCP Slave/Master, and ESP HTTP Client), bringing total 4-way verified (`Official C == AA2C-opt == AA2C-std == RA2C`) + ESP32-P4 RV32 freestanding examples from **259** to **264** (**+5**), closing **15 / 18** C-bearing categories to 100%.
 
