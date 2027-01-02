@@ -1,6 +1,6 @@
 # PLAN-1592: Official ESP-IDF v5.5.2 Examples Wave 25 (Tier 28, Examples #171–#177)
 
-- **Status**: executing
+- **Status**: done
 - **Created**: 2027-01-02
 - **Branch**: `plan-1592-dev`
 - **Worktree**: `/home/zpm/autostack/.wt/lang-1592/auto-lang`
