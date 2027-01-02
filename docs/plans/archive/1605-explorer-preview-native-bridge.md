@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1605
-status: execution_done
+status: archived
 feature_name: explorer-preview-native-bridge
 author: [antigravity]
 created_at: 2027-01-02
@@ -11,7 +11,7 @@ new_spec_components: []
 touched_goals: []
 
 affects: [ace-migration/ape-host]
-current_step: 3
+current_step: 4
 total_steps: 4
 ---
 
@@ -74,7 +74,8 @@ Rust 2021、`auto-host-runtime`、`ace-av-core`、`ace-core`、`a2x-ts` JS runti
 
 ## 9. 复审记录
 
-（待独立复审填写）
+- `stage: review` / `outcome: pass` / `reviewed_commit: 5dc425233b` / Formal review: [docs/reviews/plan-1605.md](../../reviews/plan-1605.md)
+- `stage: merge` / `outcome: pass` / `cargo t auto-ape ace-ape` receipt `run-js9xfabl` (`Driver: 193.492s`) / Report: [docs/reports/plan-1605.md](../../reports/plan-1605.md) / Spec: `docs/specs/ace-migration/ape-host.md` (`SD-01`)
 
 ## 10. 待澄清事项
 
