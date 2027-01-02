@@ -155,3 +155,11 @@ PLAN-1183 交付 `editor.syntax/v1` 的 Windows 原生 AutoEdit 路径。运行�
 - **`ape.preview.cabi/v1` 进程内加载器（`crates/auto-ape/src/preview_host.rs`，`#[cfg(not(target_arch = "wasm32"))]`）**：新增 `NativePreviewCdylib`，经 `libloading 0.8` 懒加载并按路径缓存于进程级 `OnceLock<Mutex<BTreeMap>>`（永不调用 `FreeLibrary`）。每次调用 `ape_preview_render` 均经 RAII `ResponseGuard` 调 `ape_preview_response_free` 释放 C 侧缓冲；返回的 `UiNode` 经 `validate_ui_node` 校验；`PreviewStatusCode` 冻结 `ok`/`cancelled`/`unsupported`/`corrupt`/`budget_exceeded`/`io_error`/`internal_error`。
 - **通用进程外宿主 `ape-service-host` 与 `ServicePreviewClient`**：新增 `crates/auto-ape/src/bin/ape-service-host.rs` 加载同一 `cdylib` 在独立进程执行预览，使用无 shell `Stdio::piped()`、4 字节 LE 长度帧与 `MAX_SERVICE_REQUEST_BYTES = 256 KiB` / `MAX_SERVICE_FRAME_BYTES = 20 MiB` 硬上限；超时或取消路径执行 `kill()` + `wait()` 且不阻塞于孙进程占用的管道 `reader.join()`。
 - **统一双模调度器 `PreviewDispatcher`**：复用 `resolve_effective_hosting_mode` 强制执行 `trust_allows_inproc_cdylib` 信任门控（拒绝不受信 `cdylib` 覆写，允许 `service`），将已验证二进制按 `<store_root>/cache/<sha256>/<filename>` 内容寻址落盘缓存，实现 `HostingMode::Cdylib` 与 `HostingMode::Service` 零代码切换。`auto-ape-wasm` 通过目标门控保持零 `libloading` 依赖。
+
+## `explorer.preview/v1` 原生桥接端点 `9958..=9960`（PLAN-1605, SD-01）
+
+- **能力归属与签名（`widget.host/1`）**：在 `auto-host-runtime`（`host_capabilities.rs`、`native_intrinsics.rs`、`native_std.rs`）、`ace-core`（`widget_host_ops.rs`）、`ace-av-core`（`widget_host.rs`）与 `a2x-ts`（`widget_scope.js`）统一注册 3 个标量 JSON / 布尔原生操作（不强依赖 `code-editor` / `widget.editor/1`）：
+  - `9958`: `explorer_ape_preview_catalog() -> str` / `auto.widget.explorer.ape-preview-catalog.v1`
+  - `9959`: `explorer_ape_preview_render(path: str, surface: str, max_w: i32, max_h: i32, seq: i32) -> str` / `auto.widget.explorer.ape-preview-render.v1`
+  - `9960`: `explorer_ape_preview_cancel(seq: i32) -> bool` / `auto.widget.explorer.ape-preview-cancel.v1`
+- **非抛错缺席语义与宿主注入**：新增 `ExplorerPreviewHostProvider` trait 及进程级默认安装/获取/清除入口（`set_process_default_explorer_preview_host_provider[_if_absent]` / `process_default_explorer_preview_host_provider` / `clear_process_default_explorer_preview_host_provider`）。未挂载宿主 provider 时一律返回 `Ok(...)` / `{"ok":false,"status":"unavailable",...}` 与 `false`，永不 trap 或抛错。`ac.host.table/10` 保持不变。

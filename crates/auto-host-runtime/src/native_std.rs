@@ -1825,6 +1825,42 @@ pub mod ape {
             .to_string(),
         }
     }
+
+    /// PLAN-1605 (9958): query installed `explorer.preview/v1` plugin catalog JSON.
+    pub fn explorer_ape_preview_catalog() -> String {
+        match crate::host_runtime::host_capabilities::process_default_explorer_preview_host_provider()
+        {
+            Some(provider) => provider.preview_catalog(),
+            None => r#"{"ok":false,"status":"unavailable","plugins":[]}"#.to_string(),
+        }
+    }
+
+    /// PLAN-1605 (9959): render preview for `path` via `explorer.preview/v1` host provider.
+    pub fn explorer_ape_preview_render(
+        path: impl AsRef<str>,
+        surface: impl AsRef<str>,
+        max_w: i32,
+        max_h: i32,
+        seq: i32,
+    ) -> String {
+        match crate::host_runtime::host_capabilities::process_default_explorer_preview_host_provider()
+        {
+            Some(provider) => {
+                provider.preview_render(path.as_ref(), surface.as_ref(), max_w, max_h, seq)
+            }
+            None => r#"{"ok":false,"status":"unavailable","err":"preview host unavailable"}"#
+                .to_string(),
+        }
+    }
+
+    /// PLAN-1605 (9960): cancel an in-flight preview render by `seq` (`seq <= 0` cancels all).
+    pub fn explorer_ape_preview_cancel(seq: i32) -> bool {
+        match crate::host_runtime::host_capabilities::process_default_explorer_preview_host_provider()
+        {
+            Some(provider) => provider.preview_cancel(seq),
+            None => false,
+        }
+    }
 }
 
 #[cfg(test)]
@@ -1978,5 +2014,72 @@ mod plan988_byte_tests {
                 .unwrap();
         assert_eq!(ev["ok"], false);
         assert_eq!(ev["kind"], "did_save");
+    }
+
+    #[test]
+    fn plan1605_explorer_preview_defaults_and_mock_provider() {
+        use crate::host_runtime::host_capabilities::{
+            clear_process_default_explorer_preview_host_provider,
+            set_process_default_explorer_preview_host_provider, ExplorerPreviewHostProvider,
+        };
+        use std::sync::Arc;
+
+        struct MockPreview;
+        impl ExplorerPreviewHostProvider for MockPreview {
+            fn preview_catalog(&self) -> String {
+                r#"{"ok":true,"status":"ok","plugins":["auto.image.preview"]}"#.to_string()
+            }
+            fn preview_render(
+                &self,
+                path: &str,
+                surface: &str,
+                max_w: i32,
+                max_h: i32,
+                seq: i32,
+            ) -> String {
+                serde_json::json!({
+                    "ok": true,
+                    "path": path,
+                    "surface": surface,
+                    "max_w": max_w,
+                    "max_h": max_h,
+                    "seq": seq,
+                })
+                .to_string()
+            }
+            fn preview_cancel(&self, seq: i32) -> bool {
+                seq == 42
+            }
+        }
+
+        clear_process_default_explorer_preview_host_provider();
+        let cat0: serde_json::Value =
+            serde_json::from_str(&super::ape::explorer_ape_preview_catalog()).unwrap();
+        assert_eq!(cat0["ok"], false);
+        assert_eq!(cat0["status"], "unavailable");
+        let ren0: serde_json::Value = serde_json::from_str(
+            &super::ape::explorer_ape_preview_render("a.png", "panel", 640, 480, 1),
+        )
+        .unwrap();
+        assert_eq!(ren0["ok"], false);
+        assert_eq!(ren0["status"], "unavailable");
+        assert!(!super::ape::explorer_ape_preview_cancel(42));
+
+        set_process_default_explorer_preview_host_provider(Arc::new(MockPreview));
+        let cat1: serde_json::Value =
+            serde_json::from_str(&super::ape::explorer_ape_preview_catalog()).unwrap();
+        assert_eq!(cat1["ok"], true);
+        let ren1: serde_json::Value = serde_json::from_str(
+            &super::ape::explorer_ape_preview_render("photo.jpg", "quick_view", 1280, 960, 7),
+        )
+        .unwrap();
+        assert_eq!(ren1["path"], "photo.jpg");
+        assert_eq!(ren1["surface"], "quick_view");
+        assert_eq!(ren1["max_w"], 1280);
+        assert_eq!(ren1["max_h"], 960);
+        assert_eq!(ren1["seq"], 7);
+        assert!(super::ape::explorer_ape_preview_cancel(42));
+        assert!(!super::ape::explorer_ape_preview_cancel(9));
+        clear_process_default_explorer_preview_host_provider();
     }
 }

@@ -98,6 +98,9 @@ function a2x_widget_host_call(symbol, ...args) {
     'auto.widget.scroll.to.v1': 'scroll_to',
     'auto.widget.shell.add-recent.v1': 'shell_add_recent',
     'auto.widget.clipboard.set-text.v1': 'clipboard_set_text',
+    'auto.widget.explorer.ape-preview-catalog.v1': 'explorer_ape_preview_catalog',
+    'auto.widget.explorer.ape-preview-render.v1': 'explorer_ape_preview_render',
+    'auto.widget.explorer.ape-preview-cancel.v1': 'explorer_ape_preview_cancel',
     'auto.widget.frame.begin-ms.v1': 'frame_begin_ms',
     'auto.widget.frame.present-ms.v1': 'frame_present_ms',
     'auto.widget.fs.tree.v1': 'fs_tree',
@@ -108,6 +111,22 @@ function a2x_widget_host_call(symbol, ...args) {
     'auto.widget.env.get.v1': 'env_get',
     'auto.widget.process.exit.v1': 'process_exit',
   };
+  // PLAN-1605: non-raising unavailable fallback when no explorer preview host is attached.
+  if (symbol === 'auto.widget.explorer.ape-preview-catalog.v1') {
+    return typeof host?.explorer_ape_preview_catalog === 'function'
+      ? String(host.explorer_ape_preview_catalog() ?? '')
+      : '{"ok":false,"status":"unavailable","plugins":[]}';
+  }
+  if (symbol === 'auto.widget.explorer.ape-preview-render.v1') {
+    return typeof host?.explorer_ape_preview_render === 'function'
+      ? String(host.explorer_ape_preview_render(...args) ?? '')
+      : '{"ok":false,"status":"unavailable","err":"preview host unavailable"}';
+  }
+  if (symbol === 'auto.widget.explorer.ape-preview-cancel.v1') {
+    return typeof host?.explorer_ape_preview_cancel === 'function'
+      ? Boolean(host.explorer_ape_preview_cancel(args[0]))
+      : false;
+  }
   // PLAN-1155：宿主存储在无宿主附着时走进程内回退图（console 回退同款），
   // 不 trap——读取未写的键回空串，与宿主口径一致。
   if (symbol === 'auto.widget.storage.get.v1' || symbol === 'auto.widget.storage.set.v1') {

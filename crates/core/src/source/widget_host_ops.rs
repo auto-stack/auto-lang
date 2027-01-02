@@ -36,6 +36,7 @@ const P_3STR: &[VT] = &[VT::Str, VT::Str, VT::Str];
 const P_4STR: &[VT] = &[VT::Str, VT::Str, VT::Str, VT::Str];
 const P_STR_2I32_STR_OUT: &[VT] = &[VT::Str, VT::I32, VT::I32, VT::Str];
 const P_3STR_2I32: &[VT] = &[VT::Str, VT::Str, VT::Str, VT::I32, VT::I32];
+const P_2STR_3I32: &[VT] = &[VT::Str, VT::Str, VT::I32, VT::I32, VT::I32];
 const P_2STR_I32_BOOL: &[VT] = &[VT::Str, VT::Str, VT::I32, VT::Bool];
 const P_I32: &[VT] = &[VT::I32];
 
@@ -340,6 +341,28 @@ pub const WIDGET_HOST_OPS: &[WidgetHostOp] = &[
         callee: "clipboard_set_text",
         symbol: "auto.widget.clipboard.set-text.v1",
         params: P_STR,
+        result: VT::Bool,
+        capability: WIDGET_HOST_CAPABILITY,
+    },
+    // ---- Explorer APE preview builtins (widget.host/1, PLAN-1605) ----------
+    WidgetHostOp {
+        callee: "explorer_ape_preview_catalog",
+        symbol: "auto.widget.explorer.ape-preview-catalog.v1",
+        params: P_EMPTY,
+        result: VT::StrOwned,
+        capability: WIDGET_HOST_CAPABILITY,
+    },
+    WidgetHostOp {
+        callee: "explorer_ape_preview_render",
+        symbol: "auto.widget.explorer.ape-preview-render.v1",
+        params: P_2STR_3I32,
+        result: VT::StrOwned,
+        capability: WIDGET_HOST_CAPABILITY,
+    },
+    WidgetHostOp {
+        callee: "explorer_ape_preview_cancel",
+        symbol: "auto.widget.explorer.ape-preview-cancel.v1",
+        params: P_I32,
         result: VT::Bool,
         capability: WIDGET_HOST_CAPABILITY,
     },
@@ -716,4 +739,31 @@ pub fn by_symbol(sym: &str) -> Option<&'static WidgetHostOp> {
 
 pub fn capability_of(sym: &str) -> Option<&'static str> {
     by_symbol(sym).map(|op| op.capability)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn plan1605_explorer_preview_ops_registered_under_widget_host() {
+        let cat = lookup_callee("explorer_ape_preview_catalog", &[]).expect("catalog op");
+        assert_eq!(cat.symbol, "auto.widget.explorer.ape-preview-catalog.v1");
+        assert_eq!(cat.capability, WIDGET_HOST_CAPABILITY);
+        assert_eq!(cat.result, VT::StrOwned);
+
+        let ren = lookup_callee(
+            "explorer_ape_preview_render",
+            &[VT::Str, VT::Str, VT::I32, VT::I32, VT::I32],
+        )
+        .expect("render op");
+        assert_eq!(ren.symbol, "auto.widget.explorer.ape-preview-render.v1");
+        assert_eq!(ren.capability, WIDGET_HOST_CAPABILITY);
+        assert_eq!(ren.result, VT::StrOwned);
+
+        let can = lookup_callee("explorer_ape_preview_cancel", &[VT::I32]).expect("cancel op");
+        assert_eq!(can.symbol, "auto.widget.explorer.ape-preview-cancel.v1");
+        assert_eq!(can.capability, WIDGET_HOST_CAPABILITY);
+        assert_eq!(can.result, VT::Bool);
+    }
 }

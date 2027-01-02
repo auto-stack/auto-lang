@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1605
-status: drafting
+status: execution_done
 feature_name: explorer-preview-native-bridge
 author: [antigravity]
 created_at: 2027-01-02
@@ -11,7 +11,7 @@ new_spec_components: []
 touched_goals: []
 
 affects: [ace-migration/ape-host]
-current_step: 0
+current_step: 3
 total_steps: 4
 ---
 

@@ -57,6 +57,7 @@ const P_2TEXT_I32_2TEXT_BOOL: &[ParamKind] = &[ParamKind::Text, ParamKind::Text,
 const P_3TEXT: &[ParamKind] = &[ParamKind::Text, ParamKind::Text, ParamKind::Text];
 const P_4TEXT: &[ParamKind] = &[ParamKind::Text, ParamKind::Text, ParamKind::Text, ParamKind::Text];
 const P_3TEXT_2I32: &[ParamKind] = &[ParamKind::Text, ParamKind::Text, ParamKind::Text, ParamKind::I32, ParamKind::I32];
+const P_2TEXT_3I32: &[ParamKind] = &[ParamKind::Text, ParamKind::Text, ParamKind::I32, ParamKind::I32, ParamKind::I32];
 const P_2TEXT_I32_BOOL: &[ParamKind] = &[ParamKind::Text, ParamKind::Text, ParamKind::I32, ParamKind::Bool];
 const P_I32: &[ParamKind] = &[ParamKind::I32];
 
@@ -105,6 +106,10 @@ const SPECS: &[WidgetHostSpec] = &[
     WidgetHostSpec { symbol: "auto.widget.scroll.to.v1", category: CATEGORY_HOST, params: P_2TEXT_F32, result: ResultKind::Bool },
     WidgetHostSpec { symbol: "auto.widget.shell.add-recent.v1", category: CATEGORY_HOST, params: P_TEXT, result: ResultKind::Bool },
     WidgetHostSpec { symbol: "auto.widget.clipboard.set-text.v1", category: CATEGORY_HOST, params: P_TEXT, result: ResultKind::Bool },
+    // Explorer APE preview builtins (PLAN-1605, widget.host/1)
+    WidgetHostSpec { symbol: "auto.widget.explorer.ape-preview-catalog.v1", category: CATEGORY_HOST, params: P_EMPTY, result: ResultKind::Str },
+    WidgetHostSpec { symbol: "auto.widget.explorer.ape-preview-render.v1", category: CATEGORY_HOST, params: P_2TEXT_3I32, result: ResultKind::Str },
+    WidgetHostSpec { symbol: "auto.widget.explorer.ape-preview-cancel.v1", category: CATEGORY_HOST, params: P_I32, result: ResultKind::Bool },
     // Console
     WidgetHostSpec { symbol: "auto.widget.console.log.v1", category: CATEGORY_HOST, params: P_TEXT, result: ResultKind::UnitAsI32 },
     WidgetHostSpec { symbol: "auto.widget.console.lines.v1", category: CATEGORY_HOST, params: P_EMPTY, result: ResultKind::Str },
@@ -457,6 +462,25 @@ pub trait WidgetHostProvider: Send {
     }
     fn clipboard_set_text(&mut self, _text: &str) -> Result<bool, HostError> {
         Err(HostError::Io("auto.widget.clipboard.set-text.v1: unsupported by this host provider".into()))
+    }
+    /// PLAN-1605 (9958): non-raising default returns `unavailable` JSON.
+    fn explorer_ape_preview_catalog(&mut self) -> Result<String, HostError> {
+        Ok(r#"{"ok":false,"status":"unavailable","plugins":[]}"#.to_string())
+    }
+    /// PLAN-1605 (9959): non-raising default returns `unavailable` JSON.
+    fn explorer_ape_preview_render(
+        &mut self,
+        _path: &str,
+        _surface: &str,
+        _max_w: i32,
+        _max_h: i32,
+        _seq: i32,
+    ) -> Result<String, HostError> {
+        Ok(r#"{"ok":false,"status":"unavailable","err":"preview host unavailable"}"#.to_string())
+    }
+    /// PLAN-1605 (9960): non-raising default returns `false`.
+    fn explorer_ape_preview_cancel(&mut self, _seq: i32) -> Result<bool, HostError> {
+        Ok(false)
     }
 
     fn console_log(&mut self, line: &str) -> Result<(), HostError>;
@@ -862,6 +886,26 @@ pub fn dispatch(
             let text = text_str(args.first().ok_or_else(|| HostError::Io("missing text".into()))?, symbol)?;
             guard.clipboard_set_text(&text).map(Value::Bool)
         }
+        "auto.widget.explorer.ape-preview-catalog.v1" => {
+            guard.explorer_ape_preview_catalog().map(owned_str)
+        }
+        "auto.widget.explorer.ape-preview-render.v1" => {
+            let [p, s, mw, mh, seq] = args else {
+                return Err(HostError::Io("expected (path, surface, max_w, max_h, seq)".into()));
+            };
+            let path = text_str(p, symbol)?;
+            let surface = text_str(s, symbol)?;
+            let max_w = int_arg(mw, symbol)?;
+            let max_h = int_arg(mh, symbol)?;
+            let seq = int_arg(seq, symbol)?;
+            guard
+                .explorer_ape_preview_render(&path, &surface, max_w, max_h, seq)
+                .map(owned_str)
+        }
+        "auto.widget.explorer.ape-preview-cancel.v1" => {
+            let seq = int_arg(args.first().ok_or_else(|| HostError::Io("missing seq".into()))?, symbol)?;
+            guard.explorer_ape_preview_cancel(seq).map(Value::Bool)
+        }
         "auto.widget.console.log.v1" => {
             let line = text_str(args.first().ok_or_else(|| HostError::Io("missing line".into()))?, symbol)?;
             guard.console_log(&line)?;
@@ -1003,5 +1047,58 @@ pub fn fs_tree_json(root: &Path, max_depth: i32) -> String {
         "[]".to_string()
     } else {
         format!("[{buf}]")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct StubHost;
+    impl WidgetHostProvider for StubHost {
+        fn editor_text(&mut self, _key: &str) -> Result<String, HostError> { Ok(String::new()) }
+        fn editor_set_text(&mut self, _key: &str, _text: &str) -> Result<bool, HostError> { Ok(false) }
+        fn editor_cursor_line(&mut self, _key: &str) -> Result<i32, HostError> { Ok(0) }
+        fn editor_cursor_col(&mut self, _key: &str) -> Result<i32, HostError> { Ok(0) }
+        fn editor_selection_len(&mut self, _key: &str) -> Result<i32, HostError> { Ok(0) }
+        fn editor_undo(&mut self, _key: &str) -> Result<bool, HostError> { Ok(false) }
+        fn editor_redo(&mut self, _key: &str) -> Result<bool, HostError> { Ok(false) }
+        fn editor_select_all(&mut self, _key: &str) -> Result<bool, HostError> { Ok(false) }
+        fn editor_cut(&mut self, _key: &str) -> Result<bool, HostError> { Ok(false) }
+        fn editor_copy(&mut self, _key: &str) -> Result<bool, HostError> { Ok(false) }
+        fn editor_paste(&mut self, _key: &str) -> Result<bool, HostError> { Ok(false) }
+        fn editor_fold_toggle(&mut self, _key: &str, _line_1based: i32) -> Result<bool, HostError> { Ok(false) }
+        fn editor_fold_hidden_count(&mut self, _key: &str) -> Result<i32, HostError> { Ok(0) }
+        fn console_log(&mut self, _line: &str) -> Result<(), HostError> { Ok(()) }
+        fn console_lines(&mut self) -> Result<String, HostError> { Ok("[]".into()) }
+        fn console_clear(&mut self) -> Result<(), HostError> { Ok(()) }
+        fn fs_tree(&mut self, _root: &str, _max_depth: i32) -> Result<String, HostError> { Ok("[]".into()) }
+        fn fs_join(&mut self, a: &str, b: &str) -> Result<String, HostError> { Ok(format!("{a}/{b}")) }
+        fn file_exists(&mut self, _path: &str) -> Result<bool, HostError> { Ok(false) }
+        fn file_read_text(&mut self, _path: &str) -> Result<String, HostError> { Ok(String::new()) }
+        fn file_write_text(&mut self, _path: &str, _content: &str) -> Result<(), HostError> { Ok(()) }
+        fn env_get(&mut self, _name: &str) -> Result<String, HostError> { Ok(String::new()) }
+        fn process_exit(&mut self, _code: i32) -> Result<(), HostError> { Ok(()) }
+        fn storage_get(&mut self, _key: &str) -> Result<String, HostError> { Ok(String::new()) }
+        fn storage_set(&mut self, _key: &str, _value: &str) -> Result<(), HostError> { Ok(()) }
+        fn time_now_sec(&mut self) -> Result<i32, HostError> { Ok(0) }
+    }
+
+    #[test]
+    fn plan1605_default_widget_host_preview_methods_are_non_raising() {
+        let mut h = StubHost;
+        let cat: serde_json::Value =
+            serde_json::from_str(&h.explorer_ape_preview_catalog().unwrap()).unwrap();
+        assert_eq!(cat["ok"], false);
+        assert_eq!(cat["status"], "unavailable");
+        let ren: serde_json::Value =
+            serde_json::from_str(&h.explorer_ape_preview_render("a.png", "panel", 640, 480, 1).unwrap()).unwrap();
+        assert_eq!(ren["ok"], false);
+        assert_eq!(ren["status"], "unavailable");
+        assert!(!h.explorer_ape_preview_cancel(1).unwrap());
+
+        assert!(lookup_spec("auto.widget.explorer.ape-preview-catalog.v1").is_some());
+        assert!(lookup_spec("auto.widget.explorer.ape-preview-render.v1").is_some());
+        assert!(lookup_spec("auto.widget.explorer.ape-preview-cancel.v1").is_some());
     }
 }

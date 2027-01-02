@@ -704,6 +704,73 @@ pub trait CodeEditorHostProvider: Send + Sync {
     }
 }
 
+/// 进程级 `explorer.preview/v1` 宿主能力接口（9958..=9960，归属 `widget.host/1`）。
+/// 跨界仅 owned `String`（JSON 标量）与 `bool`，缺席时返回非抛错 `unavailable` / `false`。
+pub trait ExplorerPreviewHostProvider: Send + Sync {
+    /// 9958：查询已安装 `explorer.preview/v1` 插件清单 JSON。
+    fn preview_catalog(&self) -> String {
+        r#"{"ok":false,"status":"unavailable","plugins":[]}"#.to_string()
+    }
+    /// 9959：渲染指定文件预览（`surface`: `"panel"|"quick_view"`，`seq` 单调取消令牌）。
+    fn preview_render(
+        &self,
+        _path: &str,
+        _surface: &str,
+        _max_w: i32,
+        _max_h: i32,
+        _seq: i32,
+    ) -> String {
+        r#"{"ok":false,"status":"unavailable","err":"preview host unavailable"}"#.to_string()
+    }
+    /// 9960：取消指定 `seq` 的在途预览渲染（`seq <= 0` 取消全部）。
+    fn preview_cancel(&self, _seq: i32) -> bool {
+        false
+    }
+}
+
+static PROCESS_DEFAULT_EXPLORER_PREVIEW_HOST_PROVIDER: RwLock<
+    Option<Arc<dyn ExplorerPreviewHostProvider>>,
+> = RwLock::new(None);
+
+/// 注册进程默认 `explorer.preview/v1` provider（显式权威 API：后注册者胜）。
+pub fn set_process_default_explorer_preview_host_provider(
+    provider: Arc<dyn ExplorerPreviewHostProvider>,
+) {
+    let mut slot = PROCESS_DEFAULT_EXPLORER_PREVIEW_HOST_PROVIDER
+        .write()
+        .expect("PROCESS_DEFAULT_EXPLORER_PREVIEW_HOST_PROVIDER poisoned");
+    *slot = Some(provider);
+}
+
+/// 兼容默认装配（仅空槽补缺，不覆盖调用方显式注册）。
+pub fn set_process_default_explorer_preview_host_provider_if_absent(
+    provider: Arc<dyn ExplorerPreviewHostProvider>,
+) {
+    let mut slot = PROCESS_DEFAULT_EXPLORER_PREVIEW_HOST_PROVIDER
+        .write()
+        .expect("PROCESS_DEFAULT_EXPLORER_PREVIEW_HOST_PROVIDER poisoned");
+    if slot.is_none() {
+        *slot = Some(provider);
+    }
+}
+
+/// 获取当前进程默认 `explorer.preview/v1` provider 快照（释放锁后返回）。
+pub fn process_default_explorer_preview_host_provider(
+) -> Option<Arc<dyn ExplorerPreviewHostProvider>> {
+    PROCESS_DEFAULT_EXPLORER_PREVIEW_HOST_PROVIDER
+        .read()
+        .expect("PROCESS_DEFAULT_EXPLORER_PREVIEW_HOST_PROVIDER poisoned")
+        .clone()
+}
+
+/// 清除进程默认 `explorer.preview/v1` provider（测试/宿主拆卸用）。
+pub fn clear_process_default_explorer_preview_host_provider() {
+    let mut slot = PROCESS_DEFAULT_EXPLORER_PREVIEW_HOST_PROVIDER
+        .write()
+        .expect("PROCESS_DEFAULT_EXPLORER_PREVIEW_HOST_PROVIDER poisoned");
+    *slot = None;
+}
+
 /// 进程级默认 code editor host provider（显式注册；None = 未注册 → shim
 /// 走 T-01 冻结的缺席臂）。替换/快照/if-absent 语义与 frame/text/media/
 /// scroll 族逐条相同。
