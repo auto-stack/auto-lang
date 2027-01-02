@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1586
-status: execution_done
+status: archived
 feature_name: aace-resident-session-2s-turnaround
 author: [Antigravity]
 created_at: 2027-01-01
@@ -12,7 +12,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-ac/aac-incremental-driver, auto-ac/mir-native-cache, auto-ac/aac-service-boundary]
-current_step: 4
+current_step: 6
 total_steps: 6
 ---
 
@@ -100,13 +100,15 @@ cargo test --offline --locked -p ace-aac-bridge -p ace-aac-gen1-conformance --li
 - [x] T-02 work · 实现 `m8-aace-cli` 常驻编辑会话与 `project_session.at` 接缝，贯通 L1→L2→L3→L4 单事务流与分层账本，AC-01。
 - [x] T-03 work · 实现 `ManagedStore` 水位 GC 与跨层坏件隔离恢复，跑通 V-01/V-02，AC-01/02。
 - [x] T-04 work · 在 Spark `cpu15-18` 执行 V-03 正式 `P90 ≤ 2000ms` 密封周转计量，AC-03。
-- [ ] T-05 review · 独立终审并提交 `docs/reviews/plan-1586.md`，AC-04。
-- [ ] T-06 merge · 合入 `master`、落 SD-01、发布报告、归档并守卫清理，AC-05。
+- [x] T-05 review · 独立终审并提交 `docs/reviews/plan-1586.md`，AC-04。
+- [x] T-06 merge · 合入 `master`、落 SD-01、发布报告、归档并守卫清理，AC-05。
 
 ## 9. 复审记录
 
 - 2027-01-01 · `stage: new` · `PLAN-1586` · `plan_revision: 1` · `outcome: pass`（基于 Design 40、PLAN-858 周转口径与 `project_session.at`/`m8-aace-cli.rs` 审计编制）· `next: work`（待 `1583`/`1584`/`1585`/`1486` 全部合入并获用户授权启动）。
 - 2027-01-02 · `stage: work` · `PLAN-1586 r1` · `executing` · T-01。承接 PLAN-1585 合入（`f893476286`），在 `master` 建立专树 `/home/zpm/autostack/.wt/lang-1586/auto-lang`（分支 `plan-1586-dev`）与唯一材料根 `P=/home/zpm/autostack/plan-artifacts/plan-1586`，开展常驻编辑会话延迟分解与四级缓存贯通设计。
+- 2027-01-02 · `stage: review` · `PLAN-1586 r1` · Round 1 **`verdict: pass`**（`reviewed_commit: 83e1dd782ed618a641e48ce726e43d9c5111ca4f`，`docs/reviews/plan-1586.md`；独立复算 4 模块 `P90=46.99 ms` 与 81 模块 `s-project` `P90=1,469.70 ms ≤ 2000 ms` 并实测 10 组对抗探针全绿）。
+- 2027-01-02 · `stage: merge` · `PLAN-1586 r1` · `archived`（`master@5a6803c52b` ff-merge，落 `SD-01` 至 `docs/specs/auto-ac/mir-native-cache.md`，更新 Design 85 与专项路线，发布 `docs/reports/plan-1586.md` 并完成专树与材料守卫清理）。
 
 ## 10. 待澄清事项
 
