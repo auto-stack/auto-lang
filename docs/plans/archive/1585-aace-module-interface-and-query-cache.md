@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1585
-status: execution_done
+status: archived
 feature_name: aace-module-interface-and-query-cache
 author: [Antigravity]
 created_at: 2027-01-01
@@ -12,7 +12,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-ac/aac-incremental-driver, auto-ac/aac-service-boundary]
-current_step: 4
+current_step: 6
 total_steps: 6
 ---
 
@@ -109,13 +109,15 @@ cargo test --offline --locked -p ace-aac-syntax-conformance -p ace-aac-gen1-conf
 - [x] T-02 work · 实现 Pass 1 按模块导出摘要提取、持久缓存与 `sig_axis` 计算，AC-01。
 - [x] T-03 work · 在 `binding`/`typecheck` 采集真实正负依赖读集，实现 Pass 2 函数体原子查询、分片 ABC 编码与合成，通过 V-01/V-02，AC-01/02。
 - [x] T-04 work · 在 Spark `cpu15-18` 执行 V-03 绑核计量与 76 模块全量等价复验，AC-03。
-- [ ] T-05 review · 独立终审并提交 `docs/reviews/plan-1585.md`，AC-04。
-- [ ] T-06 merge · 合入 `master`、落 SD-01、发布报告、归档并守卫清理，AC-05。
+- [x] T-05 review · 独立终审并提交 `docs/reviews/plan-1585.md`，AC-04。
+- [x] T-06 merge · 合入 `master`、落 SD-01、发布报告、归档并守卫清理，AC-05。
 
 ## 9. 复审记录
 
 - 2027-01-01 · `stage: new` · `PLAN-1585` · `plan_revision: 1` · `outcome: pass`（基于 Design 40、`aac/driver/query.at`、`core_hir.at`、`base_abc.at` 与 `PLAN-1578` 对齐关系编制）· `next: work`（待 PLAN-1584 完成并获用户授权启动）。
 - 2027-01-02 · `stage: work` · `PLAN-1585 r1` · `executing` · T-01。承接 PLAN-1584 合入（`2fe4c3768d`），在 `master` 建立专树 `/home/zpm/autostack/.wt/lang-1585/auto-lang`（分支 `plan-1585-dev`）与唯一材料根 `P=/home/zpm/autostack/plan-artifacts/plan-1585`，开展 L2 模块导出接口（A-06）与函数体级原子查询/分片 ABC 缓存审计与设计。
+- 2027-01-02 · `stage: review` · `PLAN-1585 r1` · Round 1 `needs_fix`（F-01/F-02/F-03 + N-01）→ 专树修复并重封 Spark `cpu15-18` 计量 → Round 2 **`verdict: pass`**（`reviewed_commit: fa8c2599266ac6d8b467d57fae031c0748679016`，`docs/reviews/plan-1585.md`）。
+- 2027-01-02 · `stage: merge` · `PLAN-1585 r1` · `archived`（`master@0fe5032d96` ff-merge，落 `SD-01` 至 `docs/specs/auto-ac/aac-incremental-driver.md`，发布 `docs/reports/plan-1585.md`，更新路线并完成专树与材料守卫清理）。
 
 ## 10. 待澄清事项
 
