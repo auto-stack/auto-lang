@@ -149,6 +149,8 @@ struct CliReceipt {
     #[serde(skip_serializing_if = "Option::is_none")]
     l1_parse_cache: Option<serde_json::Value>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    l2_query_cache: Option<serde_json::Value>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     cte_query: Option<serde_json::Value>,
     elapsed_ms: u64,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -210,6 +212,7 @@ impl CliReceipt {
             combined_sha256: None,
             experimental_codegen: None,
             l1_parse_cache: None,
+            l2_query_cache: None,
             cte_query: None,
             elapsed_ms: started.elapsed().as_millis() as u64,
             error: None,
@@ -406,7 +409,14 @@ fn run_aac_compile_with_env(
     let mut cmd = offline_tool(&sdk.aac_path);
     cmd.current_dir(project_dir)
         .env("A2X_RT_BUDGET", "2199023255552")
-        .env("AAC1047_STEPS", "200000000")
+        .env(
+            "AAC1047_STEPS",
+            if inventory.lines().count() >= 10 {
+                "2000000000"
+            } else {
+                "200000000"
+            },
+        )
         .env("AAC1047_PROJECT", auto_path(project_dir))
         .env("AAC1047_PACKAGE", package)
         .env(
@@ -654,6 +664,780 @@ fn run_aac_compile_l1(
         None
     };
     Ok((report, summary))
+}
+
+/// PLAN-1585: Invoke SDK `aac1053-compile.exe` with persistent L1 parse cache +
+/// L2 module interface (`A-06`) & `query.at` function/module fragment cache +
+/// deterministic sharded AVAD linker (`abc_link`).
+#[allow(clippy::too_many_arguments)]
+fn run_aac_compile_l2(
+    sdk: &ValidatedAaceSdk,
+    cache_ns: &AaceCacheNamespace,
+    work: &Path,
+    opts: &CliOpts,
+    project_dir: &Path,
+    package: &str,
+    inventory: &str,
+    report_out: &Path,
+    abc_out: &Path,
+    aace_invocations: &mut u64,
+) -> Result<(String, Option<serde_json::Value>, Option<serde_json::Value>), AaceCliError> {
+    if opts.no_cache {
+        let (report, l1_sum) = run_aac_compile_l1(
+            sdk,
+            cache_ns,
+            work,
+            opts,
+            project_dir,
+            package,
+            inventory,
+            "mir",
+            report_out,
+            Some(abc_out),
+            aace_invocations,
+        )?;
+        let l2_sum = serde_json::json!({
+            "enabled": false,
+            "no_cache": true,
+            "forbid_solve": false,
+            "mode": "disabled",
+            "solver_runs": 0,
+            "iface_hits": 0,
+            "iface_misses": 0,
+            "mod_hits": 0,
+            "mod_misses": 0,
+            "body_hits": 0,
+            "body_misses": 0,
+            "rejections": 0,
+            "l2_ms": 0,
+            "split_ms": 0,
+            "link_ms": 0,
+            "total_l2_ms": 0,
+        });
+        return Ok((report, l1_sum, Some(l2_sum)));
+    }
+
+    let l2_t0 = Instant::now();
+    let l1_dir = cache_ns.cache_dir.join("store").join("l1-parse");
+    let l2_dir = cache_ns.cache_dir.join("store").join("l2-query");
+    let l2_iface_dir = l2_dir.join("iface");
+    let l2_frag_dir = l2_dir.join("frag");
+    let l2_last_dir = l2_dir.join("last");
+    let l2_tmp_dir = l2_dir.join("tmp");
+    for d in [&l1_dir, &l2_iface_dir, &l2_frag_dir, &l2_last_dir, &l2_tmp_dir] {
+        fs::create_dir_all(d).map_err(|e| {
+            AaceCliError::new(
+                "aace.cache/io",
+                format!("create L2 cache dir {}: {e}", d.display()),
+            )
+        })?;
+    }
+
+    let build_key = std::env::var("AAC1584_BUILD_KEY").unwrap_or_else(|_| {
+        sha256_bytes_hex(
+            format!(
+                "ac1584/build/v1|{}|{}|{}",
+                sdk.manifest.sdk_digest, sdk.manifest.tools.aac.sha256, sdk.manifest.target_triple
+            )
+            .as_bytes(),
+        )
+    });
+
+    // Resolve and cache the SDK compiler's `frontend_id|grammar_name` once per `aac.sha256`.
+    let fid_cache_path = l2_dir.join(format!("fid_{}.txt", sdk.manifest.tools.aac.sha256));
+    let fid = if let Ok(cached) = fs::read_to_string(&fid_cache_path) {
+        let t = cached.trim();
+        if !t.is_empty() {
+            t.to_string()
+        } else {
+            String::new()
+        }
+    } else {
+        String::new()
+    };
+    let fid = if !fid.is_empty() {
+        fid
+    } else {
+        let fid_rep = work.join("l2-fid.txt");
+        let fid_out = run_aac_compile_with_env(
+            sdk,
+            project_dir,
+            package,
+            inventory,
+            "frontend-id",
+            &fid_rep,
+            None,
+            &[],
+        )?;
+        let lines: Vec<&str> = fid_out.lines().map(str::trim).filter(|l| !l.is_empty()).collect();
+        let computed = if lines.len() >= 2 {
+            format!("{}|{}", lines[0], lines[1])
+        } else if !lines.is_empty() {
+            lines[0].to_string()
+        } else {
+            sdk.manifest.tools.aac.sha256.clone()
+        };
+        let _ = auto_lang_ace_host::l2_cache::atomic_write_bytes(
+            &fid_cache_path,
+            computed.as_bytes(),
+        );
+        computed
+    };
+
+    let sys_target_str = if sdk.manifest.target_triple.contains("windows") {
+        "Windows"
+    } else {
+        "Linux"
+    };
+    let sys_target_code: i32 = if sys_target_str == "Windows" { 2 } else { 1 };
+    let meta_mode: i32 = i32::from(std::env::var("AAC1048_META").ok().as_deref() == Some("1"));
+    let caps_env = std::env::var("AAC1047_CAPS").unwrap_or_default();
+    let caps_axis = format!("{build_key}|{sys_target_str}|{caps_env}|{meta_mode}");
+
+    // Parse inventory into ordered `(inv_entry, mod_logical, file_path)`.
+    let mut mod_invs: Vec<String> = Vec::new();
+    let mut mod_names: Vec<String> = Vec::new();
+    let mut mod_paths: Vec<PathBuf> = Vec::new();
+    let mut seen_mods: std::collections::HashSet<String> = std::collections::HashSet::new();
+    for raw_name in inventory.lines().filter(|l| !l.trim().is_empty()) {
+        let name = raw_name.trim();
+        let parts: Vec<&str> = name.split('/').collect();
+        if parts.is_empty() || parts.len() > 2 {
+            return Ok(("ERROR source.module\n".to_string(), None, None));
+        }
+        let (owner, mname) = if parts.len() == 2 {
+            (parts[0], parts[1])
+        } else {
+            (package, parts[0])
+        };
+        let logical = format!("{owner}.{mname}");
+        if !seen_mods.insert(logical.clone()) {
+            return Ok(("ERROR source.module-duplicate\n".to_string(), None, None));
+        }
+        mod_invs.push(name.to_string());
+        mod_names.push(logical);
+        mod_paths.push(project_dir.join(format!("{name}.at")));
+    }
+    let n_mods = mod_names.len();
+    if n_mods == 0 {
+        return Ok(("ERROR source.module\n".to_string(), None, None));
+    }
+
+    // Pass 1: per-module A-06 export interface load/extract (`iface/<key>.if1`).
+    use auto_lang_ace_host::l2_cache::{
+        atomic_move_file, atomic_write_bytes, blake3_hex, build_l2_entry_source, counter_report,
+        extract_module_iface, l2_collect_transitive_deps, l2_compute_module_query_keys,
+        l2_filter_sym, l2_frag_admit, l2_iface_key, l2_iface_load, l2_iface_store,
+        l2_publish_meta_and_last, l2_remap_error_module_id, l2_try_build_intra_module_patch,
+        FragAdmit, IfaceLoad, ModuleIface, ModuleQueryKeys,
+    };
+
+    let mut iface_hits = 0u64;
+    let mut iface_misses = 0u64;
+    let mut rejections = 0u64;
+    let mut mod_hits = 0u64;
+    let mut mod_misses = 0u64;
+    let mut body_hits = 0u64;
+    let mut body_misses = 0u64;
+    let mut solver_runs = 0u64;
+
+    let mut raw_sources: Vec<Vec<u8>> = Vec::with_capacity(n_mods);
+    let mut ifaces: Vec<ModuleIface> = Vec::with_capacity(n_mods);
+    let mut pending_ifaces: Vec<bool> = Vec::with_capacity(n_mods);
+
+    for i in 0..n_mods {
+        let bytes = match fs::read(&mod_paths[i]) {
+            Ok(b) => b,
+            Err(_) => return Ok(("ERROR os.read\n".to_string(), None, None)),
+        };
+        let src_b3 = blake3_hex(&bytes);
+        let ikey = l2_iface_key(&fid, sys_target_code, meta_mode, &build_key, &src_b3);
+        match l2_iface_load(&l2_iface_dir, &ikey, &src_b3) {
+            IfaceLoad::Hit(iface) => {
+                iface_hits += 1;
+                ifaces.push(iface);
+                pending_ifaces.push(false);
+            }
+            other => {
+                if matches!(other, IfaceLoad::Rejected) {
+                    rejections += 1;
+                }
+                iface_misses += 1;
+                let iface = extract_module_iface(
+                    &bytes,
+                    package,
+                    &mod_names[i],
+                    &ikey,
+                    &src_b3,
+                    sys_target_str,
+                );
+                ifaces.push(iface);
+                pending_ifaces.push(true);
+            }
+        }
+        raw_sources.push(bytes);
+    }
+
+    // Pass 2: `query.at` positive/negative dependency keys & fail-closed admission.
+    let mut qkeys: Vec<ModuleQueryKeys> = Vec::with_capacity(n_mods);
+    let mut dirty_flags: Vec<bool> = Vec::with_capacity(n_mods);
+    let mut base_fkeys: Vec<Option<String>> = Vec::with_capacity(n_mods);
+    let mut total_fns = 0u64;
+
+    for i in 0..n_mods {
+        let qk = l2_compute_module_query_keys(i, &mod_names, &ifaces, &caps_axis, &fid);
+        let fnc = ifaces[i].fn_count as u64;
+        total_fns += fnc;
+        let adm = if qk.has_missing_import || ifaces[i].syntax_uncertain {
+            FragAdmit::Miss
+        } else {
+            l2_frag_admit(&l2_frag_dir, &qk, &caps_axis)
+        };
+        match adm {
+            FragAdmit::Hit { base_frag_key } => {
+                dirty_flags.push(false);
+                mod_hits += 1;
+                body_hits += fnc;
+                base_fkeys.push(base_frag_key);
+            }
+            other => {
+                if matches!(other, FragAdmit::Rejected) {
+                    rejections += 1;
+                }
+                dirty_flags.push(true);
+                mod_misses += 1;
+                base_fkeys.push(None);
+            }
+        }
+        qkeys.push(qk);
+    }
+
+    let dirty_count = dirty_flags.iter().filter(|&&d| d).count();
+    if opts.l2_forbid_solve && dirty_count > 0 {
+        let err_rep = "ERROR cache.forbid-solve 0 0..0 resolve L2 query cache miss while forbid-solve is active\n".to_string();
+        let _ = fs::write(report_out, &err_rep);
+        return Ok((err_rep, None, None));
+    }
+
+    let mut l1_hits = 0u64;
+    let mut l1_misses = 0u64;
+    let mut l1_rejections = 0u64;
+    let mut l1_writes = 0u64;
+    let mut l1_parse_ms = 0u64;
+    let mut parallel_warm_jobs = 0usize;
+    let mut warm_misses = 0u64;
+    let mut warm_writes = 0u64;
+    let mut warm_ms = 0u64;
+    let mut split_ms = 0u64;
+    let l2_mode: &str;
+
+    let read_l1_stats = |p: &Path,
+                         h: &mut u64,
+                         m: &mut u64,
+                         r: &mut u64,
+                         w: &mut u64,
+                         ms: &mut u64| {
+        if let Ok(raw) = fs::read_to_string(p) {
+            for line in raw.lines() {
+                if let Some(v) = line.strip_prefix("parse_hits=") {
+                    *h += v.trim().parse::<u64>().unwrap_or(0);
+                } else if let Some(v) = line.strip_prefix("parse_misses=") {
+                    *m += v.trim().parse::<u64>().unwrap_or(0);
+                } else if let Some(v) = line.strip_prefix("parse_rejections=") {
+                    *r += v.trim().parse::<u64>().unwrap_or(0);
+                } else if let Some(v) = line.strip_prefix("parse_writes=") {
+                    *w += v.trim().parse::<u64>().unwrap_or(0);
+                } else if let Some(v) = line.strip_prefix("parse_ms=") {
+                    *ms += v.trim().parse::<u64>().unwrap_or(0);
+                }
+            }
+        }
+    };
+
+    let l2_compile_t0 = Instant::now();
+    let final_report: String;
+
+    if dirty_count == 0 {
+        l2_mode = "hit";
+        for i in 0..n_mods {
+            if pending_ifaces[i] {
+                l2_iface_store(&l2_iface_dir, &ifaces[i])
+                    .map_err(|e| AaceCliError::new("aace.l2/iface", e))?;
+            }
+        }
+        final_report = "L2_LINK_READY\n".to_string();
+        let _ = fs::write(report_out, &final_report);
+    } else if dirty_count * 2 >= n_mods && n_mods > 8 {
+        l2_mode = "cold_split";
+        // Optional bounded parallel L1 cold-parse warm when >=4 modules and cache is cold.
+        if opts.parse_jobs >= 2 && !opts.parse_cache_forbid_parse && n_mods >= 4 {
+            let existing_pages = fs::read_dir(&l1_dir)
+                .ok()
+                .map(|rd| {
+                    rd.flatten()
+                        .filter(|e| {
+                            e.path().extension().and_then(|s| s.to_str()) == Some("ast1")
+                        })
+                        .count()
+                })
+                .unwrap_or(0);
+            if existing_pages < n_mods / 2 {
+                let jobs = opts.parse_jobs.min(n_mods).min(8);
+                parallel_warm_jobs = jobs;
+                let mut shards: Vec<Vec<&str>> = vec![Vec::new(); jobs];
+                for (idx, m) in mod_invs.iter().enumerate() {
+                    shards[idx % jobs].push(m.as_str());
+                }
+                let warm_t0 = Instant::now();
+                let shard_results: Vec<Result<(u64, u64), AaceCliError>> =
+                    std::thread::scope(|s| {
+                        let handles: Vec<_> = shards
+                            .into_iter()
+                            .enumerate()
+                            .filter(|(_, sh)| !sh.is_empty())
+                            .map(|(si, sh)| {
+                                let sh_inv = sh.join("\n");
+                                let sh_rep = work.join(format!("l1-warm-{si}.txt"));
+                                let sh_stats = work.join(format!("l1-warm-stats-{si}.txt"));
+                                let l1_dir_s =
+                                    auto_path(&l1_dir).to_string_lossy().into_owned();
+                                let bk = build_key.clone();
+                                s.spawn(move || {
+                                    let extra = vec![
+                                        ("AAC1584_PARSE_CACHE_DIR", l1_dir_s),
+                                        ("AAC1584_BUILD_KEY", bk),
+                                        (
+                                            "AAC1584_PARSE_STATS_OUT",
+                                            auto_path(&sh_stats)
+                                                .to_string_lossy()
+                                                .into_owned(),
+                                        ),
+                                    ];
+                                    let _ = run_aac_compile_with_env(
+                                        sdk,
+                                        project_dir,
+                                        package,
+                                        &sh_inv,
+                                        "parse-cache-warm",
+                                        &sh_rep,
+                                        None,
+                                        &extra,
+                                    )?;
+                                    let mut misses = 0u64;
+                                    let mut writes = 0u64;
+                                    if let Ok(raw) = fs::read_to_string(&sh_stats) {
+                                        for line in raw.lines() {
+                                            if let Some(v) = line.strip_prefix("parse_misses=") {
+                                                misses = v.trim().parse().unwrap_or(0);
+                                            } else if let Some(v) =
+                                                line.strip_prefix("parse_writes=")
+                                            {
+                                                writes = v.trim().parse().unwrap_or(0);
+                                            }
+                                        }
+                                    }
+                                    Ok((misses, writes))
+                                })
+                            })
+                            .collect();
+                        handles
+                            .into_iter()
+                            .map(|h| {
+                                h.join().unwrap_or_else(|_| {
+                                    Err(AaceCliError::new(
+                                        "aace.aac/warm-panic",
+                                        "parallel L1 warm thread panicked",
+                                    ))
+                                })
+                            })
+                            .collect()
+                    });
+                warm_ms = warm_t0.elapsed().as_millis() as u64;
+                for r in shard_results {
+                    let (m, w) = r?;
+                    warm_misses += m;
+                    warm_writes += w;
+                }
+            }
+        }
+
+        let seq = WORK_SEQ.fetch_add(1, Ordering::Relaxed);
+        let stage_abc = l2_tmp_dir.join(format!("stage_{}_{seq}.abc", std::process::id()));
+        let stage_sym = l2_tmp_dir.join(format!("stage_{}_{seq}.sym", std::process::id()));
+        let l1_stats_path = work.join("l1-parse-stats.txt");
+        let mut extra = vec![
+            (
+                "AAC1584_PARSE_CACHE_DIR",
+                auto_path(&l1_dir).to_string_lossy().into_owned(),
+            ),
+            ("AAC1584_BUILD_KEY", build_key.clone()),
+            (
+                "AAC1584_PARSE_STATS_OUT",
+                auto_path(&l1_stats_path).to_string_lossy().into_owned(),
+            ),
+            (
+                "AAC1585_SYM_OUT",
+                auto_path(&stage_sym).to_string_lossy().into_owned(),
+            ),
+        ];
+        if opts.parse_cache_forbid_parse {
+            extra.push(("AAC1584_PARSE_FORBID_PARSE", "1".to_string()));
+        }
+        *aace_invocations += 1;
+        let cold_rep = run_aac_compile_with_env(
+            sdk,
+            project_dir,
+            package,
+            inventory,
+            "mir",
+            report_out,
+            Some(&stage_abc),
+            &extra,
+        )?;
+        read_l1_stats(
+            &l1_stats_path,
+            &mut l1_hits,
+            &mut l1_misses,
+            &mut l1_rejections,
+            &mut l1_writes,
+            &mut l1_parse_ms,
+        );
+        if cold_rep.trim_start().starts_with("ERROR ") {
+            let _ = fs::remove_file(&stage_abc);
+            let _ = fs::remove_file(&stage_sym);
+            return Ok((cold_rep, None, None));
+        }
+
+        let split_t0 = Instant::now();
+        let mod_outputs: Vec<(String, PathBuf, PathBuf)> = (0..n_mods)
+            .map(|i| {
+                (
+                    mod_names[i].clone(),
+                    l2_frag_dir.join(format!("{}.abc", qkeys[i].frag_key)),
+                    l2_frag_dir.join(format!("{}.sym", qkeys[i].frag_key)),
+                )
+            })
+            .collect();
+        let stage_abc_bytes = fs::read(&stage_abc).map_err(|e| {
+            AaceCliError::new("aace.l2/stage-abc", format!("read stage abc: {e}"))
+        })?;
+        let stage_sym_text = fs::read_to_string(&stage_sym).map_err(|e| {
+            AaceCliError::new("aace.l2/stage-sym", format!("read stage sym: {e}"))
+        })?;
+        auto_lang_ace_host::abc_link::split_abc_by_module(
+            &stage_abc_bytes,
+            &stage_sym_text,
+            &mod_outputs,
+        )
+        .map_err(|e| AaceCliError::new("aace.l2/split", e))?;
+        let _ = fs::remove_file(&stage_abc);
+        let _ = fs::remove_file(&stage_sym);
+        for i in 0..n_mods {
+            l2_publish_meta_and_last(
+                &l2_frag_dir,
+                &l2_last_dir,
+                &mod_names[i],
+                &ifaces[i],
+                &qkeys[i],
+                &caps_axis,
+                None,
+            )
+            .map_err(|e| AaceCliError::new("aace.l2/meta", e))?;
+            if pending_ifaces[i] {
+                l2_iface_store(&l2_iface_dir, &ifaces[i])
+                    .map_err(|e| AaceCliError::new("aace.l2/iface", e))?;
+            }
+        }
+        split_ms = split_t0.elapsed().as_millis() as u64;
+        solver_runs = n_mods as u64;
+        mod_hits = 0;
+        mod_misses = n_mods as u64;
+        body_hits = 0;
+        body_misses = total_fns;
+        final_report = "L2_COLD_SPLIT\n".to_string();
+    } else {
+        l2_mode = "incremental";
+        struct StagedDirty {
+            di: usize,
+            stg_abc: PathBuf,
+            filtered_sym: String,
+            base_fkey: Option<String>,
+        }
+        let mut staged: Vec<StagedDirty> = Vec::new();
+        for di in 0..n_mods {
+            if !dirty_flags[di] {
+                continue;
+            }
+            let patch_opt = l2_try_build_intra_module_patch(
+                &l2_last_dir,
+                &l2_iface_dir,
+                &l2_frag_dir,
+                &mod_names[di],
+                &ifaces[di],
+                &raw_sources[di],
+                &qkeys[di],
+                &caps_axis,
+            );
+            let full_deps = l2_collect_transitive_deps(di, &mod_names, &ifaces);
+            let patch_deps: Vec<usize> = if let Some(ref p) = patch_opt {
+                full_deps
+                    .iter()
+                    .copied()
+                    .filter(|&d_i| p.kept_dep_mods.iter().any(|m| m == &mod_names[d_i]))
+                    .collect()
+            } else {
+                full_deps.clone()
+            };
+            let compile_mini = |use_patch: bool| -> Result<(String, PathBuf, PathBuf, usize), AaceCliError> {
+                let seq = WORK_SEQ.fetch_add(1, Ordering::Relaxed);
+                let mini_dir = work.join(format!("l2_mini_{di}_{seq}"));
+                fs::create_dir_all(&mini_dir).map_err(|e| {
+                    AaceCliError::new("aace.l2/io", format!("mkdir mini: {e}"))
+                })?;
+                let mut mini_inv: Vec<String> = Vec::new();
+                let mini_di: usize;
+                if di != 0 {
+                    let only_fns = if use_patch {
+                        patch_opt.as_ref().map(|p| p.dirty_fns.as_slice())
+                    } else {
+                        None
+                    };
+                    let entry_src = build_l2_entry_source(
+                        &mod_names[di],
+                        &ifaces[di],
+                        &raw_sources[di],
+                        only_fns,
+                    );
+                    fs::write(mini_dir.join("__l2_entry.at"), entry_src)
+                        .map_err(|e| AaceCliError::new("aace.l2/io", e.to_string()))?;
+                    mini_inv.push("__l2_entry".to_string());
+                    mini_di = 1;
+                } else {
+                    mini_di = 0;
+                }
+                let dirty_rel = format!("{}.at", mod_invs[di]);
+                let dirty_dst = mini_dir.join(&dirty_rel);
+                if let Some(p) = dirty_dst.parent() {
+                    fs::create_dir_all(p)
+                        .map_err(|e| AaceCliError::new("aace.l2/io", e.to_string()))?;
+                }
+                let dirty_bytes: &[u8] = if use_patch {
+                    patch_opt
+                        .as_ref()
+                        .map(|p| p.patched_source.as_slice())
+                        .unwrap_or(&raw_sources[di])
+                } else {
+                    &raw_sources[di]
+                };
+                fs::write(&dirty_dst, dirty_bytes)
+                    .map_err(|e| AaceCliError::new("aace.l2/io", e.to_string()))?;
+                mini_inv.push(mod_invs[di].clone());
+                let active_deps = if use_patch { &patch_deps } else { &full_deps };
+                for &dep_i in active_deps {
+                    let dep_rel = format!("{}.at", mod_invs[dep_i]);
+                    let dep_dst = mini_dir.join(&dep_rel);
+                    if let Some(p) = dep_dst.parent() {
+                        fs::create_dir_all(p)
+                            .map_err(|e| AaceCliError::new("aace.l2/io", e.to_string()))?;
+                    }
+                    let stub_src = if ifaces[dep_i].stub_source.trim().is_empty() {
+                        "fn __l2_stub_empty() int { return 0 }\n"
+                    } else {
+                        &ifaces[dep_i].stub_source
+                    };
+                    fs::write(&dep_dst, stub_src)
+                        .map_err(|e| AaceCliError::new("aace.l2/io", e.to_string()))?;
+                    mini_inv.push(mod_invs[dep_i].clone());
+                }
+                let inv_str = mini_inv.join("\n");
+                let stg_abc = l2_tmp_dir.join(format!("tx_{}_{di}_{seq}.abc", std::process::id()));
+                let stg_sym = l2_tmp_dir.join(format!("tx_{}_{di}_{seq}.sym", std::process::id()));
+                let mini_rep = work.join(format!("l2_mini_rep_{di}_{seq}.txt"));
+                let mini_l1_stats = work.join(format!("l2_mini_l1_{di}_{seq}.txt"));
+                let mut extra = vec![
+                    (
+                        "AAC1585_SYM_OUT",
+                        auto_path(&stg_sym).to_string_lossy().into_owned(),
+                    ),
+                    (
+                        "AAC1584_PARSE_STATS_OUT",
+                        auto_path(&mini_l1_stats).to_string_lossy().into_owned(),
+                    ),
+                ];
+                if opts.parse_cache_forbid_parse {
+                    extra.push(("AAC1584_PARSE_FORBID_PARSE", "1".to_string()));
+                }
+                let rep = run_aac_compile_with_env(
+                    sdk,
+                    &mini_dir,
+                    package,
+                    &inv_str,
+                    "mir",
+                    &mini_rep,
+                    Some(&stg_abc),
+                    &extra,
+                )?;
+                Ok((rep, stg_abc, stg_sym, mini_di))
+            };
+
+            *aace_invocations += 1;
+            let (mut rep, stg_abc, stg_sym, mut mini_di) =
+                compile_mini(patch_opt.is_some())?;
+            if rep.trim_start().starts_with("ERROR ") {
+                let _ = fs::remove_file(&stg_abc);
+                let _ = fs::remove_file(&stg_sym);
+                if patch_opt.is_some() {
+                    // Re-run unpatched so diagnostic byte spans match `--no-cache` verbatim!
+                    *aace_invocations += 1;
+                    let (r2, a2, s2, m2) = compile_mini(false)?;
+                    let _ = fs::remove_file(&a2);
+                    let _ = fs::remove_file(&s2);
+                    rep = r2;
+                    mini_di = m2;
+                }
+                for st in &staged {
+                    let _ = fs::remove_file(&st.stg_abc);
+                }
+                let remapped = l2_remap_error_module_id(&rep, mini_di, di);
+                let _ = fs::write(report_out, &remapped);
+                return Ok((remapped, None, None));
+            }
+
+            let raw_sym = fs::read_to_string(&stg_sym).map_err(|e| {
+                AaceCliError::new("aace.l2/sym", format!("read {}: {e}", stg_sym.display()))
+            })?;
+            let _ = fs::remove_file(&stg_sym);
+            let dirty_fns: Vec<String> = patch_opt
+                .as_ref()
+                .map(|p| p.dirty_fns.clone())
+                .unwrap_or_default();
+            let filtered_sym = l2_filter_sym(&raw_sym, &mod_names[di], &dirty_fns);
+            let base_fkey = patch_opt.as_ref().map(|p| p.base_frag_key.clone());
+            if let Some(ref p) = patch_opt {
+                let pcnt = p.dirty_fns.len() as u64;
+                body_misses += pcnt;
+                body_hits += (ifaces[di].fn_count as u64).saturating_sub(pcnt);
+                base_fkeys[di] = Some(p.base_frag_key.clone());
+            } else {
+                body_misses += ifaces[di].fn_count as u64;
+            }
+            solver_runs += 1;
+            staged.push(StagedDirty {
+                di,
+                stg_abc,
+                filtered_sym,
+                base_fkey,
+            });
+        }
+
+        // All dirty modules verified clean -> atomically commit transaction!
+        let commit_t0 = Instant::now();
+        for st in staged {
+            let fkey = &qkeys[st.di].frag_key;
+            atomic_move_file(&st.stg_abc, &l2_frag_dir.join(format!("{fkey}.abc")))
+                .map_err(|e| AaceCliError::new("aace.l2/commit", e))?;
+            atomic_write_bytes(
+                &l2_frag_dir.join(format!("{fkey}.sym")),
+                st.filtered_sym.as_bytes(),
+            )
+            .map_err(|e| AaceCliError::new("aace.l2/commit", e))?;
+            l2_publish_meta_and_last(
+                &l2_frag_dir,
+                &l2_last_dir,
+                &mod_names[st.di],
+                &ifaces[st.di],
+                &qkeys[st.di],
+                &caps_axis,
+                st.base_fkey.as_deref(),
+            )
+            .map_err(|e| AaceCliError::new("aace.l2/meta", e))?;
+        }
+        for i in 0..n_mods {
+            if pending_ifaces[i] {
+                l2_iface_store(&l2_iface_dir, &ifaces[i])
+                    .map_err(|e| AaceCliError::new("aace.l2/iface", e))?;
+            }
+        }
+        split_ms = commit_t0.elapsed().as_millis() as u64;
+        final_report = "L2_LINK_READY\n".to_string();
+        let _ = fs::write(report_out, &final_report);
+    }
+
+    let l2_ms = l2_compile_t0.elapsed().as_millis() as u64;
+
+    // Pass 3: deterministic AVAD module-fragment link.
+    let link_t0 = Instant::now();
+    let mut manifest_txt = format!("HEADER\taace.l2-link/1\nENTRY\t{}\tmain\n", mod_names[0]);
+    for i in 0..n_mods {
+        let fkey = &qkeys[i].frag_key;
+        let fa = l2_frag_dir.join(format!("{fkey}.abc"));
+        let fs_p = l2_frag_dir.join(format!("{fkey}.sym"));
+        if let Some(ref bk) = base_fkeys[i] {
+            let ba = l2_frag_dir.join(format!("{bk}.abc"));
+            let bs = l2_frag_dir.join(format!("{bk}.sym"));
+            manifest_txt.push_str(&format!(
+                "FRAG\t{}\t{}\t{}\t{}\t{}\n",
+                mod_names[i],
+                fa.display(),
+                fs_p.display(),
+                ba.display(),
+                bs.display()
+            ));
+        } else {
+            manifest_txt.push_str(&format!(
+                "FRAG\t{}\t{}\t{}\n",
+                mod_names[i],
+                fa.display(),
+                fs_p.display()
+            ));
+        }
+    }
+    let manifest = auto_lang_ace_host::abc_link::parse_link_manifest(&manifest_txt)
+        .map_err(|e| AaceCliError::new("aace.l2/manifest", e))?;
+    let sum = auto_lang_ace_host::abc_link::link_module_fragments(&manifest, abc_out)
+        .map_err(|e| AaceCliError::new("aace.l2/link", e))?;
+    let link_ms = link_t0.elapsed().as_millis() as u64;
+
+    let total_l2_ms = l2_t0.elapsed().as_millis() as u64;
+    let l1_summary = Some(serde_json::json!({
+        "enabled": true,
+        "no_cache": false,
+        "cache_dir": l1_dir.display().to_string(),
+        "forbid_parse": opts.parse_cache_forbid_parse,
+        "hits": l1_hits,
+        "misses": l1_misses,
+        "rejections": l1_rejections,
+        "writes": l1_writes,
+        "parse_ms": l1_parse_ms,
+        "parallel_warm_jobs": parallel_warm_jobs,
+        "parallel_warm_misses": warm_misses,
+        "parallel_warm_writes": warm_writes,
+        "parallel_warm_ms": warm_ms,
+    }));
+    let l2_summary = serde_json::json!({
+        "enabled": true,
+        "no_cache": false,
+        "cache_dir": l2_dir.display().to_string(),
+        "forbid_solve": opts.l2_forbid_solve,
+        "mode": l2_mode,
+        "solver_runs": solver_runs,
+        "iface_hits": iface_hits,
+        "iface_misses": iface_misses,
+        "mod_hits": mod_hits,
+        "mod_misses": mod_misses,
+        "body_hits": body_hits,
+        "body_misses": body_misses,
+        "rejections": rejections,
+        "l2_ms": l2_ms,
+        "split_ms": split_ms,
+        "link_ms": link_ms,
+        "total_l2_ms": total_l2_ms,
+        "counter_report": counter_report(solver_runs, body_hits, body_misses, rejections),
+        "linked_functions": sum.function_count,
+        "linked_abc_bytes": sum.abc_bytes,
+        "linked_abc_sha256": sum.abc_sha256,
+    });
+    Ok((final_report, l1_summary, Some(l2_summary)))
 }
 
 // ---------------------------------------------------------------------------
@@ -2486,6 +3270,8 @@ struct CliOpts {
     cte_cache_dir: Option<PathBuf>,
     no_cache: bool,
     parse_cache_forbid_parse: bool,
+    l2_forbid_solve: bool,
+    emit_abc_only: bool,
     parse_jobs: usize,
 }
 
@@ -4087,7 +4873,7 @@ fn run_aace_clean(
             };
             let report_path = work.join("run-compile.txt");
             let abc_path = work.join("s.abc");
-            let (report, l1_summary) = match run_aac_compile_l1(
+            let (report, l1_summary, l2_summary) = match run_aac_compile_l2(
                 &sdk,
                 &cache_ns,
                 &work,
@@ -4095,9 +4881,8 @@ fn run_aace_clean(
                 proj_dir,
                 &opts.package,
                 &proj.inventory,
-                "mir",
                 &report_path,
-                Some(&abc_path),
+                &abc_path,
                 &mut rec.aace_invocations,
             ) {
                 Ok(r) => r,
@@ -4110,6 +4895,7 @@ fn run_aace_clean(
                 }
             };
             rec.l1_parse_cache = l1_summary;
+            rec.l2_query_cache = l2_summary;
             if report.trim_start().starts_with("ERROR ") {
                 rec.ok = false;
                 rec.verdict = Some("diagnostics".to_string());
@@ -4128,6 +4914,23 @@ fn run_aace_clean(
             };
             rec.abc_bytes = Some(abc_bytes.len());
             rec.abc_sha256 = Some(sha256_bytes_hex(&abc_bytes));
+            if opts.emit_abc_only {
+                if let Some(ref out_p) = opts.out_file {
+                    if let Some(parent) = out_p.parent() {
+                        let _ = fs::create_dir_all(parent);
+                    }
+                    if let Err(e) = fs::write(out_p, &abc_bytes) {
+                        rec.error = Some(ErrorRecord {
+                            code: "aace.aac/write-abc".to_string(),
+                            message: e.to_string(),
+                        });
+                        return rec.emit(started, EXIT_FAILED);
+                    }
+                }
+                rec.ok = true;
+                rec.verdict = Some("ok".to_string());
+                return rec.emit(started, EXIT_OK);
+            }
 
             rec.aace_invocations += 1;
             let aav_out = match offline_tool(&sdk.aav_path)
@@ -4225,7 +5028,7 @@ fn run_aace_clean(
             };
             let report_path = work.join("build-compile.txt");
             let abc_path = work.join("s.abc");
-            let (report, l1_summary) = match run_aac_compile_l1(
+            let (report, l1_summary, l2_summary) = match run_aac_compile_l2(
                 &sdk,
                 &cache_ns,
                 &work,
@@ -4233,9 +5036,8 @@ fn run_aace_clean(
                 proj_dir,
                 &opts.package,
                 &proj.inventory,
-                "mir",
                 &report_path,
-                Some(&abc_path),
+                &abc_path,
                 &mut rec.aace_invocations,
             ) {
                 Ok(r) => r,
@@ -4248,6 +5050,7 @@ fn run_aace_clean(
                 }
             };
             rec.l1_parse_cache = l1_summary;
+            rec.l2_query_cache = l2_summary;
             if report.trim_start().starts_with("ERROR ") {
                 rec.ok = false;
                 rec.verdict = Some("diagnostics".to_string());
@@ -4266,6 +5069,23 @@ fn run_aace_clean(
             };
             rec.abc_bytes = Some(abc_bytes.len());
             rec.abc_sha256 = Some(sha256_bytes_hex(&abc_bytes));
+            if opts.emit_abc_only {
+                if let Some(ref out_p) = opts.out_file {
+                    if let Some(parent) = out_p.parent() {
+                        let _ = fs::create_dir_all(parent);
+                    }
+                    if let Err(e) = fs::write(out_p, &abc_bytes) {
+                        rec.error = Some(ErrorRecord {
+                            code: "aace.aac/write-abc".to_string(),
+                            message: e.to_string(),
+                        });
+                        return rec.emit(started, EXIT_FAILED);
+                    }
+                }
+                rec.ok = true;
+                rec.verdict = Some("ok".to_string());
+                return rec.emit(started, EXIT_OK);
+            }
 
             let (units, wrapper, wrapper_symbol, runtime_kind, exp_summary) =
                 match invoke_sdk_bridge(
@@ -4810,6 +5630,8 @@ fn main() {
         cte_cache_dir: None,
         no_cache: false,
         parse_cache_forbid_parse: false,
+        l2_forbid_solve: false,
+        emit_abc_only: false,
         parse_jobs: 1,
     };
 
@@ -4949,6 +5771,14 @@ fn main() {
             }
             "--parse-cache-forbid-parse" => {
                 opts.parse_cache_forbid_parse = true;
+                i += 1;
+            }
+            "--l2-forbid-solve" => {
+                opts.l2_forbid_solve = true;
+                i += 1;
+            }
+            "--emit-abc-only" => {
+                opts.emit_abc_only = true;
                 i += 1;
             }
             "--parse-jobs" => {

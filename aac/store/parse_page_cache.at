@@ -125,7 +125,7 @@ fn fast_write_flat_chunk(handle int, region int, chunk List<int>) int {
     return 0
 }
 
-fn fast_write_file_32k(path Str, pages List<List<int>>) int {
+pub fn fast_write_file_32k(path Str, pages List<List<int>>) int {
     let handle = pf_open(path, OPEN_WRITE() | OPEN_TRUNCATE() | OPEN_CREATE())
     if (handle <= 0) { return -1 }
     let region = buf_alloc(32768)
@@ -551,7 +551,7 @@ fn page_chk_mix_flat(page List<int>, lo int, hi int, st List<int>) int {
     return 0
 }
 
-fn fast_page_checksum_256(bs List<List<int>>, start int, end int) Str {
+pub fn fast_page_checksum_256(bs List<List<int>>, start int, end int) Str {
     let total = paged_len(bs)
     if (start < 0 || end < start || end > total) { return "" }
     var st = List<int>.new()

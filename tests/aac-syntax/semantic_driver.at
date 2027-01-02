@@ -1,4 +1,7 @@
 use app.binding.decl_category
+use app.binding.decl_name
+use app.binding.function_decl
+use app.binding.method_decl
 use app.binding.local_var_decl
 use app.binding.local_let_decl
 use app.paged.paged_read_range
@@ -160,6 +163,7 @@ use app.store.cte_entry_checksum
 use app.store.cte_publish_guard
 use app.store.cte_store_admit
 use app.parse_page_cache.fast_read_file_32k
+use app.parse_page_cache.fast_write_file_32k
 use app.parse_page_cache.l1_compute_identity
 use app.parse_page_cache.l1_parse_cache_load_into_project
 use app.parse_page_cache.l1_parse_cache_store
@@ -1407,6 +1411,39 @@ fn observe_bound(source_trace List<Str>, pg List<int>, src List<List<int>>, ast 
                     var abc_flat = List<int>.new()
                     paged_read_range(abc, 0, paged_len(abc), abc_flat)
                     if (write_bytes(get("AAC1055_ABC"), abc_flat) != 0) { return "ERROR os.write\n" }
+                }
+                let sym_out = get("AAC1585_SYM_OUT")
+                if (sym_out.len() > 0) {
+                    var sym_pages = paged_new()
+                    var sym_chunk = List<int>.new()
+                    var srow = 0
+                    let s_total = row_count(ast)
+                    for (srow < s_total) {
+                        let scat = decl_category(declarations, srow)
+                        if (scat == function_decl() || scat == method_decl()) {
+                            let sname_row = decl_name(declarations, srow)
+                            if (sname_row >= 0) {
+                                var sfn = spelling(src, ast, sname_row)
+                                if (scat == method_decl()) { sfn = "method__" + from_int(srow) + "__" + sfn }
+                                let sline = str_to_bytes("d" + from_int(srow) + "\t" + module_name_at(modules, source_id(ast, srow)) + "\t" + sfn + "\t1\n")
+                                var sb = 0
+                                for (sb < sline.len()) {
+                                    sym_chunk.push(sline.get(sb))
+                                    if (sym_chunk.len() == 32768) {
+                                        var full_sc = List<int>.new()
+                                        var fk = 0
+                                        for (fk < 32768) { full_sc.push(sym_chunk.get(fk)); fk = fk + 1 }
+                                        sym_pages.push(full_sc.move)
+                                        sym_chunk.clear()
+                                    }
+                                    sb = sb + 1
+                                }
+                            }
+                        }
+                        srow = srow + 1
+                    }
+                    if (sym_chunk.len() > 0) { sym_pages.push(sym_chunk.move) }
+                    if (fast_write_file_32k(sym_out, sym_pages) != 0) { return "ERROR os.write\n" }
                 }
             }
             return document
