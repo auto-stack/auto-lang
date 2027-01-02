@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1584
-status: executing
+status: execution_done
 feature_name: aace-incremental-parse-cache
 author: [Antigravity]
 created_at: 2027-01-01
@@ -12,7 +12,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-ac/aac-incremental-driver, auto-ac/aac-service-boundary]
-current_step: 1
+current_step: 4
 total_steps: 6
 ---
 
@@ -97,10 +97,10 @@ cargo test --offline --locked -p ace-aac-syntax-conformance -p ace-aac-gen1-conf
 
 确认后从 Spark `master` 建专树 `.wt/lang-1584/auto-lang`（分支 `plan-1584-dev`），唯一材料根 `P=/home/zpm/autostack/plan-artifacts/plan-1584`。
 
-- [ ] T-01 work · 审计 `source_catalog.at`、`frontend_cache.at` 与 `auto-host-runtime` 受管库桥接能力，冻结单文件相对 AST 载荷编码与重定位协议，AC-01。
-- [ ] T-02 work · 扩展 `frontend_cache.at` 与宿主受管库桥接，在 `m8-aace-cli.rs` 接入持久 `ManagedStore` 与 `--no-cache` 合同，AC-01/02。
-- [ ] T-03 work · 在 `catalog_project`/`catalog_observe_project` 接线缓存查取、重定位、守卫写回与真实计数，跑通 V-01/V-02，AC-01/02。
-- [ ] T-04 work · 评估并实施冷建有界并行解析，在 Spark `cpu15-18` 完成 V-03 绑核计量与密封验证，AC-03。
+- [x] T-01 work · 审计 `source_catalog.at`、`frontend_cache.at` 与 `auto-host-runtime` 受管库桥接能力，冻结单文件相对 AST 载荷编码与重定位协议，AC-01。
+- [x] T-02 work · 扩展 `frontend_cache.at` 与宿主受管库桥接，在 `m8-aace-cli.rs` 接入持久 `ManagedStore` 与 `--no-cache` 合同，AC-01/02。
+- [x] T-03 work · 在 `catalog_project`/`catalog_observe_project` 接线缓存查取、重定位、守卫写回与真实计数，跑通 V-01/V-02，AC-01/02。
+- [x] T-04 work · 评估并实施冷建有界并行解析，在 Spark `cpu15-18` 完成 V-03 绑核计量与密封验证，AC-03。
 - [ ] T-05 review · 独立终审并提交 `docs/reviews/plan-1584.md`，AC-04。
 - [ ] T-06 merge · 合入 `master`、落 SD-01、发布报告、归档并守卫清理，AC-05。
 
@@ -108,6 +108,7 @@ cargo test --offline --locked -p ace-aac-syntax-conformance -p ace-aac-gen1-conf
 
 - 2027-01-01 · `stage: new` · `PLAN-1584` · `plan_revision: 1` · `outcome: pass`（基于 Design 40、`source_catalog.at:551-648`、`frontend_cache.at` 与 `m8-aace-cli.rs:2272` 源码审计编制）· `next: work`（待用户授权启动执行）。
 - 2027-01-02 · `stage: work` · `PLAN-1584 r1` · `executing` · T-01。承接后端线 1485～1489 与 1562/1583 归档结论，启动 L1 文件级持久化解析缓存与 `ManagedStore` 接入；从 `master` 建立专树 `/home/zpm/autostack/.wt/lang-1584/auto-lang`（分支 `plan-1584-dev`）与唯一材料根 `P=/home/zpm/autostack/plan-artifacts/plan-1584`。
+- 2027-01-02 · `stage: work` · `PLAN-1584 r1` · `execution_done` · T-01～T-04 全部完成（主生产入口 `semantic_driver.at::load_source` + `parse_page_cache.at` + `frontend_cache.at` + `m8-aace-cli.rs` 持久受管库 `store/l1-parse/` 与 `--no-cache`/`--parse-cache-forbid-parse`/`--parse-jobs`）。Spark `cpu15-18` 实测 81 模块 `s-project` 单文件编辑解析中位 `1,580 ms`（vs `109,452 ms` 冷解析 `69.27×`，`<=2000 ms` 达标，RSS `-2.95%` vs `--no-cache`），跨进程 `forbid-parse` 重开 `1,409 ms`（81/81 命中），4 路并行冷解析 `35.60 s`（`3.07×`），全部 `s.abc` 逐字节一致（`9e0bd03ebe30...`）；多模块 CLI 篡改/截断隔离重建与语法错误零写入负控全通过；M8 隔离 0 违规。交独立终审（T-05）。
 
 ## 10. 待澄清事项
 
