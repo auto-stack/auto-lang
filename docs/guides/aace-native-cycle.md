@@ -297,3 +297,23 @@ python3 -B scripts/aace_native_cycle.py --suite combined --root "$P"
   - **D 臂（4 模块日常工程，N=10，A/A 噪声 `0.736%`）**：原路 P90 `196.38 ms` → 常驻会话 `55.04 ms`（`-71.97%`）、单次 L1+L2 `191.46 ms`（`-2.51%`）、组合 `45.39 ms`（**`-76.89%`**，`I = -4.73 ms` 超加性协同，`<= 2000 ms`）。
   - **B 臂（81 模块 `s-project` 4,177 单元，3 轮交错，A/A 噪声 `0.253%`）**：原路 `4,762.96 ms` → 并行 `N=4` `2,694.24 ms`（`-43.43%`）、L3 函数缓存 `1,618.27 ms`（`-66.02%`，4,177/4,177 命中、0 发射、0 ISA 读取）、组合 `1,492.74 ms`（**`-68.66%`**，`I = +1,943.19 ms` 诚实次加性重叠，全格 ELF 逐字节一致 `91053b876125961f...`）。
 - **未覆盖项与 1522 交接**：三代固定点 `Gen2 == Gen3`、隔离重定位 SDK 与守卫化三路恢复交 [PLAN-1522](../plans/1522-aace-optimized-bootstrap-recovery.md)；Windows x64 / Aunix 平台签收与 RACE→AACE 产品默认切换均不在本案范围。
+
+## 12. PLAN-1522 优化后三代固定点、守卫化三路恢复与 M8.5 差异交接
+
+在承接 1492 归档的主线提交（`2a840cedca`）上，完成 `prepare_m7_aa2r_closure_native.rs` 闭包模块对账（补齐 `frontend_cache.at`/`parse_page_cache.at`，127 文件离线零种子自证）、`m8_c1_three_path_recovery.py` §5.3 逐树守卫清理（零 `--force`、零 `rmtree` 兜底、禁全仓 `prune`，18/18 单测含守卫拒绝/陌生目录零移除反控）与 `m8-aace-cli run` 的 L1 直通修复（零修改既有 M8-B4 标准）：
+
+```bash
+export P="$HOME/autostack/plan-artifacts/plan-1522"
+export AUTO_PLAN_ARTIFACTS="$P" TMPDIR="$P/tmp" ACE_PINNED_CORES=15-18
+export ACE_LINUX_ELF_LINKER="$(rustc --print sysroot)/lib/rustlib/aarch64-unknown-linux-gnu/bin/gcc-ld/ld.lld"
+./target/release/examples/prepare_m7_aa2r_closure "$P/closure"
+python3 -B scripts/test_m8_c1_three_path_recovery.py
+python3 -B scripts/test_m8_sdk_package.py
+python3 -B scripts/test_aace_native_cycle.py
+python3 -B scripts/aace-module-dependencies.py --check --check-m8-isolation
+python3 -B scripts/aace_native_cycle.py --suite bootstrap --root "$P"
+```
+
+- **V-01 三代冷建固定点（`--no-cache`，全部在原 900 s 预算内完成）**：`Gen1` `compiler=40f751c8ef5c134e`（`304.2 s`、`s.abc=8,362,203 B`）、`boot=3e18a1a37ebb32fc`（`579.8 s`、`exit=1128033384`）→ **`Gen2 == Gen3` 零字节固定点**：`compiler-2 == compiler-3 = a2423298be4dd5d7...`（`396.2 / 386.2 s`、`s.abc = 8,362,455 B ≤ 8 MiB`、余量 `26,153 B`），`boot-2 == boot-3 = 3e18a1a37ebb32fc...`（`750.7 / 746.6 s`、`exit=1128033384`、`MN-COLL live=0`）；Gen3 直编 `auto-parser-auto.elf`（`4a1613e66df832c4...`，`23.83 s`）5/5 前端逐字节一致；错父件/普通 `gen-next` 拒实验件/单字节篡改全检出。
+- **V-02 守卫化三路独立恢复（完整 Gen3，禁用 `--skip-gen3`）**：路径 1（历史种子 `previous_ace`）、路径 2（127 文件零外部依赖离线 AA2R 快照 `b40f1168862819e2...`）、路径 3（冻结 `v0.6-M7` RACE 在逐树守卫下跨代）三路 0 字节收敛至同一 `target_candidate_digest = 0750bd2269c9cc87...`、`sdk_digest = f270a5d32ddae412...`、`replay_receipt_sha256 = 7bb4cb3a49a85521...`，`leftover_worktrees = 0`、`symlinks_total = 0`，`--validate-receipt` 通过。
+- **V-03 / V-04 隔离重定位 Gen3 SDK、性能复核与 M8.5 差异交接**：`gen3-sdk`（`a6f23a26a7c66361...`）通过 `m8_sdk_package.py --verify-relocated`（产品 5 命令、v1→v2 升级与坏件回退、5 项负控与默认 RACE 保持）、常驻会话 42→43→42 与取消回退；Gen3 SDK 上 D 臂（`N=10`，0 排除，A/A 噪声 `1.60%`）关态 P90 `216.84 ms` → 保留组合 **`58.13 ms`（`-73.19%`，`≤ 2000 ms`）**。`m85_handoff_diff.json` 保留既有 M8.5 冻结件，标明相对 `10de5fcf47` 的 5 项工具/源码摘要变化与待重验站点（`windows_x64_msvc`、`aunix_x86_64`），不改默认产品实现（RACE）。

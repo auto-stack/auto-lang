@@ -10,6 +10,7 @@ from unittest.mock import Mock, patch
 import aace_native_cycle as cycle
 import aace_cycle_baseline as baseline
 import aace_combined_eval as combined
+import aace_bootstrap_recovery as bootrec
 
 
 class Controls(unittest.TestCase):
@@ -464,6 +465,51 @@ class Controls(unittest.TestCase):
         bad_accounting["arms"][1]["fn_cache"]["obj_hits"] = 5
         with self.assertRaisesRegex(RuntimeError, "invalid function reuse accounting"):
             combined.validate_combined_statistics(bad_accounting)
+
+    def test_bootstrap_fixed_point_and_m85_diff(self):
+        seed_sha = "1" * 64
+        c1_r, c2_r, c3_r = "2" * 64, "3" * 64, "4" * 64
+        smoke = "compiler-smoke=" + ("a" * 64)
+        base = {
+            "expected_boot_exit": 1128033384,
+            "seed": {"receipt_sha256": seed_sha},
+            "compiler-1": {"parent_sha256": seed_sha, "receipt_sha256": c1_r, "image_sha256": "c" * 64, "abc_sha256": "d" * 64, "s_abc_bytes": 8_362_203, "probe": smoke, "source": "s1", "grammar": "g1", "stdlib": "st1", "inventory_sha256": "i1"},
+            "boot-1": {"parent_sha256": seed_sha, "receipt_sha256": "b1", "image_sha256": "e" * 64, "abc_sha256": "f" * 64, "probe": "boot-exit=1128033384", "source": "bs1", "grammar": "g1", "stdlib": "st1", "inventory_sha256": "bi1"},
+            "compiler-2": {"parent_sha256": c1_r, "receipt_sha256": c2_r, "image_sha256": "9" * 64, "abc_sha256": "8" * 64, "s_abc_bytes": 8_362_203, "probe": smoke, "source": "s1", "grammar": "g1", "stdlib": "st1", "inventory_sha256": "i1"},
+            "boot-2": {"parent_sha256": c1_r, "receipt_sha256": "b2", "image_sha256": "7" * 64, "abc_sha256": "6" * 64, "probe": "boot-exit=1128033384", "source": "bs1", "grammar": "g1", "stdlib": "st1", "inventory_sha256": "bi1"},
+            "compiler-3": {"parent_sha256": c2_r, "receipt_sha256": c3_r, "image_sha256": "9" * 64, "abc_sha256": "8" * 64, "s_abc_bytes": 8_362_203, "probe": smoke, "source": "s1", "grammar": "g1", "stdlib": "st1", "inventory_sha256": "i1"},
+            "boot-3": {"parent_sha256": c2_r, "receipt_sha256": "b3", "image_sha256": "7" * 64, "abc_sha256": "6" * 64, "probe": "boot-exit=1128033384", "source": "bs1", "grammar": "g1", "stdlib": "st1", "inventory_sha256": "bi1"},
+        }
+        res = bootrec.verify_three_gen_fixed_point(base)
+        self.assertTrue(res["fixed_point_zero_diff"])
+        self.assertEqual(res["compiler_s_abc_headroom_bytes"], 8_388_608 - 8_362_203)
+
+        # 1-byte Gen3 compiler ELF divergence -> rejected
+        bad_elf = copy.deepcopy(base)
+        bad_elf["compiler-3"]["image_sha256"] = "0" * 64
+        with self.assertRaisesRegex(ValueError, "Gen2 != Gen3 compiler ELF"):
+            bootrec.verify_three_gen_fixed_point(bad_elf)
+
+        # Forged parent link -> rejected
+        bad_parent = copy.deepcopy(base)
+        bad_parent["compiler-3"]["parent_sha256"] = seed_sha
+        with self.assertRaisesRegex(ValueError, "parent_sha256"):
+            bootrec.verify_three_gen_fixed_point(bad_parent)
+
+        # Dropped module (source drift) -> rejected
+        bad_src = copy.deepcopy(base)
+        bad_src["compiler-2"]["source"] = "drifted"
+        with self.assertRaisesRegex(ValueError, "drifted"):
+            bootrec.verify_three_gen_fixed_point(bad_src)
+
+        # M8.5 handoff diff identifies actual tool/source changes
+        diff = bootrec.compute_m85_handoff_diff({
+            "commit": "abc123", "s_abc_bytes": 8_362_203,
+            "compiler_elf_sha256": "9" * 64, "bridge_sha256": "8" * 64, "sdk_digest": "7" * 64,
+        })
+        self.assertIn("commit", diff["changed_items"])
+        self.assertIn("s_abc_bytes", diff["changed_items"])
+        self.assertEqual(diff["platform_signoff_status"]["windows_x64_msvc"], "pending_windows_station_reverify")
 
 
 if __name__ == "__main__":

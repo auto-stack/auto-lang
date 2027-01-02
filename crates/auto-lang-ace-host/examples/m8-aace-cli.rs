@@ -6408,7 +6408,7 @@ fn run_aace_clean(
             };
             let report_path = work.join("run-compile.txt");
             let abc_path = work.join("s.abc");
-            let (report, l1_summary, l2_summary) = match run_aac_compile_l2(
+            let (report, l1_summary) = match run_aac_compile_l1(
                 &sdk,
                 &cache_ns,
                 &work,
@@ -6416,8 +6416,9 @@ fn run_aace_clean(
                 proj_dir,
                 &opts.package,
                 &proj.inventory,
+                "mir",
                 &report_path,
-                &abc_path,
+                Some(&abc_path),
                 &mut rec.aace_invocations,
             ) {
                 Ok(r) => r,
@@ -6430,7 +6431,6 @@ fn run_aace_clean(
                 }
             };
             rec.l1_parse_cache = l1_summary;
-            rec.l2_query_cache = l2_summary;
             if report.trim_start().starts_with("ERROR ") {
                 rec.ok = false;
                 rec.verdict = Some("diagnostics".to_string());

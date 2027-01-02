@@ -754,7 +754,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", required=True, type=Path)
     parser.add_argument("--suite", required=True,
-                        choices=["prepare", "control", "recovery", "replay", "generation", "inspect", "baseline", "configs", "emission", "cache", "residency", "parallel", "combined"])
+                        choices=["prepare", "control", "recovery", "replay", "generation", "inspect", "baseline", "configs", "emission", "cache", "residency", "parallel", "combined", "bootstrap"])
     parser.add_argument("--kind", choices=["compiler", "boot"], default="compiler")
     parser.add_argument("--number", type=int, default=1)
     parser.add_argument("--parent-sha256", help="previous publication digest, required after the seed")
@@ -805,6 +805,12 @@ def main():
                 and scope.name == "plan-1492", "set AUTO_PLAN_ARTIFACTS to the plan-1492 directory")
         from aace_combined_eval import run_combined_suite
         print(json.dumps(run_combined_suite(args.root, scope), indent=2))
+        return
+    if args.suite == "bootstrap":
+        require(scope.is_absolute() and scope.resolve(strict=True) == scope
+                and scope.name == "plan-1522", "set AUTO_PLAN_ARTIFACTS to the plan-1522 directory")
+        from aace_bootstrap_recovery import run_bootstrap_suite
+        print(json.dumps(run_bootstrap_suite(args.root, scope), indent=2))
         return
     require(scope.is_absolute() and scope.resolve(strict=True) == scope
             and scope.name == "plan-1520", "set AUTO_PLAN_ARTIFACTS to the plan-1520 directory")

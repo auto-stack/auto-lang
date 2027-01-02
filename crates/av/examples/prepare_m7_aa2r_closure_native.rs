@@ -174,6 +174,8 @@ const AAC_COMPILER_MODULES: &[(&str, &str)] = &[
     ),
     ("query.at", "aac/driver/query.at"),
     ("store.at", "aac/store/store.at"),
+    ("frontend_cache.at", "aac/store/frontend_cache.at"),
+    ("parse_page_cache.at", "aac/store/parse_page_cache.at"),
     ("meta.at", "aac/semantics/meta/meta.at"),
     ("cte.at", "aac/semantics/cte/cte.at"),
     ("control.at", "aac/semantics/control/control.at"),

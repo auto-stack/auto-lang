@@ -1274,12 +1274,33 @@ def run_path1_previous_ace(
     ]))
     print(f"[path1] auto-parser-auto.elf ready ({apa_link['elf_sha256'][:16]}), 5/5 frontend byte-exact!", flush=True)
 
-    # 3. Compile target M8 subject `S_m8_sdk` -> Gen2 (`aac1053-compile.exe` + `s.abc`)
+    # 3. Compile target M8 subject `S_m8_sdk`:
+    #    Historical seed -> Gen1, then Gen1 -> Gen2 (so when target S has evolved past the
+    #    historical seed, Gen2 is compiled by the new target compiler itself, and Step 5
+    #    verifies the true Gen2 == Gen3 0-byte fixed point!).
     t0 = time.monotonic()
+    s1_proj = path_dir / "gen1/s-project"
+    s1_inv = materialize_target_m8_subject(s1_proj, template_s_project, Path(fe_res["frontend_dir"]))
+    gen1_abc, gen1_compile_ms = compile_auto_project(
+        local_seed, s1_proj, s1_inv, path_dir / "gen1/s.abc", path_dir / "gen1/compile-report.txt"
+    )
+    gen1_link = bridge_and_link_static_elf64(
+        gen1_abc,
+        bridge_bin,
+        lld_bin,
+        runtime_release_lib,
+        path_dir / "gen1/link",
+        path_dir / "gen1/aac1053-compile.exe",
+        owner="aac1054.gen-next",
+    )
+    gen1_elf = Path(gen1_link["elf_path"])
+    print(f"[path1] Gen1 aac1053-compile.exe ready ({gen1_link['elf_sha256'][:16]}) in {gen1_compile_ms}ms!", flush=True)
+
+    # Gen1 compiles Gen2 (`S_m8_sdk`) and target `auto-parser-auto.elf` (matching current-source Path 2/3!)
     s_proj = path_dir / "gen2/s-project"
     s_inv = materialize_target_m8_subject(s_proj, template_s_project, Path(fe_res["frontend_dir"]))
     gen2_abc, gen2_compile_ms = compile_auto_project(
-        local_seed, s_proj, s_inv, path_dir / "gen2/s.abc", path_dir / "gen2/compile-report.txt"
+        gen1_elf, s_proj, s_inv, path_dir / "gen2/s.abc", path_dir / "gen2/compile-report.txt"
     )
     gen2_link = bridge_and_link_static_elf64(
         gen2_abc,
@@ -1291,17 +1312,38 @@ def run_path1_previous_ace(
         owner="aac1054.gen-next",
     )
     gen2_elf = Path(gen2_link["elf_path"])
+    apa_abc, apa_compile_ms = compile_auto_project(
+        gen1_elf, apa_proj, apa_inv, path_dir / "generator/apa-gen2.abc", path_dir / "generator/apa-gen2.report.txt"
+    )
+    apa_link = bridge_and_link_static_elf64(
+        apa_abc,
+        bridge_bin,
+        lld_bin,
+        runtime_release_lib,
+        path_dir / "generator/link-gen2",
+        path_dir / "generator/auto-parser-auto.elf",
+        owner="aac1508.auto-parser-auto",
+    )
+    apa_elf = Path(apa_link["elf_path"])
+    fe_res = run_auto_parser_auto_emit_aac(
+        apa_elf,
+        repo_root / "grammars/auto-source.at",
+        path_dir / "frontend-emit-gen2",
+        repo_root / "tests/aac-syntax/fixtures/aace-frontend/aac",
+    )
     stages.append(OrderedDict([
         ("name", "compile-target-m8-gen2"),
         ("status", "pass"),
+        ("gen1_aac_elf_sha256", gen1_link["elf_sha256"]),
         ("s_abc_bytes", len(gen2_abc)),
         ("s_abc_sha256", sha256_bytes(gen2_abc)),
         ("aac_elf_bytes", gen2_link["elf_bytes"]),
         ("aac_elf_sha256", gen2_link["elf_sha256"]),
+        ("apa_gen2_elf_sha256", apa_link["elf_sha256"]),
         ("compile_ms", gen2_compile_ms),
         ("elapsed_ms", int((time.monotonic() - t0) * 1000)),
     ]))
-    print(f"[path1] Gen2 aac1053-compile.exe ready ({gen2_link['elf_sha256'][:16]}) in {gen2_compile_ms}ms!", flush=True)
+    print(f"[path1] Gen2 aac1053-compile.exe ready ({gen2_link['elf_sha256'][:16]}, apa={apa_link['elf_sha256'][:16]}) in {gen2_compile_ms}ms!", flush=True)
 
     # 4. Compile & execute Boot against the same independent oracle as Windows.
     from m7_bootstrap_verify import expected_boot_exit
@@ -1745,6 +1787,166 @@ def run_path2_aa2r_zero_seed(
 # Path 3: Frozen Compatible RACE (`frozen_compatible_race`, tag `v0.6-M7`)
 # ---------------------------------------------------------------------------
 
+def guard_fresh_worktree_target(path_dir: Path, wt_path: Path, main_repo: Path) -> Path:
+    """PLAN-1522 §5.3: enforce a fresh, non-symlink, strictly-scoped worktree mount path.
+
+    Never deletes pre-existing paths; refuses pre-existing paths, symlinks, paths outside
+    `path_dir`, or paths already registered in `git worktree list`.
+    """
+    if not path_dir.is_dir() or path_dir.is_symlink():
+        raise RecoveryError(
+            "m8.recovery/unsafe-worktree-root",
+            f"dedicated worktree root must be an existing non-symlink dir: {path_dir}",
+        )
+    root_resolved = path_dir.resolve()
+    if wt_path.is_symlink():
+        raise RecoveryError(
+            "m8.recovery/unsafe-worktree-target",
+            f"symlink worktree target forbidden (zero removal): {wt_path}",
+        )
+    # Check intermediate parent symlinks between path_dir and wt_path
+    cur = wt_path.parent
+    while True:
+        if cur.is_symlink():
+            raise RecoveryError(
+                "m8.recovery/unsafe-worktree-target",
+                f"symlink ancestor forbidden (zero removal): {cur}",
+            )
+        if cur.resolve() == root_resolved:
+            break
+        if cur == cur.parent:
+            raise RecoveryError(
+                "m8.recovery/unsafe-worktree-target",
+                f"worktree target `{wt_path}` is outside dedicated root `{root_resolved}` (zero removal)",
+            )
+        cur = cur.parent
+    wt_resolved = (wt_path.parent.resolve() / wt_path.name)
+    try:
+        rel = wt_resolved.relative_to(root_resolved)
+    except ValueError as exc:
+        raise RecoveryError(
+            "m8.recovery/unsafe-worktree-target",
+            f"worktree target `{wt_resolved}` escapes dedicated root `{root_resolved}` (zero removal)",
+        ) from exc
+    if not rel.parts:
+        raise RecoveryError(
+            "m8.recovery/unsafe-worktree-target",
+            f"worktree target cannot equal root `{root_resolved}` (zero removal)",
+        )
+    if wt_resolved.exists():
+        raise RecoveryError(
+            "m8.recovery/unsafe-worktree-target",
+            f"pre-existing path at `{wt_resolved}` refused (zero removal)",
+        )
+    registered = list_git_worktrees(main_repo)
+    if wt_resolved in registered:
+        raise RecoveryError(
+            "m8.recovery/unsafe-worktree-target",
+            f"path `{wt_resolved}` is already registered as a git worktree (zero removal)",
+        )
+    return wt_resolved
+
+
+def check_worktree_clean_guard(
+    wt_path: Path, expected_head: str | None = None
+) -> dict[str, Any]:
+    """PLAN-1522 §5.3: per-worktree clean guard before removal.
+
+    If `git status` is unavailable/fails or reports any dirty/untracked entry, or HEAD
+    mismatches `expected_head`, preserves the worktree untouched and raises RecoveryError.
+    """
+    if wt_path.is_symlink() or not wt_path.is_dir():
+        raise RecoveryError(
+            "m8.recovery/worktree-guard-unavailable",
+            f"worktree path missing or symlink `{wt_path}` (zero removal)",
+        )
+    try:
+        st = subprocess.run(
+            ["git", "-C", str(wt_path), "status", "--porcelain=v1", "--untracked-files=all"],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+    except OSError as exc:
+        raise RecoveryError(
+            "m8.recovery/worktree-guard-unavailable",
+            f"worktree clean guard could not execute for `{wt_path}`: {exc} (scene preserved)",
+        ) from exc
+    if st.returncode != 0:
+        raise RecoveryError(
+            "m8.recovery/worktree-guard-unavailable",
+            f"git status failed (rc={st.returncode}) for `{wt_path}`: {st.stderr.strip()} (scene preserved)",
+        )
+    if st.stdout.strip():
+        raise RecoveryError(
+            "m8.recovery/worktree-guard-dirty",
+            f"worktree `{wt_path}` is not clean; preserving scene (zero removal): {st.stdout.strip()[:200]}",
+        )
+    head = m8_audit.git_output(wt_path, ["rev-parse", "HEAD"])
+    if not head:
+        raise RecoveryError(
+            "m8.recovery/worktree-guard-unavailable",
+            f"unable to resolve HEAD for `{wt_path}` (scene preserved)",
+        )
+    if expected_head is not None and head != expected_head:
+        raise RecoveryError(
+            "m8.recovery/worktree-guard-dirty",
+            f"worktree `{wt_path}` HEAD `{head}` != expected `{expected_head}` (scene preserved)",
+        )
+    return {"clean": True, "head": head}
+
+
+def guarded_remove_owned_worktree(
+    main_repo: Path,
+    path_dir: Path,
+    wt_path: Path,
+    *,
+    owned_targets: set[Path],
+    expected_head: str | None = None,
+) -> None:
+    """PLAN-1522 §5.3: remove ONLY a clean, run-owned worktree under `path_dir`.
+
+    Forbids `--force`, `shutil.rmtree` fallback, and repo-wide `git worktree prune`.
+    """
+    if wt_path.is_symlink():
+        raise RecoveryError(
+            "m8.recovery/worktree-not-owned",
+            f"refusing to remove symlink `{wt_path}` (zero removal)",
+        )
+    root_resolved = path_dir.resolve()
+    wt_resolved = wt_path.resolve()
+    try:
+        wt_resolved.relative_to(root_resolved)
+    except ValueError as exc:
+        raise RecoveryError(
+            "m8.recovery/worktree-not-owned",
+            f"stranger path `{wt_resolved}` outside dedicated root `{root_resolved}` (zero removal)",
+        ) from exc
+    if wt_resolved not in owned_targets:
+        raise RecoveryError(
+            "m8.recovery/worktree-not-owned",
+            f"path `{wt_resolved}` was not mounted/owned by this run (zero removal)",
+        )
+    registered = list_git_worktrees(main_repo)
+    if wt_resolved not in registered:
+        raise RecoveryError(
+            "m8.recovery/worktree-not-owned",
+            f"path `{wt_resolved}` is not registered in git worktree list (zero removal)",
+        )
+    check_worktree_clean_guard(wt_resolved, expected_head=expected_head)
+    rm = subprocess.run(
+        ["git", "-C", str(main_repo), "worktree", "remove", str(wt_resolved)],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if rm.returncode != 0:
+        raise RecoveryError(
+            "m8.recovery/worktree-remove-failed",
+            f"non-forced git worktree remove failed for `{wt_resolved}` (scene preserved): {rm.stderr.strip()}",
+        )
+
+
 def run_path3_frozen_compatible_race(
     path_dir: Path,
     bridge_bin: Path,
@@ -1759,25 +1961,22 @@ def run_path3_frozen_compatible_race(
     repo_root: Path = REPO_ROOT,
 ) -> dict[str, Any]:
     t_total = time.monotonic()
+    if path_dir.is_symlink():
+        raise RecoveryError("m8.recovery/unsafe-worktree-root", f"symlink path_dir forbidden: {path_dir}")
     if path_dir.exists():
-        shutil.rmtree(path_dir)
-    path_dir.mkdir(parents=True, exist_ok=True)
+        raise RecoveryError(
+            "m8.recovery/unsafe-worktree-root",
+            f"PLAN-1522 §5.3 requires a fresh unused path3 root; pre-existing `{path_dir}` refused (zero removal)",
+        )
+    path_dir.mkdir(parents=True, exist_ok=False)
     stages: list[dict[str, Any]] = []
 
     main_repo = git_common_repo(repo_root)
-    frozen_wt = (path_dir / "frozen-v06-m7").resolve()
+    frozen_wt = guard_fresh_worktree_target(path_dir, path_dir / "frozen-v06-m7", main_repo)
     v06_target = (path_dir / "v06-target").resolve()
     v06_cache = (path_dir / "v06-cache").resolve()
     v06_gen1_dir = (path_dir / "v06-m7-gen1").resolve()
-
-    def cleanup_worktree() -> None:
-        subprocess.run(
-            ["git", "-C", str(main_repo), "worktree", "remove", "--force", str(frozen_wt)],
-            capture_output=True,
-        )
-        if frozen_wt.exists():
-            shutil.rmtree(frozen_wt, ignore_errors=True)
-        subprocess.run(["git", "-C", str(main_repo), "worktree", "prune"], capture_output=True)
+    mounted_owned: set[Path] = set()
 
     # Verify exact frozen v0.6-M7 commit before checkout
     resolved_tag = m8_audit.git_output(main_repo, ["rev-parse", f"{FROZEN_V06_M7_TAG}^{{commit}}"])
@@ -1793,9 +1992,8 @@ def run_path3_frozen_compatible_race(
     frozen_crates_sha = ""
 
     try:
-        # 1. Mount frozen v0.6-M7 in detached worktree inside `--out`
+        # 1. Mount frozen v0.6-M7 in detached worktree inside fresh dedicated `--out` (never blind-delete pre-mount)
         t0 = time.monotonic()
-        cleanup_worktree()
         wt_add = subprocess.run(
             ["git", "-C", str(main_repo), "worktree", "add", "--detach", str(frozen_wt), FROZEN_V06_M7_TAG],
             capture_output=True,
@@ -1803,6 +2001,7 @@ def run_path3_frozen_compatible_race(
         )
         if wt_add.returncode != 0:
             raise RecoveryError("m8.recovery/worktree-add-failed", wt_add.stderr.strip())
+        mounted_owned.add(frozen_wt.resolve())
         wt_head = m8_audit.git_output(frozen_wt, ["rev-parse", "HEAD"])
         if wt_head != FROZEN_V06_M7_COMMIT:
             raise RecoveryError("m8.recovery/worktree-head-mismatch", f"got {wt_head} != {FROZEN_V06_M7_COMMIT}")
@@ -2017,20 +2216,45 @@ def run_path3_frozen_compatible_race(
         shutil.rmtree(promote_ws, ignore_errors=True)
         print(f"[path3] frozen v0.6-M7 RACE promoted M8 Gen1 ({sha256_file(promoted_gen1_exe)[:16]})!", flush=True)
     finally:
-        # MANDATORY: ALWAYS destroy detached v0.6-M7 worktree and prune!
-        cleanup_worktree()
+        # PLAN-1522 §5.3: guarded per-worktree removal only if mounted by this run & clean (no --force, no rmtree, no repo prune)
+        if frozen_wt.resolve() in mounted_owned:
+            guarded_remove_owned_worktree(
+                main_repo,
+                path_dir,
+                frozen_wt,
+                owned_targets=mounted_owned,
+                expected_head=FROZEN_V06_M7_COMMIT,
+            )
 
     # Verify zero leftover worktrees under path_dir immediately after finally:
     leftover_after_path3 = count_leftover_worktrees_under(main_repo, path_dir)
     if leftover_after_path3 != 0:
         raise RecoveryError("m8.recovery/leftover-worktree", f"leftover worktrees after Path 3: {leftover_after_path3}")
 
-    # 5. Now compile target M8 `auto-parser-auto.elf` + 5/5 frontend + `S_m8_sdk` -> `aac1053-compile.exe`!
+    # 5. Now promote `promoted_gen1_exe` -> `stage_gen1` -> target `S` & `auto-parser-auto.elf`
+    #    (matching current-source Gen2 fixed point across Path 1 and Path 2!)
     t0 = time.monotonic()
     apa_proj = path_dir / "apa-project"
     apa_inv = materialize_auto_parser_auto_project(apa_proj, auto_parser_root, repo_root)
+    s_stage1 = path_dir / "stage1-aac/s-project"
+    s_stage1_inv = materialize_target_m8_subject(s_stage1, template_s_project, None)
+    stage1_abc, stage1_compile_ms = compile_auto_project(
+        promoted_gen1_exe, s_stage1, s_stage1_inv, path_dir / "stage1-aac/s.abc", path_dir / "stage1-aac/compile-report.txt"
+    )
+    stage1_link = bridge_and_link_static_elf64(
+        stage1_abc,
+        bridge_bin,
+        lld_bin,
+        runtime_release_lib,
+        path_dir / "stage1-aac/link",
+        path_dir / "stage1-aac/stage1-compile.exe",
+        owner="aac1054.gen-next",
+    )
+    stage1_elf = Path(stage1_link["elf_path"])
+    print(f"[path3] stage1 target-source AAC ready ({stage1_link['elf_sha256'][:16]}) in {stage1_compile_ms}ms!", flush=True)
+
     apa_abc, apa_compile_ms = compile_auto_project(
-        promoted_gen1_exe, apa_proj, apa_inv, path_dir / "generator/apa.abc", path_dir / "generator/apa.report.txt"
+        stage1_elf, apa_proj, apa_inv, path_dir / "generator/apa.abc", path_dir / "generator/apa.report.txt"
     )
     apa_link = bridge_and_link_static_elf64(
         apa_abc,
@@ -2052,7 +2276,7 @@ def run_path3_frozen_compatible_race(
     s_proj = path_dir / "target-aac/s-project"
     s_inv = materialize_target_m8_subject(s_proj, template_s_project, Path(fe_res["frontend_dir"]))
     target_abc, target_compile_ms = compile_auto_project(
-        promoted_gen1_exe, s_proj, s_inv, path_dir / "target-aac/s.abc", path_dir / "target-aac/compile-report.txt"
+        stage1_elf, s_proj, s_inv, path_dir / "target-aac/s.abc", path_dir / "target-aac/compile-report.txt"
     )
     target_link = bridge_and_link_static_elf64(
         target_abc,

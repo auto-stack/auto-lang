@@ -402,9 +402,9 @@ class TestWindowsReplay(unittest.TestCase):
     def test_boot_reduction_rejects_old_exit_and_changed_grammar(self):
         import m7_bootstrap_verify as pe
 
-        expected = "boot-exit=1272708636"
+        expected = "boot-exit=1128033384"
         pe.check_boot_validation(expected, REPO_ROOT)
-        for wrong in ("boot-exit=1123076701", "boot-exit=1272708637", expected + "0"):
+        for wrong in ("boot-exit=1123076701", "boot-exit=1272708636", "boot-exit=1128033385", expected + "0"):
             with self.subTest(wrong=wrong), self.assertRaisesRegex(ValueError, "wrong Windows Boot"):
                 pe.check_boot_validation(wrong, REPO_ROOT)
 
@@ -583,6 +583,115 @@ class TestWindowsReplay(unittest.TestCase):
                 abc.write_bytes(wrong)
                 with self.assertRaises(ValueError):
                     stages.project_evidence(out, None, "transition")
+
+
+class TestPlan1522WorktreeCleanupGuards(unittest.TestCase):
+    """PLAN-1522 §5.3 negative controls: simulated guard rejection, stranger dirs,
+    pre-existing paths, and symlinks must perform ZERO removals and forbid repo prune."""
+
+    def test_fresh_target_rejects_preexisting_symlink_and_stranger_with_zero_removal(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td).resolve()
+            dedicated = root / "path3"
+            dedicated.mkdir()
+            stranger = root / "other-plan-wt"
+            stranger.mkdir()
+            marker = stranger / "keep.txt"
+            marker.write_text("precious", encoding="utf-8")
+
+            # 1) Stranger path outside dedicated root -> rejected, zero removal
+            with patch.object(c1, "list_git_worktrees", return_value=[]):
+                with self.assertRaises(c1.RecoveryError) as cm:
+                    c1.guard_fresh_worktree_target(dedicated, stranger, root)
+                self.assertEqual(cm.exception.code, "m8.recovery/unsafe-worktree-target")
+            self.assertTrue(marker.is_file())
+
+            # 2) Pre-existing path inside dedicated root -> rejected, zero removal
+            preexist = dedicated / "frozen-v06-m7"
+            preexist.mkdir()
+            pre_keep = preexist / "keep.txt"
+            pre_keep.write_text("untouched", encoding="utf-8")
+            with patch.object(c1, "list_git_worktrees", return_value=[]):
+                with self.assertRaises(c1.RecoveryError) as cm2:
+                    c1.guard_fresh_worktree_target(dedicated, preexist, root)
+                self.assertEqual(cm2.exception.code, "m8.recovery/unsafe-worktree-target")
+            self.assertTrue(pre_keep.is_file())
+
+            # 3) Symlink target -> rejected, zero removal
+            sym = dedicated / "sym-wt"
+            sym.symlink_to(stranger)
+            with patch.object(c1, "list_git_worktrees", return_value=[]):
+                with self.assertRaises(c1.RecoveryError) as cm3:
+                    c1.guard_fresh_worktree_target(dedicated, sym, root)
+                self.assertEqual(cm3.exception.code, "m8.recovery/unsafe-worktree-target")
+            self.assertTrue(sym.is_symlink() and marker.is_file())
+
+    def test_guarded_remove_rejects_dirty_unavailable_and_stranger_zero_removal(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td).resolve()
+            dedicated = root / "path3"
+            dedicated.mkdir()
+            wt = dedicated / "frozen-v06-m7"
+            wt.mkdir()
+            keep = wt / "important.txt"
+            keep.write_text("do-not-delete", encoding="utf-8")
+            stranger = root / "stranger-wt"
+            stranger.mkdir()
+            stranger_keep = stranger / "do-not-touch.txt"
+            stranger_keep.write_text("safe", encoding="utf-8")
+
+            # 1) Stranger directory not in dedicated root -> zero removal, subprocess never invoked
+            with patch.object(c1, "list_git_worktrees", return_value=[wt, stranger]), \
+                    patch.object(c1.subprocess, "run") as mock_run:
+                with self.assertRaises(c1.RecoveryError) as cm:
+                    c1.guarded_remove_owned_worktree(root, dedicated, stranger, owned_targets={wt})
+                self.assertEqual(cm.exception.code, "m8.recovery/worktree-not-owned")
+                mock_run.assert_not_called()
+            self.assertTrue(stranger_keep.is_file())
+
+            # 2) Unowned directory inside dedicated root -> zero removal
+            with patch.object(c1, "list_git_worktrees", return_value=[wt]), \
+                    patch.object(c1.subprocess, "run") as mock_run:
+                with self.assertRaises(c1.RecoveryError) as cm2:
+                    c1.guarded_remove_owned_worktree(root, dedicated, wt, owned_targets=set())
+                self.assertEqual(cm2.exception.code, "m8.recovery/worktree-not-owned")
+                mock_run.assert_not_called()
+            self.assertTrue(keep.is_file())
+
+            # 3) Simulated dirty worktree guard rejection -> scene preserved, zero removal
+            dirty_proc = SimpleNamespace(returncode=0, stdout=" M dirty.rs\n", stderr="")
+            with patch.object(c1, "list_git_worktrees", return_value=[wt]), \
+                    patch.object(c1.subprocess, "run", return_value=dirty_proc) as mock_run:
+                with self.assertRaises(c1.RecoveryError) as cm3:
+                    c1.guarded_remove_owned_worktree(root, dedicated, wt, owned_targets={wt})
+                self.assertEqual(cm3.exception.code, "m8.recovery/worktree-guard-dirty")
+                self.assertEqual(mock_run.call_count, 1)  # only `git status`, never `worktree remove`
+            self.assertTrue(keep.is_file())
+
+            # 4) Simulated guard unavailable (git status rc=128) -> scene preserved, zero removal
+            err_proc = SimpleNamespace(returncode=128, stdout="", stderr="fatal: not a git repo")
+            with patch.object(c1, "list_git_worktrees", return_value=[wt]), \
+                    patch.object(c1.subprocess, "run", return_value=err_proc) as mock_run:
+                with self.assertRaises(c1.RecoveryError) as cm4:
+                    c1.guarded_remove_owned_worktree(root, dedicated, wt, owned_targets={wt})
+                self.assertEqual(cm4.exception.code, "m8.recovery/worktree-guard-unavailable")
+                self.assertEqual(mock_run.call_count, 1)
+            self.assertTrue(keep.is_file())
+
+            # 5) Clean owned worktree -> calls ONLY non-forced `git worktree remove` (never --force, never prune)
+            ok_status = SimpleNamespace(returncode=0, stdout="", stderr="")
+            ok_rm = SimpleNamespace(returncode=0, stdout="", stderr="")
+            with patch.object(c1, "list_git_worktrees", return_value=[wt]), \
+                    patch.object(c1.m8_audit, "git_output", return_value=c1.FROZEN_V06_M7_COMMIT), \
+                    patch.object(c1.subprocess, "run", side_effect=[ok_status, ok_rm]) as mock_run:
+                c1.guarded_remove_owned_worktree(
+                    root, dedicated, wt, owned_targets={wt}, expected_head=c1.FROZEN_V06_M7_COMMIT
+                )
+                self.assertEqual(mock_run.call_count, 2)
+                rm_cmd = mock_run.call_args_list[1].args[0]
+                self.assertEqual(rm_cmd, ["git", "-C", str(root), "worktree", "remove", str(wt)])
+                self.assertNotIn("--force", rm_cmd)
+                self.assertNotIn("prune", rm_cmd)
 
 
 class TestLiveReceiptAndGuideConsistency(unittest.TestCase):
