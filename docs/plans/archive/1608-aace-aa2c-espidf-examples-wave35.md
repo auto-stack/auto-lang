@@ -1,6 +1,6 @@
 # PLAN-1608: Official ESP-IDF v5.5.2 Examples Wave 35 (Tier 38 — Wi-Fi 100% Complete + Protocols UDP Multicast & SMTP)
 
-- **Status**: in_progress
+- **Status**: done
 - **Owner**: Antigravity
 - **Goal**: Close out the entire `wifi` category to **100% C coverage** (+3 examples: `roaming/roaming_11kvr`, `wifi_aware/nan_console`, `ftm`) and advance `protocols` (+2 examples: `sockets/udp_multicast`, `smtp_client`), bringing total 4-way verified (`Official C == AA2C-opt == AA2C-std == RA2C`) + ESP32-P4 RV32 freestanding examples from **254** to **259** (**+5**).
 
