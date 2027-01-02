@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1492
-status: execution_done
+status: done
 feature_name: ace-gen1-combined-evaluation
 author: [Codex]
 created_at: 2026-12-26
@@ -12,7 +12,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-ac/aac-service-boundary, auto-ac/mir-native-cache]
-current_step: 4
+current_step: 6
 total_steps: 6
 ---
 
@@ -88,8 +88,8 @@ cargo t ace-aac-gen1 ace-aac-bridge ace-aac-frontend ace-native ace-facade
 - [x] T-02 work · 接 T-01。在共用驱动接入真实组合与错件、恢复反控，V-01/02，AC-01。
 - [x] T-03 work · 接 T-02。交错复测 D/B/M、流水线与撤销，执行 V-03，AC-02。
 - [x] T-04 work · 接 T-03。跑 §6 适用组，更新重建配方并在新目录执行 V-04，AC-03。
-- [ ] T-05 review · 接 T-04。独立核对并记录 `docs/reviews/plan-1492.md`，AC-04。
-- [ ] T-06 merge · 接独立通过。执行 AC-05、合回并更新路线和报告、归档、核批量到期与守卫清理。
+- [x] T-05 review · 接 T-04。独立核对并记录 `docs/reviews/plan-1492.md`，AC-04。
+- [x] T-06 merge · 接独立通过。执行 AC-05、合回并更新路线和报告、归档、核批量到期与守卫清理。
 
 ## 9. 复审记录
 
@@ -97,6 +97,8 @@ cargo t ace-aac-gen1 ace-aac-bridge ace-aac-frontend ace-native ace-facade
 
 2026-12-28 · `stage: new` · `PLAN-1492` · `plan_revision: 2` · `outcome: pass`（仅编制）· `next: work`（须先确认本版，再核 §4 全部适用结论）。当前授权限设计与计划。尚未实施、实测或独立复审。
 2027-01-02 · `stage: work` · `PLAN-1492 r2` · `executing` · T-01。承接 1583/1485/1486/1488/1489/1584/1585/1586 全部合入（`master@a1e83643f4`），建立专树 `/home/zpm/autostack/.wt/lang-1492/auto-lang`（分支 `plan-1492-dev`）与唯一材料根 `P=/home/zpm/autostack/plan-artifacts/plan-1492`，开展同版本组合复验、交互归因与 1522 交接。
+2027-01-02 · `stage: review` · `PLAN-1492 r2` · `verdict: pass`（Round 1，审查提交 `e9c425f77f`，报告 [plan-1492.md](../reviews/plan-1492.md)）。独立零导入复算 D/B 2×2 交互与 6 项统计反作弊负控、24/24 单测、M8 隔离、`boot-1` 实跑与代表性负控全通过，0 P0/P1 阻塞，Spec 影响为无。
+2027-01-02 · `stage: merge` · `PLAN-1492 r2` · `done`（合入 `f087bdb128`，报告 [plan-1492.md](../reports/plan-1492.md)）。已更新路线与指南 §11、归档至 `docs/plans/archive/1492-ace-gen1-combined-evaluation.md` 并完成专树/分支/材料根守卫清理，交接 PLAN-1522。
 
 ## 10. 待澄清事项
 
