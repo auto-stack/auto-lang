@@ -4,6 +4,7 @@
 #![allow(dead_code)]
 
 pub mod bt_nimble;
+pub mod bt_ble_mesh;
 
 use ace_a2x_c::foreign::ForeignTargetProvider;
 use ace_a2x_c::serialize_checked_to_aa2c_hir;

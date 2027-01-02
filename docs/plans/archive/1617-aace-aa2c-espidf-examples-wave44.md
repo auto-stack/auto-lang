@@ -1,6 +1,6 @@
 # PLAN-1617: Official ESP-IDF v5.5.2 Examples Wave 44 (Tier 47 — ESP-BLE-Mesh Finale: ALL 16 Examples, Closes ESP-BLE-Mesh to 100%)
 
-- **Status**: in_progress
+- **Status**: done
 - **Owner**: Antigravity
 - **Goal**: Build reusable official-header ESP-BLE-Mesh 4-way parity harness (`crates/a2x-c/tests/espidf_wave_common/bt_ble_mesh.rs`) and expand 4-way verified (`Official C == AA2C-opt == AA2C-std == RA2C`) + ESP32-P4 RV32 freestanding examples from **363** to **379** (**+16**), **closing ALL 16/16 official `bluetooth/esp_ble_mesh/*` examples to 100%** (leaving only 45 Bluedroid/HCI/HID/Blufi projects!).
 
