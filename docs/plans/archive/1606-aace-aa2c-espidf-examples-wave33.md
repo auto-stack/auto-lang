@@ -1,6 +1,6 @@
 # PLAN-1606: Official ESP-IDF v5.5.2 Examples Wave 33 (Tier 36, Examples #232–#245 — `build_system` & `storage` to 100%)
 
-- **Status**: executing
+- **Status**: done
 - **Created**: 2027-01-02
 - **Branch**: `plan-1606-dev`
 - **Worktree**: `/home/zpm/autostack/.wt/lang-1606/auto-lang`
